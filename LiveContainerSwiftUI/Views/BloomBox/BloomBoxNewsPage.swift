@@ -428,7 +428,11 @@ private struct BloomBoxNewsPost: Decodable, Identifiable {
     let media: String?
 }
 
-struct BloomBoxRemoteNewsSection: View {
+struct BloomBoxGameBoxNewsView: View {
+    var body: some View { BloomBoxRemoteNewsSection() }
+}
+
+private struct BloomBoxRemoteNewsSection: View {
     @AppStorage("BloomBoxNewsFeedURL", store: LCUtils.appGroupUserDefault)
     private var feedAddress = ""
     @AppStorage("BloomBoxPreferredLanguage", store: LCUtils.appGroupUserDefault)
