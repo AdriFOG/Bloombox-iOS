@@ -50,6 +50,7 @@ struct BloomBoxNewsPage: View {
                     .accessibilityLabel(english ? "Customize Home" : "Personalizar escritorio")
                     .accessibilityIdentifier("bloombox.news.settings")
                 }
+                BloomBoxUpdateBanner()
                 BloomBoxProfileSwitcherWidget()
                     .bloomBoxTourAnchor("profiles")
                 BloomBoxNewsQuickAccess(onOpen: openShortcut)
@@ -429,7 +430,7 @@ private struct BloomBoxNewsPost: Decodable, Identifiable {
 }
 
 struct BloomBoxGameBoxNewsView: View {
-    var body: some View { BloomBoxRemoteNewsSection() }
+    var body: some View { VStack(spacing: 12) { BloomBoxUpdateBanner(); BloomBoxRemoteNewsSection() } }
 }
 
 private struct BloomBoxRemoteNewsSection: View {

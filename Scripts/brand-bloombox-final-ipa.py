@@ -12,6 +12,9 @@ import pathlib
 import plistlib
 import tempfile
 import zipfile
+import re
+import datetime
+import subprocess
 
 ROOT = "Payload/LiveContainer.app/"
 ICON_FILES = ("AppIcon60x60@2x.png", "AppIcon76x76@2x~ipad.png")
@@ -69,7 +72,14 @@ def brand(ipa: pathlib.Path, assets: pathlib.Path):
                 name = entry.filename
                 data = src.read(name)
                 if name == ROOT + "Info.plist":
-                    data = translated_name(data)
+                    info = plistlib.loads(translated_name(data))
+                    sha = os.environ.get("GITHUB_SHA") or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+                    message = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True)
+                    match = re.search(r"(?:v)?(\d+\.\d+\.\d+(?:-beta\.\d+)?)", message) if message.lower().startswith("release:") else None
+                    info["BloomBoxReleaseTag"] = os.environ.get("BLOOMBOX_RELEASE_TAG") or ("v" + match.group(1) if match else "v4.0.0-beta.3")
+                    info["BloomBoxBuildCommit"] = sha
+                    info["BloomBoxBuildDate"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    data = plistlib.dumps(info, fmt=plistlib.FMT_BINARY)
                 elif name.startswith(ROOT) and name.endswith(".lproj/InfoPlist.strings"):
                     data = translated_name(data)
                 # Preserve Xcode's own rendered primary icon fallbacks.

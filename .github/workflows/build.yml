@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - beta-3
       - fix/gamebox-playnite-fixes-20261119
       - fix/jit-guest-orientation-ios27
       - feature/cinematic-game-mode-ram-jit-gate
@@ -28,6 +29,8 @@ on:
     branches:
       - main
       - refactor/bloombox-independent-core
+  schedule:
+    - cron: '0 8 * * *'
   workflow_dispatch:
     inputs: 
       release__nightly:
@@ -503,6 +506,9 @@ jobs:
 
       - name: Preserve BloomBox branding in freshly compiled IPA
         run: |
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ inputs.release__nightly }}" = true ]; then
+            export BLOOMBOX_RELEASE_TAG="nightly-${GITHUB_RUN_ID}-${GITHUB_SHA:0:12}"
+          fi
           python3 Scripts/brand-bloombox-final-ipa.py "LiveContainer+SideStore.ipa"
           python3 Scripts/brand-bloombox-final-ipa.py "LiveContainer.ipa"
       - name: Verify shipped English launcher localization inside IPA
@@ -538,62 +544,46 @@ jobs:
     name: Nightly Release
     permissions:
       contents: write
-    if: inputs.release__nightly
+    if: inputs.release__nightly || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     needs: [build]
     concurrency:
       group: release__nightly
-      cancel-in-progress: true
-
+      cancel-in-progress: false
     steps:
-      - name: Checkout
-        uses: actions/checkout@v3
-      - name: Download a Build Artifact
+      - name: Download verified BloomBox IPA
         uses: actions/download-artifact@v8
         with:
-          name: ${{ needs.build.outputs.artifact }}
-      - name: Download a Build Artifact2
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ needs.build.outputs.artifact2 }}
-      - name: Get Commit Info
-        id: commit_info
-        run: |
-          COMMIT_SHA=$(git rev-parse HEAD)
-          COMMIT_MSG=$(git log -1 --pretty=%s)
-          echo "COMMIT_SHA=$COMMIT_SHA" >> $GITHUB_ENV
-          echo "COMMIT_MSG=$COMMIT_MSG" >> $GITHUB_ENV
-      - name: Update AltStore source
-        id: update_source
+          name: BloomBox-SideStore-unsigned.ipa
+          path: release
+      - name: Prepare immutable nightly tag and checksums
+        id: nightly
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NIGHTLY_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
-          commit_sha: ${{ env.COMMIT_SHA }}
-          commit_msg: ${{ env.COMMIT_MSG }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python .github/update_json.py
-      - name: Nightly Release
-        uses: andelf/nightly-release@5834076edc55cc05975561c9722043f072ac5c26
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with: 
-          body: |
-            **Commit:** [${{ github.sha }}](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
-            **Message:** ${{ github.event.head_commit.message }}
-            
-            This is a nightly release [created automatically with GitHub Actions workflow](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}).
-          files: |
-            ${{ needs.build.outputs.artifact }}
-            ${{ needs.build.outputs.artifact2 }}
-            .github/apps_nightly.json
-      - name: Update apps.json in Release 1.0
+          tag="nightly-${GITHUB_RUN_ID}-${GITHUB_SHA:0:12}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease and (.tag_name | startswith("nightly-"))) | .target_commitish' | grep -Fx "$GITHUB_SHA" || true)
+          if [ -n "$existing" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+          cd release
+          sha256sum BloomBox-SideStore-unsigned.ipa > SHA256SUMS.txt
+      - name: Publish nightly
+        if: steps.nightly.outputs.publish == 'true'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: "1.0"
+          tag_name: ${{ steps.nightly.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          name: BloomBox Nightly ${{ github.run_id }}
+          body: "Experimental build from commit ${{ github.sha }}. Install at your own risk; back up first."
           files: |
-            .github/apps_ss_lc.json
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            release/BloomBox-SideStore-unsigned.ipa
+            release/SHA256SUMS.txt
 
   release__v130:
     name: Publish BloomBox v1.3.0
