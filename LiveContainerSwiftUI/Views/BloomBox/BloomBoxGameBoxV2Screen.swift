@@ -100,6 +100,18 @@ struct BloomBoxGameBoxV2Screen: View {
     @AppStorage("BloomBoxGameBoxNativeSwitchLight", store: LiveContainerPreferencesAdapter.defaults)
     private var nativeSwitchLight = false
     @State private var nativeGameOptions = false
+    @State private var nativeSettings = false
+    @State private var nativeSettingsCategory = 0
+    @State private var nativeSettingsRow = 0
+    @State private var nativeSettingsDetailFocus = false
+    @State private var nativeSettingsConfirmClear = false
+    @State private var nativeSettingsConfirmRemove = false
+    @AppStorage("BloomBoxGameBoxNativeIconSize", store: LiveContainerPreferencesAdapter.defaults)
+    private var nativeIconSize = 1
+    @AppStorage("BloomBoxGameBoxNavigationSounds", store: LiveContainerPreferencesAdapter.defaults)
+    private var navigationSounds = true
+    @AppStorage("BloomBoxGameBoxNavigationHaptics", store: LiveContainerPreferencesAdapter.defaults)
+    private var navigationHaptics = true
     @State private var nativeNetworkIcon: String?
     @State private var nativeScrollTarget: String?
     @State private var nativeNews = false
@@ -328,12 +340,24 @@ struct BloomBoxGameBoxV2Screen: View {
             .navigationViewStyle(.stack)
         }
         .overlay {
-            if nativeSwitch && nativeGameOptions {
+            if nativeSwitch && nativeSettings {
+                nativeSettingsPanel
+            } else if nativeSwitch && nativeGameOptions {
                 nativeOptionsPanel
             }
         }
         .onChange(of: nativeGameOptions) { visible in
             if visible { nativeOptionFocus = 0 }
+        }
+        .alert(nativeString("Remove downloaded backgrounds?", "¿Quitar fondos descargados?"), isPresented: $nativeSettingsConfirmClear) {
+            Button(nativeString("Cancel", "Cancelar"), role: .cancel) {}
+            Button(nativeString("Remove", "Eliminar"), role: .destructive) { nativeClearDownloadedBackgrounds() }
+        } message: {
+            Text(nativeString("Custom covers and backgrounds are kept.", "Se conservan las carátulas y fondos personalizados."))
+        }
+        .alert(nativeString("Remove imported theme?", "¿Eliminar tema importado?"), isPresented: $nativeSettingsConfirmRemove) {
+            Button(nativeString("Cancel", "Cancelar"), role: .cancel) {}
+            Button(nativeString("Remove", "Eliminar"), role: .destructive) { nativeRemoveImportedTheme() }
         }
     }
 
@@ -574,7 +598,9 @@ struct BloomBoxGameBoxV2Screen: View {
         .onChange(of: selectedThemeID) { _ in
             switchFocusPulse = isSwitchTheme && !reduceMotion
             nativeFooterFocus = nil
+            nativeHeaderFocus = nil
             if nativeSwitch { dismissArtworkIntro() }
+            else { nativeSettings = false }
         }
         .onChange(of: entries.map(key)) { keys in
             if let focusedKey, !keys.contains(focusedKey) {
@@ -754,7 +780,8 @@ struct BloomBoxGameBoxV2Screen: View {
     private func nativeSwitchHome(width: CGFloat, height: CGFloat) -> some View {
         let short = height < 420
         let inset = min(38, max(14, width * 0.045))
-        let tile = max(58, min(height * 0.41, min(width * 0.205, 212)))
+        let sizeFactor: CGFloat = nativeIconSize == 0 ? 0.80 : nativeIconSize == 2 ? 1.13 : 1
+        let tile = max(58, min(height * 0.41 * sizeFactor, min(width * 0.205 * sizeFactor, 236)))
         let circle = min(short ? 46.0 : 60.0, max(30, height * 0.13))
         return VStack(spacing: 0) {
             nativeSwitchHeader(short: short)
@@ -983,7 +1010,7 @@ struct BloomBoxGameBoxV2Screen: View {
         case 1: openTools("store")
         case 2: nativeAlbum = true
         case 3: showNikaidoPanel = true
-        case 4: quickMenu = true
+        case 4: openNativeSettings()
         default: backToHome()
         }
     }
@@ -1043,6 +1070,309 @@ struct BloomBoxGameBoxV2Screen: View {
         }
         .buttonStyle(.plain)
         .font(.system(size: short ? 13 : 16, weight: .medium))
+    }
+
+    // Settings is an opaque console surface, not a UIKit sheet. Keep the
+    // existing HOME input loop and preserve the legacy themes' quick menu.
+    private struct NativeSettingRow {
+        let title: String
+        var value: String? = nil
+        var action: (() -> Void)? = nil
+    }
+
+    private var nativeSettingsCategories: [String] {
+        [nativeString("Appearance", "Apariencia"), nativeString("Desktop", "Escritorio"),
+         nativeString("Controllers", "Controles"), nativeString("Behavior", "Comportamiento"),
+         nativeString("Storage", "Almacenamiento"), nativeString("Advanced", "Avanzado"),
+         nativeString("Credits", "Créditos")]
+    }
+
+    private func nativeOnOff(_ value: Bool) -> String {
+        value ? nativeString("On", "Activado") : nativeString("Off", "Desactivado")
+    }
+
+    private func nativeSettingsLeave(_ action: () -> Void) {
+        nativeSettings = false
+        action()
+    }
+
+    private func nativeSettingsRows(_ category: Int) -> [NativeSettingRow] {
+        switch category {
+        case 0:
+            return [
+                .init(title: nativeString("Theme", "Tema"), value: "Switch HOME", action: {
+                    nativeSettingsCategory = 0
+                    nativeSettingsDetailFocus = true
+                    nativeSettingsRow = 4
+                }),
+                .init(title: nativeString("Color mode", "Modo de color"), value: nativeSwitchLight ? nativeString("Light", "Claro") : nativeString("Dark", "Oscuro"), action: { nativeSwitchLight.toggle() }),
+                .init(title: nativeString("Icon size", "Tamaño de iconos"), value: nativeIconSize == 0 ? nativeString("Small", "Pequeño") : nativeIconSize == 2 ? nativeString("Large", "Grande") : nativeString("Normal", "Normal"), action: { nativeIconSize = (min(2, max(0, nativeIconSize)) + 1) % 3 }),
+                .init(title: nativeString("Automatic backgrounds (other themes)", "Fondos automáticos (otros temas)"), value: nativeOnOff(autoBackgrounds), action: { autoBackgrounds.toggle() }),
+                .init(title: "GameBox · Liquid Glass", action: { nativeSettingsLeave { selectedThemeID = "glass" } }),
+                .init(title: nativeString("Refresh wallpaper catalog", "Actualizar catálogo de fondos"), action: { Task { await wallpaperRules.refreshIfNeeded(force: true) } })
+            ] + (playniteSwitch.installed ? [
+                .init(title: "Nintendo Switch-ish · Beta", action: { nativeSettingsLeave { selectedThemeID = "switch-ish" } })
+            ] : [
+                .init(title: nativeString("Download original Switch-ish", "Descargar Switch-ish original"), action: { nativeSettingsLeave { downloadOriginalPlayniteSwitch() } }),
+                .init(title: nativeString("Import theme (.pthm)", "Importar tema (.pthm)"), action: { nativeSettingsLeave { importingPlayniteFile = true } })
+            ])
+        case 1:
+            return [
+                .init(title: nativeString("Show hidden apps", "Mostrar apps escondidas"), value: nativeOnOff(showHiddenApps), action: { showHiddenApps.toggle() }),
+                .init(title: nativeString("Sort alphabetically", "Orden alfabético"), value: nativeOnOff(alphabetical), action: { alphabetical.toggle() }),
+                .init(title: nativeString("Favorites", "Favoritos"), value: String(favorites.count)),
+                .init(title: nativeString("Hidden apps", "Apps escondidas"), value: String(hiddenIDs.count)),
+                .init(title: nativeString("Manage apps", "Administrar aplicaciones"), action: { nativeSettingsLeave(openManagement) }),
+                .init(title: nativeString("Install IPA", "Instalar IPA"), action: { nativeSettingsLeave(openInstall) })
+            ]
+        case 2:
+            return [
+                .init(title: nativeString("Connected controller", "Mando conectado"), value: nativeControllerName ?? nativeString("None", "Ninguno")),
+                .init(title: nativeString("Controller battery", "Batería del mando"), value: nativeControllerBattery.map { "\($0)%" } ?? "—"),
+                .init(title: nativeString("Navigation haptics", "Vibración de navegación"), value: nativeOnOff(navigationHaptics), action: { navigationHaptics.toggle() }),
+                .init(title: "Nikaido", action: { nativeSettingsLeave { showNikaidoPanel = true } }),
+                .init(title: nativeString("Navigation", "Navegación"), value: nativeString("D-pad / stick", "Cruceta / joystick")),
+                .init(title: nativeString("Confirm / back", "Confirmar / volver"), value: nativeControllerStyle == "playstation" ? "× / ○" : "A / B")
+            ]
+        case 3:
+            return [
+                .init(title: nativeString("Loading animation (other themes)", "Animación de carga (otros temas)"), value: nativeOnOff(artworkIntroEnabled), action: { artworkIntroEnabled.toggle() }),
+                .init(title: nativeString("Navigation sounds", "Sonidos de navegación"), value: nativeOnOff(navigationSounds), action: { navigationSounds.toggle() }),
+                .init(title: nativeString("Reduce motion", "Reducir movimiento"), value: nativeOnOff(reduceMotion), action: { localReduceMotion.toggle() }),
+                .init(title: "Safe Graphics", value: nativeOnOff(safeGraphics), action: {
+                    if safeGraphics {
+                        BloomBoxCrashJournal.shared.record("gamebox.safe_graphics.user_resumed")
+                        safeGraphics = false
+                        dismissArtworkIntro()
+                    } else {
+                        safeGraphics = true
+                        artwork.clearDecodedCache()
+                    }
+                })
+            ]
+        case 4:
+            return [
+                .init(title: nativeString("Free device storage", "Espacio libre del dispositivo"), value: freeStorage?.replacingOccurrences(of: " libres", with: "") ?? "—"),
+                .init(title: nativeString("Clear decoded image cache", "Limpiar caché de imágenes"), action: { artwork.clearDecodedCache(); refreshStorage() }),
+                .init(title: nativeString("Remove downloaded backgrounds", "Quitar fondos descargados"), action: { nativeSettingsConfirmClear = true })
+            ]
+        case 5:
+            return [
+                .init(title: nativeString("Diagnostics and recovery", "Diagnósticos y recuperación"), action: { nativeSettingsLeave { showDiagnostics = true } }),
+                .init(title: nativeString("Expiry reminders", "Avisos de caducidad"), action: { nativeSettingsLeave { showExpiryReminders = true } }),
+                .init(title: nativeString("Modules", "Módulos"), action: { nativeSettingsLeave { openTools("modules") } }),
+                .init(title: "JIT", action: { nativeSettingsLeave { openTools("jit") } }),
+                .init(title: nativeString("BloomBox settings", "Ajustes de BloomBox"), action: { nativeSettingsLeave { openTools("settings") } }),
+                .init(title: nativeString("Change interface", "Cambiar interfaz"), action: { nativeSettingsLeave(openInterface) }),
+                .init(title: nativeString("Return to desktop", "Volver al escritorio"), action: { nativeSettingsLeave(backToHome) })
+            ]
+        default:
+            return [
+                .init(title: "BloomBox / GameBox", value: "AdriFOG"),
+                .init(title: "Nintendo Switch-ish", value: "David Griggs · MIT", action: {
+                    if let url = URL(string: "https://github.com/davidkgriggs/Nintendo-Switch-ish") { UIApplication.shared.open(url) }
+                }),
+                .init(title: nativeString("Project and contributors", "Proyecto y colaboradores"), action: {
+                    if let url = URL(string: "https://github.com/AdriFOG/Bloombox-iOS") { UIApplication.shared.open(url) }
+                })
+            ] + (playniteSwitch.installed ? [
+                .init(title: nativeString("Remove imported Switch theme", "Eliminar tema Switch importado"), action: { nativeSettingsConfirmRemove = true })
+            ] : [])
+        }
+    }
+
+    private func openNativeSettings() {
+        nativeSettingsCategory = 0
+        nativeSettingsRow = 0
+        nativeSettingsDetailFocus = false
+        nativeSettings = true
+        refreshStorage()
+    }
+
+    private func nativeSettingsBack() {
+        if nativeSettingsDetailFocus { nativeSettingsDetailFocus = false }
+        else { nativeSettings = false }
+        selectionHaptic()
+    }
+
+    private func nativeSettingsActivate() {
+        if !nativeSettingsDetailFocus {
+            nativeSettingsDetailFocus = true
+            nativeSettingsRow = 0
+        } else {
+            let rows = nativeSettingsRows(nativeSettingsCategory)
+            if rows.indices.contains(nativeSettingsRow) { rows[nativeSettingsRow].action?() }
+        }
+        selectionHaptic()
+    }
+
+    private func nativeSettingsNavigate(_ direction: Int) {
+        if direction == 0 { nativeSettingsDetailFocus = false }
+        else if direction == 1 { nativeSettingsDetailFocus = true }
+        else {
+            let delta = direction == 2 ? -1 : 1
+            if nativeSettingsDetailFocus {
+                nativeSettingsRow = max(0, min(nativeSettingsRows(nativeSettingsCategory).count - 1, nativeSettingsRow + delta))
+            } else {
+                nativeSettingsCategory = max(0, min(nativeSettingsCategories.count - 1, nativeSettingsCategory + delta))
+                nativeSettingsRow = 0
+            }
+        }
+        selectionHaptic()
+    }
+
+    private func nativeClearDownloadedBackgrounds() {
+        guard fetchingAutoBackground == nil else { return }
+        for app in entries {
+            let id = key(app)
+            artwork.remove(for: id, kind: .background, mode: autoBackgroundMode)
+            LiveContainerPreferencesAdapter.defaults.removeObject(forKey: "BloomBoxGameBoxArtworkSource:" + id)
+            LiveContainerPreferencesAdapter.defaults.removeObject(forKey: "BloomBoxGameBoxArtworkLastAttempt:" + id)
+            LiveContainerPreferencesAdapter.defaults.removeObject(forKey: "BloomBoxGameBoxArtworkLastAttemptRule-v3:" + id)
+            LiveContainerPreferencesAdapter.defaults.removeObject(forKey: "BloomBoxGameBoxArtworkAppliedRule:" + id)
+            wallpaperLookupStatus[id] = nil
+        }
+        artwork.clearDecodedCache()
+        refreshStorage()
+    }
+
+    private func nativeRemoveImportedTheme() {
+        do {
+            try playniteSwitch.uninstall()
+            playniteNotice = nativeString("Theme removed.", "Tema eliminado.")
+        } catch { playniteNotice = error.localizedDescription }
+    }
+
+    private var nativeSettingsPanel: some View {
+        GeometryReader { geometry in
+            let short = geometry.size.height < 420
+            let inset: CGFloat = short ? 18 : 28
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Image(systemName: "gearshape.fill")
+                    Text(nativeString("GameBox settings", "Ajustes de GameBox"))
+                    Spacer()
+                    Button { nativeSettings = false } label: { Image(systemName: "xmark").padding(8) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(nativeString("Close", "Cerrar"))
+                }
+                .font(.system(size: short ? 21 : 28, weight: .medium))
+                .padding(.horizontal, inset)
+                .frame(height: short ? 49 : 66)
+                Rectangle().fill(switchInk.opacity(0.5)).frame(height: 1)
+                HStack(spacing: 0) {
+                    nativeSettingsSidebar(short: short)
+                        .frame(width: min(255, max(140, geometry.size.width * 0.31)))
+                    Rectangle().fill(switchInk.opacity(0.20)).frame(width: 1)
+                    nativeSettingsDetails(short: short)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                Rectangle().fill(switchInk.opacity(0.5)).frame(height: 1)
+                HStack {
+                    Image(systemName: "gamecontroller")
+                    if let name = nativeControllerName { Text(name).lineLimit(1) }
+                    Spacer(minLength: 8)
+                    Button { nativeSettingsBack() } label: {
+                        nativeHint(nativeControllerStyle == "playstation" ? "○" : "B", nativeString("Back", "Atrás"))
+                    }
+                    Button { nativeSettingsActivate() } label: {
+                        nativeHint(nativeControllerStyle == "playstation" ? "×" : "A", nativeString("Select", "Elegir"))
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: short ? 13 : 16, weight: .medium))
+                .padding(.horizontal, inset)
+                .frame(height: short ? 35 : 46)
+            }
+            .foregroundStyle(switchInk)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(switchPaper.ignoresSafeArea())
+        }
+        .accessibilityIdentifier("bloombox.gamebox.switch.settings")
+    }
+
+    private func nativeSettingsSidebar(short: Bool) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 2) {
+                    ForEach(nativeSettingsCategories.indices, id: \.self) { i in
+                        Button {
+                            nativeSettingsCategory = i
+                            nativeSettingsRow = 0
+                            nativeSettingsDetailFocus = false
+                            selectionHaptic()
+                        } label: {
+                            HStack {
+                                Text(nativeSettingsCategories[i]).lineLimit(1)
+                                Spacer(minLength: 4)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: short ? 33 : 46)
+                            .background(nativeSettingsCategory == i ? switchInk.opacity(0.08) : .clear)
+                            .foregroundStyle(nativeSettingsCategory == i ? switchCyan : switchInk)
+                            .overlay(Rectangle().strokeBorder(nativeSettingsCategory == i && !nativeSettingsDetailFocus ? switchCyan : .clear, lineWidth: 2))
+                        }
+                        .buttonStyle(.plain)
+                        .id(i)
+                    }
+                }
+                .font(.system(size: short ? 15 : 19, weight: .medium))
+                .padding(10)
+            }
+            .onChange(of: nativeSettingsCategory) { i in
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.13)) { proxy.scrollTo(i) }
+            }
+        }
+    }
+
+    private func nativeSettingsDetails(short: Bool) -> some View {
+        let rows = nativeSettingsRows(nativeSettingsCategory)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(nativeSettingsCategories[nativeSettingsCategory])
+                .font(.system(size: short ? 18 : 23, weight: .medium))
+                .foregroundStyle(switchCyan)
+                .padding(.top, 10)
+                .padding(.horizontal, 15)
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        ForEach(rows.indices, id: \.self) { i in
+                            let row = rows[i]
+                            Button {
+                                nativeSettingsDetailFocus = true
+                                nativeSettingsRow = i
+                                row.action?()
+                                selectionHaptic()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(row.title).lineLimit(2)
+                                    Spacer(minLength: 8)
+                                    if let value = row.value {
+                                        Text(value).foregroundStyle(switchCyan).lineLimit(1)
+                                    } else if row.action != nil {
+                                        Image(systemName: "chevron.right").font(.system(size: 12))
+                                    }
+                                }
+                                .font(.system(size: short ? 13 : 17, weight: .medium))
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: short ? 39 : 51)
+                                .background(nativeSettingsDetailFocus && nativeSettingsRow == i ? switchCyan.opacity(0.10) : .clear)
+                                .overlay(Rectangle().strokeBorder(nativeSettingsDetailFocus && nativeSettingsRow == i ? switchCyan : .clear, lineWidth: 2))
+                            }
+                            .buttonStyle(.plain)
+                            .id(i)
+                            Rectangle().fill(switchInk.opacity(0.12)).frame(height: 1)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+                }
+                .onChange(of: nativeSettingsRow) { i in
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.13)) { proxy.scrollTo(i) }
+                }
+                .onChange(of: nativeSettingsCategory) { _ in proxy.scrollTo(0, anchor: .top) }
+            }
+        }
     }
 
     private func nativeBack() {
@@ -1230,7 +1560,9 @@ struct BloomBoxGameBoxV2Screen: View {
                 !showProfileSwitcher && !nativeNews && !nativeAlbum && !quickMenu && !choosingTheme &&
                 !showNikaidoPanel && !showDiagnostics && !showExpiryReminders &&
                 !photoPickerPresented && !filesPickerPresented && !importingPlayniteFile &&
-                !artworkIntroVisible && !launchPending
+                !artworkIntroVisible && !launchPending && !nativeSettingsConfirmClear &&
+                !nativeSettingsConfirmRemove && playniteNotice == nil && !showSafeGraphicsAlert &&
+                !playniteInstallInProgress
             if allowed && !changed {
                 let direction = (0...3).first(where: { pressed.contains($0) })
                 var motion: Int?
@@ -1242,14 +1574,19 @@ struct BloomBoxGameBoxV2Screen: View {
                     repeatAt = now + 0.11
                     motion = direction
                 }
-                if nativeGameOptions {
+                if nativeSettings {
+                    if fresh.contains(7) { nativeSettings = false }
+                    else if fresh.contains(5) { nativeSettingsBack() }
+                    else if fresh.contains(4) { nativeSettingsActivate() }
+                    else if let motion { nativeSettingsNavigate(motion) }
+                } else if nativeGameOptions {
                     if fresh.contains(5) || fresh.contains(6) || fresh.contains(7) { nativeGameOptions = false }
                     else if fresh.contains(4) { nativeActivateOption(nativeOptionFocus) }
                     else if let app = selectedApp, let motion, motion == 2 || motion == 3 {
                         let next = min(nativeOptionRows(app).count - 1, max(0, nativeOptionFocus + (motion == 2 ? -1 : 1)))
                         if next != nativeOptionFocus { nativeOptionFocus = next; selectionHaptic() }
                     }
-                } else if fresh.contains(7) { quickMenu = true }
+                } else if fresh.contains(7) { openNativeSettings() }
                 else if fresh.contains(5) { nativeBack() }
                 else if fresh.contains(6), nativeGameRowFocused, !nativeAllSoftwareFocus, selectedApp != nil { nativeGameOptions = true }
                 else if fresh.contains(4) { nativeConfirm() }
@@ -2120,7 +2457,7 @@ struct BloomBoxGameBoxV2Screen: View {
         BloomBoxCrashJournal.shared.record("gamebox.selection.changed")
         // Short, system-managed selection click. It respects device sound
         // settings and does not install a looping audio engine.
-        AudioServicesPlaySystemSound(1104)
+        if !nativeSwitch || navigationSounds { AudioServicesPlaySystemSound(1104) }
         selectionHaptic()
     }
 
@@ -2370,7 +2707,7 @@ struct BloomBoxGameBoxV2Screen: View {
     }
 
     private func selectionHaptic() {
-        guard !reduceMotion else { return }
+        guard !reduceMotion, !nativeSwitch || navigationHaptics else { return }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
