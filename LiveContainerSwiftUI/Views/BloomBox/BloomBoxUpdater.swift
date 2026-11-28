@@ -3,56 +3,7 @@ import SwiftUI
 import CryptoKit
 import UserNotifications
 import Network
-
-enum BloomBoxUpdateChannel: String, CaseIterable, Identifiable {
-    case stable, beta, nightly
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-}
-
-struct BloomBoxUpdateRelease: Identifiable, Decodable {
-    struct Asset: Decodable {
-        let name: String
-        let browser_download_url: URL
-        let digest: String?
-        let size: Int64
-    }
-    let tag_name: String
-    let draft: Bool
-    let prerelease: Bool
-    let published_at: Date?
-    let target_commitish: String?
-    let body: String?
-    let assets: [Asset]
-    var id: String { tag_name }
-    var channel: BloomBoxUpdateChannel? {
-        if tag_name.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil && !prerelease { return .stable }
-        if tag_name.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$"#, options: .regularExpression) != nil && prerelease { return .beta }
-        if tag_name.range(of: #"^nightly-[0-9]+-[0-9a-f]{7,40}$"#, options: .regularExpression) != nil && prerelease { return .nightly }
-        return nil
-    }
-    var officialAsset: Asset? {
-        guard !draft, channel != nil, published_at != nil else { return nil }
-        let matches = assets.filter { $0.name == BloomBoxRAMRelease.assetName }
-        guard matches.count == 1, let asset = matches.first,
-              asset.size > 0, asset.size < 1024 * 1024 * 1024,
-              let digest = asset.digest, digest.range(of: #"^sha256:[a-fA-F0-9]{64}$"#, options: .regularExpression) != nil,
-              let parts = URLComponents(url: asset.browser_download_url, resolvingAgainstBaseURL: false),
-              parts.scheme == "https", parts.host == "github.com", parts.port == nil,
-              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-              parts.percentEncodedPath == "/AdriFOG/Bloombox-iOS/releases/download/\(tag_name)/\(asset.name)" else { return nil }
-        return asset
-    }
-    var versionParts: [Int] {
-        tag_name.dropFirst().split(whereSeparator: { $0 == "." || $0 == "-" }).map { Int($0) ?? 0 }
-    }
-    static func newer(_ a: Self, _ b: Self) -> Bool {
-        if a.channel != .nightly && b.channel != .nightly && a.versionParts != b.versionParts {
-            return b.versionParts.lexicographicallyPrecedes(a.versionParts)
-        }
-        return (a.published_at ?? .distantPast) > (b.published_at ?? .distantPast)
-    }
-}
+import BackgroundTasks
 
 @MainActor final class BloomBoxUpdater: ObservableObject {
     static let shared = BloomBoxUpdater()
@@ -114,10 +65,17 @@ struct BloomBoxUpdateRelease: Identifiable, Decodable {
         monitor.start(queue: DispatchQueue(label: "BloomBoxUpdateNetwork"))
     }
     private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
-    func check(force: Bool = false) async {
-        guard !busy, force || Date().timeIntervalSince(lastCheck) > 1800 else { return }
+    func check(force: Bool = false, allowDownload: Bool = true) async {
+        guard !busy else { return }
         busy = true
         defer { busy = false }
+        if !force && Date().timeIntervalSince(lastCheck) <= 1800 {
+            if allowDownload, autoDownload, (!wifiOnly || onWiFi), let release = latest, readyTag != release.id {
+                do { try await prepare(release) } catch { status = error.localizedDescription }
+                await notify(release)
+            }
+            return
+        }
         do {
             var request = URLRequest(url: URL(string: "https://api.github.com/repos/AdriFOG/Bloombox-iOS/releases?per_page=100")!)
             request.timeoutInterval = 25
@@ -126,18 +84,44 @@ struct BloomBoxUpdateRelease: Identifiable, Decodable {
             guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 8 * 1024 * 1024 else { throw failure("GitHub") }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
+            try Task.checkCancellation()
             releases = try decoder.decode([BloomBoxUpdateRelease].self, from: data).filter { $0.officialAsset != nil }
             lastCheck = Date()
             status = tr("Comprobación completada", "Check complete")
             guard let release = latest else { bannerVisible = false; return }
             bannerVisible = true
-            if autoDownload && (!wifiOnly || onWiFi) {
+            if allowDownload && autoDownload && (!wifiOnly || onWiFi) {
                 do { try await prepare(release) }
                 catch { status = error.localizedDescription }
             }
             await notify(release)
         } catch { status = error.localizedDescription }
     }
+    private static let refreshID = "com.kdt.livecontainer.bgtask.bloombox-update"
+    private static var refreshRegistered = false
+
+    static func registerBackgroundRefresh() {
+        guard !refreshRegistered,
+              (Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String])?.contains(refreshID) == true else { return }
+        refreshRegistered = BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshID, using: .main) { task in
+            guard let refresh = task as? BGAppRefreshTask else { task.setTaskCompleted(success: false); return }
+            let operation = Task { @MainActor in
+                let updater = BloomBoxUpdater.shared
+                let previous = updater.lastCheck
+                scheduleBackgroundRefresh()
+                await updater.check(force: true, allowDownload: false)
+                refresh.setTaskCompleted(success: !Task.isCancelled && updater.lastCheck > previous)
+            }
+            refresh.expirationHandler = { operation.cancel() }
+        }
+    }
+    static func scheduleBackgroundRefresh() {
+        guard refreshRegistered, UserDefaults.standard.bool(forKey: "BloomBoxWizardInitialCompletedV1") else { return }
+        let request = BGAppRefreshTaskRequest(identifier: refreshID)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 3600)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
     private func notify(_ release: BloomBoxUpdateRelease) async {
         guard notifications, defaults.string(forKey: "BloomBoxUpdateNotified") != release.id else { return }
         let center = UNUserNotificationCenter.current()
@@ -232,6 +216,7 @@ struct BloomBoxUpdateRelease: Identifiable, Decodable {
 struct BloomBoxUpdateView: View {
     @ObservedObject private var updater = BloomBoxUpdater.shared
     @State private var selected: BloomBoxUpdateRelease?
+    @State private var sharedIPA: URL?
     @Environment(\.dismiss) private var dismiss
     private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
     var body: some View {
@@ -267,8 +252,12 @@ struct BloomBoxUpdateView: View {
                 Text(tr("Instala encima de BloomBox con la misma cuenta y conserva las extensiones. Haz un respaldo antes de cambiar de versión. SideStore puede pedir confirmación y descargar de nuevo la IPA.", "Install over BloomBox using the same account and preserve extensions. Back up before changing versions. SideStore may require confirmation and download the IPA again.")).font(.footnote).foregroundStyle(.secondary)
             }.padding(16)
         }
+        .background(BloomBoxUpdateBackdrop().ignoresSafeArea())
+        .sheet(isPresented: Binding(get: { sharedIPA != nil }, set: { if !$0 { sharedIPA = nil } })) {
+            if let sharedIPA { BloomBoxUpdateShare(url: sharedIPA) }
+        }
         .navigationTitle(tr("Actualizaciones", "Updates"))
-        .task { await updater.check() }
+        .task { await updater.requestNotifications(); await updater.check() }
         .onChange(of: updater.channel) { _ in Task { await updater.check(force: true) } }
         .alert(tr("¿Instalar esta versión?", "Install this version?"), isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
             Button(tr("Cancelar", "Cancel"), role: .cancel) { selected = nil }
@@ -286,7 +275,13 @@ struct BloomBoxUpdateView: View {
             Button { selected = release } label: {
                 Label(updater.readyTag == release.id ? tr("Instalar IPA lista", "Install ready IPA") : tr("Descargar e instalar", "Download and install"), systemImage: "arrow.down.circle")
             }.buttonStyle(.bordered).disabled(updater.busy || release.id == updater.installedTag)
-            if let local = updater.localIPA(release) { ShareLink(item: local) { Label(tr("Compartir IPA", "Share IPA"), systemImage: "square.and.arrow.up") } }
+            if let local = updater.localIPA(release) {
+                if #available(iOS 16.0, *) {
+                    ShareLink(item: local) { Label(tr("Compartir IPA", "Share IPA"), systemImage: "square.and.arrow.up") }
+                } else {
+                    Button { sharedIPA = local } label: { Label(tr("Compartir IPA", "Share IPA"), systemImage: "square.and.arrow.up") }
+                }
+            }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 }
@@ -309,5 +304,31 @@ struct BloomBoxUpdateBanner: View {
             }.padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
             .gesture(DragGesture(minimumDistance: 30).onEnded { if abs($0.translation.width) > 40 { updater.bannerVisible = false } })
         }
+    }
+}
+
+private struct BloomBoxUpdateShare: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+private struct BloomBoxUpdateBackdrop: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let symbols = ["flower", "arrow.down.circle", "gearshape", "sparkles", "shippingbox", "heart", "gamecontroller", "music.note"]
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
+            Canvas { context, size in
+                let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 80)
+                for index in 0..<24 {
+                    let x = CGFloat((index * 137) % 100) / 100 * size.width
+                    let position = (Double(index * 53 % 100) / 100 + time / 80).truncatingRemainder(dividingBy: 1)
+                    let y = CGFloat(position) * size.height
+                    context.draw(Text(Image(systemName: symbols[index % symbols.count])).font(.system(size: 20 + CGFloat(index % 4) * 7)).foregroundColor(.purple.opacity(0.12)), at: CGPoint(x: x, y: y))
+                }
+            }
+        }.background(Color.black.opacity(0.92)).allowsHitTesting(false).accessibilityHidden(true)
     }
 }

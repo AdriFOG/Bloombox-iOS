@@ -76,7 +76,7 @@ def brand(ipa: pathlib.Path, assets: pathlib.Path):
                     sha = os.environ.get("GITHUB_SHA") or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
                     message = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True)
                     match = re.search(r"(?:v)?(\d+\.\d+\.\d+(?:-beta\.\d+)?)", message) if message.lower().startswith("release:") else None
-                    info["BloomBoxReleaseTag"] = os.environ.get("BLOOMBOX_RELEASE_TAG") or ("v" + match.group(1) if match else "v4.0.0-beta.3")
+                    info["BloomBoxReleaseTag"] = os.environ.get("BLOOMBOX_RELEASE_TAG") or ("v" + match.group(1) if match else pathlib.Path("BLOOMBOX_VERSION").read_text().strip())
                     info["BloomBoxBuildCommit"] = sha
                     info["BloomBoxBuildDate"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                     data = plistlib.dumps(info, fmt=plistlib.FMT_BINARY)

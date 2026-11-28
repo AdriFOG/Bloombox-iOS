@@ -214,7 +214,7 @@ struct BloomBoxLauncherRootView: View {
             }
         }
         .overlay(alignment: .top) {
-            if wizardCompleted && updater.bannerVisible && mode != "ios" {
+            if wizardCompleted && updater.bannerVisible && !tourVisible && !showFirstRunWizard && !showDestination {
                 BloomBoxUpdateBanner().padding(12)
             }
         }
@@ -228,6 +228,9 @@ struct BloomBoxLauncherRootView: View {
         }
         .task(id: wizardCompleted) {
             if wizardCompleted { await updater.check() }
+        }
+        .onReceive(Timer.publish(every: 1800, on: .main, in: .common).autoconnect()) { _ in
+            if wizardCompleted && scenePhase == .active { Task { await updater.check() } }
         }
         .sheet(isPresented: $tourProfiles) {
             NavigationView {
@@ -306,6 +309,7 @@ struct BloomBoxLauncherRootView: View {
                 showProfileIntro()
                 if wizardCompleted { Task { await updater.check() } }
             } else if phase == .background {
+                BloomBoxUpdater.scheduleBackgroundRefresh()
                 introProfile = nil
             }
         }
