@@ -603,7 +603,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         BloomBoxReservedSection(backToHome: { liveBoardMode = "ios" })
     }
 
-    var body: some View {
+    private var launcherNavigation: some View {
         NavigationView {
             ZStack {
                 NavigationLink(destination: navigateTo, isActive: $isNavigationActive) { EmptyView() }.hidden()
@@ -783,6 +783,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    private var launcherInstallPresentation: some View {
+        launcherNavigation
         .alert("lc.common.error".loc, isPresented: $errorShow){
             Button("lc.common.ok".loc, action: {
             })
@@ -840,6 +844,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 isAPK: isAPK, hasHusk: husk != nil
             )
         }
+    }
+
+    private var launcherAlerts: some View {
+        launcherInstallPresentation
         .alert("lc.appList.installation".loc, isPresented: $installReplaceAlert.show) {
             ForEach(installOptions, id: \.self) { installOption in
                 Button(role: installOption.isReplace ? .destructive : nil, action: {
@@ -992,7 +1000,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         .fullScreenCover(isPresented: $safariViewOpened) {
             SafariView(url: $safariViewURL)
         }
-        .modifier { content in gameBoxToolPresentation(content) }
+    }
+
+    var body: some View {
+        gameBoxToolPresentation(launcherAlerts)
         .sheet(isPresented: $helpPresent) {
             LCHelpView(isPresent: $helpPresent)
         }
