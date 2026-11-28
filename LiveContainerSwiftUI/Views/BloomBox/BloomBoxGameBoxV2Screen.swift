@@ -10,6 +10,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import AudioToolbox
 import GameController
+import Network
 
 /// Portable UI item. Only the existing host adapts installed guest metadata.
 struct BloomBoxGameBoxEntry: Identifiable {
@@ -99,6 +100,7 @@ struct BloomBoxGameBoxV2Screen: View {
     @AppStorage("BloomBoxGameBoxNativeSwitchLight", store: LiveContainerPreferencesAdapter.defaults)
     private var nativeSwitchLight = false
     @State private var nativeGameOptions = false
+    @State private var nativeNetworkIcon: String?
     @State private var nativeNews = false
     @State private var nativeAlbum = false
     @State private var nativeFooterFocus: Int? = nil
@@ -253,6 +255,97 @@ struct BloomBoxGameBoxV2Screen: View {
     }
 
     var body: some View {
+        nativeSwitchPresentations(gameBoxBody)
+    }
+
+    private func nativeSwitchPresentations<Content: View>(_ content: Content) -> some View {
+        content
+        .task(id: nativeSwitch && nativeScenePhase == .active) {
+            guard nativeSwitch, nativeScenePhase == .active else { return }
+            await nativeControllerLoop()
+        }
+        .task(id: nativeSwitch && nativeScenePhase == .active) {
+            guard nativeSwitch, nativeScenePhase == .active else { return }
+            await nativeNetworkLoop()
+        }
+        .sheet(isPresented: $nativeNews) {
+            NavigationView {
+                ScrollView {
+                    BloomBoxRemoteNewsSection().padding(16)
+                }
+                .navigationTitle(nativeText("News", "Noticias"))
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(nativeText("Done", "Listo")) { nativeNews = false }
+                    }
+                }
+            }
+            .navigationViewStyle(.stack)
+        }
+        .sheet(isPresented: $nativeAlbum) {
+            NavigationView {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 14)], spacing: 14) {
+                        ForEach(visibleApps) { app in
+                            Button {
+                                nativeFooterFocus = nil
+                                select(app)
+                                nativeAlbum = false
+                            } label: {
+                                VStack(spacing: 6) {
+                                    if let image = cover(app) ?? app.icon {
+                                        Image(uiImage: image).resizable().scaledToFit().frame(height: 105)
+                                    } else {
+                                        Image(systemName: "photo").font(.largeTitle).frame(height: 105)
+                                    }
+                                    Text(app.name).lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(16)
+                }
+                .navigationTitle(nativeText("Game artwork", "Álbum de juegos"))
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(nativeText("Done", "Listo")) { nativeAlbum = false }
+                    }
+                }
+            }
+            .navigationViewStyle(.stack)
+        }
+        .confirmationDialog(nativeText("Game options", "Opciones del juego"),
+                            isPresented: $nativeGameOptions, titleVisibility: .visible) {
+            if let app = selectedApp {
+                Button(nativeText("Game settings", "Ajustes del juego")) { manage(key(app)) }
+                if app.requiresJIT {
+                    Button(nativeText("Start with JIT", "Iniciar con JIT")) {
+                        requestLaunch(app, forceJIT: true)
+                    }
+                }
+                Button(favorites.contains(key(app))
+                       ? nativeText("Remove favorite", "Quitar favorito")
+                       : nativeText("Favorite", "Favorito")) { toggleFavorite(app) }
+                Button(nativeText("Cover from Photos", "Carátula desde Fotos")) {
+                    chooseArtwork(for: app, kind: .cover)
+                }
+                Button(nativeText("Cover from Files", "Carátula desde Archivos")) {
+                    chooseArtworkFromFiles(for: app, kind: .cover)
+                }
+                Button(nativeText("Remove custom cover", "Quitar carátula personalizada")) {
+                    artwork.remove(for: key(app), kind: .cover)
+                }
+                Button(nativeText("Hide / show in GameBox", "Ocultar / mostrar en GameBox")) {
+                    setHidden(app, hidden: !hiddenIDs.contains(key(app)))
+                    focusedKey = selectedApp.map(key)
+                }
+            }
+        }
+    }
+
+    private var gameBoxBody: some View {
         GeometryReader { geometry in
             // Geometry may briefly be zero during LiveProcess orientation changes.
             let safeWidth = geometry.size.width.isFinite && geometry.size.width > 0 ? geometry.size.width : 844
@@ -489,85 +582,6 @@ struct BloomBoxGameBoxV2Screen: View {
             switchFocusPulse = isSwitchTheme && !reduceMotion
             nativeFooterFocus = nil
             if nativeSwitch { dismissArtworkIntro() }
-        }
-        .task(id: nativeSwitch && nativeScenePhase == .active) {
-            guard nativeSwitch, nativeScenePhase == .active else { return }
-            await nativeControllerLoop()
-        }
-        .sheet(isPresented: $nativeNews) {
-            NavigationView {
-                ScrollView {
-                    BloomBoxRemoteNewsSection().padding(16)
-                }
-                .navigationTitle(nativeText("News", "Noticias"))
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(nativeText("Done", "Listo")) { nativeNews = false }
-                    }
-                }
-            }
-            .navigationViewStyle(.stack)
-        }
-        .sheet(isPresented: $nativeAlbum) {
-            NavigationView {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 14)], spacing: 14) {
-                        ForEach(visibleApps) { app in
-                            Button {
-                                nativeFooterFocus = nil
-                                select(app)
-                                nativeAlbum = false
-                            } label: {
-                                VStack(spacing: 6) {
-                                    if let image = cover(app) ?? app.icon {
-                                        Image(uiImage: image).resizable().scaledToFit().frame(height: 105)
-                                    } else {
-                                        Image(systemName: "photo").font(.largeTitle).frame(height: 105)
-                                    }
-                                    Text(app.name).lineLimit(1)
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(16)
-                }
-                .navigationTitle(nativeText("Game artwork", "Álbum de juegos"))
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(nativeText("Done", "Listo")) { nativeAlbum = false }
-                    }
-                }
-            }
-            .navigationViewStyle(.stack)
-        }
-        .confirmationDialog(nativeText("Game options", "Opciones del juego"),
-                            isPresented: $nativeGameOptions, titleVisibility: .visible) {
-            if let app = selectedApp {
-                Button(nativeText("Game settings", "Ajustes del juego")) { manage(key(app)) }
-                if app.requiresJIT {
-                    Button(nativeText("Start with JIT", "Iniciar con JIT")) {
-                        requestLaunch(app, forceJIT: true)
-                    }
-                }
-                Button(favorites.contains(key(app))
-                       ? nativeText("Remove favorite", "Quitar favorito")
-                       : nativeText("Favorite", "Favorito")) { toggleFavorite(app) }
-                Button(nativeText("Cover from Photos", "Carátula desde Fotos")) {
-                    chooseArtwork(for: app, kind: .cover)
-                }
-                Button(nativeText("Cover from Files", "Carátula desde Archivos")) {
-                    chooseArtworkFromFiles(for: app, kind: .cover)
-                }
-                Button(nativeText("Remove custom cover", "Quitar carátula personalizada")) {
-                    artwork.remove(for: key(app), kind: .cover)
-                }
-                Button(nativeText("Hide / show in GameBox", "Ocultar / mostrar en GameBox")) {
-                    setHidden(app, hidden: !hiddenIDs.contains(key(app)))
-                    focusedKey = selectedApp.map(key)
-                }
-            }
         }
         .onChange(of: entries.map(key)) { keys in
             if let focusedKey, !keys.contains(focusedKey) {
@@ -816,6 +830,10 @@ struct BloomBoxGameBoxV2Screen: View {
                 Text(time.date, format: .dateTime.hour().minute())
                     .monospacedDigit()
             }
+            if let symbol = nativeNetworkIcon {
+                Image(systemName: symbol)
+                    .accessibilityLabel(nativeText("Network status", "Estado de red"))
+            }
             if let percent = batteryPercent {
                 Text("\(percent)%").monospacedDigit()
                 Image(systemName: percent >= 80 ? "battery.100" :
@@ -1014,6 +1032,26 @@ struct BloomBoxGameBoxV2Screen: View {
     // Read gamepad state without claiming the controller's global handlers.
     // Edge detection prevents repeated launches when a button is held.
     @MainActor
+    @MainActor
+    private func nativeNetworkLoop() async {
+        let monitor = NWPathMonitor()
+        let stream = AsyncStream<String>(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            monitor.pathUpdateHandler = { path in
+                let symbol = path.status != .satisfied ? "wifi.slash" :
+                    path.usesInterfaceType(.wifi) ? "wifi" :
+                    path.usesInterfaceType(.cellular) ? "antenna.radiowaves.left.and.right" : "network"
+                continuation.yield(symbol)
+            }
+            continuation.onTermination = { @Sendable _ in monitor.cancel() }
+            monitor.start(queue: DispatchQueue(label: "com.bloombox.gamebox.network"))
+        }
+        defer { monitor.cancel() }
+        for await symbol in stream {
+            guard !Task.isCancelled else { break }
+            nativeNetworkIcon = symbol
+        }
+    }
+
     private func nativeControllerLoop() async {
         var previous = Set<Int>()
         var previousController: ObjectIdentifier?
