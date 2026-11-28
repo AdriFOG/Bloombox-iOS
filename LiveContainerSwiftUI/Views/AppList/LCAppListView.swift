@@ -260,6 +260,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             defaults: LCUtils.appGroupUserDefault, profileID: activeLauncherProfileID)
     }
     @State private var manageLibrary = false
+    @State private var gameBoxModules = false
+    @State private var gameBoxJIT = false
+    @State private var pendingGameBoxModule: BloomBoxModulesPanel.Destination?
     private var builtInSideStore: LCAppModel? { LiveBoardBundledApps.sideStore }
     @State var didAppear = false
     // ipa choosing stuff
@@ -543,17 +546,64 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             backToHome: { liveBoardMode = "ios" },
             openInterface: openInterface,
             openManagement: { manageLibrary = true },
-            openInstall: {
-                if sharedModel.multiLCStatus == 2 { manageLibrary = true }
-                else { choosingIPA = true }
-            })
+            openInstall: { openGameBoxTool("install") },
+            openTools: openGameBoxTool)
+    }
+
+    private func openGameBoxTool(_ destination: String) {
+        switch destination {
+        case "library": manageLibrary = true
+        case "install":
+            if sharedModel.multiLCStatus == 2 { manageLibrary = true }
+            else { choosingIPA = true }
+        case "modules": gameBoxModules = true
+        case "jit": gameBoxJIT = true
+        case "settings": sharedModel.selectedTab = .settings
+        default: break
+        }
+    }
+
+    private func finishGameBoxModules() {
+        let pending = pendingGameBoxModule
+        pendingGameBoxModule = nil
+        NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "modules")
+        // During the mandatory tour, do not compete with the next spotlight.
+        guard UserDefaults.standard.integer(forKey: "BloomBoxBasicGuideStateV2") != 1,
+              let pending else { return }
+        switch pending {
+        case .jit: gameBoxJIT = true
+        case .settings: sharedModel.selectedTab = .settings
+        case .apps: manageLibrary = true
+        case .interface, .desktop, .wallpaper: openInterface()
+        case .tweaks: sharedModel.selectedTab = .tweaks
+        case .sidestore:
+            if UserDefaults.sideStoreExist() { LCUtils.openSideStore(delegate: self) }
+        }
+    }
+
+    private func gameBoxToolPresentation<Content: View>(_ content: Content) -> some View {
+        content
+            .sheet(isPresented: $gameBoxModules, onDismiss: finishGameBoxModules) {
+                BloomBoxModulesPanel(apps: LiveContainerHomeAdapter.moduleGuests(launcherApps, sharedModel: sharedModel)) { destination in
+                    pendingGameBoxModule = destination
+                    gameBoxModules = false
+                }
+                .modifier(BloomBoxModulesSheetBackground())
+            }
+            .sheet(isPresented: $gameBoxJIT, onDismiss: {
+                NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "jit")
+            }) { LiveBoardJITSetup() }
+            .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.explore)) { note in
+                guard liveBoardMode == "gamebox", let destination = note.object as? String else { return }
+                openGameBoxTool(destination)
+            }
     }
 
     private var reservedSection: some View {
         BloomBoxReservedSection(backToHome: { liveBoardMode = "ios" })
     }
 
-    var body: some View {
+    private var launcherNavigation: some View {
         NavigationView {
             ZStack {
                 NavigationLink(destination: navigateTo, isActive: $isNavigationActive) { EmptyView() }.hidden()
@@ -733,6 +783,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    private var launcherInstallPresentation: some View {
+        launcherNavigation
         .alert("lc.common.error".loc, isPresented: $errorShow){
             Button("lc.common.ok".loc, action: {
             })
@@ -748,6 +802,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             else { Task { await startInstallApp(file) } }
         }, onDismiss: {
             choosingIPA = false
+            NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "install")
         })
         .sheet(item: $receivedIPA) { request in
             let isAPK = request.url.pathExtension.lowercased() == "apk"
@@ -789,6 +844,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 isAPK: isAPK, hasHusk: husk != nil
             )
         }
+    }
+
+    private var launcherAlerts: some View {
+        launcherInstallPresentation
         .alert("lc.appList.installation".loc, isPresented: $installReplaceAlert.show) {
             ForEach(installOptions, id: \.self) { installOption in
                 Button(role: installOption.isReplace ? .destructive : nil, action: {
@@ -941,6 +1000,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         .fullScreenCover(isPresented: $safariViewOpened) {
             SafariView(url: $safariViewURL)
         }
+    }
+
+    var body: some View {
+        gameBoxToolPresentation(launcherAlerts)
         .sheet(isPresented: $helpPresent) {
             LCHelpView(isPresent: $helpPresent)
         }
@@ -970,6 +1033,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         // Also cover installs that never trigger a scene transition (for
         // example an installer presented from BloomBox News).
         // Directory listings are cheap; LCAppInfo is read only for new folders.
+        .onChange(of: manageLibrary) { showing in
+            if !showing {
+                NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "install")
+                NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "library")
+            }
+        }
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
             guard scenePhase == .active, !manageLibrary, liveBoardMode == "ios" else { return }
             refreshInstalledGuestsFromDisk()
@@ -1484,9 +1553,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         installationActuallySucceeded = false
         installationCelebrationFinished = false
         installationCelebrationVisible = true
-        // Show the BloomBox desktop, not GameBox or the old installer menu.
+        // Home owns the gift animation. Never switch away from GameBox
+        // during its required guide simply to display the installation effect.
         manageLibrary = false
-        liveBoardMode = "ios"
+        if liveBoardMode != "gamebox" || UserDefaults.standard.integer(forKey: "BloomBoxBasicGuideStateV2") != 1 {
+            liveBoardMode = "ios"
+        }
     }
 
     private func finishInstallationCelebration() async {

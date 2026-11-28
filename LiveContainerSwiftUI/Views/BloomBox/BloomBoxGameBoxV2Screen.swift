@@ -66,6 +66,7 @@ private struct BloomBoxNikaidoControllerSlot: View {
         .accessibilityLabel(BloomBoxGameBoxL10n.t("Nikaido · Ajustes del control") +
                             (batteryPercent.map { BloomBoxGameBoxL10n.t(", batería ") + String($0) + "%" } ?? ""))
         .accessibilityHint("Luces, gatillos adaptativos y perfiles por juego")
+        .bloomBoxTourAnchor("gamebox:controller")
     }
 }
 
@@ -79,6 +80,8 @@ struct BloomBoxGameBoxV2Screen: View {
     let openInterface: () -> Void
     let openManagement: () -> Void
     let openInstall: () -> Void
+    let openTools: (String) -> Void
+    @Environment(\.bloomBoxTourCollect) private var tourCollect
 
     @StateObject private var artwork = BloomBoxArtworkLibrary()
     @StateObject private var playniteSwitch = BloomBoxPlayniteSwitchThemeStore()
@@ -498,7 +501,15 @@ struct BloomBoxGameBoxV2Screen: View {
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
             refreshDualSenseBattery()
         }
-        .sheet(isPresented: $showNikaidoPanel) {
+        .onChange(of: tourCollect) { collecting in
+            if collecting { dismissArtworkIntro() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.explore)) { note in
+            if note.object as? String == "controller" { showNikaidoPanel = true }
+        }
+        .sheet(isPresented: $showNikaidoPanel, onDismiss: {
+            NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "controller")
+        }) {
             BloomBoxNikaidoControllerView(
                 gameID: selectedApp?.bundleID ?? selectedApp?.id ?? "gamebox",
                 gameName: selectedApp?.name ?? "GameBox"
@@ -562,6 +573,9 @@ struct BloomBoxGameBoxV2Screen: View {
             Button("Diagnósticos y recuperación") { showDiagnostics = true }
             Button("Administrar aplicaciones", action: openManagement)
             Button("Instalar IPA", action: openInstall)
+            Button(BloomBoxL10n.isEnglish ? "Modules" : "Módulos") { openTools("modules") }
+            Button("JIT") { openTools("jit") }
+            Button(BloomBoxL10n.isEnglish ? "BloomBox settings" : "Ajustes de BloomBox") { openTools("settings") }
             Button("Cambiar interfaz", action: openInterface)
             Button("Volver al escritorio", action: backToHome)
         }
@@ -752,6 +766,7 @@ struct BloomBoxGameBoxV2Screen: View {
     private func switchHeader(compact: Bool) -> some View {
         HStack(spacing: compact ? 9 : 13) {
             topButton("ellipsis", label: "Menú") { quickMenu = true }
+                .bloomBoxTourAnchor("gamebox:menu")
             Button {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
                     showProfileSwitcher.toggle()
@@ -820,6 +835,7 @@ struct BloomBoxGameBoxV2Screen: View {
     private func header(compact: Bool) -> some View {
         HStack(spacing: compact ? 5 : 9) {
             topButton("ellipsis", label: "Menú") { quickMenu = true }
+                .bloomBoxTourAnchor("gamebox:menu")
             // Native DualSense panel; guest input remains unchanged.
             BloomBoxNikaidoControllerSlot(diameter: 39, batteryPercent: dualSenseBatteryPercent) { showNikaidoPanel = true }
             topButton("arrow.up.arrow.down", label: "Ordenar") {
@@ -1155,12 +1171,15 @@ struct BloomBoxGameBoxV2Screen: View {
                 switchAction("gamecontroller.fill",
                              title: BloomBoxL10n.isEnglish ? "Controller" : "Control",
                              compact: compact) { showNikaidoPanel = true }
+                    .bloomBoxTourAnchor("gamebox:controller")
                 switchAction("square.grid.2x2.fill",
                              title: BloomBoxL10n.isEnglish ? "Library" : "Biblioteca",
                              compact: compact, action: openManagement)
+                    .bloomBoxTourAnchor("gamebox:library")
                 switchAction("plus.circle",
                              title: BloomBoxL10n.isEnglish ? "Install" : "Instalar",
                              compact: compact, action: openInstall)
+                    .bloomBoxTourAnchor("gamebox:install")
                 switchAction("house",
                              title: BloomBoxL10n.isEnglish ? "Desktop" : "Escritorio",
                              compact: compact, action: backToHome)
@@ -1338,6 +1357,7 @@ struct BloomBoxGameBoxV2Screen: View {
                         footerCircle("square.grid.2x2.fill", label: "Biblioteca")
                     }
                     .buttonStyle(.plain)
+                    .bloomBoxTourAnchor("gamebox:library")
                     Button { toggleFavorite(app) } label: {
                         footerCircle(favorites.contains(key(app)) ? "star.fill" : "star",
                                      label: "Favorito")
@@ -1352,6 +1372,7 @@ struct BloomBoxGameBoxV2Screen: View {
                     Spacer()
                     Button("Instalar IPA", action: openInstall)
                         .buttonStyle(.borderedProminent)
+                        .bloomBoxTourAnchor("gamebox:install")
                 }
             }
         }
@@ -1532,7 +1553,7 @@ struct BloomBoxGameBoxV2Screen: View {
     private func beginArtworkIntroIfNeeded() {
         guard !artworkIntroDidRun else { return }
         artworkIntroDidRun = true
-        guard artworkIntroEnabled, autoBackgrounds, !visibleApps.isEmpty else { return }
+        guard !tourCollect, artworkIntroEnabled, autoBackgrounds, !visibleApps.isEmpty else { return }
         artworkIntroAppKey = selectedApp.map(key)
         artworkIntroStartedAt = Date()
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
