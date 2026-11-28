@@ -101,6 +101,13 @@ struct BloomBoxGameBoxV2Screen: View {
     private var nativeSwitchLight = false
     @State private var nativeGameOptions = false
     @State private var nativeSettings = false
+    @State private var glassSettings = false
+    @State private var glassSettingsCategory: Int?
+    @State private var glassFocus = 0
+    @State private var glassAppID: String?
+    @State private var glassAppPage = 0
+    private var glassTheme: Bool { !nativeSwitch && !isSwitchTheme }
+    private var glassMenuOpen: Bool { glassSettings || glassAppID != nil }
     @State private var nativeSettingsCategory = 0
     @State private var nativeSettingsRow = 0
     @State private var nativeSettingsDetailFocus = false
@@ -283,8 +290,8 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private func nativeSwitchPresentations<Content: View>(_ content: Content) -> some View {
         content
-        .task(id: nativeSwitch && nativeScenePhase == .active) {
-            guard nativeSwitch, nativeScenePhase == .active else { return }
+        .task(id: (nativeSwitch || glassTheme) && nativeScenePhase == .active) {
+            guard (nativeSwitch || glassTheme), nativeScenePhase == .active else { return }
             await nativeControllerLoop()
         }
         .task(id: nativeSwitch && nativeScenePhase == .active) {
@@ -339,12 +346,20 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .navigationViewStyle(.stack)
         }
+        .accessibilityHidden(glassMenuOpen)
         .overlay {
-            if nativeSwitch && nativeSettings {
+            if glassTheme && glassSettings {
+                glassSettingsPanel
+            } else if glassTheme, let app = entries.first(where: { $0.id == glassAppID }) {
+                glassGamePanel(app)
+            } else if nativeSwitch && nativeSettings {
                 nativeSettingsPanel
             } else if nativeSwitch && nativeGameOptions {
                 nativeOptionsPanel
             }
+        }
+        .onChange(of: entries.map(\.id)) { ids in
+            if let id = glassAppID, !ids.contains(id) { glassAppID = nil }
         }
         .onChange(of: nativeGameOptions) { visible in
             if visible { nativeOptionFocus = 0 }
@@ -374,6 +389,7 @@ struct BloomBoxGameBoxV2Screen: View {
             let iconSize = isSwitchTheme
                 ? min(max(safeHeight * 0.37, 105), min(safeWidth * 0.17, 160))
                 : min(max(safeHeight * 0.41, 110), min(safeWidth * 0.18, 174))
+                    * (nativeIconSize == 0 ? 0.83 : nativeIconSize == 2 ? 1.08 : 1.0)
             ZStack {
                 if nativeSwitch {
                     nativeSwitchHome(width: safeWidth, height: safeHeight)
@@ -1093,6 +1109,7 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private func nativeSettingsLeave(_ action: () -> Void) {
         nativeSettings = false
+        glassSettings = false
         action()
     }
 
@@ -1375,6 +1392,325 @@ struct BloomBoxGameBoxV2Screen: View {
         }
     }
 
+    // The normal launcher shares real settings actions with Switch HOME.
+    // Only the presentation is different; no guest launch or storage engine is duplicated.
+    private var glassCategories: [(String, String)] {
+        [("paintpalette", nativeString("Appearance", "Apariencia")),
+         ("square.grid.2x2", nativeString("Library", "Biblioteca")),
+         ("gamecontroller", nativeString("Controllers", "Controles")),
+         ("speedometer", nativeString("Performance", "Rendimiento")),
+         ("wrench.and.screwdriver", nativeString("Tools", "Herramientas")),
+         ("info.circle", nativeString("Information", "Información"))]
+    }
+
+    private func openGlassSettings() {
+        glassAppID = nil
+        glassSettingsCategory = nil
+        glassFocus = 0
+        glassSettings = true
+        refreshStorage()
+        selectionHaptic()
+    }
+
+    private func openGlassGame(_ app: BloomBoxGameBoxEntry) {
+        glassSettings = false
+        select(app)
+        glassAppPage = 0
+        glassFocus = 0
+        glassAppID = app.id
+        selectionHaptic()
+    }
+
+    private func glassSettingsRows(_ category: Int) -> [NativeSettingRow] {
+        switch category {
+        case 0:
+            return [
+                .init(title: nativeString("Theme", "Tema"), value: "Liquid Glass", action: { nativeSettingsLeave { choosingTheme = true } }),
+                .init(title: nativeString("Icon size", "Tamaño de iconos"), value: nativeIconSize == 0 ? nativeString("Small", "Pequeño") : nativeIconSize == 2 ? nativeString("Large", "Grande") : nativeString("Normal", "Normal"), action: { nativeIconSize = (min(2, max(0, nativeIconSize)) + 1) % 3 }),
+                .init(title: nativeString("Automatic backgrounds", "Fondos automáticos"), value: nativeOnOff(autoBackgrounds), action: { autoBackgrounds.toggle() }),
+                .init(title: nativeString("Loading animation", "Animación de carga"), value: nativeOnOff(artworkIntroEnabled), action: { artworkIntroEnabled.toggle() }),
+                .init(title: nativeString("Refresh wallpaper catalog", "Actualizar catálogo de fondos"), action: { Task { await wallpaperRules.refreshIfNeeded(force: true) } })
+            ]
+        case 1: return nativeSettingsRows(1)
+        case 2:
+            return nativeSettingsRows(2) + [
+                .init(title: nativeString("Navigation sounds", "Sonidos de navegación"), value: nativeOnOff(navigationSounds), action: { navigationSounds.toggle() })
+            ]
+        case 3: return Array(nativeSettingsRows(3).dropFirst(2)) + nativeSettingsRows(4)
+        case 4: return nativeSettingsRows(5)
+        default:
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+            return [.init(title: nativeString("Version", "Versión"), value: version)] + nativeSettingsRows(6)
+        }
+    }
+
+    private func glassGameRows(_ app: BloomBoxGameBoxEntry) -> [NativeSettingRow] {
+        let id = key(app)
+        let close: (() -> Void) -> Void = { action in glassAppID = nil; action() }
+        if glassAppPage == 0 {
+            return [
+                .init(title: nativeString("Start", "Iniciar"), action: { close { requestLaunch(app, forceJIT: false) } }),
+                .init(title: favorites.contains(id) ? nativeString("Remove favorite", "Quitar favorito") : nativeString("Favorite", "Favorito"), action: { toggleFavorite(app) }),
+                .init(title: nativeString("Customize", "Personalizar"), action: { glassAppPage = 1; glassFocus = 0 }),
+                .init(title: nativeString("Configure", "Configurar"), action: { close { manage(id) } }),
+                .init(title: nativeString("Advanced options", "Opciones avanzadas"), action: { glassAppPage = 2; glassFocus = 0 })
+            ]
+        }
+        if glassAppPage == 1 {
+            var rows: [NativeSettingRow] = [
+                .init(title: nativeString("Cover from Photos", "Carátula desde Fotos"), action: { close { chooseArtwork(for: app, kind: .cover) } }),
+                .init(title: nativeString("Cover from Files", "Carátula desde Archivos"), action: { close { chooseArtworkFromFiles(for: app, kind: .cover) } }),
+                .init(title: nativeString("Background from Photos", "Fondo desde Fotos"), action: { close { chooseArtwork(for: app, kind: .background) } }),
+                .init(title: nativeString("Background from Files", "Fondo desde Archivos"), action: { close { chooseArtworkFromFiles(for: app, kind: .background) } })
+            ]
+            if artwork.image(for: id, kind: .cover) != nil {
+                rows.append(.init(title: nativeString("Remove cover", "Quitar carátula"), action: { artwork.remove(for: id, kind: .cover); glassFocus = 0 }))
+            }
+            if artwork.image(for: id, kind: .background) != nil {
+                rows.append(.init(title: nativeString("Remove custom background", "Quitar fondo personalizado"), action: { artwork.remove(for: id, kind: .background); glassFocus = 0 }))
+            }
+            return rows
+        }
+        var rows: [NativeSettingRow] = [
+            .init(title: nativeString("Start with JIT", "Abrir con JIT"), action: { close { requestLaunch(app, forceJIT: true) } }),
+            .init(title: hiddenIDs.contains(id) ? nativeString("Show in GameBox", "Mostrar en GameBox") : nativeString("Hide from GameBox", "Ocultar de GameBox"), action: { close { setHidden(app, hidden: !hiddenIDs.contains(id)) } }),
+            .init(title: nativeString("Automatic backgrounds", "Fondos automáticos"), value: nativeOnOff(autoBackgrounds), action: { autoBackgrounds.toggle() }),
+            .init(title: BloomBoxGameBoxL10n.t(fetchingAutoBackground == id ? "Buscando fondo…" : "Buscar fondo en Internet"), action: fetchingAutoBackground == id || !autoBackgrounds ? nil : {
+                close { Task { await wallpaperRules.refreshIfNeeded(force: true); await resolveAutomaticBackground(force: true) } }
+            })
+        ]
+        if artwork.image(for: id, kind: .background, mode: autoBackgroundMode) != nil {
+            if let link = LiveContainerPreferencesAdapter.defaults.string(forKey: "BloomBoxGameBoxArtworkSource:" + id),
+               let sourceURL = URL(string: link), sourceURL.scheme == "https" {
+                rows.append(.init(title: BloomBoxGameBoxL10n.t("Ver origen y atribución"), action: { UIApplication.shared.open(sourceURL) }))
+            }
+            rows.append(.init(title: BloomBoxGameBoxL10n.t("Quitar fondo descargado"), action: {
+                artwork.remove(for: id, kind: .background, mode: autoBackgroundMode)
+                LiveContainerPreferencesAdapter.defaults.removeObject(forKey: "BloomBoxGameBoxArtworkSource:" + id)
+                LiveContainerPreferencesAdapter.defaults.removeObject(forKey: "BloomBoxGameBoxArtworkLastAttempt:" + id)
+                glassFocus = 0
+            }))
+        }
+        return rows
+    }
+
+    private func glassBack() {
+        if glassSettings {
+            if glassSettingsCategory != nil {
+                glassFocus = glassSettingsCategory ?? 0
+                glassSettingsCategory = nil
+            } else { glassSettings = false }
+        } else if glassAppPage != 0 {
+            glassFocus = glassAppPage == 1 ? 2 : 4
+            glassAppPage = 0
+        } else { glassAppID = nil }
+        selectionHaptic()
+    }
+
+    private func glassActivate() {
+        if glassSettings {
+            if let category = glassSettingsCategory {
+                let rows = glassSettingsRows(category)
+                if rows.indices.contains(glassFocus) { rows[glassFocus].action?() }
+            } else if glassCategories.indices.contains(glassFocus) {
+                glassSettingsCategory = glassFocus
+                glassFocus = 0
+            }
+        } else if let app = entries.first(where: { $0.id == glassAppID }) {
+            let rows = glassGameRows(app)
+            if rows.indices.contains(glassFocus) { rows[glassFocus].action?() }
+        }
+        selectionHaptic()
+    }
+
+    private func glassNavigate(_ direction: Int) {
+        var next = glassFocus
+        if glassSettings && glassSettingsCategory == nil {
+            let delta = direction == 0 ? -1 : direction == 1 ? 1 : direction == 2 ? -3 : 3
+            next = min(glassCategories.count - 1, max(0, glassFocus + delta))
+        } else if !glassSettings && glassAppPage == 0 {
+            if direction == 2 { next = glassFocus == 4 ? 2 : 0 }
+            else if direction == 3 { next = glassFocus == 0 ? 2 : 4 }
+            else if (1...3).contains(glassFocus) { next = min(3, max(1, glassFocus + (direction == 0 ? -1 : 1))) }
+        } else {
+            let count: Int
+            if let category = glassSettingsCategory, glassSettings { count = glassSettingsRows(category).count }
+            else if let app = entries.first(where: { $0.id == glassAppID }) { count = glassGameRows(app).count }
+            else { count = 0 }
+            if direction == 2 || direction == 3 {
+                next = min(max(0, count - 1), max(0, glassFocus + (direction == 2 ? -1 : 1)))
+            }
+        }
+        if next != glassFocus { glassFocus = next; selectionHaptic() }
+    }
+
+    private func glassSurface<Content: View>(_ content: Content, focused: Bool = false, radius: CGFloat = 16) -> some View {
+        content
+            .background {
+                RoundedRectangle(cornerRadius: radius).fill(.ultraThinMaterial).opacity(safeGraphics ? 0 : 0.52)
+                RoundedRectangle(cornerRadius: radius).fill(.white.opacity(focused ? 0.15 : 0.065))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: radius).strokeBorder(focused ? focusedAccent : .white.opacity(0.15), lineWidth: focused ? 2 : 0.8)
+            }
+    }
+
+    private var glassSettingsPanel: some View {
+        GeometryReader { geo in
+            let compact = geo.size.height < 420
+            ZStack {
+                BloomBoxGlassSettingsBackdrop(icons: Array(entries.prefix(8).compactMap(\.icon)), accent: focusedAccent, animate: !reduceMotion && !safeGraphics)
+                VStack(spacing: compact ? 8 : 14) {
+                    HStack {
+                        if glassSettingsCategory != nil {
+                            Button { glassBack() } label: { Image(systemName: "chevron.left").padding(8) }.buttonStyle(.plain)
+                        }
+                        Text(glassSettingsCategory.map { glassCategories[$0].1 } ?? nativeString("GameBox settings", "Ajustes de GameBox"))
+                            .font(.system(size: compact ? 21 : 29, weight: .semibold, design: .rounded))
+                        Spacer()
+                        Button { glassSettings = false } label: { Image(systemName: "xmark").padding(8) }.buttonStyle(.plain)
+                            .accessibilityLabel(nativeString("Close", "Cerrar"))
+                    }
+                    if let category = glassSettingsCategory {
+                        glassRows(glassSettingsRows(category), compact: compact)
+                    } else {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                            ForEach(glassCategories.indices, id: \.self) { i in
+                                Button {
+                                    glassSettingsCategory = i
+                                    glassFocus = 0
+                                    selectionHaptic()
+                                } label: {
+                                    glassSurface(VStack(spacing: 7) {
+                                        Image(systemName: glassCategories[i].0).font(.system(size: compact ? 24 : 31, weight: .medium))
+                                        Text(glassCategories[i].1).font(.system(size: compact ? 14 : 18, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                                    }.frame(maxWidth: .infinity).frame(height: max(54, min(120, (geo.size.height - 105) / 2))), focused: nativeControllerName != nil && glassFocus == i)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    glassMenuFooter
+                }
+                .padding(.horizontal, compact ? 20 : 32)
+                .padding(.vertical, compact ? 7 : 16)
+            }
+            .foregroundStyle(.white)
+        }
+        .accessibilityIdentifier("bloombox.gamebox.glass.settings")
+    }
+
+    private func glassRows(_ rows: [NativeSettingRow], compact: Bool) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 7) {
+                    ForEach(rows.indices, id: \.self) { i in
+                        let row = rows[i]
+                        Button {
+                            glassFocus = i
+                            row.action?()
+                            selectionHaptic()
+                        } label: {
+                            glassSurface(HStack(spacing: 8) {
+                                Text(row.title).lineLimit(2)
+                                Spacer(minLength: 5)
+                                if let value = row.value { Text(value).foregroundStyle(.white.opacity(0.70)).lineLimit(1) }
+                                else if row.action != nil { Image(systemName: "chevron.right").font(.caption) }
+                            }
+                            .font(.system(size: compact ? 14 : 16, weight: .medium))
+                            .padding(.horizontal, 13)
+                            .frame(minHeight: compact ? 37 : 46), focused: nativeControllerName != nil && glassFocus == i, radius: 11)
+                        }
+                        .buttonStyle(.plain)
+                        .id(i)
+                    }
+                }
+                .padding(2)
+            }
+            .onChange(of: glassFocus) { i in
+                guard rows.indices.contains(i) else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.13)) { proxy.scrollTo(i) }
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private var glassMenuFooter: some View {
+        HStack(spacing: 15) {
+            Spacer()
+            Button { glassBack() } label: {
+                nativeHint(nativeControllerStyle == "playstation" ? "○" : "B", nativeString("Back", "Atrás"))
+            }
+            Button { glassActivate() } label: {
+                nativeHint(nativeControllerStyle == "playstation" ? "×" : "A", nativeString("Select", "Elegir"))
+            }
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 12, weight: .medium))
+    }
+
+    private func glassGamePanel(_ app: BloomBoxGameBoxEntry) -> some View {
+        GeometryReader { geo in
+            let compact = geo.size.height < 420
+            let rows = glassGameRows(app)
+            ZStack {
+                Color.black.opacity(0.24).ignoresSafeArea().onTapGesture { glassAppID = nil }
+                VStack(spacing: compact ? 7 : 12) {
+                    HStack(spacing: 10) {
+                        gameIcon(app, size: compact ? 43 : 57)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(app.name).font(.system(size: compact ? 17 : 22, weight: .semibold)).lineLimit(1)
+                            Text(glassAppPage == 1 ? nativeString("Customize", "Personalizar") : glassAppPage == 2 ? nativeString("Advanced options", "Opciones avanzadas") : nativeString("Installed game", "Juego instalado"))
+                                .font(.caption).foregroundStyle(.white.opacity(0.68))
+                        }
+                        Spacer()
+                        Button { glassAppID = nil } label: { Image(systemName: "xmark").padding(6) }.buttonStyle(.plain)
+                    }
+                    if glassAppPage == 0 {
+                        Button { rows[0].action?() } label: {
+                            Label(rows[0].title, systemImage: "play.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .frame(maxWidth: .infinity).frame(height: compact ? 34 : 43)
+                                .foregroundStyle(.black)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(nativeControllerName != nil && glassFocus == 0 ? focusedAccent : .clear, lineWidth: 3))
+                        }.buttonStyle(.plain).disabled(launchPending)
+                        HStack(spacing: 7) {
+                            ForEach(1..<4, id: \.self) { i in
+                                Button { glassFocus = i; rows[i].action?() } label: {
+                                    glassSurface(VStack(spacing: 4) {
+                                        Image(systemName: i == 1 ? (favorites.contains(key(app)) ? "heart.fill" : "heart") : i == 2 ? "photo.on.rectangle" : "gearshape")
+                                        Text(rows[i].title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.65)
+                                    }.frame(maxWidth: .infinity).frame(height: compact ? 46 : 58), focused: nativeControllerName != nil && glassFocus == i, radius: 11)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                        Button { glassAppPage = 2; glassFocus = 0 } label: {
+                            glassSurface(HStack {
+                                Text(rows[4].title)
+                                Spacer()
+                                Image(systemName: "chevron.down")
+                            }.font(.system(size: 13, weight: .medium)).padding(.horizontal, 10).frame(height: 32), focused: nativeControllerName != nil && glassFocus == 4, radius: 9)
+                        }.buttonStyle(.plain)
+                    } else {
+                        glassRows(rows, compact: compact)
+                            .frame(maxHeight: max(60, geo.size.height - 140))
+                    }
+                    glassMenuFooter
+                }
+                .padding(compact ? 12 : 18)
+                .frame(width: min(435, max(220, geo.size.width - 32)))
+                .background {
+                    RoundedRectangle(cornerRadius: 23).fill(.ultraThinMaterial).opacity(safeGraphics ? 0 : 0.76)
+                    RoundedRectangle(cornerRadius: 23).fill(.black.opacity(safeGraphics ? 0.90 : 0.27))
+                }
+                .overlay(RoundedRectangle(cornerRadius: 23).strokeBorder(.white.opacity(0.20), lineWidth: 0.8))
+                .foregroundStyle(.white)
+            }
+        }
+        .accessibilityIdentifier("bloombox.gamebox.glass.gameOptions")
+    }
+
     private func nativeBack() {
         if nativeGameOptions { nativeGameOptions = false }
         else if !nativeGameRowFocused {
@@ -1556,7 +1892,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 .filter { $0.activationState == .foregroundActive }
                 .flatMap { $0.windows }
                 .first(where: { $0.isKeyWindow })?.rootViewController?.presentedViewController != nil
-            let allowed = nativeSwitch && nativeScenePhase == .active && !modal && !tourCollect &&
+            let allowed = (nativeSwitch || glassTheme) && nativeScenePhase == .active && !modal && !tourCollect &&
                 !showProfileSwitcher && !nativeNews && !nativeAlbum && !quickMenu && !choosingTheme &&
                 !showNikaidoPanel && !showDiagnostics && !showExpiryReminders &&
                 !photoPickerPresented && !filesPickerPresented && !importingPlayniteFile &&
@@ -1574,7 +1910,14 @@ struct BloomBoxGameBoxV2Screen: View {
                     repeatAt = now + 0.11
                     motion = direction
                 }
-                if nativeSettings {
+                if glassTheme {
+                    if glassMenuOpen {
+                        if fresh.contains(5) || fresh.contains(7) { glassBack() }
+                        else if fresh.contains(4) { glassActivate() }
+                        else if let motion { glassNavigate(motion) }
+                    } else if fresh.contains(7) { openGlassSettings() }
+                    else if fresh.contains(6), let app = selectedApp { openGlassGame(app) }
+                } else if nativeSettings {
                     if fresh.contains(7) { nativeSettings = false }
                     else if fresh.contains(5) { nativeSettingsBack() }
                     else if fresh.contains(4) { nativeSettingsActivate() }
@@ -1850,7 +2193,7 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private func header(compact: Bool) -> some View {
         HStack(spacing: compact ? 5 : 9) {
-            topButton("ellipsis", label: "Menú") { quickMenu = true }
+            topButton("gearshape", label: "Menú") { openGlassSettings() }
                 .bloomBoxTourAnchor("gamebox:menu")
             // Native DualSense panel; guest input remains unchanged.
             BloomBoxNikaidoControllerSlot(diameter: 39, batteryPercent: dualSenseBatteryPercent) { showNikaidoPanel = true }
@@ -2070,11 +2413,15 @@ struct BloomBoxGameBoxV2Screen: View {
             handleIconTap(app)
         }
         .contextMenu {
+            if glassTheme {
+                Button(nativeString("Game options", "Opciones del juego"), systemImage: "ellipsis.circle") { openGlassGame(app) }
+            } else {
             Button(BloomBoxL10n.isEnglish
                    ? (hiddenIDs.contains(key(app)) ? "Show in GameBox" : "Hide from GameBox")
                    : (hiddenIDs.contains(key(app)) ? "Mostrar en GameBox" : "Ocultar de GameBox"),
                    systemImage: hiddenIDs.contains(key(app)) ? "eye" : "eye.slash") {
                 setHidden(app, hidden: !hiddenIDs.contains(key(app)))
+            }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -2082,6 +2429,9 @@ struct BloomBoxGameBoxV2Screen: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint("Toca para seleccionar, dos veces para alternar favorito. Usa Play para abrir.")
         .accessibilityAction(named: Text("Alternar favorito")) { toggleFavorite(app) }
+        .accessibilityAction(named: Text(nativeString("Game options", "Opciones del juego"))) {
+            if glassTheme { openGlassGame(app) }
+        }
         .accessibilityIdentifier("bloombox.gamebox.icon." + key(app))
     }
 
@@ -2286,86 +2636,15 @@ struct BloomBoxGameBoxV2Screen: View {
                                 : .white, in: Capsule())
                     .disabled(launchPending)
                     .accessibilityIdentifier("bloombox.gamebox.play")
-                    Menu {
-                        Button("Abrir con JIT", systemImage: "bolt.fill") {
-                            requestLaunch(app, forceJIT: true)
-                        }
-                        Button(BloomBoxGameBoxL10n.t(favorites.contains(key(app)) ? "Quitar de favoritos" : "Añadir a favoritos"),
-                               systemImage: "heart") { toggleFavorite(app) }
-                        Button("Ajustes de esta app", systemImage: "gearshape") { manage(key(app)) }
-                        Button(BloomBoxL10n.isEnglish
-                               ? (hiddenIDs.contains(key(app)) ? "Show in GameBox" : "Hide from GameBox")
-                               : (hiddenIDs.contains(key(app)) ? "Mostrar en GameBox" : "Ocultar de GameBox"),
-                               systemImage: hiddenIDs.contains(key(app)) ? "eye" : "eye.slash") {
-                            setHidden(app, hidden: !hiddenIDs.contains(key(app)))
-                        }
-                        Divider()
-                        Button("Carátula desde Fotos", systemImage: "photo") {
-                            chooseArtwork(for: app, kind: .cover)
-                        }
-                        Button("Fondo desde Fotos", systemImage: "photo.on.rectangle") {
-                            chooseArtwork(for: app, kind: .background)
-                        }
-                        Button("Carátula desde Archivos", systemImage: "folder") {
-                            chooseArtworkFromFiles(for: app, kind: .cover)
-                        }
-                        Button("Fondo desde Archivos", systemImage: "folder.fill") {
-                            chooseArtworkFromFiles(for: app, kind: .background)
-                        }
-                        Divider()
-                        Button(BloomBoxGameBoxL10n.t(autoBackgrounds ? "Desactivar fondos automáticos" : "Activar fondos automáticos"),
-                               systemImage: autoBackgrounds ? "globe.americas.fill" : "globe") {
-                            autoBackgrounds.toggle()
-                        }
-                        Button(BloomBoxGameBoxL10n.t(fetchingAutoBackground == key(app) ? "Buscando fondo…" : "Buscar fondo en Internet"),
-                               systemImage: "magnifyingglass") {
-                            Task {
-                                await wallpaperRules.refreshIfNeeded(force: true)
-                                await resolveAutomaticBackground(force: true)
-                            }
-                        }
-                        .disabled(fetchingAutoBackground == key(app) || !autoBackgrounds)
-                        if artwork.image(for: key(app), kind: .background,
-                                         mode: autoBackgroundMode) != nil {
-                            if let link = LiveContainerPreferencesAdapter.defaults.string(
-                                forKey: "BloomBoxGameBoxArtworkSource:" + key(app)),
-                               let sourceURL = URL(string: link), sourceURL.scheme == "https" {
-                                Button("Ver origen y atribución", systemImage: "link") {
-                                    UIApplication.shared.open(sourceURL)
-                                }
-                            }
-                            Button(role: .destructive) {
-                                artwork.remove(for: key(app), kind: .background,
-                                               mode: autoBackgroundMode)
-                                LiveContainerPreferencesAdapter.defaults.removeObject(
-                                    forKey: "BloomBoxGameBoxArtworkSource:" + key(app))
-                                LiveContainerPreferencesAdapter.defaults.removeObject(
-                                    forKey: "BloomBoxGameBoxArtworkLastAttempt:" + key(app))
-                            } label: {
-                                Label("Quitar fondo descargado", systemImage: "trash")
-                            }
-                        }
-                        if artwork.image(for: key(app), kind: .background) != nil {
-                            Button(role: .destructive) {
-                                artwork.remove(for: key(app), kind: .background)
-                            } label: {
-                                Label("Quitar fondo personalizado", systemImage: "rectangle.on.rectangle.slash")
-                            }
-                        }
-                        if artwork.image(for: key(app), kind: .cover) != nil {
-                            Button(role: .destructive) {
-                                artwork.remove(for: key(app), kind: .cover)
-                            } label: {
-                                Label("Quitar carátula", systemImage: "trash")
-                            }
-                        }
-                    } label: {
+                    Button { openGlassGame(app) } label: {
                         footerCircle("ellipsis", label: "Opciones del juego")
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(nativeString("Game options", "Opciones del juego"))
                     Spacer(minLength: 0)
                     // Nikaido native controller panel for the selected game.
                     BloomBoxNikaidoControllerSlot(diameter: compact ? 34 : 40) { showNikaidoPanel = true }
-                    Button { manage(key(app)) } label: {
+                    Button { openGlassGame(app) } label: {
                         footerCircle("slider.horizontal.3", label: "Ajustes del juego")
                     }
                     .buttonStyle(.plain)
@@ -2457,7 +2736,7 @@ struct BloomBoxGameBoxV2Screen: View {
         BloomBoxCrashJournal.shared.record("gamebox.selection.changed")
         // Short, system-managed selection click. It respects device sound
         // settings and does not install a looping audio engine.
-        if !nativeSwitch || navigationSounds { AudioServicesPlaySystemSound(1104) }
+        if isSwitchTheme || navigationSounds { AudioServicesPlaySystemSound(1104) }
         selectionHaptic()
     }
 
@@ -2707,7 +2986,7 @@ struct BloomBoxGameBoxV2Screen: View {
     }
 
     private func selectionHaptic() {
-        guard !reduceMotion, !nativeSwitch || navigationHaptics else { return }
+        guard !reduceMotion, isSwitchTheme || navigationHaptics else { return }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
@@ -2742,5 +3021,50 @@ struct BloomBoxGameBoxV2Screen: View {
         let info = ProcessInfo.processInfo
         constrained = info.isLowPowerModeEnabled ||
             info.thermalState == .serious || info.thermalState == .critical
+    }
+}
+
+
+// Small bounded icon layer, active only while general settings are visible.
+// No video, per-frame timer, downloads or guest-specific rendering.
+@available(iOS 16.0, *)
+private struct BloomBoxGlassSettingsBackdrop: View {
+    let icons: [UIImage]
+    let accent: Color
+    let animate: Bool
+    @State private var lifted = false
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                LinearGradient(colors: [.black, accent.opacity(0.31), Color(red: 0.06, green: 0.08, blue: 0.16)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                ForEach(0..<8, id: \.self) { i in
+                    let side: CGFloat = i.isMultiple(of: 2) ? 58 : 82
+                    Group {
+                        if i < icons.count {
+                            Image(uiImage: icons[i]).resizable().scaledToFit()
+                        } else {
+                            Image(systemName: "gamecontroller.fill").resizable().scaledToFit().padding(14)
+                        }
+                    }
+                    .frame(width: side, height: side)
+                    .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .rotationEffect(.degrees(i.isMultiple(of: 2) ? -15 : 16))
+                    .opacity(0.13)
+                    .position(x: geo.size.width * (CGFloat(i % 4) + 0.5) / 4,
+                              y: geo.size.height * (i < 4 ? 0.22 : 0.77))
+                    .offset(y: animate && lifted ? -12 : 12)
+                    .animation(animate ? .easeInOut(duration: 3.4 + Double(i % 3)).repeatForever(autoreverses: true).delay(Double(i) * 0.15) : nil, value: lifted)
+                }
+            }
+            .clipped()
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { lifted = animate }
+        .onChange(of: animate) { enabled in lifted = enabled }
+        .onDisappear { lifted = false }
     }
 }
