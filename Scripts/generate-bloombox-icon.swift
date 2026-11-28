@@ -90,18 +90,57 @@ func drawIcon(in rect: NSRect) {
 
 // The layered icon is the single source for the primary mascot.
 enum BloomAppearance { case normal, dark, tinted }
-func drawBloom(in rect: NSRect, appearance: BloomAppearance) {
+func drawBloom(in rect: NSRect, appearance: BloomAppearance, period: String? = nil) {
     let colors: [NSColor]
     switch appearance {
     case .normal: colors = [rgb(0.78039, 0.48235, 0.96471), rgb(0.32157, 0.04314, 0.91373)]
     case .dark: colors = [rgb(0.15, 0.15, 0.18), rgb(0.06, 0.06, 0.08)]
     case .tinted: colors = [rgb(0.25, 0.25, 0.25), rgb(0.10, 0.10, 0.10)]
     }
-    NSGradient(colors: colors)!.draw(in: rect, angle: -45)
+    let palette: [NSColor]
+    switch (period, appearance) {
+    case ("BloomMorning"?, .normal): palette = [rgb(1, 0.86, 0.53), rgb(0.94, 0.52, 0.60)]
+    case ("BloomAfternoon"?, .normal): palette = [rgb(1, 0.62, 0.32), rgb(0.75, 0.23, 0.54)]
+    case ("BloomNight"?, .normal): palette = [rgb(0.32, 0.27, 0.65), rgb(0.09, 0.12, 0.31)]
+    case ("BloomMorning"?, .dark): palette = [rgb(0.36, 0.25, 0.17), rgb(0.15, 0.10, 0.16)]
+    case ("BloomAfternoon"?, .dark): palette = [rgb(0.39, 0.19, 0.16), rgb(0.20, 0.09, 0.22)]
+    case ("BloomNight"?, .dark): palette = [rgb(0.18, 0.15, 0.36), rgb(0.05, 0.07, 0.17)]
+    default: palette = colors
+    }
+    NSGradient(colors: palette)!.draw(in: rect, angle: -45)
+    if period == "BloomNight" {
+        let starColor = appearance == .tinted ? rgb(0.75, 0.75, 0.75) : rgb(0.93, 0.89, 1)
+        for (x, y, radius) in [(0.15, 0.79, 0.022), (0.83, 0.76, 0.029), (0.76, 0.88, 0.012)] {
+            let center = NSPoint(x: rect.width * x, y: rect.height * y)
+            let r = rect.width * radius
+            let star = NSBezierPath()
+            for i in 0..<8 {
+                let angle = CGFloat(i) * .pi / 4
+                let d = i.isMultiple(of: 2) ? r : r * 0.28
+                let p = NSPoint(x: center.x + CoreGraphics.cos(angle) * d, y: center.y + CoreGraphics.sin(angle) * d)
+                if i == 0 { star.move(to: p) } else { star.line(to: p) }
+            }
+            star.close()
+            starColor.setFill()
+            star.fill()
+        }
+    }
     let files = ["01_Oreja_izquierda", "02_Cuerpo_verde", "03_Carita", "04_Oreja_derecha", "05_Ojitos"]
     for (index, name) in files.enumerated() {
         let path = "AppIcon.icon/Assets/\(name).svg"
-        guard let image = NSImage(contentsOfFile: path) else { fatalError("Cannot open Bloom layer: \(path)") }
+        let source: NSImage?
+        if index == 4, let period, period != "BloomMorning" {
+            let eyes = period == "BloomNight"
+                ? "M449 674 Q477 706 505 674 M558 680 Q586 712 614 680"
+                : "M449 659 Q477 690 505 659 M558 665 Q586 696 614 665"
+            let svg = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="175 162 888 888"><path d="\(eyes)" fill="none" stroke="#15151e" stroke-width="18" stroke-linecap="round"/></svg>
+            """
+            source = NSImage(data: Data(svg.utf8))
+        } else {
+            source = NSImage(contentsOfFile: path)
+        }
+        guard let image = source else { fatalError("Cannot open Bloom layer: \(path)") }
         if appearance == .tinted {
             let mask = NSImage(size: rect.size, flipped: false) { bounds in
                 image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1)
@@ -117,7 +156,7 @@ func drawBloom(in rect: NSRect, appearance: BloomAppearance) {
     }
 }
 
-func save(_ file: String, width: Int, height: Int, bloom: BloomAppearance? = nil) throws {
+func save(_ file: String, width: Int, height: Int, bloom: BloomAppearance? = nil, period: String? = nil) throws {
     guard let bmp = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
@@ -131,7 +170,7 @@ func save(_ file: String, width: Int, height: Int, bloom: BloomAppearance? = nil
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = context
     let rect = NSRect(x: 0, y: 0, width: width, height: height)
-    if let appearance = bloom { drawBloom(in: rect, appearance: appearance) }
+    if let appearance = bloom { drawBloom(in: rect, appearance: appearance, period: period) }
     else { drawIcon(in: rect) }
     context.flushGraphics()
     NSGraphicsContext.restoreGraphicsState()
@@ -151,6 +190,14 @@ do {
     let variants: [(String, BloomAppearance)] = [("AppIcon1024.png", .normal), ("AppIconDark1024.png", .dark), ("AppIconDark1024 1.png", .tinted)]
     for (name, appearance) in variants {
         try save("\(catalog)/\(name)", width: 1024, height: 1024, bloom: appearance)
+    }
+    // Three time-of-day icons retain the original layered mascot, with
+    // separate normal, dark and tinted catalog artwork.
+    for period in ["BloomMorning", "BloomAfternoon", "BloomNight"] {
+        let folder = "Resources/Assets.xcassets/\(period).appiconset"
+        for (filename, appearance) in [("Normal.png", BloomAppearance.normal), ("Dark.png", .dark), ("Tinted.png", .tinted)] {
+            try save("\(folder)/\(filename)", width: 1024, height: 1024, bloom: appearance, period: period)
+        }
     }
     // Generate every app icon from our own vector artwork at build time.
     // Do not keep binary copies from legacy source distributions in Git.

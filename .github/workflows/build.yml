@@ -55,6 +55,10 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+      - name: Test BloomBox dynamic icon schedule
+        run: |
+          swiftc LiveContainerSwiftUI/Models/BloomBoxDynamicIconPolicy.swift Tests/dynamic-icons/main.swift -o "$RUNNER_TEMP/bloombox-dynamic-icons"
+          "$RUNNER_TEMP/bloombox-dynamic-icons"
       - name: Validate guided tour destinations and topic identifiers
         run: python3 Tests/guided-tour/test_contract.py
       - name: Reject stale launcher media types
