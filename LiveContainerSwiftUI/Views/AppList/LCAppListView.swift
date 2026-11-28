@@ -261,6 +261,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
     @State private var manageLibrary = false
     @State private var gameBoxModules = false
+    @State private var gameBoxStore = false
     @State private var gameBoxJIT = false
     @State private var pendingGameBoxModule: BloomBoxModulesPanel.Destination?
     private var builtInSideStore: LCAppModel? { LiveBoardBundledApps.sideStore }
@@ -556,6 +557,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         case "install":
             if sharedModel.multiLCStatus == 2 { manageLibrary = true }
             else { choosingIPA = true }
+        case "store": gameBoxStore = true
         case "modules": gameBoxModules = true
         case "jit": gameBoxJIT = true
         case "settings": sharedModel.selectedTab = .settings
@@ -583,6 +585,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     private func gameBoxToolPresentation<Content: View>(_ content: Content) -> some View {
         content
+            .sheet(isPresented: $gameBoxStore) {
+                BloomBoxAppStore(apps: launcherApps, openSources: {
+                    gameBoxStore = false
+                    sharedModel.selectedTab = .sources
+                })
+            }
             .sheet(isPresented: $gameBoxModules, onDismiss: finishGameBoxModules) {
                 BloomBoxModulesPanel(apps: LiveContainerHomeAdapter.moduleGuests(launcherApps, sharedModel: sharedModel)) { destination in
                     pendingGameBoxModule = destination
