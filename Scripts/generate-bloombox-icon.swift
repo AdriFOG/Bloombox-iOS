@@ -117,7 +117,7 @@ func drawBloom(in rect: NSRect, appearance: BloomAppearance, period: String? = n
             for i in 0..<8 {
                 let angle = CGFloat(i) * .pi / 4
                 let d = i.isMultiple(of: 2) ? r : r * 0.28
-                let p = NSPoint(x: center.x + cos(angle) * d, y: center.y + sin(angle) * d)
+                let p = NSPoint(x: center.x + CoreGraphics.cos(angle) * d, y: center.y + CoreGraphics.sin(angle) * d)
                 if i == 0 { star.move(to: p) } else { star.line(to: p) }
             }
             star.close()
