@@ -1032,7 +1032,6 @@ struct BloomBoxGameBoxV2Screen: View {
     // Read gamepad state without claiming the controller's global handlers.
     // Edge detection prevents repeated launches when a button is held.
     @MainActor
-    @MainActor
     private func nativeNetworkLoop() async {
         let monitor = NWPathMonitor()
         let stream = AsyncStream<String>(bufferingPolicy: .bufferingNewest(1)) { continuation in
@@ -1052,6 +1051,7 @@ struct BloomBoxGameBoxV2Screen: View {
         }
     }
 
+    @MainActor
     private func nativeControllerLoop() async {
         var previous = Set<Int>()
         var previousController: ObjectIdentifier?
