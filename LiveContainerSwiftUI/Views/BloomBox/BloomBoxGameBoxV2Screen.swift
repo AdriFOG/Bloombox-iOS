@@ -271,7 +271,7 @@ struct BloomBoxGameBoxV2Screen: View {
         .sheet(isPresented: $nativeNews) {
             NavigationView {
                 ScrollView {
-                    BloomBoxRemoteNewsSection().padding(16)
+                    BloomBoxGameBoxNewsView().padding(16)
                 }
                 .navigationTitle(nativeText("News", "Noticias"))
                 .toolbar {
