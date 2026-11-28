@@ -50,7 +50,16 @@ assert "private func appIconItem(" in gamebox
 assert "gameCard(" not in gamebox
 assert ".scrollPosition(" not in gamebox
 assert ".scrollTargetBehavior(" not in gamebox
-assert "ScrollViewReader" not in gamebox
+# The legacy Glass carousel must remain free-scrolling. The new opt-in
+# HOME carousel may reveal the selected tile only on explicit controller input.
+legacy_carousel = gamebox.split("private func carousel(iconSize:", 1)[1].split("private func appIconItem(", 1)[0]
+native_carousel = gamebox.split("private func nativeSwitchCarousel(", 1)[1].split("private func nativeSwitchTile(", 1)[0]
+assert "ScrollViewReader" not in legacy_carousel
+assert "ScrollViewReader" in native_carousel
+assert ".onChange(of: nativeScrollTarget)" in native_carousel
+assert ".onChange(of: focusedKey)" not in native_carousel
+assert "nativeScrollTarget = next.id" in gamebox
+assert 'selectedThemeID == "switch-home"' in gamebox
 assert "scroll.scrollTo(" not in gamebox
 assert "moveSelection(" not in gamebox
 assert "let compact = safeHeight < 520" in gamebox
