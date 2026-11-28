@@ -101,6 +101,7 @@ struct BloomBoxGameBoxV2Screen: View {
     private var nativeSwitchLight = false
     @State private var nativeGameOptions = false
     @State private var nativeNetworkIcon: String?
+    @State private var nativeScrollTarget: String?
     @State private var nativeNews = false
     @State private var nativeAlbum = false
     @State private var nativeFooterFocus: Int? = nil
@@ -526,7 +527,8 @@ struct BloomBoxGameBoxV2Screen: View {
             wallpaperCatalogReady = true
         }
         .task(id: autoBackgroundTaskID) {
-            guard !nativeSwitch, wallpaperCatalogReady else { return }
+            guard wallpaperCatalogReady else { return }
+            guard !nativeSwitch else { return }
             await resolveAutomaticBackground()
             if let selectedApp, key(selectedApp) == artworkIntroAppKey {
                 await finishArtworkIntroAfterLookup()
@@ -873,7 +875,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 .padding(.horizontal, inset)
                 .padding(.vertical, 5)
             }
-            .onChange(of: focusedKey) { next in
+            .onChange(of: nativeScrollTarget) { next in
                 guard let next, nativeFooterFocus == nil else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
                     proxy.scrollTo(next)
@@ -1099,7 +1101,11 @@ struct BloomBoxGameBoxV2Screen: View {
                         } else {
                             let apps = visibleApps
                             if let i = apps.firstIndex(where: { $0.id == selectedApp?.id }),
-                               apps.indices.contains(i + delta) { select(apps[i + delta]) }
+                               apps.indices.contains(i + delta) {
+                                let next = apps[i + delta]
+                                select(next)
+                                nativeScrollTarget = next.id
+                            }
                         }
                     }
                 }
