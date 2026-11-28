@@ -34,6 +34,7 @@ struct BloomBoxLauncherRootView: View {
     // 0 = unclassified legacy install, 1 = required introduction, 2 = completed/exempt.
     @AppStorage("BloomBoxBasicGuideStateV2", store: UserDefaults.standard) private var basicGuideState = 0
     @AppStorage("BloomBoxBasicGuideStepV2", store: UserDefaults.standard) private var basicGuideStep = 0
+    @AppStorage("BloomBoxBasicGuideExperienceV3", store: UserDefaults.standard) private var basicGuideExperience = ""
     @State private var tourVisible = false
     @State private var tourCenter = false
     @State private var tourResume = false
@@ -108,7 +109,12 @@ struct BloomBoxLauncherRootView: View {
                 basicGuideState = 1
                 wizardCompleted = true
                 tourAfterWizard = true
-                mode = "ios"
+                // Read the saved Wizard choice directly, before AppStorage
+                // has had a chance to publish the changed profile.
+                let selected = BloomBoxLaunchPreferences.preferredMode(
+                    defaults: LCUtils.appGroupUserDefault, profileID: BloomBoxUserProfile.primaryID)
+                mode = BloomBoxLaunchPreferences.runtimeMode(for: selected)
+                basicGuideExperience = selected
                 introProfile = nil
                 tourVisible = true
                 tourCenter = false
@@ -301,6 +307,14 @@ struct BloomBoxLauncherRootView: View {
             guard !Task.isCancelled, shouldActivateBasicGuide else { return }
             startBasicGuideIfNeeded()
         }
+        .onChange(of: guideExperience) { experience in
+            guard requiresBasicGuide, basicGuideExperience != experience else { return }
+            basicGuideExperience = experience
+            basicGuideStep = 0
+            basicVisit = nil
+            tourResume = false
+            startBasicGuideIfNeeded()
+        }
         .task(id: basicFocusIntent) {
             guard let intent = basicFocusIntent else { return }
             do { try await Task.sleep(nanoseconds: 220_000_000) } catch { return }
@@ -334,8 +348,19 @@ struct BloomBoxLauncherRootView: View {
 
     private var tourBlocksInput: Bool { tourLayerAvailable && tourVisible }
 
+    private var guideExperience: String {
+        if mode == "gamebox" {
+            if #available(iOS 16.0, *) { return "gamebox" }
+        }
+        return ["nova", "hybrid"].contains(preferredExperience) ? preferredExperience : "ios"
+    }
+
+    private var basicTopics: [BloomBoxTourTopic] {
+        BloomBoxTourTopic.basic(for: guideExperience)
+    }
+
     private var currentTourTopic: BloomBoxTourTopic {
-        let topics = requiresBasicGuide ? BloomBoxTourTopic.basic : BloomBoxTourTopic.all
+        let topics = requiresBasicGuide ? basicTopics : BloomBoxTourTopic.all
         let step = requiresBasicGuide ? basicGuideStep : tourStep
         return topics[min(max(0, step), topics.count - 1)]
     }
@@ -343,7 +368,8 @@ struct BloomBoxLauncherRootView: View {
     private var canExploreTour: Bool {
         if requiresBasicGuide { return currentTourTopic.id != "basicfinish" }
         guard let destination = currentTourTopic.destination else { return false }
-        return mode == "ios" || ["interface", "settings", "diagnostics", "profiles", "home"].contains(destination)
+        return mode == "ios" || ["library", "install", "modules", "jit", "interface",
+            "settings", "diagnostics", "profiles", "home"].contains(destination)
     }
 
     private var basicFocusIntent: String? {
@@ -354,9 +380,12 @@ struct BloomBoxLauncherRootView: View {
     private func startBasicGuideIfNeeded() {
         guard requiresBasicGuide, tourLayerAvailable, basicVisit == nil else { return }
         introProfile = nil
-        // The basic tour teaches the app launcher, not the console. Keep the
-        // saved experience preference intact and restore it when finished.
-        if mode == "gamebox" { mode = "ios" }
+        // Resume only the walkthrough matching the visible launcher.
+        // Earlier iOS-only progress cannot be reused as console progress.
+        if basicGuideExperience != guideExperience {
+            basicGuideExperience = guideExperience
+            basicGuideStep = 0
+        }
         basicVisit = nil
         tourCenter = false
         tourResume = false
@@ -390,7 +419,7 @@ struct BloomBoxLauncherRootView: View {
         rememberTourTopic(currentTourTopic.id)
         UISelectionFeedbackGenerator().selectionChanged()
         if requiresBasicGuide {
-            if basicGuideStep >= BloomBoxTourTopic.basic.count - 1 {
+            if basicGuideStep >= basicTopics.count - 1 {
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
@@ -400,7 +429,6 @@ struct BloomBoxLauncherRootView: View {
                     basicGuideState = 2
                 }
                 NotificationCenter.default.post(name: BloomBoxTourEvents.focus, object: "done")
-                mode = BloomBoxLaunchPreferences.runtimeMode(for: preferredExperience)
             } else {
                 basicGuideStep += 1
             }
@@ -415,6 +443,8 @@ struct BloomBoxLauncherRootView: View {
     @ViewBuilder private func tourLayer(_ anchors: [String: [Anchor<CGRect>]]) -> some View {
         if tourBlocksInput {
             BloomBoxTourOverlay(anchors: anchors,
+                topics: requiresBasicGuide ? basicTopics : BloomBoxTourTopic.all,
+                experience: guideExperience,
                 index: requiresBasicGuide ? basicGuideStep : tourStep,
                 center: !requiresBasicGuide && tourCenter,
                 required: requiresBasicGuide,
@@ -475,7 +505,7 @@ struct BloomBoxLauncherRootView: View {
             let id = currentTourTopic.id
             if id == "context" { nextTourStep(); return }
             guard let destination = currentTourTopic.destination else { return }
-            if id == "library" {
+            if id == "library" && guideExperience != "gamebox" {
                 NotificationCenter.default.post(name: BloomBoxTourEvents.explore, object: destination)
                 nextTourStep()
                 return

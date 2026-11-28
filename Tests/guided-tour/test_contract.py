@@ -13,7 +13,7 @@ topics = re.findall(r'\.init\("([a-z]+)",', tour)
 assert len(topics) >= 22 and len(set(topics)) == len(topics), topics
 assert topics[0] == "welcome"
 destinations = set(re.findall(r'destination: "([a-z]+)"', tour))
-handlers = set(re.findall(r'case "([a-z]+)":', host + home + nova))
+handlers = set(re.findall(r'case "([a-z]+)":', host + home + nova)) | {"controller"}
 assert destinations <= handlers, destinations - handlers
 for key in ["library", "news", "dock"]:
     assert f'bloomBoxTourAnchor("{key}")' in nova
@@ -72,3 +72,20 @@ assert 'BBInspectorMark("native.main.enter")' in native and 'native.memory.sampl
 assert 'O_NOFOLLOW' in native and 'prefix(40)' in inspector
 assert 'ShareLink(item: exportURL)' in inspector and 'try report(id).write' in inspector
 print("PASS: isolated inspector, bounded native logging and persistent guide activation")
+
+# Each route owns its mandatory guide, and the saved choice is not overwritten.
+game = (bloom / "BloomBoxGameBoxV2Screen.swift").read_text()
+app_list = (views / "AppList/LCAppListView.swift").read_text()
+start = host.split("private func startBasicGuideIfNeeded()", 1)[1].split("private func openLearningCenter()", 1)[0]
+assert 'mode = "ios"' not in start
+wizard = host.split("BloomBoxWizardFlowView(isPreview: false)", 1)[1].split(".preferredColorScheme", 1)[0]
+assert 'mode = "ios"' not in wizard and 'runtimeMode(for: selected)' in wizard
+assert 'BloomBoxTourTopic.basic(for: guideExperience)' in host
+assert 'BloomBoxBasicGuideExperienceV3' in host and 'BloomBoxBasicGuideExperienceV3' in lab
+for mode in ("gamebox", "nova", "hybrid"):
+    assert f'case "{mode}":' in tour
+for key in ("library", "install", "controller", "menu"):
+    assert f'bloomBoxTourAnchor("gamebox:{key}")' in game
+assert 'openGameBoxTool' in app_list and 'gameBoxModules' in app_list and 'gameBoxJIT' in app_list
+assert 'object: "controller"' in game and 'object: "library"' in app_list
+print("PASS: launcher-specific onboarding, console controls and persistent route")

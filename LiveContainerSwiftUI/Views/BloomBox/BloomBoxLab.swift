@@ -37,6 +37,7 @@ enum BloomBoxLabReset {
     private static let migratedKey = "BloomBoxLabLocalOnboardingMigratedV1"
     static let onboardingKeys = [
         "BloomBoxWizardInitialCompletedV1", "BloomBoxBasicGuideStateV2", "BloomBoxBasicGuideStepV2",
+        "BloomBoxBasicGuideExperienceV3",
         "BloomBoxTourStepV1", "BloomBoxTourCompletedV1", "BloomBoxTourSeenTopicsV1"
     ]
     private static let privateDocumentNames = ["Applications", "Data", "Tweaks", "BloomBox Files", "Manzana Files"]

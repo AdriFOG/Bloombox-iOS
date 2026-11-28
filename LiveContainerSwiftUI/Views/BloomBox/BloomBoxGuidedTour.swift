@@ -114,6 +114,61 @@ struct BloomBoxTourTopic: Identifiable {
     } + [Self("basicfinish", "checkmark.seal.fill", "¡Todo listo!", "You're ready!",
         "Ya conoces lo esencial. Los demás tutoriales están en Ajustes → Centro de aprendizaje. No necesitas instalar nada para terminar.",
         "You now know the essentials. Find other tutorials in Settings → Learning center. You do not need to install anything to finish.")]
+
+    // All routes retain seven steps and share the same persistent index.
+    static func basic(for experience: String) -> [Self] {
+        switch experience {
+        case "gamebox":
+            return [
+                Self("library", "square.grid.2x2.fill", "Biblioteca de GameBox", "GameBox library",
+                     "Tus juegos aparecen con sus carátulas. Toca Biblioteca o Menú → Administrar aplicaciones para consultar tus apps. Regresa a GameBox para continuar.",
+                     "Your games appear with their artwork. Tap Library or Menu → Manage applications to see your apps. Return to GameBox to continue.",
+                     target: "gamebox:library", destination: "library"),
+                Self("install", "square.and.arrow.down", "Instala tus juegos", "Install your games",
+                     "Toca Instalar o abre Menú → Instalar IPA. Se abre el selector de archivos. Puedes cerrarlo sin instalar nada.",
+                     "Tap Install or open Menu → Install IPA. The file picker opens. Close it without installing anything if you prefer.",
+                     target: "gamebox:install", destination: "install"),
+                Self("controller", "gamecontroller.fill", "Tu mando y Nikaido", "Controller and Nikaido",
+                     "Toca el icono del mando para consultar la conexión y los ajustes de Nikaido. Puedes utilizar un mando compatible, pero no necesitas conectarlo para terminar.",
+                     "Tap the controller icon to review connection and Nikaido settings. A compatible controller is supported, but connecting one is not required to finish.",
+                     target: "gamebox:controller", destination: "controller"),
+                Self("modules", "square.stack.3d.up", "Módulos y RAM+", "Modules and RAM+",
+                     "En el menú de GameBox encontrarás Módulos. Revisa las funciones y sus requisitos antes de activar cualquiera.",
+                     "Find Modules in the GameBox menu. Review features and requirements before enabling anything.",
+                     target: "gamebox:menu", destination: "modules"),
+                Self("jit", "bolt.fill", "Configura JIT", "JIT setup",
+                     "En Menú → JIT puedes revisar los proveedores y preparar la conexión para juegos y emuladores que lo necesiten.",
+                     "In Menu → JIT, review providers and prepare the connection for games and emulators that need it.",
+                     target: "gamebox:menu", destination: "jit"),
+                Self("settings", "gearshape", "Ajustes de BloomBox", "BloomBox settings",
+                     "Abre Menú → Ajustes de BloomBox para consultar la cuenta, el Inspector y el Centro de aprendizaje.",
+                     "Open Menu → BloomBox settings to find the account, Inspector and Learning center.",
+                     target: "gamebox:menu", destination: "settings"),
+                Self("basicfinish", "checkmark.seal.fill", "¡A jugar!", "Ready to play!",
+                     "Tu GameBox está listo. Conservaste tu interfaz; encontrarás más guías en el Centro de aprendizaje.",
+                     "GameBox is ready. Your chosen interface stays in place; find more guides in the Learning center.")
+            ]
+        case "nova":
+            var topics = basic
+            topics[0] = Self("library", "circle.grid.3x3", "Cajón de aplicaciones", "App drawer",
+                "Desliza hacia arriba desde Nova o toca el botón marcado para abrir el cajón. Desliza hacia abajo para cerrarlo.",
+                "Swipe up from Nova Home or tap the highlighted button to open the drawer. Swipe down to close it.",
+                target: "library", destination: "library")
+            topics[2] = Self("context", "hand.tap", "Opciones y gestos de Nova", "Nova options and gestures",
+                "Mantén presionado un icono del cajón para ver sus opciones. En el escritorio puedes arrastrar apps y personalizar su posición.",
+                "Hold a drawer icon to see its options. On Home, drag apps and customize their position.")
+            return topics
+        case "hybrid":
+            var topics = basic
+            topics[0] = Self("library", "square.on.square", "Tu interfaz híbrida", "Your hybrid experience",
+                "El escritorio iOS abre tus apps y herramientas; los juegos compatibles pueden entrar automáticamente en GameBox. Toca la biblioteca para encontrar tus apps.",
+                "iOS Home opens your apps and tools; compatible games can automatically enter GameBox. Tap the library to find your apps.",
+                target: "library", destination: "library")
+            return topics
+        default: return basic
+        }
+    }
+
 }
 
 enum BloomBoxTourEvents {
@@ -165,6 +220,8 @@ private struct BloomBoxTourShade: Shape {
 
 struct BloomBoxTourOverlay: View {
     let anchors: [String: [Anchor<CGRect>]]
+    let topics: [BloomBoxTourTopic]
+    let experience: String
     let index: Int
     let center: Bool
     let required: Bool
@@ -182,17 +239,19 @@ struct BloomBoxTourOverlay: View {
     @State private var practiceCompleted = false
 
     private var en: Bool { BloomBoxL10n.isEnglish }
-    private var topics: [BloomBoxTourTopic] { required ? BloomBoxTourTopic.basic : BloomBoxTourTopic.all }
     private var safeIndex: Int { min(max(index, 0), topics.count - 1) }
     private var topic: BloomBoxTourTopic { topics[safeIndex] }
     private var accent: Color { BloomBoxWizardPalette.color(BloomBoxProfileStore.active.accentHex) }
 
     private func highlight(in geo: GeometryProxy) -> CGRect? {
-        guard !center else { return nil }
+        guard !center, topic.id != "basicfinish" else { return nil }
         let key = required && topic.id == "context" ? "manzana:appstore" : topic.target
-        guard let key else { return nil }
         let bounds = CGRect(origin: CGPoint.zero, size: geo.size)
-        let candidates: [Anchor<CGRect>] = anchors[key] ?? []
+        var candidates: [Anchor<CGRect>] = key.flatMap { anchors[$0] } ?? []
+        if required && experience == "gamebox" && candidates.isEmpty {
+            candidates = anchors["gamebox:menu"] ?? []
+        }
+        guard !candidates.isEmpty else { return nil }
         var best: CGRect?
         var bestArea = CGFloat.greatestFiniteMagnitude
         for candidate in candidates {
@@ -239,13 +298,22 @@ struct BloomBoxTourOverlay: View {
                         .allowsHitTesting(false).accessibilityHidden(true)
                     if canExplore { spotlightAction(hole) }
                 }
-                VStack(spacing: 0) {
-                    if hole == nil || (hole?.midY ?? 0) < geo.size.height / 2 { Spacer(minLength: 0) }
-                    if center { centerPanel } else { topicPanel(hasTarget: hole != nil) }
-                    if let hole, hole.midY >= geo.size.height / 2 { Spacer(minLength: 0) }
+                if !center && experience == "gamebox" && geo.size.width > geo.size.height {
+                    HStack {
+                        if (hole?.midX ?? 0) < geo.size.width / 2 { Spacer(minLength: 0) }
+                        ScrollView { topicPanel(hasTarget: hole != nil) }
+                            .frame(maxWidth: min(350, geo.size.width * 0.45))
+                        if (hole?.midX ?? 0) >= geo.size.width / 2 { Spacer(minLength: 0) }
+                    }.padding(10)
+                } else {
+                    VStack(spacing: 0) {
+                        if hole == nil || (hole?.midY ?? 0) < geo.size.height / 2 { Spacer(minLength: 0) }
+                        if center { centerPanel } else { topicPanel(hasTarget: hole != nil) }
+                        if let hole, hole.midY >= geo.size.height / 2 { Spacer(minLength: 0) }
+                    }
+                    .frame(maxWidth: 480)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
                 }
-                .frame(maxWidth: 480)
-                .padding(.horizontal, 14).padding(.vertical, 10)
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: safeIndex)
         }
