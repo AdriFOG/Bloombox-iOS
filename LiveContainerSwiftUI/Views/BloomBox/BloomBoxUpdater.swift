@@ -7,6 +7,7 @@ import BackgroundTasks
 
 @MainActor final class BloomBoxUpdater: ObservableObject {
     static let shared = BloomBoxUpdater()
+    static let installNotification = Notification.Name("BloomBoxVerifiedSelfUpdate")
     private let defaults = UserDefaults.standard
     @Published var releases: [BloomBoxUpdateRelease] = []
     @Published var busy = false
@@ -200,11 +201,20 @@ import BackgroundTasks
             var link = URLComponents()
             link.scheme = "sidestore"
             link.host = "install"
-            link.queryItems = [URLQueryItem(name: "url", value: asset.browser_download_url.absoluteString)]
-            guard let url = link.url else { throw failure("SideStore") }
-            status = tr("Abriendo SideStore para firmar e instalar…", "Opening SideStore for signing and installation…")
-            let opened = await UIApplication.shared.open(url)
-            if !opened { status = tr("SideStore no está disponible. Comparte la IPA verificada.", "SideStore unavailable. Share the verified IPA.") }
+            if UserDefaults.sideStoreExist() {
+                let staged = try await BloomBoxSideStoreHandoff.prepareFile(destination(asset))
+                link.queryItems = [URLQueryItem(name: "url", value: staged.absoluteString)]
+                guard let url = link.url else { throw failure("SideStore") }
+                status = tr("Enviando la IPA verificada a SideStore…", "Handing the verified IPA to SideStore…")
+                showPanel = false
+                NotificationCenter.default.post(name: Self.installNotification, object: url)
+            } else {
+                link.queryItems = [URLQueryItem(name: "url", value: asset.browser_download_url.absoluteString)]
+                guard let url = link.url else { throw failure("SideStore") }
+                status = tr("Abriendo SideStore externo; puede descargar de nuevo.", "Opening external SideStore; it may download again.")
+                let opened = await UIApplication.shared.open(url)
+                if !opened { status = tr("SideStore no está disponible. Comparte la IPA verificada.", "SideStore unavailable. Share the verified IPA.") }
+            }
         } catch { status = error.localizedDescription }
     }
     func localIPA(_ release: BloomBoxUpdateRelease) -> URL? {
@@ -249,7 +259,7 @@ struct BloomBoxUpdateView: View {
                 }
                 Text(tr("Historial de versiones", "Release history")).font(.headline)
                 ForEach(updater.available) { release in releaseRow(release) }
-                Text(tr("Instala encima de BloomBox con la misma cuenta y conserva las extensiones. Haz un respaldo antes de cambiar de versión. SideStore puede pedir confirmación y descargar de nuevo la IPA.", "Install over BloomBox using the same account and preserve extensions. Back up before changing versions. SideStore may require confirmation and download the IPA again.")).font(.footnote).foregroundStyle(.secondary)
+                Text(tr("Instala encima de BloomBox con la misma cuenta y conserva las extensiones. Haz un respaldo antes de cambiar de versión. SideStore puede pedir confirmación. Si es externo, puede descargar de nuevo la IPA.", "Install over BloomBox using the same account and preserve extensions. Back up before changing versions. SideStore may require confirmation. An external SideStore may download the IPA again.")).font(.footnote).foregroundStyle(.secondary)
             }.padding(16)
         }
         .background(BloomBoxUpdateBackdrop().ignoresSafeArea())
