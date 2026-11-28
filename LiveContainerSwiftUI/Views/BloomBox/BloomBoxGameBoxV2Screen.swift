@@ -99,6 +99,8 @@ struct BloomBoxGameBoxV2Screen: View {
     @AppStorage("BloomBoxGameBoxNativeSwitchLight", store: LiveContainerPreferencesAdapter.defaults)
     private var nativeSwitchLight = false
     @State private var nativeGameOptions = false
+    @State private var nativeNews = false
+    @State private var nativeAlbum = false
     @State private var nativeFooterFocus: Int? = nil
     @Environment(\.scenePhase) private var nativeScenePhase
     private var nativeSwitch: Bool { selectedThemeID == "switch-home" }
@@ -492,6 +494,54 @@ struct BloomBoxGameBoxV2Screen: View {
             guard nativeSwitch, nativeScenePhase == .active else { return }
             await nativeControllerLoop()
         }
+        .sheet(isPresented: $nativeNews) {
+            NavigationView {
+                ScrollView {
+                    BloomBoxRemoteNewsSection().padding(16)
+                }
+                .navigationTitle(nativeText("News", "Noticias"))
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(nativeText("Done", "Listo")) { nativeNews = false }
+                    }
+                }
+            }
+            .navigationViewStyle(.stack)
+        }
+        .sheet(isPresented: $nativeAlbum) {
+            NavigationView {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 14)], spacing: 14) {
+                        ForEach(visibleApps) { app in
+                            Button {
+                                nativeFooterFocus = nil
+                                select(app)
+                                nativeAlbum = false
+                            } label: {
+                                VStack(spacing: 6) {
+                                    if let image = cover(app) ?? app.icon {
+                                        Image(uiImage: image).resizable().scaledToFit().frame(height: 105)
+                                    } else {
+                                        Image(systemName: "photo").font(.largeTitle).frame(height: 105)
+                                    }
+                                    Text(app.name).lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(16)
+                }
+                .navigationTitle(nativeText("Game artwork", "Álbum de juegos"))
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(nativeText("Done", "Listo")) { nativeAlbum = false }
+                    }
+                }
+            }
+            .navigationViewStyle(.stack)
+        }
         .confirmationDialog(nativeText("Game options", "Opciones del juego"),
                             isPresented: $nativeGameOptions, titleVisibility: .visible) {
             if let app = selectedApp {
@@ -745,6 +795,18 @@ struct BloomBoxGameBoxV2Screen: View {
             .accessibilityLabel(nativeText("Change profile", "Cambiar perfil") + ": " + currentProfile.name)
             .accessibilityIdentifier("bloombox.gamebox.profiles.open")
             Spacer()
+            Button(action: openManagement) {
+                Image(systemName: "square.grid.3x3.fill").frame(width: 34, height: 34)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(nativeText("Library", "Biblioteca"))
+            .bloomBoxTourAnchor("gamebox:library")
+            Button(action: openInstall) {
+                Image(systemName: "plus").frame(width: 34, height: 34)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(nativeText("Install", "Instalar"))
+            .bloomBoxTourAnchor("gamebox:install")
             if safeGraphics {
                 Button("SAFE") { showSafeGraphicsAlert = true }
                     .font(.system(size: 11, weight: .bold))
@@ -789,7 +851,6 @@ struct BloomBoxGameBoxV2Screen: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(nativeText("All software", "Todos los programas"))
-                    .bloomBoxTourAnchor("gamebox:library")
                 }
                 .padding(.horizontal, inset)
                 .padding(.vertical, 5)
@@ -834,6 +895,7 @@ struct BloomBoxGameBoxV2Screen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }
+        .frame(width: size, height: size)
         .padding(4)
         .overlay {
             Rectangle().strokeBorder(selected ? switchCyan : .clear, lineWidth: 3)
@@ -864,9 +926,9 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private func nativeFooterName(_ index: Int) -> String {
         switch index {
-        case 0: return nativeText("Install", "Instalar")
-        case 1: return nativeText("Library", "Biblioteca")
-        case 2: return nativeText("Modules", "Módulos")
+        case 0: return nativeText("News", "Noticias")
+        case 1: return nativeText("Store", "Tienda")
+        case 2: return nativeText("Album", "Álbum")
         case 3: return nativeText("Controllers", "Controles")
         case 4: return nativeText("Settings", "Ajustes")
         default: return nativeText("Desktop", "Escritorio")
@@ -875,9 +937,9 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private func nativeFooterAction(_ index: Int) {
         switch index {
-        case 0: openInstall()
-        case 1: openManagement()
-        case 2: openTools("modules")
+        case 0: nativeNews = true
+        case 1: openTools("store")
+        case 2: nativeAlbum = true
         case 3: showNikaidoPanel = true
         case 4: quickMenu = true
         default: backToHome()
@@ -885,10 +947,10 @@ struct BloomBoxGameBoxV2Screen: View {
     }
 
     private func nativeSwitchToolbar(diameter: CGFloat) -> some View {
-        let icons = ["plus", "square.grid.2x2.fill", "photo.on.rectangle.angled",
+        let icons = ["newspaper.fill", "bag.fill", "photo.on.rectangle.angled",
                      "gamecontroller.fill", "gearshape.fill", "house.fill"]
-        let accents: [Color] = [.orange, .blue, switchInk, switchInk, switchInk, switchInk]
-        let anchors = ["gamebox:install", "gamebox:software", "gamebox:modules",
+        let accents: [Color] = [.red, .orange, .blue, switchInk, switchInk, switchInk]
+        let anchors = ["gamebox:news", "gamebox:store", "gamebox:album",
                        "gamebox:controller", "gamebox:menu", "gamebox:desktop"]
         return HStack(spacing: diameter * 0.35) {
             ForEach(0..<icons.count, id: \.self) { i in
@@ -897,7 +959,7 @@ struct BloomBoxGameBoxV2Screen: View {
                     selectionHaptic()
                     nativeFooterAction(i)
                 } label: {
-                    Image(systemName: i == 2 ? "square.stack.3d.up.fill" : icons[i])
+                    Image(systemName: icons[i])
                         .font(.system(size: diameter * 0.43, weight: .medium))
                         .foregroundStyle(accents[i])
                         .frame(width: diameter, height: diameter)
@@ -977,7 +1039,7 @@ struct BloomBoxGameBoxV2Screen: View {
                     .flatMap { $0.windows }
                     .first(where: { $0.isKeyWindow })?.rootViewController?.presentedViewController != nil
                 if nativeSwitch, nativeScenePhase == .active, !modal, !tourCollect,
-                   !showProfileSwitcher, !nativeGameOptions, !quickMenu, !choosingTheme,
+                   !showProfileSwitcher, !nativeGameOptions, !nativeNews, !nativeAlbum, !quickMenu, !choosingTheme,
                    !showNikaidoPanel, !showDiagnostics, !showExpiryReminders,
                    !photoPickerPresented, !filesPickerPresented, !importingPlayniteFile,
                    !artworkIntroVisible, !launchPending {
