@@ -981,3 +981,11 @@
 "Método 2" = "Method 2";
 "Probar RAM+" = "Test RAM+";
 "Método 1 · comprobación real con Apple" = "Method 1 · live check with Apple";
+
+"Iconos dinámicos" = "Dynamic icons";
+"Original" = "Original";
+"Mañana" = "Morning";
+"Tarde" = "Afternoon";
+"Noche" = "Night";
+"Este dispositivo no admite iconos alternativos." = "This device does not support alternate icons.";
+"El modo automático usa la hora local al abrir BloomBox y mientras está activo. iOS puede mostrar un aviso; no se garantiza el cambio con la app cerrada." = "Automatic mode uses local time when BloomBox opens and while it is active. iOS may show an alert; changes are not guaranteed while the app is closed.";

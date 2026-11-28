@@ -97,6 +97,10 @@ def brand(ipa: pathlib.Path, assets: pathlib.Path):
             primary = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
             if primary.get("CFBundleIconName") != "AppIcon":
                 raise ValueError("Native BloomBox primary icon declaration is missing")
+            alternates = info.get("CFBundleIcons", {}).get("CFBundleAlternateIcons", {})
+            for icon in ("BloomMorning", "BloomAfternoon", "BloomNight"):
+                if icon not in alternates:
+                    raise ValueError(f"Missing alternate icon in final IPA: {icon}")
             if ROOT + "Assets.car" not in check.namelist() or not check.read(ROOT + "Assets.car"):
                 raise ValueError("Compiled BloomBox asset catalog is missing")
             for name in new_icons:

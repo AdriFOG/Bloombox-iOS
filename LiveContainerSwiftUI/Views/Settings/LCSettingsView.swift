@@ -239,6 +239,11 @@ struct LCSettingsView: View {
                 }
                 
                 Section{
+                    NavigationLink {
+                        BloomBoxDynamicIconSettings()
+                    } label: {
+                        Label(BloomBoxL10n.t("Iconos dinámicos"), systemImage: "app.badge")
+                    }
                     Toggle(isOn: $dynamicColors) {
                         Text("lc.settings.dynamicColors".loc)
                     }

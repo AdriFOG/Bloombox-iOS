@@ -247,6 +247,7 @@ struct BloomBoxLauncherRootView: View {
             }
         }
         .onAppear {
+            BloomBoxDynamicIconController.shared.setActive(scenePhase == .active)
             if !BloomBoxLauncherSession.restored {
                 mode = BloomBoxLaunchPreferences.resetForNewProcess(
                     defaults: LCUtils.appGroupUserDefault, profileID: activeProfileID)
@@ -282,7 +283,11 @@ struct BloomBoxLauncherRootView: View {
         .onChange(of: showRecoveryNotice) { showing in
             if !showing { startBasicGuideIfNeeded() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            BloomBoxDynamicIconController.shared.refresh()
+        }
         .onChange(of: scenePhase) { phase in
+            BloomBoxDynamicIconController.shared.setActive(phase == .active)
             if phase == .active {
                 // Covers cold launches where onAppear ran before activation.
                 // The process guard prevents repeats after minimizing.
