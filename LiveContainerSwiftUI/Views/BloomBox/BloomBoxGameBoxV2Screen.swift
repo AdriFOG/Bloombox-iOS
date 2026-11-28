@@ -273,10 +273,10 @@ struct BloomBoxGameBoxV2Screen: View {
                 ScrollView {
                     BloomBoxGameBoxNewsView().padding(16)
                 }
-                .navigationTitle(nativeText("News", "Noticias"))
+                .navigationTitle(nativeString("News", "Noticias"))
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(nativeText("Done", "Listo")) { nativeNews = false }
+                        Button(nativeString("Done", "Listo")) { nativeNews = false }
                     }
                 }
             }
@@ -307,37 +307,37 @@ struct BloomBoxGameBoxV2Screen: View {
                     }
                     .padding(16)
                 }
-                .navigationTitle(nativeText("Game artwork", "Álbum de juegos"))
+                .navigationTitle(nativeString("Game artwork", "Álbum de juegos"))
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(nativeText("Done", "Listo")) { nativeAlbum = false }
+                        Button(nativeString("Done", "Listo")) { nativeAlbum = false }
                     }
                 }
             }
             .navigationViewStyle(.stack)
         }
-        .confirmationDialog(nativeText("Game options", "Opciones del juego"),
+        .confirmationDialog(nativeString("Game options", "Opciones del juego"),
                             isPresented: $nativeGameOptions, titleVisibility: .visible) {
             if let app = selectedApp {
-                Button(nativeText("Game settings", "Ajustes del juego")) { manage(key(app)) }
+                Button(nativeString("Game settings", "Ajustes del juego")) { manage(key(app)) }
                 if app.requiresJIT {
-                    Button(nativeText("Start with JIT", "Iniciar con JIT")) {
+                    Button(nativeString("Start with JIT", "Iniciar con JIT")) {
                         requestLaunch(app, forceJIT: true)
                     }
                 }
                 Button(favorites.contains(key(app))
-                       ? nativeText("Remove favorite", "Quitar favorito")
-                       : nativeText("Favorite", "Favorito")) { toggleFavorite(app) }
-                Button(nativeText("Cover from Photos", "Carátula desde Fotos")) {
+                       ? nativeString("Remove favorite", "Quitar favorito")
+                       : nativeString("Favorite", "Favorito")) { toggleFavorite(app) }
+                Button(nativeString("Cover from Photos", "Carátula desde Fotos")) {
                     chooseArtwork(for: app, kind: .cover)
                 }
-                Button(nativeText("Cover from Files", "Carátula desde Archivos")) {
+                Button(nativeString("Cover from Files", "Carátula desde Archivos")) {
                     chooseArtworkFromFiles(for: app, kind: .cover)
                 }
-                Button(nativeText("Remove custom cover", "Quitar carátula personalizada")) {
+                Button(nativeString("Remove custom cover", "Quitar carátula personalizada")) {
                     artwork.remove(for: key(app), kind: .cover)
                 }
-                Button(nativeText("Hide / show in GameBox", "Ocultar / mostrar en GameBox")) {
+                Button(nativeString("Hide / show in GameBox", "Ocultar / mostrar en GameBox")) {
                     setHidden(app, hidden: !hiddenIDs.contains(key(app)))
                     focusedKey = selectedApp.map(key)
                 }
@@ -700,12 +700,12 @@ struct BloomBoxGameBoxV2Screen: View {
                 selectedThemeID = "glass"
                 selectionHaptic()
             }
-            Button("GameBox · Switch HOME" + (nativeSwitch && !nativeSwitchLight ? " ✓" : "") + nativeText(" · Dark", " · Oscuro")) {
+            Button("GameBox · Switch HOME" + (nativeSwitch && !nativeSwitchLight ? " ✓" : "") + nativeString(" · Dark", " · Oscuro")) {
                 nativeSwitchLight = false
                 selectedThemeID = "switch-home"
                 selectionHaptic()
             }
-            Button("GameBox · Switch HOME" + (nativeSwitch && nativeSwitchLight ? " ✓" : "") + nativeText(" · Light", " · Claro")) {
+            Button("GameBox · Switch HOME" + (nativeSwitch && nativeSwitchLight ? " ✓" : "") + nativeString(" · Light", " · Claro")) {
                 nativeSwitchLight = true
                 selectedThemeID = "switch-home"
                 selectionHaptic()
@@ -754,7 +754,7 @@ struct BloomBoxGameBoxV2Screen: View {
 
 
     // Native HOME presentation. No third-party packages, assets or guest changes.
-    private func nativeText(_ english: String, _ spanish: String) -> String {
+    private func nativeString(_ english: String, _ spanish: String) -> String {
         BloomBoxL10n.isEnglish ? english : spanish
     }
 
@@ -769,7 +769,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 .frame(height: short ? 43 : 62)
             Spacer(minLength: 2)
             Text(nativeFooterFocus == nil
-                 ? (selectedApp?.name ?? nativeText("No games installed", "No hay juegos instalados"))
+                 ? (selectedApp?.name ?? nativeString("No games installed", "No hay juegos instalados"))
                  : nativeFooterName(nativeFooterFocus ?? 0))
                 .font(.system(size: short ? 17 : 23, weight: .medium))
                 .foregroundStyle(switchCyan)
@@ -806,20 +806,20 @@ struct BloomBoxGameBoxV2Screen: View {
                     .overlay(Circle().strokeBorder(switchInk.opacity(0.24), lineWidth: 1))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(nativeText("Change profile", "Cambiar perfil") + ": " + currentProfile.name)
+            .accessibilityLabel(nativeString("Change profile", "Cambiar perfil") + ": " + currentProfile.name)
             .accessibilityIdentifier("bloombox.gamebox.profiles.open")
             Spacer()
             Button(action: openManagement) {
                 Image(systemName: "square.grid.3x3.fill").frame(width: 34, height: 34)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(nativeText("Library", "Biblioteca"))
+            .accessibilityLabel(nativeString("Library", "Biblioteca"))
             .bloomBoxTourAnchor("gamebox:library")
             Button(action: openInstall) {
                 Image(systemName: "plus").frame(width: 34, height: 34)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(nativeText("Install", "Instalar"))
+            .accessibilityLabel(nativeString("Install", "Instalar"))
             .bloomBoxTourAnchor("gamebox:install")
             if safeGraphics {
                 Button("SAFE") { showSafeGraphicsAlert = true }
@@ -832,7 +832,7 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             if let symbol = nativeNetworkIcon {
                 Image(systemName: symbol)
-                    .accessibilityLabel(nativeText("Network status", "Estado de red"))
+                    .accessibilityLabel(nativeString("Network status", "Estado de red"))
             }
             if let percent = batteryPercent {
                 Text("\(percent)%").monospacedDigit()
@@ -858,7 +858,7 @@ struct BloomBoxGameBoxV2Screen: View {
                     } label: {
                         VStack(spacing: 8) {
                             Image(systemName: "square.grid.3x3.fill").font(.system(size: tile * 0.31))
-                            Text(nativeText("All software", "Todos los programas"))
+                            Text(nativeString("All software", "Todos los programas"))
                                 .font(.system(size: 12, weight: .medium))
                                 .multilineTextAlignment(.center)
                         }
@@ -868,7 +868,7 @@ struct BloomBoxGameBoxV2Screen: View {
                         .padding(5)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(nativeText("All software", "Todos los programas"))
+                    .accessibilityLabel(nativeString("All software", "Todos los programas"))
                 }
                 .padding(.horizontal, inset)
                 .padding(.vertical, 5)
@@ -925,18 +925,18 @@ struct BloomBoxGameBoxV2Screen: View {
             else { select(app) }
         }
         .contextMenu {
-            Button(nativeText("Game options", "Opciones del juego")) {
+            Button(nativeString("Game options", "Opciones del juego")) {
                 nativeFooterFocus = nil
                 select(app)
                 nativeGameOptions = true
             }
-            Button(nativeText("Game settings", "Ajustes del juego")) { manage(key(app)) }
+            Button(nativeString("Game settings", "Ajustes del juego")) { manage(key(app)) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(app.name)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint(nativeText("Select, then tap again to start", "Selecciona y vuelve a tocar para iniciar"))
-        .accessibilityAction(named: Text(nativeText("Options", "Opciones"))) {
+        .accessibilityHint(nativeString("Select, then tap again to start", "Selecciona y vuelve a tocar para iniciar"))
+        .accessibilityAction(named: Text(nativeString("Options", "Opciones"))) {
             select(app)
             nativeGameOptions = true
         }
@@ -944,12 +944,12 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private func nativeFooterName(_ index: Int) -> String {
         switch index {
-        case 0: return nativeText("News", "Noticias")
-        case 1: return nativeText("Store", "Tienda")
-        case 2: return nativeText("Album", "Álbum")
-        case 3: return nativeText("Controllers", "Controles")
-        case 4: return nativeText("Settings", "Ajustes")
-        default: return nativeText("Desktop", "Escritorio")
+        case 0: return nativeString("News", "Noticias")
+        case 1: return nativeString("Store", "Tienda")
+        case 2: return nativeString("Album", "Álbum")
+        case 3: return nativeString("Controllers", "Controles")
+        case 4: return nativeString("Settings", "Ajustes")
+        default: return nativeString("Desktop", "Escritorio")
         }
     }
 
@@ -1002,16 +1002,16 @@ struct BloomBoxGameBoxV2Screen: View {
             if selectedApp != nil {
                 Button {
                     nativeGameOptions = true
-                } label: { nativeHint("X", nativeText("Options", "Opciones")) }
+                } label: { nativeHint("X", nativeString("Options", "Opciones")) }
             }
             Button {
                 if nativeFooterFocus != nil { nativeFooterFocus = nil }
                 else { backToHome() }
-            } label: { nativeHint("B", nativeText("Back", "Atrás")) }
+            } label: { nativeHint("B", nativeString("Back", "Atrás")) }
             Button {
                 if let i = nativeFooterFocus { nativeFooterAction(i) }
                 else if let app = selectedApp { requestLaunch(app, forceJIT: false) }
-            } label: { nativeHint("A", nativeText("Start", "Iniciar")) }
+            } label: { nativeHint("A", nativeString("Start", "Iniciar")) }
             .disabled(launchPending || (nativeFooterFocus == nil && selectedApp == nil))
         }
         .buttonStyle(.plain)
