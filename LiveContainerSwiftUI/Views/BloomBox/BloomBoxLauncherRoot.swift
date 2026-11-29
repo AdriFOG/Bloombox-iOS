@@ -12,6 +12,7 @@ private enum BloomBoxWelcomeLaunchSession {
 struct BloomBoxLauncherRootView: View {
     @EnvironmentObject private var sharedModel: SharedModel
     @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var updater = BloomBoxUpdater.shared
     @State private var introProfile: BloomBoxUserProfile?
     @State private var introSequence = 0
     @State private var lastIntroAt = Date.distantPast
@@ -212,6 +213,25 @@ struct BloomBoxLauncherRootView: View {
                 destinationContent
             }
         }
+        .overlay(alignment: .top) {
+            if wizardCompleted && updater.bannerVisible && !tourVisible && !showFirstRunWizard && !showDestination {
+                BloomBoxUpdateBanner().padding(12)
+            }
+        }
+        .sheet(isPresented: $updater.showPanel, onDismiss: { updater.panelReleaseTag = nil }) {
+            NavigationView {
+                BloomBoxUpdateView(focusedTag: updater.panelReleaseTag)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) {
+                        Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { updater.showPanel = false }
+                    } }
+            }.navigationViewStyle(.stack)
+        }
+        .task(id: wizardCompleted) {
+            if wizardCompleted { await updater.check() }
+        }
+        .onReceive(Timer.publish(every: 1800, on: .main, in: .common).autoconnect()) { _ in
+            if wizardCompleted && scenePhase == .active { Task { await updater.check() } }
+        }
         .sheet(isPresented: $tourProfiles) {
             NavigationView {
                 BloomBoxProfileManagementView()
@@ -287,7 +307,9 @@ struct BloomBoxLauncherRootView: View {
                 // Covers cold launches where onAppear ran before activation.
                 // The process guard prevents repeats after minimizing.
                 showProfileIntro()
+                if wizardCompleted { Task { await updater.check() } }
             } else if phase == .background {
+                BloomBoxUpdater.scheduleBackgroundRefresh()
                 introProfile = nil
             }
         }

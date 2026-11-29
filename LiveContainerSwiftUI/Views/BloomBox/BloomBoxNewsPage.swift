@@ -52,6 +52,7 @@ struct BloomBoxNewsPage: View {
                 }
                 BloomBoxProfileSwitcherWidget()
                     .bloomBoxTourAnchor("profiles")
+                BloomBoxUpdateNewsCard()
                 BloomBoxNewsQuickAccess(onOpen: openShortcut)
                 BloomBoxGameBoxNewsWidget(onOpen: openGameBox, gameNames: gameNames)
                 BloomBoxRemoteNewsSection()
@@ -429,7 +430,7 @@ private struct BloomBoxNewsPost: Decodable, Identifiable {
 }
 
 struct BloomBoxGameBoxNewsView: View {
-    var body: some View { BloomBoxRemoteNewsSection() }
+    var body: some View { VStack(spacing: 12) { BloomBoxUpdateNewsCard(); BloomBoxRemoteNewsSection() } }
 }
 
 private struct BloomBoxRemoteNewsSection: View {

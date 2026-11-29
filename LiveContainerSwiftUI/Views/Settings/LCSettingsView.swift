@@ -322,6 +322,11 @@ struct LCSettingsView: View {
                 
                 Section {
                     NavigationLink {
+                        BloomBoxUpdateView()
+                    } label: {
+                        Label(BloomBoxL10n.isEnglish ? "Updates" : "Actualizaciones", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    NavigationLink {
                         BloomBoxCreditsView()
                     } label: {
                         Label(BloomBoxL10n.isEnglish ? "Credits and acknowledgments" : "Créditos y agradecimientos",

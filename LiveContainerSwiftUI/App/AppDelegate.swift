@@ -11,6 +11,7 @@ import Intents
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? ) -> Bool {
         // Arm a locally persisted recovery trail before any guest is opened.
         BloomBoxCrashJournal.shared.beginHostSession()
+        BloomBoxUpdater.registerBackgroundRefresh()
         if #available(iOS 13.0, *) { BloomBoxMetricKitSink.shared.start() }
         application.shortcutItems = nil
         UserDefaults.standard.removeObject(forKey: "LCNeedToAcquireJIT")

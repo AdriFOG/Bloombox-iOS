@@ -45,7 +45,7 @@ private struct BloomBoxReceivedIPA: Identifiable {
 
 // Files opens BloomBox first. SideStore receives a local IPA via the existing
 // built-in guest deep-link launcher, never through the iOS Share sheet.
-private enum BloomBoxSideStoreHandoff {
+enum BloomBoxSideStoreHandoff {
     static func prepareFile(_ original: URL) async throws -> URL {
         try await Task.detached(priority: .userInitiated) {
             guard original.isFileURL && ["ipa", "tipa"].contains(original.pathExtension.lowercased()) else {
@@ -1091,6 +1091,17 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             guard let url = note.object as? URL, url.isFileURL,
                   url.pathExtension.lowercased() == "apk" else { return }
             receivedIPA = BloomBoxReceivedIPA(url: url)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BloomBoxUpdater.installNotification)) { note in
+            guard UserDefaults.sideStoreExist(),
+                  let link = note.object as? URL,
+                  link.scheme == "sidestore", link.host == "install",
+                  let local = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value,
+                  let file = URL(string: local), file.isFileURL,
+                  file.pathExtension.lowercased() == "ipa",
+                  file.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.appendingPathComponent("BloomBoxSideStoreHandoff", isDirectory: true).standardizedFileURL,
+                  FileManager.default.fileExists(atPath: file.path) else { return }
+            LCUtils.openSideStore(delegate: self, urlStr: link.absoluteString)
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxRAMInstallGetMoreRam"))) { _ in
             Task { await installGetMoreRamForRAMPlus() }
