@@ -1099,8 +1099,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                   let local = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value,
                   let file = URL(string: local), file.isFileURL,
                   file.pathExtension.lowercased() == "ipa",
-                  file.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.appendingPathComponent("BloomBoxSideStoreHandoff", isDirectory: true).standardizedFileURL,
-                  FileManager.default.fileExists(atPath: file.path) else { return }
+                  let updateRoot = try? BloomBoxUpdateStorage.directory(),
+                  BloomBoxUpdateStorage.isOwnedHandoff(file, in: updateRoot) else { return }
             let updater = BloomBoxUpdater.shared
             guard updater.claimHandoff(link) else { return }
             updater.showPanel = false

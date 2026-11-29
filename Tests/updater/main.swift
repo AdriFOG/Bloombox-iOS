@@ -45,3 +45,31 @@ precondition(!BloomBoxUpdatePolicy.isNewer(nightly, installedTag: "nightly-124-a
 precondition(!BloomBoxUpdatePolicy.isNewer(release("v3.6.0", false, date: built), installedTag: nightly.id, installedCommit: "", installedDate: later))
 precondition(!BloomBoxUpdatePolicy.isNewer(release("v4.0.0-beta.3", true), installedTag: "v4.0.0-beta.3", installedCommit: "", installedDate: built))
 print("PASS: Stable always announced, independent Beta/Nightly opt-in, no older builds and correct priority")
+
+let storageFM = FileManager.default
+let storageRoot = storageFM.temporaryDirectory.appendingPathComponent("BloomBoxUpdateStorageTest-" + UUID().uuidString, isDirectory: true)
+try storageFM.createDirectory(at: storageRoot, withIntermediateDirectories: true)
+defer { try? storageFM.removeItem(at: storageRoot) }
+let asset = beta.officialAsset!
+let ready = try BloomBoxUpdateStorage.destination(asset, in: storageRoot)
+precondition(!BloomBoxUpdateStorage.hasExpectedFile(ready, size: asset.size))
+let temporaryDownload = storageRoot.appendingPathComponent("download.tmp")
+try Data(repeating: 7, count: Int(asset.size)).write(to: temporaryDownload)
+let partial = try BloomBoxUpdateStorage.retainDownload(temporaryDownload, in: storageRoot)
+precondition(!storageFM.fileExists(atPath: temporaryDownload.path))
+precondition(!BloomBoxUpdateStorage.hasExpectedFile(ready, size: asset.size))
+try storageFM.moveItem(at: partial, to: ready)
+precondition(BloomBoxUpdateStorage.hasExpectedFile(ready, size: asset.size))
+let staged = try BloomBoxUpdateStorage.stage(ready, size: asset.size, in: storageRoot)
+precondition(BloomBoxUpdateStorage.isOwnedHandoff(staged, in: storageRoot))
+precondition(!BloomBoxUpdateStorage.isOwnedHandoff(ready, in: storageRoot))
+try storageFM.removeItem(at: ready)
+precondition(!BloomBoxUpdateStorage.hasExpectedFile(ready, size: asset.size))
+precondition(BloomBoxUpdateStorage.hasExpectedFile(staged, size: asset.size))
+do {
+    _ = try BloomBoxUpdateStorage.stage(ready, size: asset.size, in: storageRoot)
+    preconditionFailure("Missing IPA should not be staged")
+} catch {}
+try Data([0]).write(to: ready)
+precondition(!BloomBoxUpdateStorage.hasExpectedFile(ready, size: asset.size))
+print("PASS: durable update staging, missing/truncated IPA readiness and independent SideStore handoff")

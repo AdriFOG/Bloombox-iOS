@@ -100,3 +100,76 @@ enum BloomBoxUpdatePolicy {
             installedCommit: installedCommit, installedDate: installedDate, skippedTag: skippedTag) }
     }
 }
+
+/// Owned update files are never placed in Caches or tmp. No guest or user files
+/// are touched. The download is first moved to a private partial file and only
+/// promoted to a ready IPA after the caller's full integrity validation.
+enum BloomBoxUpdateStorage {
+    static func directory(fileManager: FileManager = .default) throws -> URL {
+        var root = try fileManager.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                      appropriateFor: nil, create: true)
+            .appendingPathComponent("BloomBoxVerifiedUpdates", isDirectory: true)
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? root.setResourceValues(values)
+        return root
+    }
+
+    static func destination(_ asset: BloomBoxUpdateRelease.Asset, in root: URL) throws -> URL {
+        guard let digest = asset.digest, digest.range(of: #"^sha256:[a-fA-F0-9]{64}$"#, options: .regularExpression) != nil else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return root.appendingPathComponent(String(digest.dropFirst(7)).lowercased() + ".ipa")
+    }
+
+    static func hasExpectedFile(_ url: URL, size: Int64) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let actualSize = values.fileSize else { return false }
+        return Int64(actualSize) == size
+    }
+
+    static func retainDownload(_ source: URL, in root: URL, fileManager: FileManager = .default) throws -> URL {
+        let partial = root.appendingPathComponent(UUID().uuidString + ".partial")
+        try fileManager.moveItem(at: source, to: partial)
+        return partial
+    }
+
+    static func handoffDirectory(in root: URL, fileManager: FileManager = .default) throws -> URL {
+        let directory = root.appendingPathComponent("SideStoreHandoff", isDirectory: true)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    static func stage(_ source: URL, size: Int64, in root: URL, fileManager: FileManager = .default) throws -> URL {
+        guard hasExpectedFile(source, size: size) else { throw CocoaError(.fileReadNoSuchFile) }
+        let directory = try handoffDirectory(in: root, fileManager: fileManager)
+        let target = directory.appendingPathComponent(UUID().uuidString + ".ipa")
+        do {
+            try fileManager.copyItem(at: source, to: target)
+            guard hasExpectedFile(target, size: size) else { throw CocoaError(.fileReadCorruptFile) }
+        } catch {
+            try? fileManager.removeItem(at: target)
+            throw error
+        }
+        // Keep files long enough for SideStore to import after host suspension.
+        // Only prune old owned handoff IPAs; never touch user files or this target.
+        let cutoff = Date().addingTimeInterval(-7 * 86400)
+        for old in (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey])) ?? [] where old != target && old.pathExtension == "ipa" && UUID(uuidString: old.deletingPathExtension().lastPathComponent) != nil {
+            if let info = try? old.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey]),
+               info.isRegularFile == true, info.isSymbolicLink != true,
+               let modified = info.contentModificationDate, modified < cutoff {
+                try? fileManager.removeItem(at: old)
+            }
+        }
+        return target
+    }
+
+    static func isOwnedHandoff(_ file: URL, in root: URL) -> Bool {
+        file.isFileURL && file.pathExtension.lowercased() == "ipa" &&
+        UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil &&
+        file.deletingLastPathComponent().standardizedFileURL == root.appendingPathComponent("SideStoreHandoff", isDirectory: true).standardizedFileURL &&
+        (try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map { $0.isRegularFile == true && $0.isSymbolicLink != true } == true
+    }
+}

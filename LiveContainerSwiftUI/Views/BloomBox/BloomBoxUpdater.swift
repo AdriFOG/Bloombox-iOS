@@ -158,7 +158,7 @@ import BackgroundTasks
               announcements.contains(where: { $0.id == release.id }) else { return }
         let content = UNMutableNotificationContent()
         content.title = tr("Actualización de BloomBox", "BloomBox update") + " · " + channel.title
-        content.body = release.id + " · " + (readyTag == release.id ? tr("Lista para instalar", "Ready to install") : tr("Disponible", "Available"))
+        content.body = release.id + " · " + (isReady(release) ? tr("Lista para instalar", "Ready to install") : tr("Disponible", "Available"))
         content.sound = .default
         do {
             try await center.add(UNNotificationRequest(identifier: "BloomBoxUpdateAvailable." + channel.rawValue, content: content, trigger: nil))
@@ -180,9 +180,7 @@ import BackgroundTasks
         NSError(domain: "BloomBoxUpdater", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("No se pudo verificar la actualización: ", "Could not verify update: ") + detail])
     }
     private func destination(_ asset: BloomBoxUpdateRelease.Asset) throws -> URL {
-        let dir = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("BloomBoxUpdates", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent(String((asset.digest ?? "").dropFirst(7)) + ".ipa")
+        try BloomBoxUpdateStorage.destination(asset, in: BloomBoxUpdateStorage.directory())
     }
     nonisolated private static func validate(_ url: URL, asset: BloomBoxUpdateRelease.Asset, installedID: String, extensions: Set<String>) throws {
         let fm = FileManager.default
@@ -207,7 +205,7 @@ import BackgroundTasks
         let fm = FileManager.default
         let installedID = Bundle.main.bundleIdentifier ?? ""
         let extensions = Set(((try? fm.contentsOfDirectory(atPath: Bundle.main.builtInPlugInsURL?.path ?? "")) ?? []).filter { $0.hasSuffix(".appex") })
-        if fm.fileExists(atPath: dest.path) {
+        if BloomBoxUpdateStorage.hasExpectedFile(dest, size: asset.size) {
             status = tr("Verificando IPA guardada…", "Verifying cached IPA…")
             do {
                 try await Task.detached(priority: .utility) { try Self.validate(dest, asset: asset, installedID: installedID, extensions: extensions) }.value
@@ -220,6 +218,7 @@ import BackgroundTasks
             }
         }
         if readyTag == release.id { readyTag = "" }
+        if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
         guard !wifiOnly || onWiFi else { throw failure(tr("Se requiere Wi-Fi", "Wi-Fi required")) }
         status = tr("Descargando IPA…", "Downloading IPA…")
         downloadFraction = 0
@@ -242,13 +241,17 @@ import BackgroundTasks
         }
         defer { reporter.cancel(); session.finishTasksAndInvalidate() }
         let (file, response) = try await session.download(from: asset.browser_download_url)
-        reporter.cancel()
-        downloadFraction = nil
+        // Claim the URLSession temporary file before the next suspension.
         defer { try? fm.removeItem(at: file) }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw failure("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)") }
+        let partial = try BloomBoxUpdateStorage.retainDownload(file, in: dest.deletingLastPathComponent())
+        defer { try? fm.removeItem(at: partial) }
+        reporter.cancel()
+        downloadFraction = nil
         status = tr("Verificando SHA-256 e identidad de la IPA…", "Verifying IPA SHA-256 and identity…")
-        try await Task.detached(priority: .utility) { try Self.validate(file, asset: asset, installedID: installedID, extensions: extensions) }.value
-        try fm.moveItem(at: file, to: dest)
+        try await Task.detached(priority: .utility) { try Self.validate(partial, asset: asset, installedID: installedID, extensions: extensions) }.value
+        try Task.checkCancellation()
+        try fm.moveItem(at: partial, to: dest)
         for old in (try? fm.contentsOfDirectory(at: dest.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? [] where old != dest && old.pathExtension == "ipa" { try? fm.removeItem(at: old) }
         readyTag = release.id
         status = tr("IPA verificada, lista para instalar", "Verified IPA, ready to install")
@@ -284,7 +287,22 @@ import BackgroundTasks
             link.host = "install"
             if UserDefaults.sideStoreExist() {
                 status = tr("Preparando IPA para SideStore…", "Preparing IPA for SideStore…")
-                let staged = try await BloomBoxSideStoreHandoff.prepareFile(destination(asset))
+                let root = try BloomBoxUpdateStorage.directory()
+                let source = try destination(asset)
+                let staged: URL
+                do {
+                    staged = try await Task.detached(priority: .userInitiated) {
+                        try BloomBoxUpdateStorage.stage(source, size: asset.size, in: root)
+                    }.value
+                } catch {
+                    // A missing file can be recovered once without weakening validation.
+                    guard !BloomBoxUpdateStorage.hasExpectedFile(source, size: asset.size) else { throw error }
+                    readyTag = ""
+                    try await prepare(release)
+                    staged = try await Task.detached(priority: .userInitiated) {
+                        try BloomBoxUpdateStorage.stage(source, size: asset.size, in: root)
+                    }.value
+                }
                 link.queryItems = [URLQueryItem(name: "url", value: staged.absoluteString)]
                 guard let url = link.url else { throw failure("SideStore") }
                 status = tr("Enviando la IPA verificada a SideStore…", "Handing the verified IPA to SideStore…")
@@ -325,8 +343,12 @@ import BackgroundTasks
         else { continuation.resume(returning: ()) }
     }
     func localIPA(_ release: BloomBoxUpdateRelease) -> URL? {
-        guard let asset = release.officialAsset, let url = try? destination(asset), FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard let asset = release.officialAsset, let url = try? destination(asset),
+              BloomBoxUpdateStorage.hasExpectedFile(url, size: asset.size) else { return nil }
         return url
+    }
+    func isReady(_ release: BloomBoxUpdateRelease) -> Bool {
+        readyTag == release.id && localIPA(release) != nil
     }
 }
 
@@ -417,9 +439,9 @@ struct BloomBoxUpdateView: View {
             if let asset = release.officialAsset { Text(ByteCountFormatter.string(fromByteCount: asset.size, countStyle: .file)).font(.caption).foregroundStyle(.secondary) }
             if let body = release.body, !body.isEmpty { Text(body).font(.footnote).lineLimit(5) }
             Button { selected = release } label: {
-                Label(updater.readyTag == release.id ? tr("Instalar IPA lista", "Install ready IPA") : tr("Descargar e instalar", "Download and install"), systemImage: "arrow.down.circle")
+                Label(updater.isReady(release) ? tr("Instalar IPA lista", "Install ready IPA") : tr("Descargar e instalar", "Download and install"), systemImage: "arrow.down.circle")
             }.buttonStyle(.bordered).disabled(updater.busy || release.id == updater.installedTag)
-            if let local = updater.localIPA(release) {
+            if updater.isReady(release), let local = updater.localIPA(release) {
                 if #available(iOS 16.0, *) {
                     ShareLink(item: local) { Label(tr("Compartir IPA", "Share IPA"), systemImage: "square.and.arrow.up") }
                 } else {
@@ -461,7 +483,7 @@ struct BloomBoxUpdateNewsCard: View {
     private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
     var body: some View {
         if let release = updater.announcedRelease {
-            let ready = updater.readyTag == release.id && updater.localIPA(release) != nil
+            let ready = updater.isReady(release)
             let downloading = updater.downloadingTag == release.id
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
