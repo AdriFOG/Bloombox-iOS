@@ -81,7 +81,7 @@ struct BloomBoxTourTopic: Identifiable {
         .init("news", "newspaper", "Noticias y actualizaciones", "News and updates",
               "Desliza hasta la página de noticias para consultar novedades, accesos rápidos y actualizaciones de BloomBox.",
               "Swipe to the News page for announcements, shortcuts and BloomBox updates.", target: "news", destination: "news"),
-        .init("launchers", "circle.grid.3x3", "iOS, Nova e híbrido", "iOS, Nova and hybrid",
+        .init("launchers", "circle.grid.3x3", "iOS, Nova y GameBox", "iOS, Nova and GameBox",
               "Desde Interfaz puedes elegir el escritorio que prefieras. La elección se conserva por perfil y no elimina tus apps.",
               "Choose your preferred launcher from Interface. Your choice is saved per profile and does not delete apps.", destination: "interface"),
         .init("home", "house", "Volver al escritorio", "Return to Home",
@@ -160,7 +160,7 @@ struct BloomBoxTourTopic: Identifiable {
             return topics
         case "hybrid":
             var topics = basic
-            topics[0] = Self("library", "square.on.square", "Tu interfaz híbrida", "Your hybrid experience",
+            topics[0] = Self("library", "square.on.square", "Tu escritorio iOS Home", "Your iOS Home",
                 "El escritorio iOS abre tus apps y herramientas; los juegos compatibles pueden entrar automáticamente en GameBox. Toca la biblioteca para encontrar tus apps.",
                 "iOS Home opens your apps and tools; compatible games can automatically enter GameBox. Tap the library to find your apps.",
                 target: "library", destination: "library")

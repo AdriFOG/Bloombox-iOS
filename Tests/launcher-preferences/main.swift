@@ -26,9 +26,17 @@ print("PASS: Retired launcher selections return to Home without removing user da
 
 let firstProfile = "primary"
 let gamesProfile = "second-" + UUID().uuidString
-BloomBoxLaunchPreferences.setPreferredMode("hybrid", profileID: firstProfile, defaults: defaults)
+defaults.set([firstProfile: "hybrid"], forKey: BloomBoxLaunchPreferences.profileModesKey)
+precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: firstProfile) == "ios")
+precondition(BloomBoxLaunchPreferences.autoGameBox(defaults: defaults, profileID: firstProfile))
+precondition(BloomBoxLaunchPreferences.shouldAutoGameBox(defaults: defaults, profileID: firstProfile))
+precondition(!BloomBoxLaunchPreferences.autoGameBox(defaults: defaults, profileID: gamesProfile))
+precondition((defaults.dictionary(forKey: BloomBoxLaunchPreferences.profileModesKey) as? [String: String])?[firstProfile] == "ios")
+BloomBoxLaunchPreferences.setAutoGameBox(false, profileID: firstProfile, defaults: defaults)
+precondition(!BloomBoxLaunchPreferences.autoGameBox(defaults: defaults, profileID: firstProfile))
+BloomBoxLaunchPreferences.setAutoGameBox(true, profileID: firstProfile, defaults: defaults)
 BloomBoxLaunchPreferences.setPreferredMode("gamebox", profileID: gamesProfile, defaults: defaults)
-precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: firstProfile) == "hybrid")
+precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: firstProfile) == "ios")
 precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: gamesProfile) == "gamebox")
 precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: "new-profile") == "ios")
 precondition(BloomBoxLaunchPreferences.resetForNewProcess(defaults: defaults, profileID: firstProfile) == "ios")
@@ -36,14 +44,14 @@ precondition(defaults.string(forKey: BloomBoxLaunchPreferences.sessionKey) == "i
 precondition(BloomBoxLaunchPreferences.resetForNewProcess(defaults: defaults, profileID: gamesProfile) == "gamebox")
 precondition(defaults.string(forKey: BloomBoxLaunchPreferences.sessionKey) == "gamebox")
 BloomBoxLaunchPreferences.setPreferredMode("reserved", profileID: firstProfile, defaults: defaults)
-precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: firstProfile) == "hybrid")
+precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: firstProfile) == "ios")
 BloomBoxLaunchPreferences.rememberGame("Husk", profileID: firstProfile, defaults: defaults)
 BloomBoxLaunchPreferences.rememberGame("Husk", profileID: firstProfile, defaults: defaults)
 BloomBoxLaunchPreferences.rememberGame("MelonNX", profileID: firstProfile, defaults: defaults)
 precondition(BloomBoxLaunchPreferences.recentGames(profileID: firstProfile, defaults: defaults) == ["MelonNX", "Husk"])
 precondition(BloomBoxLaunchPreferences.recentGames(profileID: gamesProfile, defaults: defaults).isEmpty)
 precondition(defaults.string(forKey: "LiveBoardHomeLayout") == "keep-home-layout")
-print("PASS: Hybrid/GameBox/iOS persist independently for each profile; no stale game sessions.")
+print("PASS: Migrated iOS/GameBox preferences persist independently for each profile; no stale game sessions.")
 
 
 // Nova is a separate saved experience, sharing the existing Home guest runtime.
@@ -53,7 +61,14 @@ precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profile
 precondition(BloomBoxLaunchPreferences.resetForNewProcess(defaults: defaults, profileID: novaProfile) == "ios")
 precondition(defaults.string(forKey: BloomBoxLaunchPreferences.primaryKey) == "nova")
 precondition(defaults.string(forKey: BloomBoxLaunchPreferences.sessionKey) == "ios")
-precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: firstProfile) == "hybrid")
+precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: firstProfile) == "ios")
 precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: gamesProfile) == "gamebox")
 precondition(defaults.string(forKey: "LiveBoardHomeLayout") == "keep-home-layout")
 print("PASS: Nova persists per profile and preserves the existing iOS guest runtime.")
+
+BloomBoxLaunchPreferences.setPreferredMode("nova", profileID: firstProfile, defaults: defaults)
+precondition(!BloomBoxLaunchPreferences.shouldAutoGameBox(defaults: defaults, profileID: firstProfile))
+BloomBoxLaunchPreferences.setPreferredMode("ios", profileID: firstProfile, defaults: defaults)
+precondition(BloomBoxLaunchPreferences.shouldAutoGameBox(defaults: defaults, profileID: firstProfile))
+precondition(!BloomBoxLaunchPreferences.autoGameBox(defaults: defaults, profileID: novaProfile))
+print("PASS: automatic GameBox is independent, profile-scoped and only applies to iOS Home.")

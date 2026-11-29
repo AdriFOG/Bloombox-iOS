@@ -26,6 +26,9 @@ struct BloomBoxLauncherRootView: View {
     @AppStorage("BloomBoxPreferredLanguage", store: LCUtils.appGroupUserDefault) private var language = "system"
     @State private var ready = false
     @State private var showModeSheet = false
+    @State private var interfaceSelection = "ios"
+    @State private var interfaceAutoGameBox = false
+    @Environment(\.accessibilityReduceMotion) private var reduceInterfaceMotion
     @State private var showDestination = false
     @State private var showDiagnostics = false
     @State private var showRecoveryNotice = false
@@ -126,19 +129,17 @@ struct BloomBoxLauncherRootView: View {
         }
         .sheet(isPresented: $showModeSheet) {
             NavigationView {
-                ScrollView {
-                    VStack(spacing: 16) {
-                        launcherOption(
-                            title: BloomBoxL10n.isEnglish ? "Hybrid · Recommended" : "Híbrido · Recomendado",
-                            detail: BloomBoxL10n.isEnglish ? "iOS Home; compatible games enter GameBox automatically." : "Escritorio iOS; los juegos compatibles entran automáticamente en GameBox.",
-                            icon: "square.on.square", value: "hybrid")
-                        launcherOption(title: "iOS Home", detail: BloomBoxL10n.t("Escritorio, apps y widgets."),
+                ZStack {
+                    interfaceBackdrop
+                    ScrollView {
+                    VStack(spacing: 14) {
+                        launcherOption(title: "iOS Home", detail: BloomBoxL10n.isEnglish ? "Home, apps and widgets." : "Escritorio, apps y widgets.",
                                        icon: "square.grid.3x3.fill", value: "ios")
                         launcherOption(title: "Nova Launcher",
-                                       detail: BloomBoxL10n.isEnglish ? "Android-style Home and app drawer with opaque surfaces." : "Escritorio Android y cajón de apps con superficies sólidas.",
+                                       detail: BloomBoxL10n.isEnglish ? "Android style with app drawer." : "Estilo Android con cajón de apps.",
                                        icon: "circle.grid.3x3.fill", value: "nova")
                         if #available(iOS 16.0, *) {
-                            launcherOption(title: "GameBox v2", detail: BloomBoxL10n.t("Interfaz de consola con carátulas, fondos y cristal."),
+                            launcherOption(title: "GameBox", detail: BloomBoxL10n.isEnglish ? "Console experience with games and glass." : "Interfaz de consola con carátulas y cristal.",
                                            icon: "gamecontroller.fill", value: "gamebox")
                         }
                         Button {
@@ -150,7 +151,7 @@ struct BloomBoxLauncherRootView: View {
                                 .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 20))
                         }.buttonStyle(.plain)
                         NavigationLink(destination: BloomBoxDiagnosticsView()) {
-                            Label("Diagnósticos y recuperación", systemImage: "waveform.path.ecg")
+                            Label(BloomBoxL10n.isEnglish ? "Diagnostics and recovery" : "Diagnósticos y recuperación", systemImage: "waveform.path.ecg")
                                 .font(.headline)
                                 .padding(20)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,6 +194,11 @@ struct BloomBoxLauncherRootView: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding()
+                    }
+                }
+                .onAppear {
+                    interfaceSelection = preferredExperience
+                    interfaceAutoGameBox = BloomBoxLaunchPreferences.autoGameBox(defaults: LCUtils.appGroupUserDefault, profileID: activeProfileID)
                 }
                 .navigationTitle(BloomBoxL10n.isEnglish ? "Interface" : "Interfaz")
                 .toolbar {
@@ -202,6 +208,7 @@ struct BloomBoxLauncherRootView: View {
                 }
             }
             .navigationViewStyle(.stack)
+            .preferredColorScheme(.dark)
             .environment(\.locale, locale)
         }
         .sheet(isPresented: $showDestination, onDismiss: {
@@ -374,7 +381,8 @@ struct BloomBoxLauncherRootView: View {
         if mode == "gamebox" {
             if #available(iOS 16.0, *) { return "gamebox" }
         }
-        return ["nova", "hybrid"].contains(preferredExperience) ? preferredExperience : "ios"
+        if preferredExperience == "nova" { return "nova" }
+        return "ios"
     }
 
     private var basicTopics: [BloomBoxTourTopic] {
@@ -591,30 +599,86 @@ struct BloomBoxLauncherRootView: View {
         }
     }
 
-    private func launcherOption(title: String, detail: String, icon: String, value: String) -> some View {
-        Button {
-            BloomBoxLaunchPreferences.setPreferredMode(
-                value, profileID: activeProfileID,
-                defaults: LCUtils.appGroupUserDefault)
-            mode = BloomBoxLaunchPreferences.runtimeMode(for: value)
-            showModeSheet = false
-        } label: {
-            HStack(spacing: 16) {
-                Image(systemName: icon).font(.title).frame(width: 48)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(BloomBoxGameBoxL10n.t(title)).font(.headline)
-                    Text(BloomBoxGameBoxL10n.t(detail)).font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: preferredExperience == value ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(.blue)
-            }
-            .padding(20)
-            .background(Color.white.opacity(preferredExperience == value ? 0.12 : 0.05),
-                        in: RoundedRectangle(cornerRadius: 24))
+    private var interfaceAccent: Color { Color(red: 0.80, green: 0.45, blue: 0.96) }
+
+    private var interfaceBackdrop: some View {
+        ZStack {
+            Color(red: 0.045, green: 0.035, blue: 0.075)
+            RadialGradient(colors: [interfaceAccent.opacity(0.23), .clear],
+                           center: .topTrailing, startRadius: 10, endRadius: 390)
+            BloomBoxWizardAmbientSymbols(isDark: true, accentHex: "#CC73F5")
+                .allowsHitTesting(false)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(preferredExperience == value ? .isSelected : [])
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    private func launcherOption(title: String, detail: String, icon: String, value: String) -> some View {
+        let selected = interfaceSelection == value
+        return VStack(alignment: .leading, spacing: 12) {
+            Button {
+                BloomBoxLaunchPreferences.setPreferredMode(
+                    value, profileID: activeProfileID, defaults: LCUtils.appGroupUserDefault)
+                mode = BloomBoxLaunchPreferences.runtimeMode(for: value)
+                withAnimation(reduceInterfaceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.63)) {
+                    interfaceSelection = value
+                }
+                UISelectionFeedbackGenerator().selectionChanged()
+            } label: {
+                HStack(spacing: 13) {
+                    if let image = BloomBoxInterfacePreviews.images[value] {
+                        Image(uiImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 98, height: value == "gamebox" ? 70 : 157)
+                            .clipShape(RoundedRectangle(cornerRadius: 13))
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 7) {
+                        Image(systemName: icon)
+                            .font(.system(size: 19, weight: .semibold))
+                            .padding(8)
+                            .background(interfaceAccent.opacity(0.19), in: RoundedRectangle(cornerRadius: 11))
+                        Text(title).font(.headline)
+                        Text(detail).font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selected ? interfaceAccent : Color.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            if value == "ios" {
+                if #available(iOS 16.0, *) {
+                    Toggle(isOn: Binding(get: { interfaceAutoGameBox }, set: { enabled in
+                        interfaceAutoGameBox = enabled
+                        BloomBoxLaunchPreferences.setAutoGameBox(enabled, profileID: activeProfileID, defaults: LCUtils.appGroupUserDefault)
+                    })) {
+                        Label(BloomBoxL10n.isEnglish ? "Open compatible games in GameBox" : "Abrir juegos compatibles en GameBox",
+                              systemImage: "gamecontroller.fill")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .tint(interfaceAccent)
+                    .padding(11)
+                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
+                }
+            }
+        }
+        .padding(13)
+        .background(interfaceAccent.opacity(selected ? 0.15 : 0.045), in: RoundedRectangle(cornerRadius: 23))
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 23))
+        .overlay {
+            RoundedRectangle(cornerRadius: 23)
+                .strokeBorder(selected ? interfaceAccent : Color.white.opacity(0.13), lineWidth: selected ? 1.5 : 1)
+        }
+        .shadow(color: selected ? interfaceAccent.opacity(0.32) : .clear, radius: 11)
+        .scaleEffect(selected && !reduceInterfaceMotion ? 1.005 : 1)
     }
 }
 
@@ -624,3 +688,15 @@ struct BloomBoxLauncherRootView: View {
 
 // Source compatibility for the existing LiveContainer host.
 typealias LiveBoardRootView = BloomBoxLauncherRootView
+
+// Tiny static screenshots, decoded once. Never instantiate another launcher for a preview.
+private enum BloomBoxInterfacePreviews {
+    static let images: [String: UIImage] = [
+        "ios": "UklGRsIGAABXRUJQVlA4ILYGAAAwHgCdASpAAHcAPxl2qFQsp6OjOf9ZWZAjCWwAyyTbEgrzobz0Y7QN4aYsmmrevtB/fMuyHryX1aT0fZr/uqmKLrSMZv82Tk2Jn/hGOAhwl4CuS/DmFqVs4BZ8QGGHIUUMrAsiSTBxwNy7gXfoo9Ql7yFtnPBPuRt/WtB+pYfZY0TkK1Nnf3zTcX/IGx24iaWDU0YmKHPhTVXqvfrtrPgslkd3PTgCXHnJ3CAO/VwNRN+w4M4MuVnjJonqfWQTz1b7+hoz4PaQctCDFCXGItR3AdpNMC9SNF1LDVcppypyr6xKFAKRBByorshqSoHkvGJPB2a2I5FzwSBAAPyO2S4eFOfkLgXEvyKfgXZADvBUAcgdqzeuxS9MFUOyCi7euq+q1/4xWnKpjl4An+OQprWEkCp/sT2xS6NB+gP6WqqslKlxFSeCQbXiBl5OyueeePljy6JrGT9fXQgdxi+fdBHK755rF1ZSW1LWrEGONurxxlaHqqbsz04pHKh8AO/bcVwYi7I6FKfUwkKj9Hfx3fK1LJzyjvD4XY96pUVoqF1td4kLvZA6L2K4ICdg+2rJtjFivpm+P4vbf8dJDHj3oLps03VFDsiB7hymH//Xu2L1zOS0eja7ZSkAWhIKFJu8wlnnoiOX9FSu+bekMGpGruY/62GiaeJix/wOmRoWvP10kVQJOHAF+57YIzvyPpUjm2l82gYbV+hrXY/ZYRQ/1vRlHPZxMbCOypL4/4y4xWN0IdhDy8YZl7chyPvv7YwurXL+ZFX3QOdgpTFSG4tDpBnDNZWwWVjj+S/kKlBSKg9v9zIq2vK/oNWxbN5c3VXpDujKf+ALmczmiEVmHLNOMYWbb5ST3BeVFfCqhBn/QH/hHyblhEijlpOVWFLswPUEi5KEqYyM6OMwe+04i38WHADwH0IGUQiDtR5wUa+MKfjFKC5yLndcPZG7jTV3AFPApssNLGHTGhNAuTSkwMC8oxsE2V6BsTQjesHTfp+pl7uvpDwZY+el7tYa1YOWsCCvWpK9qvTtKNGzcbLNutVTmPbSeWgnwO3KIPqb/Un7ztYgXRMbSzICDbw8TWsRZFlZ98vM6BgELxA+en528THWumqQfWMKU8E/ZDaV/gsmS3a7tbCy7KUtoy9JQPZL3ITsL6lNSbsncLpA+cBksff7axRaNCVe3jVyAuDI0D8ua7PuTfGdng3NZmH95QjlcBdslTh/BgRHsZPrrz2C1AzwTO7yJlm7F8CcdzQnqxkwyRAt0EOy9/cSgEFS520xyA5H/cKw8NLTDji3ZGBj6tGiWMGiHWHkjJibyR9KL72g09FNGHKh/Qrz5OfS9tjXL19Bv68HwqzpTdZbWGQXnUk7BPbyqtLf6LXRBATUAhpIfJyCsE+JnNZtTuAWLJkQnvrpideJmlh2Jo9KLsN1ZKqkUIZLV5kikTbrHULblc161ewBcwV9+Fmif8Jv+bY1lXOrNjukNk4EXWsWcLtC0VTni9IjBbVMN4ygo5p/CKAWkYoBjQwGWKyghdslPlvy1P9wunX2d13nXgIwNcWYBkxHCb/pD42oLR11059GkqW0HNRtLNP+T/phoXKlw9+rKlX9OfaDapqhA578gKvRZbv2R9R0oE0qykTtibGN/IaQuUO2KdJmugtP5r1UF4/ymZs2lIX0eR/4MnVPm4PqT1+xy2MKUxSApyGxAdhNAkCvM1YfM4qNt39u/w7M1T43qeCdw8+82zoQR4p+LkWm1ReeAZinv/YvhrfJ5a7phER+wby+EG+wzIMNePGKSLp+jcw2VrQvcgAmo+QQgyJqbbHQQ/C4U4uIMmnT474l8STeNz02/Tz4pg7xLzZn7mCnzT6VFC1NFbMwphjdgMxBhPkRo09WEcd+m37oqbJav5cNDy+tMDtwK0y8gYyXqG5fERGsCB7bKCvZnuhnHUl5XCQ7tqvry/Cj8tuHPJxP9cFR+kbRAT9BkLCcMN8VaGSkd/MPmMAA8+AlnqbukHqa3SEVQbg/9V4oSv6THZn7HrELAc3YSh6UApRGkpMKaB913USlFV5zYmEHbQgK7PvYIp+1j2oErtf3s6t8ZDu/JPy+7u9uKN/XTnHSpAqqyvwtmvQO0+0Au/aIS+VS2zqe9I0UC2BhQ+ZXlXN7H1EOoM8+coyC8Zu43+IlpVcz4ScB+4T81zkfZfRlHQUdq+ADTFvRU4M5CtaKYu7jwYlWC7cif/7sl/XMgJuOUGe3Qc1RO62DO2NUKlC+A3OAljki8pPYwlPBpQkQM+C4FigqC0lBc3lITGRrtcAAAA==",
+        "nova": "UklGRhwDAABXRUJQVlA4IBADAAAQDwCdASpAAHQAP0GawFkvq6ajphK8mfAoCU1QlQPQ+W/vOvwLiGM7At6840pVs35fzJivy5QGJVO6u0wfhUB3/UHE8KRq9bgbdwqKydpRk3EOQ6qbMn50Voz17dKCJYyEFEUyANQJZTSbAoHs4y9vlWTaptuLZtYkW8Ih6OtuM2AA/vCc1uIFzXKoUWKv9QisPAN0blxuVYCdmdDfTx8Abilo8U6ljpgXu038ZJz2UW6c7PEkrJOLqwpdZiNRmkC9ld2N4Xl5ki8BP5Fe0lQC3XKDS20wrKaAC3RprmsKIiqHGsBXg739N2aI9bNzxFGGsEXB53unkkMgL3WvQCUpihcUzFGKxF01qrjC4JTYFE4cWZvpri3g0nnnImvlGjrzrzMRdFuyYS8dI01fiynb8iQrDa3cnMz8Vbm3sdNbWoxsCKN4deteACMeFSEevLZny+Emoo2nE1LmWjbOaODeGQE7VnVC1GbWalYHoEgf8EohJtTIczDLrYNAAEyUWeR17Sf06bs9OZBAD6pU7/+x9o4+7Ve9ZUI2h6oG6Z/0LmRIR6nrfxKg4PJGBCS0QRhS3K7L/ts4JZ7+vMuLaSmsl0Jl5XOXrSvbiMyvUMRdklsl9mQMFM8BVCoM/MPAFvN+y1vQBX3jzh9K1vE9I6PazLyM7zMsTaSOQVBXJtDdXLaERKsmbUVkFNeg9TPwo22tlvZ1xWg8goGiTBWgpDCtd03hvp01TeNAQ7LbO/80NE5KRx9v0gIg5Nr5B1SykvbXoy8OYz25rsyRP06UDW3naEDSTGDG5YgxmJEw2/sPzGbjegdFoThZ1aWL4XksPwdXPHuD9vVPtNzr9gPL52Iop60mL7Vfug8Od0qQR04xj7c8z76zNRkQ1nfGlOH2MjHJ0eZI2kmTR+K1PqAmUpSsG1zMuhjq7DaA9pXnMtuIDS6/ssOlmndb23piUA6+UgkRB6EFO6rFDrsM6Gd5JOa6AWjChbtZ8DkfPFus7WfBD/s7PpxPBvxS/gatZHeXfc9GZv1bJX74X4dj65YaYAAA",
+        "gamebox": "UklGRsACAABXRUJQVlA4ILQCAAAwEACdASpwAC8APz2Iu1QvqSYkMNF+YfAniWoAyLme3Iw8xJ/rRkuP9rRJmBV6NOvgCWixHFOedMkK+QDCECeqY/8QK9T46Mcp30L8xys1cCr6XidP6EMmWPGunZdnddF8TKeePY4g0naD21XwzhuEtvWbvrS7+FtZpTVFrq8QXeXuEwDyhk+OR8AA/vC9+c13MBoNYd1DZFQw9Clb/wcnkgNKtAb5iBOve7Nsx23acHfxc13DB3C9ojWtCGKftpSLlWMdCtZjOECM8evSvKZvJcbhTo0xEPLgwVRon0ir6E+7hp80E2Q0vkqqffZAhk1+5l8wjGH1uUC4jvUpPrVsiquSt+xDU1gY2lUkb0NCejtES73FvvlaPAKmNzGKbAIaiAwy0drPUiq2ijllz1YudTrH5gDITvmBMkiJF9AKM0cvx5R54oomTCQjE/ZaVUH0QZZZA69Jy2a6W0X98OZ62waJQKQpufulEU6Z8avQ9L1Z+xmD+hncY6WLb9opjfWJAoXP5ucnVMtURvXRtOVsDfJBTHF5OejD8qBxEePPXMJ2UwJ24ZR5mNWFDER4VK7s4Jw61QoCh8luyrnnIKNpUocDnKL7lAqyfbkkD/3wkY1qcXlezqNr7kiwTTbTuNBVvqRufLraflfS7tIMBXIQtbmZUSNyAtw9TlI2pbg/G/yBtbAKOOsa2aCOhrMsypXbcUJjaZ+fJ5KFhdnqPTIP1Hy6VG5fFXLMPqDTwpLxs19TT76uio5YO5LkQe8RWYLlvx8fTzu3CkhD9ycoipeR3huENt2OQPilVQfFNyVu1gFV2m2uFMTNPRHGbao/3b3MJ3Fhyon0XvYy4Od9iSAogaEHq090e9r68Gt/YoSJ7KAXoCgM1hA77V14I1iFlOQMsp7gnDziB6IhHzUh3D3P3xQAAA=="
+    ].compactMapValues { encoded in
+        guard let data = Data(base64Encoded: encoded) else { return nil }
+        return UIImage(data: data)
+    }
+}

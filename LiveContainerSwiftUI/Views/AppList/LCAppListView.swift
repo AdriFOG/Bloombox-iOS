@@ -1082,7 +1082,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             // Hybrid's temporary GameBox screen goes away once its game closes.
             if hybridRunningGuestKey == appKey {
                 hybridRunningGuestKey = nil
-                if preferredExperience == "hybrid" { liveBoardMode = "ios" }
+                if preferredExperience != "gamebox" { liveBoardMode = "ios" }
             }
         }
         // Port Store downloads go through the existing APK confirmation screen.
@@ -1325,7 +1325,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         // games from random app names, and do not bypass RAM+/JIT preflight.
         // Switching presentation keeps the existing LiveContainer launch path.
         let isKnownGame = remoteRequiresGame(app)
-        let hybridLaunch = preferredExperience == "hybrid" && isKnownGame
+        let hybridLaunch = isKnownGame && liveBoardMode == "ios" && BloomBoxLaunchPreferences.shouldAutoGameBox(
+            defaults: LCUtils.appGroupUserDefault, profileID: activeLauncherProfileID)
         if hybridLaunch {
             hybridRunningGuestKey = appKey
             hybridFocusKey = liveBoardAppKey(app)
