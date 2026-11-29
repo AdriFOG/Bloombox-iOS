@@ -8,3 +8,5 @@
 - Nightly cron is 08:00 UTC on the default branch after merge. No scheduled build if the current commit has already been published as a nightly. Manual workflow dispatch supports modern nightly publication or the existing legacy AltStore source. Build tests must pass before publication.
 - Update BLOOMBOX_VERSION when bumping the development version. CI stamps build commit/date and public release tag into the unsigned host IPA. Nightly tag is supplied by CI.
 - On-device tests still required: local notifications, scheduling after signing, embedded SideStore file import, account/extension preservation, upgrades and downgrades.
+
+- Stable releases are always announced when newer, regardless of the selected browsing channel. Beta and Nightly alerts are independent, opt-in (default off). Native notifications respect iOS authorization and deduplicate per channel. One persistent News card prioritizes Stable, Beta, Nightly and disappears when no eligible update exists. The transient desktop banner may be dismissed without hiding the card. Automatic downloads choose only the highest-priority announced release. Manual history still follows the selected browsing channel.

@@ -50,3 +50,53 @@ struct BloomBoxUpdateRelease: Identifiable, Decodable, Sendable {
     }
 }
 
+
+/// A user's manual browsing channel never changes the announcement policy.
+enum BloomBoxUpdatePolicy {
+    static func isNewer(_ release: BloomBoxUpdateRelease, installedTag: String, installedCommit: String, installedDate: Date?) -> Bool {
+        guard release.officialAsset != nil, let channel = release.channel,
+              !installedTag.isEmpty, release.id != installedTag else { return false }
+        // Stable promotion of a beta may deliberately reuse the same commit.
+        if channel != .stable && !installedCommit.isEmpty && release.target_commitish == installedCommit { return false }
+        if channel == .nightly {
+            if installedTag.hasPrefix("nightly-") {
+                let oldRun = installedTag.split(separator: "-").dropFirst().first.flatMap { Int64($0) }
+                let newRun = release.id.split(separator: "-").dropFirst().first.flatMap { Int64($0) }
+                if let oldRun, let newRun { return newRun > oldRun }
+            }
+            guard let installedDate, let published = release.published_at else { return false }
+            return published > installedDate
+        }
+        if installedTag.hasPrefix("nightly-") {
+            // Nightlies have no semantic base version in existing installations.
+            // Do not advertise old public releases as updates.
+            guard let installedDate, let published = release.published_at else { return false }
+            return published > installedDate
+        }
+        guard installedTag.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$"#, options: .regularExpression) != nil else { return false }
+        let installed = installedTag.dropFirst().split(whereSeparator: { $0 == "." || $0 == "-" }).map { Int($0) ?? 0 }
+        let oldBase = Array(installed.prefix(3))
+        let newBase = Array(release.versionParts.prefix(3))
+        if oldBase != newBase { return oldBase.lexicographicallyPrecedes(newBase) }
+        guard installedTag.contains("-beta.") else { return false }
+        return channel == .stable || installed.lexicographicallyPrecedes(release.versionParts)
+    }
+
+    static func latest(in channel: BloomBoxUpdateChannel, releases: [BloomBoxUpdateRelease],
+                       installedTag: String, installedCommit: String, installedDate: Date?,
+                       skippedTag: String) -> BloomBoxUpdateRelease? {
+        guard let newest = releases.filter({ $0.channel == channel && $0.officialAsset != nil })
+            .sorted(by: BloomBoxUpdateRelease.newer).first,
+            channel == .stable || newest.id != skippedTag,
+            isNewer(newest, installedTag: installedTag, installedCommit: installedCommit, installedDate: installedDate) else { return nil }
+        return newest
+    }
+
+    static func announcements(releases: [BloomBoxUpdateRelease], installedTag: String,
+                              installedCommit: String, installedDate: Date?, skippedTag: String,
+                              beta: Bool, nightly: Bool) -> [BloomBoxUpdateRelease] {
+        let channels: [BloomBoxUpdateChannel] = [.stable] + (beta ? [.beta] : []) + (nightly ? [.nightly] : [])
+        return channels.compactMap { latest(in: $0, releases: releases, installedTag: installedTag,
+            installedCommit: installedCommit, installedDate: installedDate, skippedTag: skippedTag) }
+    }
+}

@@ -218,9 +218,9 @@ struct BloomBoxLauncherRootView: View {
                 BloomBoxUpdateBanner().padding(12)
             }
         }
-        .sheet(isPresented: $updater.showPanel) {
+        .sheet(isPresented: $updater.showPanel, onDismiss: { updater.panelReleaseTag = nil }) {
             NavigationView {
-                BloomBoxUpdateView()
+                BloomBoxUpdateView(focusedTag: updater.panelReleaseTag)
                     .toolbar { ToolbarItem(placement: .confirmationAction) {
                         Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { updater.showPanel = false }
                     } }
