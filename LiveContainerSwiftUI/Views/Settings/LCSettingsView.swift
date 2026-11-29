@@ -79,12 +79,16 @@ struct LCSettingsView: View {
     
     let storeName = LCUtils.getStoreName()
     
-    init() {
+    private let openPersonalization: ((String) -> Void)?
+    private let canOpenThemes: Bool
+    init(openPersonalization: ((String) -> Void)? = nil, canOpenThemes: Bool = false) {
+        self.openPersonalization = openPersonalization
+        self.canOpenThemes = canOpenThemes
         _certificateDataFound = State(initialValue: LCSharedUtils.certificatePassword() != nil)
         _store = State(initialValue: LCUtils.store())
     }
     
-    private enum SettingsCategory {
+    private enum SettingsCategory: Hashable {
         case appearance, updates, security, advanced, diagnostics, about
         var title: String {
             let english = BloomBoxL10n.isEnglish
@@ -142,6 +146,18 @@ struct LCSettingsView: View {
                 }
     }
     @ViewBuilder private var appearanceSettings: some View {
+                if let openPersonalization {
+                    Section {
+                        Button { openPersonalization("interface") } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Interface" : "Interfaz", systemImage: "rectangle.3.group")
+                        }
+                        if canOpenThemes {
+                            Button { openPersonalization("themes") } label: {
+                                Label(BloomBoxL10n.isEnglish ? "Theme Store" : "Tienda de temas", systemImage: "paintpalette")
+                            }
+                        }
+                    }
+                }
                 Section{
                     Toggle(isOn: $dynamicColors) {
                         Text("lc.settings.dynamicColors".loc)
