@@ -1,0 +1,70 @@
+name: BloomTunnel Lab IPA
+on:
+  pull_request:
+    branches: [beta-6]
+    paths:
+      - 'Experiments/BloomTunnelLab/**'
+      - '.github/workflows/bloomtunnel-lab.yml'
+  push:
+    branches: [experiment/bloomtunnel-lab]
+    paths:
+      - 'Experiments/BloomTunnelLab/**'
+      - '.github/workflows/bloomtunnel-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-lab:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build standalone diagnostic IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          root="$RUNNER_TEMP/bloomtunnel"
+          app="$root/Payload/BloomTunnelLab.app"
+          ext="$app/PlugIns/BloomTunnelProvider.appex"
+          mkdir -p "$ext"
+          export app ext
+          python3 - <<'PY'
+          import os, plistlib
+          from pathlib import Path
+          app=Path(os.environ['app'])
+          ext=Path(os.environ['ext'])
+          def write(path, obj):
+              path.write_bytes(plistlib.dumps(obj))
+          def base(name, bid, kind):
+              return dict(CFBundleExecutable=name, CFBundleIdentifier=bid, CFBundleName=name,
+                          CFBundleDisplayName=name, CFBundlePackageType=kind,
+                          CFBundleShortVersionString='0.1', CFBundleVersion='1',
+                          CFBundleInfoDictionaryVersion='6.0', MinimumOSVersion='16.0',
+                          CFBundleSupportedPlatforms=['iPhoneOS'], UIDeviceFamily=[1,2])
+          main=base('BloomTunnelLab','org.bloombox.bloomtunnellab','APPL')
+          main.update(CFBundleDisplayName='BloomTunnel Lab', UILaunchScreen={},
+                      UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'])
+          write(app/'Info.plist', main)
+          provider=base('BloomTunnelProvider','org.bloombox.bloomtunnellab.provider','XPC!')
+          provider.update(BloomTunnelLabMarker='BloomTunnelLab-0.1',
+                          NSExtension={'NSExtensionPointIdentifier':'com.apple.networkextension.packet-tunnel',
+                                       'NSExtensionPrincipalClass':'BloomTunnelProvider.PacketTunnelProvider'})
+          write(ext/'Info.plist', provider)
+          write(app.parent.parent/'vpn.entitlements', {'com.apple.developer.networking.networkextension':['packet-tunnel-provider']})
+          PY
+          src=Experiments/BloomTunnelLab/Lab.swift
+          xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -sdk "$sdk" -target arm64-apple-ios16.0 -O -module-name BloomTunnelLab -framework UIKit -framework NetworkExtension "$src" -o "$app/BloomTunnelLab"
+          xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -sdk "$sdk" -target arm64-apple-ios16.0 -O -D TUNNEL_EXTENSION -module-name BloomTunnelProvider -application-extension -emit-library -framework NetworkExtension "$src" -o "$ext/BloomTunnelProvider"
+          # Ad-hoc signatures only: actual distribution entitlements must come from valid provisioning.
+          codesign --force --sign - --entitlements "$root/vpn.entitlements" "$ext"
+          codesign --force --sign - --entitlements "$root/vpn.entitlements" "$app"
+          codesign --verify --deep --strict "$app"
+          plutil -lint "$app/Info.plist" "$ext/Info.plist"
+          cd "$root"
+          zip -qry "$GITHUB_WORKSPACE/BloomTunnel-Lab-0.1.ipa" Payload
+          unzip -tq "$GITHUB_WORKSPACE/BloomTunnel-Lab-0.1.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BloomTunnel-Lab-0.1
+          path: BloomTunnel-Lab-0.1.ipa
+          if-no-files-found: error
