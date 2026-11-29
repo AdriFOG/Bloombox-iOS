@@ -45,7 +45,6 @@ on:
 jobs:
   nightly_preflight:
     name: Check for new nightly commit
-    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -57,6 +56,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           commits=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease and (.tag_name | startswith("nightly-"))) | .target_commitish')
           if grep -Fxq "$GITHUB_SHA" <<< "$commits"; then
             echo "build=false" >> "$GITHUB_OUTPUT"
@@ -65,7 +68,10 @@ jobs:
           fi
   build:
     needs: [nightly_preflight]
-    if: always() && (github.event_name != 'schedule' || needs.nightly_preflight.outputs.build == 'true')
+    if: >-
+      needs.nightly_preflight.outputs.build == 'true' &&
+      !(github.event_name == 'push' && github.ref == 'refs/heads/beta-3' &&
+      github.event.head_commit.message == 'publish-nightly: recover verified updater test IPA')
     name: Build using xcodebuild command
     runs-on: macos-latest
     env:
@@ -570,6 +576,52 @@ jobs:
           name: ${{ env.scheme }}+SideStore.ipa
           path: ${{ env.scheme }}+SideStore.ipa
 
+  publish_verified_updater_test_nightly:
+    name: Publish verified updater test IPA
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/beta-3' &&
+      github.event.head_commit.message == 'publish-nightly: recover verified updater test IPA'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: release__nightly
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN: '46202803498'
+      SOURCE_SHA: '74fa0ff919635df3b1bcca86bb5e016afafad4a8'
+      NIGHTLY_TAG: 'nightly-46202803498-74fa0ff91963'
+    steps:
+      - name: Confirm successful source build and download its IPA
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN")
+          jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .head_branch == "beta-3" and .conclusion == "success"' <<< "$run"
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name BloomBox-SideStore-unsigned.ipa --dir release
+          test -s release/BloomBox-SideStore-unsigned.ipa
+      - name: Verify embedded nightly metadata and checksum
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, plistlib, zipfile
+          with zipfile.ZipFile("release/BloomBox-SideStore-unsigned.ipa") as archive:
+              assert archive.testzip() is None, "Invalid IPA zip"
+              info = plistlib.loads(archive.read("Payload/LiveContainer.app/Info.plist"))
+              assert info["BloomBoxReleaseTag"] == os.environ["NIGHTLY_TAG"], info.get("BloomBoxReleaseTag")
+              assert info["BloomBoxBuildCommit"] == os.environ["SOURCE_SHA"], info.get("BloomBoxBuildCommit")
+              print("Verified embedded nightly tag and source commit")
+          PY
+          cd release
+          sha256sum BloomBox-SideStore-unsigned.ipa > SHA256SUMS.txt
+      - name: Publish experimental release without changing latest stable
+        run: |
+          set -euo pipefail
+          gh release create "$NIGHTLY_TAG" release/BloomBox-SideStore-unsigned.ipa release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease --latest=false \
+            --title "BloomBox 4.0 Nightly (updater test)" \
+            --notes "Experimental update test from Beta 3. Verified build $SOURCE_RUN. Back up your data before installation."
   release__nightly:
     name: Nightly Release
     permissions:
