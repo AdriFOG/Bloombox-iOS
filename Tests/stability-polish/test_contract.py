@@ -41,3 +41,15 @@ assert '.glassEffect(.clear.interactive(false), in: shape)' in visuals
 assert 'BloomBoxTemporaryStorage.cleanupIfNeeded()' in tabs
 assert 'Timer.publish(every: 600' in tabs
 print("PASS BloomBox 3.3 presentation, installation routing and storage contracts")
+
+# GameBox theme gallery changes only presentation and reuses the saved theme.
+assert 'BloomBoxGameBoxFavoriteThemesV1' in gamebox
+assert 'BloomBoxGameBoxThemePreview' in gamebox
+assert 'BloomBoxGameBoxThemeBackdrop(theme: theme)' in gamebox
+assert 'nativeSettingsLeave { openThemeGallery() }' in gamebox
+assert 'selectedThemeID = themeSelection.rawValue' in gamebox
+assert 'selectedThemeID = "switch-home"' in gamebox
+assert 'if choosingTheme {' in gamebox and 'applyGalleryTheme()' in gamebox
+assert 'guard galleryThemes.contains(themeSelection) else { return }' in gamebox
+assert 'guard playniteSwitch.installed else { return }' in gamebox
+print("PASS: GameBox visual themes, existing theme IDs, favorites and guarded apply")
