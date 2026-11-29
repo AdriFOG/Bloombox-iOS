@@ -17,6 +17,11 @@ import BackgroundTasks
     @Published var showPanel = false
     @Published var panelReleaseTag: String?
     @Published private(set) var downloadingTag: String?
+    @Published private(set) var downloadFraction: Double?
+    private var pendingHandoff: URL?
+    private var handoffClaimed = false
+    private var handoffContinuation: CheckedContinuation<Void, Error>?
+    private var installRequested = false
     @Published var channel: BloomBoxUpdateChannel = .stable {
         didSet { defaults.set(channel.rawValue, forKey: "BloomBoxUpdateChannel") }
     }
@@ -181,42 +186,67 @@ import BackgroundTasks
     }
     nonisolated private static func validate(_ url: URL, asset: BloomBoxUpdateRelease.Asset, installedID: String, extensions: Set<String>) throws {
         let fm = FileManager.default
-        func invalid() -> NSError { NSError(domain: "BloomBoxUpdater", code: 2, userInfo: [NSLocalizedDescriptionKey: "IPA: SHA-256 / identity / extensions validation failed"]) }
-        guard (try fm.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value == asset.size else { throw invalid() }
+        func invalid(_ reason: String) -> NSError { NSError(domain: "BloomBoxUpdater", code: 2, userInfo: [NSLocalizedDescriptionKey: "IPA: " + reason]) }
+        guard (try fm.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value == asset.size else { throw invalid("tamaño / size") }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hash = SHA256()
         while let chunk = try handle.read(upToCount: 1024 * 1024), !chunk.isEmpty { hash.update(data: chunk) }
         let digest = "sha256:" + hash.finalize().map { String(format: "%02x", $0) }.joined()
-        guard digest == asset.digest?.lowercased() else { throw invalid() }
+        guard digest == asset.digest?.lowercased() else { throw invalid("SHA-256") }
         let ipa = try BloomBoxArchive.inspectIPA(url)
-        guard let bundle = ipa["bundle"] as? String, BloomBoxRAMRelease.compatibleIdentity(installed: installedID, sourceBundle: bundle),
-              BloomBoxRAMRelease.preservesExtensions(installed: extensions, candidate: Set(ipa["extensions"] as? [String] ?? [])) else { throw invalid() }
+        guard let bundle = ipa["bundle"] as? String, BloomBoxRAMRelease.compatibleIdentity(installed: installedID, sourceBundle: bundle) else { throw invalid("identidad / identity") }
+        guard BloomBoxRAMRelease.preservesExtensions(installed: extensions, candidate: Set(ipa["extensions"] as? [String] ?? [])) else { throw invalid("extensiones / extensions") }
     }
     private func prepare(_ release: BloomBoxUpdateRelease) async throws {
         guard let asset = release.officialAsset else { throw failure("asset") }
         downloadingTag = release.id
-        defer { downloadingTag = nil }
+        downloadFraction = nil
+        defer { downloadingTag = nil; downloadFraction = nil }
         let dest = try destination(asset)
         let fm = FileManager.default
         let installedID = Bundle.main.bundleIdentifier ?? ""
         let extensions = Set(((try? fm.contentsOfDirectory(atPath: Bundle.main.builtInPlugInsURL?.path ?? "")) ?? []).filter { $0.hasSuffix(".appex") })
         if fm.fileExists(atPath: dest.path) {
+            status = tr("Verificando IPA guardada…", "Verifying cached IPA…")
             do {
                 try await Task.detached(priority: .utility) { try Self.validate(dest, asset: asset, installedID: installedID, extensions: extensions) }.value
                 readyTag = release.id
+                status = tr("IPA verificada, lista para instalar", "Verified IPA, ready to install")
                 return
-            } catch { try? fm.removeItem(at: dest) }
+            } catch {
+                if readyTag == release.id { readyTag = "" }
+                try? fm.removeItem(at: dest)
+            }
         }
-        status = tr("Descargando y verificando…", "Downloading and verifying…")
+        if readyTag == release.id { readyTag = "" }
+        guard !wifiOnly || onWiFi else { throw failure(tr("Se requiere Wi-Fi", "Wi-Fi required")) }
+        status = tr("Descargando IPA…", "Downloading IPA…")
+        downloadFraction = 0
         let configuration = URLSessionConfiguration.ephemeral
         configuration.allowsCellularAccess = !wifiOnly
-        configuration.timeoutIntervalForResource = 900
+        configuration.timeoutIntervalForRequest = 35
+        configuration.timeoutIntervalForResource = 240
         let session = URLSession(configuration: configuration)
-        defer { session.finishTasksAndInvalidate() }
+        let reporter = Task { @MainActor in
+            while !Task.isCancelled {
+                let tasks: [URLSessionTask] = await withCheckedContinuation { continuation in
+                    session.getAllTasks { continuation.resume(returning: $0) }
+                }
+                guard !Task.isCancelled else { return }
+                if let task = tasks.first, asset.size > 0 {
+                    self.downloadFraction = min(1, max(0, Double(task.countOfBytesReceived) / Double(asset.size)))
+                }
+                do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+            }
+        }
+        defer { reporter.cancel(); session.finishTasksAndInvalidate() }
         let (file, response) = try await session.download(from: asset.browser_download_url)
+        reporter.cancel()
+        downloadFraction = nil
         defer { try? fm.removeItem(at: file) }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw failure("HTTP") }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw failure("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)") }
+        status = tr("Verificando SHA-256 e identidad de la IPA…", "Verifying IPA SHA-256 and identity…")
         try await Task.detached(priority: .utility) { try Self.validate(file, asset: asset, installedID: installedID, extensions: extensions) }.value
         try fm.moveItem(at: file, to: dest)
         for old in (try? fm.contentsOfDirectory(at: dest.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? [] where old != dest && old.pathExtension == "ipa" { try? fm.removeItem(at: old) }
@@ -234,7 +264,13 @@ import BackgroundTasks
         do { try await prepare(release) } catch { status = error.localizedDescription }
     }
     func install(_ release: BloomBoxUpdateRelease) async {
-        guard !busy else { return }
+        guard !installRequested else { return }
+        installRequested = true
+        defer { installRequested = false }
+        while busy {
+            do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return }
+        }
+        guard !Task.isCancelled else { return }
         busy = true
         defer { busy = false }
         do {
@@ -247,20 +283,46 @@ import BackgroundTasks
             link.scheme = "sidestore"
             link.host = "install"
             if UserDefaults.sideStoreExist() {
+                status = tr("Preparando IPA para SideStore…", "Preparing IPA for SideStore…")
                 let staged = try await BloomBoxSideStoreHandoff.prepareFile(destination(asset))
                 link.queryItems = [URLQueryItem(name: "url", value: staged.absoluteString)]
                 guard let url = link.url else { throw failure("SideStore") }
                 status = tr("Enviando la IPA verificada a SideStore…", "Handing the verified IPA to SideStore…")
-                showPanel = false
-                NotificationCenter.default.post(name: Self.installNotification, object: url)
+                try await requestHandoff(url)
+                status = tr("Solicitud enviada a SideStore. Confirma la instalación allí.", "Request sent to SideStore. Confirm installation there.")
             } else {
                 link.queryItems = [URLQueryItem(name: "url", value: asset.browser_download_url.absoluteString)]
                 guard let url = link.url else { throw failure("SideStore") }
                 status = tr("Abriendo SideStore externo; puede descargar de nuevo.", "Opening external SideStore; it may download again.")
                 let opened = await UIApplication.shared.open(url)
-                if !opened { status = tr("SideStore no está disponible. Comparte la IPA verificada.", "SideStore unavailable. Share the verified IPA.") }
+                if !opened { throw failure(tr("SideStore no está disponible. Comparte la IPA verificada.", "SideStore unavailable. Share the verified IPA.")) }
             }
         } catch { status = error.localizedDescription }
+    }
+    // A fire-and-forget notification previously allowed a rejected handoff to disappear silently.
+    private func requestHandoff(_ url: URL) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            pendingHandoff = url
+            handoffClaimed = false
+            handoffContinuation = continuation
+            NotificationCenter.default.post(name: Self.installNotification, object: url)
+            if !handoffClaimed {
+                finishHandoff(url, error: failure(tr("SideStore no recibió la solicitud", "SideStore did not receive the request")))
+            }
+        }
+    }
+    func claimHandoff(_ url: URL) -> Bool {
+        guard pendingHandoff == url, !handoffClaimed else { return false }
+        handoffClaimed = true
+        return true
+    }
+    func finishHandoff(_ url: URL, error: Error? = nil) {
+        guard pendingHandoff == url, let continuation = handoffContinuation else { return }
+        pendingHandoff = nil
+        handoffContinuation = nil
+        handoffClaimed = false
+        if let error { continuation.resume(throwing: error) }
+        else { continuation.resume(returning: ()) }
     }
     func localIPA(_ release: BloomBoxUpdateRelease) -> URL? {
         guard let asset = release.officialAsset, let url = try? destination(asset), FileManager.default.fileExists(atPath: url.path) else { return nil }
@@ -311,7 +373,11 @@ struct BloomBoxUpdateView: View {
                 Button { Task { await updater.requestNotifications(); await updater.check(force: true) } } label: {
                     Label(tr("Buscar actualizaciones", "Check for updates"), systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).disabled(updater.busy)
-                if updater.busy { ProgressView() }
+                if updater.busy {
+                    if let fraction = updater.downloadFraction {
+                        ProgressView(value: fraction) { Text("\(Int(fraction * 100))%") }
+                    } else { ProgressView() }
+                }
                 if !updater.status.isEmpty { Text(updater.status).font(.footnote).foregroundStyle(.secondary) }
                 if let release = highlightedRelease {
                     releaseRow(release)
@@ -416,12 +482,14 @@ struct BloomBoxUpdateNewsCard: View {
                     }
                 }
                 if downloading {
-                    ProgressView().tint(accent)
-                    Text(tr("Descargando y verificando…", "Downloading and verifying…")).font(.caption).foregroundStyle(.secondary)
+                    if let fraction = updater.downloadFraction {
+                        ProgressView(value: fraction) { Text("\(Int(fraction * 100))%") }.tint(accent)
+                    } else { ProgressView().tint(accent) }
+                    Text(updater.status).font(.caption).foregroundStyle(.secondary)
                 } else if let body = release.body, !body.isEmpty {
                     Text(body).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
-                if !downloading && !ready && !updater.busy && !updater.status.isEmpty {
+                if !downloading && !updater.status.isEmpty {
                     Text(updater.status).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
                 HStack(spacing: 10) {
@@ -468,7 +536,7 @@ private struct BloomBoxUpdateShare: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
-private struct BloomBoxUpdateBackdrop: View {
+struct BloomBoxUpdateBackdrop: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let symbols = ["flower", "arrow.down.circle", "gearshape", "sparkles", "shippingbox", "heart", "gamecontroller", "music.note"]
     var body: some View {

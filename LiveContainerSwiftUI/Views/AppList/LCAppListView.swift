@@ -1101,7 +1101,22 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                   file.pathExtension.lowercased() == "ipa",
                   file.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.appendingPathComponent("BloomBoxSideStoreHandoff", isDirectory: true).standardizedFileURL,
                   FileManager.default.fileExists(atPath: file.path) else { return }
-            LCUtils.openSideStore(delegate: self, urlStr: link.absoluteString)
+            let updater = BloomBoxUpdater.shared
+            guard updater.claimHandoff(link) else { return }
+            updater.showPanel = false
+            sharedModel.selectedTab = .apps
+            Task { @MainActor in
+                do {
+                    // Give any presented update/settings sheet time to dismiss before launching.
+                    try await Task.sleep(nanoseconds: 400_000_000)
+                    let sideStore = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: self)
+                    try await sideStore.runApp(bundleIdOverride: "builtinSideStore", urlStr: link.absoluteString)
+                    updater.finishHandoff(link)
+                } catch {
+                    updater.finishHandoff(link, error: error)
+                    didFailToLaunchSideStore(error.localizedDescription)
+                }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxRAMInstallGetMoreRam"))) { _ in
             Task { await installGetMoreRamForRAMPlus() }

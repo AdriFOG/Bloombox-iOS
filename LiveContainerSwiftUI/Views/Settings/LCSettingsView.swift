@@ -84,21 +84,39 @@ struct LCSettingsView: View {
         _store = State(initialValue: LCUtils.store())
     }
     
-    var body: some View {
-        NavigationView {
-            Form {
-                Section {
-                    Button {
-                        NotificationCenter.default.post(name: BloomBoxTourEvents.center, object: nil)
-                    } label: {
-                        Label(BloomBoxL10n.isEnglish ? "Learning center" : "Centro de aprendizaje", systemImage: "graduationcap.fill")
-                    }
-                    NavigationLink {
-                        BloomBoxInspectorView(apps: LiveContainerDiagnosticsAdapter.inspectorApps(sharedModel.apps))
-                    } label: {
-                        Label("BloomBox Inspector", systemImage: "magnifyingglass")
-                    }
+    private enum SettingsCategory {
+        case appearance, updates, security, advanced, diagnostics, about
+        var title: String {
+            let english = BloomBoxL10n.isEnglish
+            switch self {
+            case .appearance: return english ? "Personalization" : "Personalización"
+            case .updates: return english ? "Updates" : "Actualizaciones"
+            case .security: return english ? "Security" : "Seguridad"
+            case .advanced: return english ? "Advanced settings" : "Configuración avanzada"
+            case .diagnostics: return english ? "Diagnostics" : "Diagnóstico"
+            case .about: return english ? "About BloomBox" : "Acerca de BloomBox"
+            }
+        }
+    }
+    @State private var settingsCategory: SettingsCategory?
+
+    private func categoryRow(_ category: SettingsCategory, _ icon: String, _ es: String, _ en: String) -> some View {
+        Button {
+            settingsCategory = category
+        } label: {
+            HStack(spacing: 13) {
+                Image(systemName: icon).font(.title3).foregroundStyle(.tint).frame(width: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(category.title).font(.body.weight(.medium)).foregroundStyle(.primary)
+                    Text(BloomBoxL10n.isEnglish ? en : es).font(.caption).foregroundStyle(.secondary)
                 }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }.padding(.vertical, 5)
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var mainSettings: some View {
                 if UserDefaults.sideStoreExist(), sharedModel.multiLCStatus != 2 {
                     Section {
                         NavigationLink {
@@ -109,6 +127,72 @@ struct LCSettingsView: View {
                         }
                     }
                 }
+                Section {
+                    categoryRow(.appearance, "palette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")
+                    categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta y Nightly", "Stable, Beta and Nightly")
+                    categoryRow(.security, "checkmark.shield", "Certificados y permisos", "Certificates and permissions")
+                    categoryRow(.advanced, "cpu", "JIT, contenedores y almacenamiento", "JIT, containers and storage")
+                    categoryRow(.diagnostics, "wrench.and.screwdriver", "BloomBox Inspector y registros", "BloomBox Inspector and logs")
+                    Button {
+                        NotificationCenter.default.post(name: BloomBoxTourEvents.center, object: nil)
+                    } label: {
+                        Label(BloomBoxL10n.isEnglish ? "Learning center" : "Centro de aprendizaje", systemImage: "graduationcap.fill")
+                    }
+                    categoryRow(.about, "info.circle", "Versión, créditos y términos", "Version, credits and terms")
+                }
+    }
+    @ViewBuilder private var appearanceSettings: some View {
+                Section{
+                    Toggle(isOn: $dynamicColors) {
+                        Text("lc.settings.dynamicColors".loc)
+                    }
+                    if #available(iOS 18.0, *) {
+                        Toggle(isOn: $darkModeIcon) {
+                            Text("lc.settings.darkModeIcon".loc)
+                        }
+                    }
+                    
+                } header: {
+                    Text("lc.settings.interface".loc)
+                } footer: {
+                    Text("lc.settings.dynamicColors.desc".loc)
+                }
+                Section{
+                    Toggle(isOn: $frameShortIcon) {
+                        Text("lc.settings.FrameIcon".loc)
+                    }
+                } header: {
+                    Text("lc.common.miscellaneous".loc)
+                } footer: {
+                    Text("lc.settings.FrameIconDesc".loc)
+                }
+    }
+    @ViewBuilder private var updateSettings: some View {
+                Section {
+                    NavigationLink {
+                        BloomBoxUpdateView()
+                    } label: {
+                        Label(BloomBoxL10n.isEnglish ? "Updates" : "Actualizaciones", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                }
+                if #available(iOS 16.2, *) {
+                    Section("BloomBox · SideStore") {
+                        NavigationLink {
+                            ManzanaExpiryReminderSettings()
+                        } label: {
+                            Label("Caducidad · Isla Dinámica (8 horas)", systemImage: "clock.badge.exclamationmark")
+                        }
+                    }
+                }
+                Section {
+                    Button {
+                        clearNotifications()
+                    } label: {
+                        Text("lc.settings.clearNotifications".loc)
+                    }
+                }
+    }
+    @ViewBuilder private var securitySettings: some View {
                 if sharedModel.multiLCStatus != 2 {
                     Section{
                         if !certificateDataFound {
@@ -148,6 +232,41 @@ struct LCSettingsView: View {
                         Text("lc.settings.jitLessDesc".loc)
                     }
                 }
+                Section {
+                    Toggle(isOn: $silentSwitchApp) {
+                        Text("lc.settings.silentSwitchApp".loc)
+                    }
+                } footer: {
+                    Text("lc.settings.silentSwitchAppDesc".loc)
+                }
+                
+                Section {
+                    Toggle(isOn: $silentOpenWebPage) {
+                        Text("lc.settings.silentOpenWebPage".loc)
+                    }
+                } footer: {
+                    Text("lc.settings.silentOpenWebPageDesc".loc)
+                }
+                
+                if sharedModel.isHiddenAppUnlocked {
+                    Section {
+                        Toggle(isOn: $strictHiding) {
+                            Text("lc.settings.strictHiding".loc)
+                        }
+                    } footer: {
+                        Text("lc.settings.strictHidingDesc".loc)
+                    }
+                }
+                
+                Section {
+                    Toggle(isOn: $dontSignApp) {
+                        Text("lc.settings.dontSign".loc)
+                    }
+                } footer: {
+                    Text("lc.settings.dontSignDesc".loc)
+                }
+    }
+    @ViewBuilder private var advancedSettings: some View {
                 if (store != .Unknown && store != .ADP) || LCUtils.isAppGroupAltStoreLike() {
                     Section{
                         NavigationLink {
@@ -216,17 +335,6 @@ struct LCSettingsView: View {
                 } footer: {
                     Text("lc.settings.JitDesc".loc)
                 }
-                
-                if #available(iOS 16.2, *) {
-                    Section("BloomBox · SideStore") {
-                        NavigationLink {
-                            ManzanaExpiryReminderSettings()
-                        } label: {
-                            Label("Caducidad · Isla Dinámica (8 horas)", systemImage: "clock.badge.exclamationmark")
-                        }
-                    }
-                }
-
                 Section {
                     Picker(selection: $selected32BitEmulator) {
                         ForEach(sharedModel.arm32EmuApps, id: \.self) { app in
@@ -237,74 +345,6 @@ struct LCSettingsView: View {
                         Text("lc.settings.selected32BitEmulator".loc)
                     }
                 }
-                
-                Section{
-                    Toggle(isOn: $dynamicColors) {
-                        Text("lc.settings.dynamicColors".loc)
-                    }
-                    if #available(iOS 18.0, *) {
-                        Toggle(isOn: $darkModeIcon) {
-                            Text("lc.settings.darkModeIcon".loc)
-                        }
-                    }
-                    
-                } header: {
-                    Text("lc.settings.interface".loc)
-                } footer: {
-                    Text("lc.settings.dynamicColors.desc".loc)
-                }
-                Section{
-                    Toggle(isOn: $frameShortIcon) {
-                        Text("lc.settings.FrameIcon".loc)
-                    }
-                } header: {
-                    Text("lc.common.miscellaneous".loc)
-                } footer: {
-                    Text("lc.settings.FrameIconDesc".loc)
-                }
-                
-                Section {
-                    Toggle(isOn: $silentSwitchApp) {
-                        Text("lc.settings.silentSwitchApp".loc)
-                    }
-                } footer: {
-                    Text("lc.settings.silentSwitchAppDesc".loc)
-                }
-                
-                Section {
-                    Toggle(isOn: $silentOpenWebPage) {
-                        Text("lc.settings.silentOpenWebPage".loc)
-                    }
-                } footer: {
-                    Text("lc.settings.silentOpenWebPageDesc".loc)
-                }
-                
-                if sharedModel.isHiddenAppUnlocked {
-                    Section {
-                        Toggle(isOn: $strictHiding) {
-                            Text("lc.settings.strictHiding".loc)
-                        }
-                    } footer: {
-                        Text("lc.settings.strictHidingDesc".loc)
-                    }
-                }
-                
-                Section {
-                    Toggle(isOn: $dontSignApp) {
-                        Text("lc.settings.dontSign".loc)
-                    }
-                } footer: {
-                    Text("lc.settings.dontSignDesc".loc)
-                }
-
-                Section {
-                    Button {
-                        clearNotifications()
-                    } label: {
-                        Text("lc.settings.clearNotifications".loc)
-                    }
-                }
-
                 Section {
                     if sharedModel.multiLCStatus != 2 {
                         NavigationLink {
@@ -319,13 +359,18 @@ struct LCSettingsView: View {
                         Text("lc.settings.dataManagement".loc)
                     }
                 }
-                
+    }
+    @ViewBuilder private var diagnosticSettings: some View {
                 Section {
                     NavigationLink {
-                        BloomBoxUpdateView()
+                        BloomBoxInspectorView(apps: LiveContainerDiagnosticsAdapter.inspectorApps(sharedModel.apps))
                     } label: {
-                        Label(BloomBoxL10n.isEnglish ? "Updates" : "Actualizaciones", systemImage: "arrow.triangle.2.circlepath")
+                        Label("BloomBox Inspector", systemImage: "magnifyingglass")
                     }
+                }
+    }
+    @ViewBuilder private var aboutSettings: some View {
+                Section {
                     NavigationLink {
                         BloomBoxCreditsView()
                     } label: {
@@ -338,7 +383,6 @@ struct LCSettingsView: View {
                 } footer: {
                     Text("lc.settings.warning".loc)
                 }
-                
                 VStack{
                     Text(LCUtils.getVersionInfo())
                         .foregroundStyle(.gray)
@@ -416,8 +460,35 @@ struct LCSettingsView: View {
                         Text("lc.settings.injectLCItselfDesc".loc)
                     }
                 }
+    }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                switch settingsCategory {
+                case .appearance: appearanceSettings
+                case .updates: updateSettings
+                case .security: securitySettings
+                case .advanced: advancedSettings
+                case .diagnostics: diagnosticSettings
+                case .about: aboutSettings
+                case nil: mainSettings
+                }
             }
-            .navigationBarTitle("lc.tabView.settings".loc)
+            .id(settingsCategory)
+            .modifier(BloomBoxSettingsBackground())
+            .navigationBarTitle(settingsCategory?.title ?? "lc.tabView.settings".loc, displayMode: .inline)
+            .toolbar {
+                if settingsCategory != nil {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button {
+                            settingsCategory = nil
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Settings" : "Ajustes", systemImage: "chevron.left")
+                        }
+                    }
+                }
+            }
             .alert("lc.common.error".loc, isPresented: $errorShow){
             } message: {
                 Text(errorInfo)
@@ -752,6 +823,18 @@ struct LCSettingsView: View {
                 onSideStoreCertificateCallback(certificateData: certData, password: password)
                 
             }
+        }
+    }
+}
+
+
+private struct BloomBoxSettingsBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content.scrollContentBackground(.hidden)
+                .background(BloomBoxUpdateBackdrop().ignoresSafeArea())
+        } else {
+            content.background(BloomBoxUpdateBackdrop().ignoresSafeArea())
         }
     }
 }
