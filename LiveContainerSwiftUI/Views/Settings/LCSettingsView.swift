@@ -125,8 +125,10 @@ struct LCSettingsView: View {
     private func glassCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
         return content()
-            .background(.ultraThinMaterial, in: shape)
-            .overlay(shape.fill(settingsScheme == .dark ? Color.black.opacity(0.22) : Color.white.opacity(0.13)).allowsHitTesting(false))
+            .background {
+                shape.fill(.ultraThinMaterial)
+                    .overlay(shape.fill(settingsScheme == .dark ? Color.black.opacity(0.22) : Color.white.opacity(0.13)))
+            }
             .overlay(shape.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.7).allowsHitTesting(false))
     }
 
