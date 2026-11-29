@@ -124,10 +124,12 @@ enum BloomBoxUpdateStorage {
     }
 
     static func hasExpectedFile(_ url: URL, size: Int64) -> Bool {
-        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-              values.isRegularFile == true, values.isSymbolicLink != true,
-              let actualSize = values.fileSize else { return false }
-        return Int64(actualSize) == size
+        // URLResourceValues may cache metadata after the file is deleted.
+        // Read fresh attributes every time, including when reusing the same URL.
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              let actualSize = attributes[.size] as? NSNumber else { return false }
+        return actualSize.int64Value == size
     }
 
     static func retainDownload(_ source: URL, in root: URL, fileManager: FileManager = .default) throws -> URL {
