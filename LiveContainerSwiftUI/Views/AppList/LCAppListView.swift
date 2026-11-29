@@ -1103,8 +1103,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                   FileManager.default.fileExists(atPath: file.path) else {
                 let message = BloomBoxL10n.isEnglish ? "The verified IPA could not be handed to SideStore." : "No se pudo entregar la IPA verificada a SideStore."
                 BloomBoxUpdater.shared.acknowledgeInstallHandoff(error: message)
-                errorInfo = message
-                errorShow = true
                 return
             }
             BloomBoxUpdater.shared.acknowledgeInstallHandoff()

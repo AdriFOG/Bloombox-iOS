@@ -19,6 +19,7 @@ import BackgroundTasks
     @Published private(set) var downloadingTag: String?
     @Published private(set) var pendingInstallLink: URL?
     private var handoffAcknowledged = false
+    @Published var handoffError: String?
     @Published var channel: BloomBoxUpdateChannel = .stable {
         didSet { defaults.set(channel.rawValue, forKey: "BloomBoxUpdateChannel") }
     }
@@ -203,13 +204,16 @@ import BackgroundTasks
         handoffAcknowledged = false
         NotificationCenter.default.post(name: Self.installNotification, object: link)
         if !handoffAcknowledged {
-            status = tr("No se recibió la solicitud de instalación. Reintenta o comparte la IPA.", "The install request was not received. Retry or share the IPA.")
+            let message = tr("No se recibió la solicitud de instalación. Reintenta o comparte la IPA.", "The install request was not received. Retry or share the IPA.")
+            status = message
+            handoffError = message
         }
     }
 
     func acknowledgeInstallHandoff(error: String? = nil) {
         handoffAcknowledged = true
         status = error ?? tr("Abriendo SideStore con la IPA verificada…", "Opening SideStore with the verified IPA…")
+        handoffError = error
     }
 
     private func prepare(_ release: BloomBoxUpdateRelease) async throws {
@@ -450,7 +454,7 @@ struct BloomBoxUpdateNewsCard: View {
                 } else if let body = release.body, !body.isEmpty {
                     Text(body).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
-                if !downloading && !ready && !updater.busy && !updater.status.isEmpty {
+                if !downloading && !updater.busy && (!ready || updater.handoffError != nil) && !updater.status.isEmpty {
                     Text(updater.status).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
                 HStack(spacing: 10) {

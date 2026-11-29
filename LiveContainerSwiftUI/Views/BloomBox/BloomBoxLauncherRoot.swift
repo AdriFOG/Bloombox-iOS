@@ -244,6 +244,12 @@ struct BloomBoxLauncherRootView: View {
                     } }
             }.navigationViewStyle(.stack)
         }
+        .alert(BloomBoxL10n.isEnglish ? "Update could not start" : "No se pudo iniciar la actualización",
+               isPresented: Binding(get: { updater.handoffError != nil }, set: { if !$0 { updater.handoffError = nil } })) {
+            Button(BloomBoxL10n.isEnglish ? "OK" : "Aceptar", role: .cancel) { updater.handoffError = nil }
+        } message: {
+            Text(updater.handoffError ?? "")
+        }
         .onChange(of: updater.pendingInstallLink) { link in
             guard link != nil else { return }
             if updater.showPanel { updater.showPanel = false }
