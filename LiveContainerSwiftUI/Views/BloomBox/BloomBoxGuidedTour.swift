@@ -158,13 +158,6 @@ struct BloomBoxTourTopic: Identifiable {
                 "Mantén presionado un icono del cajón para ver sus opciones. En el escritorio puedes arrastrar apps y personalizar su posición.",
                 "Hold a drawer icon to see its options. On Home, drag apps and customize their position.")
             return topics
-        case "hybrid":
-            var topics = basic
-            topics[0] = Self("library", "square.on.square", "Tu escritorio iOS Home", "Your iOS Home",
-                "El escritorio iOS abre tus apps y herramientas; los juegos compatibles pueden entrar automáticamente en GameBox. Toca la biblioteca para encontrar tus apps.",
-                "iOS Home opens your apps and tools; compatible games can automatically enter GameBox. Tap the library to find your apps.",
-                target: "library", destination: "library")
-            return topics
         default: return basic
         }
     }

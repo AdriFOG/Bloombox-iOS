@@ -82,8 +82,10 @@ wizard = host.split("BloomBoxWizardFlowView(isPreview: false)", 1)[1].split(".pr
 assert 'mode = "ios"' not in wizard and 'runtimeMode(for: selected)' in wizard
 assert 'BloomBoxTourTopic.basic(for: guideExperience)' in host
 assert 'BloomBoxBasicGuideExperienceV3' in host and 'BloomBoxBasicGuideExperienceV3' in lab
-for mode in ("gamebox", "nova", "hybrid"):
+for mode in ("gamebox", "nova"):
     assert f'case "{mode}":' in tour
+assert 'case "hybrid":' not in tour
+assert 'if basicGuideExperience == "hybrid" { basicGuideExperience = "ios" }' in host
 for key in ("library", "install", "controller", "menu"):
     assert f'bloomBoxTourAnchor("gamebox:{key}")' in game
 assert 'openGameBoxTool' in app_list and 'gameBoxModules' in app_list and 'gameBoxJIT' in app_list

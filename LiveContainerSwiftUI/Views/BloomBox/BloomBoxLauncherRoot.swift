@@ -288,6 +288,7 @@ struct BloomBoxLauncherRootView: View {
                 }
                 BloomBoxLauncherSession.restored = true
             }
+            if basicGuideExperience == "hybrid" { basicGuideExperience = "ios" }
             ready = true
             if !wizardCompleted {
                 showFirstRunWizard = true

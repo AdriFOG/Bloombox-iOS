@@ -19,7 +19,10 @@ assert not (root / "LiveContainerSwiftUI/Utilities/BloomBoxGameModeGate.swift").
 assert "BloomBoxReservedSection(backToHome:" in host
 assert 'liveBoardMode == "reserved"' in host
 assert '"BloomBoxReservedSection"' in reserved or "struct BloomBoxReservedSection" in reserved
-assert 'value: "hybrid"' in launcher
+assert 'value: "hybrid"' not in launcher
+assert 'value: "ios"' in launcher and 'value: "nova"' in launcher
+assert "BloomBoxLaunchPreferences.setAutoGameBox" in launcher
+assert "BloomBoxLaunchPreferences.shouldAutoGameBox" in host
 assert "BloomBoxRequestGameMode" not in launcher + host
 assert "GameBox" not in reserved
 assert 'value: "gamebox"' in launcher

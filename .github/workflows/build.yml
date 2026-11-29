@@ -211,13 +211,14 @@ jobs:
           assert "struct BloomBoxLauncherRootView: View" in host
           assert "typealias LiveBoardRootView = BloomBoxLauncherRootView" in host
           for term in ("LCAppListView(openInterface:", "BloomBoxLaunchPreferences.resetForNewProcess",
-                       'value: "ios"', 'value: "gamebox"', 'value: "hybrid"'):
+                       'value: "ios"', 'value: "gamebox"', 'value: "nova"', 'BloomBoxLaunchPreferences.setAutoGameBox'):
               assert term in host, term
+          assert 'value: "hybrid"' not in host
           app_list = (root / "AppList/LCAppListView.swift").read_text()
           assert 'liveBoardMode == "reserved"' in app_list
           assert "BloomBoxReservedSection(" in app_list
           assert not (root / "LiveBoard.swift").exists()
-          print("Native Home host has iOS/GameBox/Hybrid choices and preserves reserved route")
+          print("Native Home host has iOS/GameBox/Nova choices and preserves reserved route")
           PY
       - name: Reject removed stock ribbon wallpapers from the active launcher
         run: |
