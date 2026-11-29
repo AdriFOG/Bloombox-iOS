@@ -389,10 +389,9 @@ struct BloomBoxUpdateBanner: View {
 /// A persistent, compact card between Profiles and quick-access applications.
 struct BloomBoxUpdateNewsCard: View {
     @ObservedObject private var updater = BloomBoxUpdater.shared
-    @AppStorage(BloomBoxProfileStore.activeKey, store: LCUtils.appGroupUserDefault)
-    private var activeProfileID = BloomBoxUserProfile.primaryID
+    @State private var accentHex = BloomBoxProfileStore.active.accentHex
     @State private var selected: BloomBoxUpdateRelease?
-    private var accent: Color { BloomBoxWizardPalette.color(BloomBoxProfileStore.active.accentHex) }
+    private var accent: Color { BloomBoxWizardPalette.color(accentHex) }
     private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
     var body: some View {
         if let release = updater.announcedRelease {
@@ -441,6 +440,10 @@ struct BloomBoxUpdateNewsCard: View {
             .padding(14)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
             .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(accent.opacity(0.30), lineWidth: 1))
+            .onAppear { accentHex = BloomBoxProfileStore.active.accentHex }
+            .onReceive(NotificationCenter.default.publisher(for: BloomBoxProfileStore.didActivate)) { _ in
+                accentHex = BloomBoxProfileStore.active.accentHex
+            }
             .accessibilityIdentifier("bloombox.news.updateCard")
             .alert(tr("¿Instalar esta versión?", "Install this version?"), isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
                 Button(tr("Cancelar", "Cancel"), role: .cancel) { selected = nil }
