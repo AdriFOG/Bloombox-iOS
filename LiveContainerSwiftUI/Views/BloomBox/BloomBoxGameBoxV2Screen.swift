@@ -97,6 +97,11 @@ struct BloomBoxGameBoxV2Screen: View {
     @AppStorage("BloomBoxGameBoxThemeID", store: LiveContainerPreferencesAdapter.defaults)
     private var selectedThemeID = "glass"
     @State private var choosingTheme = false
+    @State private var themeSelection: BloomBoxGameBoxTheme = .glass
+    @State private var themeFilter = 0
+    @State private var themeLargePreview = false
+    @AppStorage("BloomBoxGameBoxFavoriteThemesV1", store: LiveContainerPreferencesAdapter.defaults)
+    private var favoriteThemes = ""
     @AppStorage("BloomBoxGameBoxNativeSwitchLight", store: LiveContainerPreferencesAdapter.defaults)
     private var nativeSwitchLight = false
     @State private var nativeGameOptions = false
@@ -255,6 +260,7 @@ struct BloomBoxGameBoxV2Screen: View {
         if isSwitchTheme {
             return playniteSwitch.style?.accent ?? Color(red: 0.24, green: 0.86, blue: 0.73)
         }
+        if let theme = BloomBoxGameBoxTheme(rawValue: selectedThemeID), theme.customPalette { return theme.tint }
         guard let app = selectedApp else { return Color(red: 0.42, green: 0.79, blue: 0.98) }
         return accent(for: app)
     }
@@ -290,8 +296,8 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private func nativeSwitchPresentations<Content: View>(_ content: Content) -> some View {
         content
-        .task(id: (nativeSwitch || glassTheme) && nativeScenePhase == .active) {
-            guard (nativeSwitch || glassTheme), nativeScenePhase == .active else { return }
+        .task(id: (nativeSwitch || glassTheme || choosingTheme) && nativeScenePhase == .active) {
+            guard (nativeSwitch || glassTheme || choosingTheme), nativeScenePhase == .active else { return }
             await nativeControllerLoop()
         }
         .task(id: nativeSwitch && nativeScenePhase == .active) {
@@ -346,10 +352,12 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .navigationViewStyle(.stack)
         }
-        .allowsHitTesting(!(glassMenuOpen || nativeSettings || nativeGameOptions))
-        .accessibilityHidden(glassMenuOpen || nativeSettings || nativeGameOptions)
+        .allowsHitTesting(!(glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme))
+        .accessibilityHidden(glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme)
         .overlay {
-            if glassTheme && glassSettings {
+            if choosingTheme {
+                themeGallery
+            } else if glassTheme && glassSettings {
                 glassSettingsPanel
             } else if glassTheme, let app = entries.first(where: { $0.id == glassAppID }) {
                 glassGamePanel(app)
@@ -689,7 +697,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 }
             }
             Button(BloomBoxL10n.isEnglish ? "GameBox theme" : "Tema de GameBox",
-                   systemImage: "paintpalette.fill") { choosingTheme = true }
+                   systemImage: "paintpalette.fill") { openThemeGallery() }
             Button(BloomBoxL10n.isEnglish ? "Switch theme credits · David Griggs (MIT)" : "Créditos tema Switch · David Griggs (MIT)",
                    systemImage: "link") {
                 if let url = URL(string: "https://github.com/davidkgriggs/Nintendo-Switch-ish") {
@@ -727,38 +735,6 @@ struct BloomBoxGameBoxV2Screen: View {
             Button(BloomBoxL10n.isEnglish ? "BloomBox settings" : "Ajustes de BloomBox") { openTools("settings") }
             Button("Cambiar interfaz", action: openInterface)
             Button("Volver al escritorio", action: backToHome)
-        }
-        .confirmationDialog(
-            BloomBoxL10n.isEnglish ? "Choose GameBox theme" : "Elegir tema de GameBox",
-            isPresented: $choosingTheme, titleVisibility: .visible
-        ) {
-            Button("GameBox · Liquid Glass" + (selectedThemeID == "glass" ? " ✓" : "")) {
-                selectedThemeID = "glass"
-                selectionHaptic()
-            }
-            Button("GameBox · Switch HOME" + (nativeSwitch && !nativeSwitchLight ? " ✓" : "") + nativeString(" · Dark", " · Oscuro")) {
-                nativeSwitchLight = false
-                selectedThemeID = "switch-home"
-                selectionHaptic()
-            }
-            Button("GameBox · Switch HOME" + (nativeSwitch && nativeSwitchLight ? " ✓" : "") + nativeString(" · Light", " · Claro")) {
-                nativeSwitchLight = true
-                selectedThemeID = "switch-home"
-                selectionHaptic()
-            }
-            if playniteSwitch.installed {
-                Button("Nintendo Switch-ish · Beta" + (isSwitchTheme ? " ✓" : "")) {
-                    selectedThemeID = "switch-ish"
-                    selectionHaptic()
-                }
-            } else {
-                Button(BloomBoxL10n.isEnglish ? "Download original Nintendo Switch-ish" : "Descargar Nintendo Switch-ish original") {
-                    downloadOriginalPlayniteSwitch()
-                }
-                Button(BloomBoxL10n.isEnglish ? "Import .pthm from Files" : "Importar .pthm desde Archivos") {
-                    importingPlayniteFile = true
-                }
-            }
         }
         .alert(BloomBoxL10n.isEnglish ? "Playnite theme" : "Tema de Playnite",
                isPresented: Binding(
@@ -1118,11 +1094,7 @@ struct BloomBoxGameBoxV2Screen: View {
         switch category {
         case 0:
             return [
-                .init(title: nativeString("Theme", "Tema"), value: "Switch HOME", action: {
-                    nativeSettingsCategory = 0
-                    nativeSettingsDetailFocus = true
-                    nativeSettingsRow = 4
-                }),
+                .init(title: nativeString("Themes", "Temas"), value: activeGameBoxTheme.title, action: { nativeSettingsLeave { openThemeGallery() } }),
                 .init(title: nativeString("Color mode", "Modo de color"), value: nativeSwitchLight ? nativeString("Light", "Claro") : nativeString("Dark", "Oscuro"), action: { nativeSwitchLight.toggle() }),
                 .init(title: nativeString("Icon size", "Tamaño de iconos"), value: nativeIconSize == 0 ? nativeString("Small", "Pequeño") : nativeIconSize == 2 ? nativeString("Large", "Grande") : nativeString("Normal", "Normal"), action: { nativeIconSize = (min(2, max(0, nativeIconSize)) + 1) % 3 }),
                 .init(title: nativeString("Automatic backgrounds (other themes)", "Fondos automáticos (otros temas)"), value: nativeOnOff(autoBackgrounds), action: { autoBackgrounds.toggle() }),
@@ -1426,7 +1398,7 @@ struct BloomBoxGameBoxV2Screen: View {
         switch category {
         case 0:
             return [
-                .init(title: nativeString("Theme", "Tema"), value: "Liquid Glass", action: { nativeSettingsLeave { choosingTheme = true } }),
+                .init(title: nativeString("Themes", "Temas"), value: activeGameBoxTheme.title, action: { nativeSettingsLeave { openThemeGallery() } }),
                 .init(title: nativeString("Icon size", "Tamaño de iconos"), value: nativeIconSize == 0 ? nativeString("Small", "Pequeño") : nativeIconSize == 2 ? nativeString("Large", "Grande") : nativeString("Normal", "Normal"), action: { nativeIconSize = (min(2, max(0, nativeIconSize)) + 1) % 3 }),
                 .init(title: nativeString("Automatic backgrounds", "Fondos automáticos"), value: nativeOnOff(autoBackgrounds), action: { autoBackgrounds.toggle() }),
                 .init(title: nativeString("Loading animation", "Animación de carga"), value: nativeOnOff(artworkIntroEnabled), action: { artworkIntroEnabled.toggle() }),
@@ -1894,8 +1866,8 @@ struct BloomBoxGameBoxV2Screen: View {
                 .filter { $0.activationState == .foregroundActive }
                 .flatMap { $0.windows }
                 .first(where: { $0.isKeyWindow })?.rootViewController?.presentedViewController != nil
-            let allowed = (nativeSwitch || glassTheme) && nativeScenePhase == .active && !modal && !tourCollect &&
-                !showProfileSwitcher && !nativeNews && !nativeAlbum && !quickMenu && !choosingTheme &&
+            let allowed = (nativeSwitch || glassTheme || choosingTheme) && nativeScenePhase == .active && !modal && !tourCollect &&
+                !showProfileSwitcher && !nativeNews && !nativeAlbum && !quickMenu &&
                 !showNikaidoPanel && !showDiagnostics && !showExpiryReminders &&
                 !photoPickerPresented && !filesPickerPresented && !importingPlayniteFile &&
                 !artworkIntroVisible && !launchPending && !nativeSettingsConfirmClear &&
@@ -1912,7 +1884,17 @@ struct BloomBoxGameBoxV2Screen: View {
                     repeatAt = now + 0.11
                     motion = direction
                 }
-                if glassTheme {
+                if choosingTheme {
+                    if fresh.contains(5) { if themeLargePreview { themeLargePreview = false } else { choosingTheme = false } }
+                    else if fresh.contains(4) { applyGalleryTheme() }
+                    else if fresh.contains(6) { toggleThemeFavorite() }
+                    else if fresh.contains(7) { themeLargePreview.toggle() }
+                    else if fresh.contains(8) || fresh.contains(9) {
+                        changeThemeFilter((themeFilter + (fresh.contains(8) ? 2 : 1)) % 3)
+                    } else if let motion, motion == 0 || motion == 1 {
+                        moveThemeSelection(motion == 0 ? -1 : 1)
+                    }
+                } else if glassTheme {
                     if glassMenuOpen {
                         if fresh.contains(5) || fresh.contains(7) { glassBack() }
                         else if fresh.contains(4) { glassActivate() }
@@ -2083,10 +2065,228 @@ struct BloomBoxGameBoxV2Screen: View {
         .accessibilityIdentifier("bloombox.gamebox.profiles.popup")
     }
 
+    // All themes reuse existing persisted IDs and the original game launch path.
+    private var activeGameBoxTheme: BloomBoxGameBoxTheme {
+        if nativeSwitch { return nativeSwitchLight ? .switchLight : .classic }
+        if isSwitchTheme { return .imported }
+        return BloomBoxGameBoxTheme(rawValue: selectedThemeID) ?? .glass
+    }
+
+    private var themeFavorites: Set<String> {
+        Set(favoriteThemes.split(separator: "|").map(String.init))
+    }
+
+    private var galleryThemes: [BloomBoxGameBoxTheme] {
+        let official = BloomBoxGameBoxTheme.allCases.filter { $0 != .imported }
+        switch themeFilter {
+        case 1: return playniteSwitch.installed ? [.imported] : []
+        case 2: return (official + (playniteSwitch.installed ? [.imported] : [])).filter { themeFavorites.contains($0.rawValue) }
+        default: return official
+        }
+    }
+
+    private func openThemeGallery() {
+        themeSelection = activeGameBoxTheme
+        themeFilter = themeSelection == .imported ? 1 : 0
+        themeLargePreview = false
+        choosingTheme = true
+    }
+
+    private func changeThemeFilter(_ filter: Int) {
+        themeFilter = filter
+        themeLargePreview = false
+        if !galleryThemes.contains(themeSelection), let first = galleryThemes.first { themeSelection = first }
+        selectionHaptic()
+    }
+
+    private func moveThemeSelection(_ delta: Int) {
+        let themes = galleryThemes
+        guard !themes.isEmpty else { return }
+        let index = themes.firstIndex(of: themeSelection) ?? 0
+        themeSelection = themes[max(0, min(themes.count - 1, index + delta))]
+        selectionHaptic()
+    }
+
+    private func toggleThemeFavorite() {
+        guard galleryThemes.contains(themeSelection) else { return }
+        var values = themeFavorites
+        if values.contains(themeSelection.rawValue) { values.remove(themeSelection.rawValue) }
+        else { values.insert(themeSelection.rawValue) }
+        favoriteThemes = values.sorted().joined(separator: "|")
+        if themeFilter == 2, !galleryThemes.contains(themeSelection), let first = galleryThemes.first { themeSelection = first }
+        selectionHaptic()
+    }
+
+    private func applyGalleryTheme() {
+        guard galleryThemes.contains(themeSelection) else { return }
+        switch themeSelection {
+        case .classic:
+            nativeSwitchLight = false
+            selectedThemeID = "switch-home"
+        case .switchLight:
+            nativeSwitchLight = true
+            selectedThemeID = "switch-home"
+        case .imported:
+            guard playniteSwitch.installed else { return }
+            selectedThemeID = "switch-ish"
+        default:
+            selectedThemeID = themeSelection.rawValue
+        }
+        choosingTheme = false
+        selectionHaptic()
+    }
+
+    private func themeCard(_ theme: BloomBoxGameBoxTheme, width: CGFloat) -> some View {
+        Button {
+            themeSelection = theme
+            selectionHaptic()
+        } label: {
+            VStack(spacing: 5) {
+                BloomBoxGameBoxThemePreview(theme: theme, entries: Array(visibleApps.prefix(4)), profile: currentProfile)
+                    .aspectRatio(1.7, contentMode: .fit)
+                HStack(spacing: 4) {
+                    Text(theme.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if theme == activeGameBoxTheme { Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.tint) }
+                    if themeFavorites.contains(theme.rawValue) { Image(systemName: "heart.fill").foregroundStyle(.pink) }
+                }.font(.system(size: 10))
+            }
+            .padding(7)
+            .frame(width: width)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(themeSelection == theme ? theme.tint : .white.opacity(0.14), lineWidth: themeSelection == theme ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(theme.title)
+        .accessibilityAddTraits(themeSelection == theme ? .isSelected : [])
+        .id(theme.rawValue)
+    }
+
+    private var themeGallery: some View {
+        GeometryReader { geo in
+            let compact = geo.size.height < 420
+            let valid = galleryThemes.contains(themeSelection)
+            VStack(alignment: .leading, spacing: compact ? 8 : 14) {
+                HStack(spacing: 9) {
+                    Image(systemName: "square.3.layers.3d").font(.title2).foregroundStyle(.purple)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(nativeString("GameBox themes", "Temas de GameBox")).font(.system(size: compact ? 19 : 27, weight: .bold))
+                        if !compact { Text(nativeString("Choose your console style", "Personaliza tu consola")).font(.caption).foregroundStyle(.secondary) }
+                    }
+                    Spacer(minLength: 4)
+                    ForEach(0..<3) { filter in
+                        Button {
+                            changeThemeFilter(filter)
+                        } label: {
+                            Text(filter == 0 ? nativeString("Official", "Oficiales") : filter == 1 ? nativeString("Custom", "Personalizados") : nativeString("Favorites", "Favoritos"))
+                                .font(.system(size: compact ? 11 : 13, weight: .semibold))
+                                .padding(.horizontal, 9).padding(.vertical, 7)
+                                .background(themeFilter == filter ? Color.purple.opacity(0.75) : .white.opacity(0.08), in: Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                    Button { choosingTheme = false } label: {
+                        Image(systemName: "xmark.circle.fill").font(.title2).frame(width: 40, height: 36)
+                    }.buttonStyle(.plain).accessibilityLabel(nativeString("Close", "Cerrar"))
+                }
+                if !themeLargePreview && !galleryThemes.isEmpty {
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                ForEach(galleryThemes) { theme in themeCard(theme, width: compact ? 127 : 175) }
+                            }.padding(3)
+                        }
+                        .onChange(of: themeSelection) { value in
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(value.rawValue, anchor: .center) }
+                        }
+                        .onAppear { proxy.scrollTo(themeSelection.rawValue, anchor: .center) }
+                    }
+                }
+                if valid {
+                    themeDetails(compact: compact)
+                } else {
+                    Spacer(minLength: 0)
+                    VStack(spacing: 9) {
+                        Image(systemName: themeFilter == 2 ? "heart" : "paintpalette").font(.largeTitle)
+                        Text(themeFilter == 2 ? nativeString("No favorite themes yet", "Aún no hay temas favoritos") : nativeString("Import a Playnite theme", "Importa un tema de Playnite")).font(.headline)
+                        if themeFilter == 1 {
+                            Button(nativeString("Import .pthm", "Importar .pthm")) { choosingTheme = false; importingPlayniteFile = true }
+                                .buttonStyle(.borderedProminent)
+                            Button(nativeString("Download Switch-ish", "Descargar Switch-ish")) { choosingTheme = false; downloadOriginalPlayniteSwitch() }
+                                .buttonStyle(.bordered)
+                        }
+                    }.frame(maxWidth: .infinity)
+                    Spacer(minLength: 0)
+                }
+                if !compact || nativeControllerName != nil {
+                    Text(nativeString("← → Select   A Apply   B Back   X Favorite   Menu Preview", "← → Elegir   A Aplicar   B Atrás   X Favorito   Menú Vista previa"))
+                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.65))
+                }
+            }
+            .padding(compact ? 12 : 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background {
+                ZStack {
+                    Color(red: 0.055, green: 0.035, blue: 0.095)
+                    RadialGradient(colors: [.purple.opacity(0.28), .clear], center: .topLeading, startRadius: 0, endRadius: 440)
+                }.ignoresSafeArea()
+            }
+            .foregroundStyle(.white)
+        }
+        .accessibilityIdentifier("bloombox.gamebox.themes")
+    }
+
+    private func themeDetails(compact: Bool) -> some View {
+        HStack(spacing: compact ? 12 : 20) {
+            BloomBoxGameBoxThemePreview(theme: themeSelection, entries: Array(visibleApps.prefix(4)), profile: currentProfile)
+                .aspectRatio(1.7, contentMode: .fit)
+                .frame(maxWidth: themeLargePreview ? 540 : (compact ? 230 : 390), maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: compact ? 5 : 10) {
+                HStack(spacing: 7) {
+                    Text(themeSelection.title).font(.system(size: compact ? 19 : 26, weight: .bold))
+                    if themeSelection == activeGameBoxTheme {
+                        Text(nativeString("Active", "Activo")).font(.caption.bold()).padding(5)
+                            .background(themeSelection.tint.opacity(0.26), in: Capsule())
+                    }
+                }
+                Text(themeSelection.description(english: BloomBoxL10n.isEnglish)).font(.system(size: compact ? 11 : 14))
+                    .foregroundStyle(.white.opacity(0.72)).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 7) {
+                    Button { applyGalleryTheme() } label: {
+                        Label(nativeString("Apply", "Aplicar"), systemImage: "checkmark").font(.system(size: 12, weight: .bold))
+                            .padding(.horizontal, 13).padding(.vertical, 9)
+                            .foregroundStyle(.black).background(.white, in: Capsule())
+                    }.buttonStyle(.plain)
+                    Button { themeLargePreview.toggle() } label: {
+                        Label(nativeString("Preview", "Vista previa"), systemImage: "eye").font(.system(size: 12, weight: .semibold))
+                            .padding(8).background(.white.opacity(0.10), in: Capsule())
+                    }.buttonStyle(.plain)
+                    Menu {
+                        Button { toggleThemeFavorite() } label: {
+                            Label(themeFavorites.contains(themeSelection.rawValue) ? nativeString("Remove favorite", "Quitar favorito") : nativeString("Add favorite", "Añadir favorito"), systemImage: "heart")
+                        }
+                        if themeSelection == .imported {
+                            Button(role: .destructive) { choosingTheme = false; nativeSettingsConfirmRemove = true } label: {
+                                Label(nativeString("Remove imported theme", "Eliminar tema importado"), systemImage: "trash")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis").padding(10).background(.white.opacity(0.10), in: Circle())
+                    }.accessibilityLabel(nativeString("Options", "Opciones"))
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(compact ? 9 : 15)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 17))
+        .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(.white.opacity(0.16), lineWidth: 1))
+    }
+
     private var consoleBackground: some View {
         ZStack {
             if isSwitchTheme {
                 playniteSwitch.style?.background ?? Color(red: 0.18, green: 0.18, blue: 0.18)
+            } else if let theme = BloomBoxGameBoxTheme(rawValue: selectedThemeID), theme.customPalette {
+                BloomBoxGameBoxThemeBackdrop(theme: theme)
             } else {
                 LinearGradient(
                     colors: [.black, focusedAccent.opacity(0.42),
@@ -2104,7 +2304,7 @@ struct BloomBoxGameBoxV2Screen: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
                         .blur(radius: constrained ? 4 : (isSwitchTheme ? 14 : 17))
-                        .opacity(isSwitchTheme ? 0.18 : (constrained ? 0.56 : 0.74))
+                        .opacity(isSwitchTheme ? 0.18 : ((BloomBoxGameBoxTheme(rawValue: selectedThemeID)?.customPalette == true) ? 0.22 : (constrained ? 0.56 : 0.74)))
                 }
                 .allowsHitTesting(false)
             }
@@ -2374,7 +2574,7 @@ struct BloomBoxGameBoxV2Screen: View {
                                          ? (switchFocusPulse
                                             ? (playniteSwitch.style?.focusEndColor ?? .white)
                                             : (playniteSwitch.style?.focusStartColor ?? .white))
-                                         : .white.opacity(0.98))
+                                         : ((BloomBoxGameBoxTheme(rawValue: selectedThemeID)?.customPalette == true) ? focusedAccent : .white.opacity(0.98)))
                                       : .white.opacity(0.12),
                                       lineWidth: selected ? (isSwitchTheme ? 5 : 3) : 1)
                         .animation(isSwitchTheme && !reduceMotion
@@ -2382,7 +2582,7 @@ struct BloomBoxGameBoxV2Screen: View {
                                 .repeatForever(autoreverses: true)
                             : nil, value: switchFocusPulse)
                 }
-                .shadow(color: selected ? accent(for: app).opacity(0.45) : .black.opacity(0.16),
+                .shadow(color: selected ? focusedAccent.opacity(0.45) : .black.opacity(0.16),
                         radius: selected ? 14 : 4, y: 4)
                 .scaleEffect(selected && !reduceMotion ? 1.045 : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
@@ -3068,5 +3268,165 @@ private struct BloomBoxGlassSettingsBackdrop: View {
         .onAppear { lifted = animate }
         .onChange(of: animate) { enabled in lifted = enabled }
         .onDisappear { lifted = false }
+    }
+}
+
+
+// Theme previews are lightweight SwiftUI artwork using the real installed app icons.
+// The same palette/backdrop is shared with the live launcher for custom styles.
+private enum BloomBoxGameBoxTheme: String, CaseIterable, Identifiable {
+    case classic, glass, switchColor = "switch-color", minimal, arcade, night, switchLight = "switch-light", imported = "switch-ish"
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .classic: return BloomBoxL10n.isEnglish ? "Classic" : "Clásico"
+        case .glass: return "V2 · Liquid Glass"
+        case .switchColor: return "Switch Color"
+        case .minimal: return "Minimal"
+        case .arcade: return "Arcade"
+        case .night: return BloomBoxL10n.isEnglish ? "Night" : "Noche"
+        case .switchLight: return "Switch HOME · " + (BloomBoxL10n.isEnglish ? "Light" : "Claro")
+        case .imported: return "Switch-ish · Playnite"
+        }
+    }
+    var customPalette: Bool { self == .switchColor || self == .minimal || self == .arcade || self == .night }
+    var squareIcons: Bool { self == .classic || self == .switchLight }
+    var tint: Color {
+        switch self {
+        case .classic, .switchLight, .imported: return .cyan
+        case .glass: return Color(red: 0.77, green: 0.49, blue: 0.98)
+        case .switchColor: return Color(red: 0.12, green: 0.76, blue: 0.98)
+        case .minimal: return Color(red: 0.73, green: 0.80, blue: 0.89)
+        case .arcade: return Color(red: 1, green: 0.30, blue: 0.81)
+        case .night: return Color(red: 0.39, green: 0.66, blue: 1)
+        }
+    }
+    var colors: [Color] {
+        switch self {
+        case .classic, .imported: return [Color(white: 0.16), Color(white: 0.16)]
+        case .switchLight: return [Color(white: 0.92), Color(white: 0.85)]
+        case .glass: return [.black, Color(red: 0.25, green: 0.13, blue: 0.39), .black]
+        case .switchColor: return [Color(red: 0.01, green: 0.33, blue: 0.64), Color(red: 0.04, green: 0.05, blue: 0.13), Color(red: 0.65, green: 0.05, blue: 0.17)]
+        case .minimal: return [Color(white: 0.10), Color(red: 0.19, green: 0.23, blue: 0.30), Color(white: 0.09)]
+        case .arcade: return [Color(red: 0.09, green: 0.02, blue: 0.22), Color(red: 0.18, green: 0.03, blue: 0.31), .black]
+        case .night: return [Color(red: 0.02, green: 0.06, blue: 0.17), Color(red: 0.06, green: 0.16, blue: 0.37), .black]
+        }
+    }
+    func description(english: Bool) -> String {
+        switch self {
+        case .classic: return english ? "Classic console layout with square icons and a dark background." : "Escritorio de consola clásico, con iconos cuadrados y fondo oscuro."
+        case .glass: return english ? "Original GameBox V2 with glass panels and dynamic game colors." : "GameBox V2 original con transparencias y colores dinámicos de cada juego."
+        case .switchColor: return english ? "Blue and red console-inspired gradients." : "Degradados azules y rojos inspirados en una consola."
+        case .minimal: return english ? "Clean slate tones and subtle highlights." : "Tonos neutros y detalles discretos."
+        case .arcade: return english ? "Retro neon grid and pink highlights." : "Cuadrícula retro neón y detalles rosas."
+        case .night: return english ? "Deep blue tones and a quiet starry sky." : "Tonos azules profundos y un cielo estrellado."
+        case .switchLight: return english ? "Classic console layout in light mode." : "El escritorio clásico en modo claro."
+        case .imported: return english ? "Installed Playnite theme. Original artwork by David Griggs." : "Tema de Playnite instalado. Arte original de David Griggs."
+        }
+    }
+}
+
+private struct BloomBoxGameBoxThemeBackdrop: View {
+    let theme: BloomBoxGameBoxTheme
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: theme.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            if theme == .arcade || theme == .night {
+                Canvas { context, size in
+                    if theme == .arcade {
+                        var grid = Path()
+                        let horizon = size.height * 0.56
+                        for i in 0...12 {
+                            let x = CGFloat(i) / 12 * size.width
+                            grid.move(to: CGPoint(x: size.width / 2, y: horizon))
+                            grid.addLine(to: CGPoint(x: (x - size.width / 2) * 2 + size.width / 2, y: size.height))
+                        }
+                        for i in 0...7 {
+                            let t = CGFloat(i) / 7
+                            let y = horizon + t * t * (size.height - horizon)
+                            grid.move(to: CGPoint(x: 0, y: y))
+                            grid.addLine(to: CGPoint(x: size.width, y: y))
+                        }
+                        context.stroke(grid, with: .color(theme.tint.opacity(0.45)), lineWidth: 0.8)
+                    } else {
+                        for i in 0..<42 {
+                            let x = CGFloat((i * 73 + 19) % 101) / 101 * size.width
+                            let y = CGFloat((i * 31 + 7) % 97) / 97 * size.height * 0.68
+                            context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.5, height: 1.5)), with: .color(.white.opacity(0.6)))
+                        }
+                    }
+                }.accessibilityHidden(true)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct BloomBoxGameBoxThemePreview: View {
+    let theme: BloomBoxGameBoxTheme
+    let entries: [BloomBoxGameBoxEntry]
+    let profile: BloomBoxUserProfile
+    private var ink: Color { theme == .switchLight ? .black : .white }
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let side = min(w * 0.19, h * 0.45)
+            VStack(alignment: .leading, spacing: h * 0.04) {
+                HStack(spacing: 4) {
+                    Image(systemName: "person.crop.circle.fill").foregroundStyle(theme.tint)
+                    if !theme.squareIcons { Text("GAMEBOX").fontWeight(.heavy) }
+                    Spacer()
+                    Image(systemName: "wifi")
+                    Image(systemName: "battery.75")
+                }.font(.system(size: max(6, h * 0.08))).foregroundStyle(ink)
+                if theme.squareIcons {
+                    Text(entries.first?.name ?? "GameBox").font(.system(size: max(6, h * 0.09), weight: .semibold)).foregroundStyle(theme == .switchLight ? .black : theme.tint).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: w * 0.025) {
+                    ForEach(0..<4) { index in
+                        ZStack {
+                            RoundedRectangle(cornerRadius: theme.squareIcons ? 1 : side * 0.2)
+                                .fill(theme.tint.opacity(0.20 + Double(index) * 0.12))
+                            if entries.indices.contains(index), let image = entries[index].icon {
+                                Image(uiImage: image).resizable().scaledToFit()
+                            } else {
+                                Image(systemName: ["gamecontroller.fill", "sparkles", "bolt.fill", "gamecontroller"][index])
+                                    .font(.system(size: side * 0.45)).foregroundStyle(ink)
+                            }
+                        }
+                        .frame(width: side, height: side)
+                        .clipShape(RoundedRectangle(cornerRadius: theme.squareIcons ? 1 : side * 0.2))
+                        .overlay(RoundedRectangle(cornerRadius: theme.squareIcons ? 1 : side * 0.2)
+                            .strokeBorder(index == 0 ? theme.tint : ink.opacity(0.16), lineWidth: index == 0 ? 1.6 : 0.5))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                Spacer(minLength: 0)
+                if theme.squareIcons {
+                    HStack(spacing: w * 0.055) {
+                        ForEach(["newspaper", "bag", "photo", "gamecontroller", "gearshape"], id: \.self) { icon in
+                            Image(systemName: icon).font(.system(size: max(6, h * 0.09)))
+                        }
+                    }.foregroundStyle(ink).frame(maxWidth: .infinity)
+                } else {
+                    HStack(spacing: 5) {
+                        Image(systemName: "play.fill").foregroundStyle(theme.tint)
+                        Text(entries.first?.name ?? "GameBox").lineLimit(1)
+                        Spacer()
+                        Image(systemName: "ellipsis")
+                    }
+                    .font(.system(size: max(6, h * 0.08), weight: .semibold)).foregroundStyle(ink)
+                    .padding(h * 0.06)
+                    .background(ink.opacity(0.09), in: RoundedRectangle(cornerRadius: h * 0.07))
+                }
+            }
+            .padding(h * 0.08)
+            .frame(width: w, height: h)
+            .background(BloomBoxGameBoxThemeBackdrop(theme: theme))
+            .clipShape(RoundedRectangle(cornerRadius: 9))
+        }
+        .accessibilityHidden(true)
     }
 }
