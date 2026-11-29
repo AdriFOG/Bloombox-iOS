@@ -22,6 +22,80 @@ import BackgroundTasks
     private var handoffClaimed = false
     private var handoffContinuation: CheckedContinuation<Void, Error>?
     private var installRequested = false
+    private var diagnosticStage = "idle"
+
+    private func trace(_ event: String, _ detail: String = "") {
+        diagnosticStage = event
+        do {
+            try BloomBoxUpdateLog.append(event + (detail.isEmpty ? "" : " " + detail),
+                                         in: BloomBoxUpdateStorage.directory())
+        } catch {
+            NSLog("[BloomBoxUpdater] Diagnostic write failed: %@", BloomBoxUpdateLog.safeError(error))
+        }
+    }
+
+    private func report(_ error: Error) {
+        let stage = diagnosticStage
+        let code = BloomBoxUpdateLog.safeError(error)
+        trace("error", "stage=" + stage + " " + code)
+        let explanation: String
+        let ns = error as NSError
+        if ns.domain == "BloomBoxUpdateHTTP" {
+            explanation = tr("GitHub respondió con un error HTTP", "GitHub returned an HTTP error")
+        } else if ns.domain == "BloomBoxUpdateTransfer" && ns.code == 4 {
+            explanation = tr("No se pudo conservar el archivo al terminar la descarga", "Could not retain the file when the download finished")
+        } else {
+            switch stage {
+            case "prepare", "cache.inspect": explanation = tr("No se pudo preparar el almacenamiento", "Could not prepare storage")
+            case "download.start": explanation = tr("Falló la descarga de la IPA", "IPA download failed")
+            case "download.retained", "verify.start": explanation = tr("Falló la verificación de tamaño, firma de integridad o compatibilidad", "Size, integrity or compatibility check failed")
+            case "publish.start": explanation = tr("No se pudo guardar la IPA verificada", "Could not save the verified IPA")
+            case "handoff.stage", "handoff.retry": explanation = tr("No se pudo preparar el archivo para SideStore", "Could not prepare the file for SideStore")
+            case "handoff.request", "handoff.claim", "handoff.external": explanation = tr("No se pudo abrir SideStore para instalar", "Could not open SideStore for installation")
+            case "catalog.start": explanation = tr("No se pudieron consultar las versiones", "Could not check releases")
+            case "network.wifi": explanation = tr("Conéctate a Wi-Fi para descargar la actualización", "Connect to Wi-Fi to download the update")
+            default: explanation = tr("No se pudo completar la actualización", "Could not complete the update")
+            }
+        }
+        if ns.domain == "BloomBoxUpdater" {
+            status = error.localizedDescription + " (" + code + ")"
+        } else {
+            status = explanation + " (" + code + ")"
+        }
+    }
+
+    func exportLog() -> URL? {
+        do {
+            let root = try BloomBoxUpdateStorage.directory()
+            let url = BloomBoxUpdateLog.file(in: root)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try BloomBoxUpdateLog.append("diagnostics.empty", in: root)
+            }
+            return url
+        } catch {
+            status = tr("No se pudo exportar el registro", "Could not export the log") + " (" + BloomBoxUpdateLog.safeError(error) + ")"
+            return nil
+        }
+    }
+
+    // The temporary file is only guaranteed to live until the completion
+    // callback returns. Move it synchronously on URLSession's callback queue.
+    nonisolated private static func downloadRetained(session: URLSession, url: URL, root: URL) async throws -> URL {
+        try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
+                session.downloadTask(with: url) { file, response, error in
+                    do {
+                        let retained = try BloomBoxUpdateTransfer.finish(file: file, response: response, error: error, in: root)
+                        continuation.resume(returning: retained)
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }.resume()
+            }
+        }, onCancel: {
+            session.invalidateAndCancel()
+        })
+    }
     @Published var channel: BloomBoxUpdateChannel = .stable {
         didSet { defaults.set(channel.rawValue, forKey: "BloomBoxUpdateChannel") }
     }
@@ -92,6 +166,7 @@ import BackgroundTasks
         defer { busy = false }
         if force || Date().timeIntervalSince(lastCheck) > 1800 {
             do {
+                trace("catalog.start")
                 var request = URLRequest(url: URL(string: "https://api.github.com/repos/AdriFOG/Bloombox-iOS/releases?per_page=100")!)
                 request.timeoutInterval = 25
                 request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -103,13 +178,14 @@ import BackgroundTasks
                 releases = try decoder.decode([BloomBoxUpdateRelease].self, from: data).filter { $0.officialAsset != nil }
                 lastCheck = Date()
                 status = tr("Comprobación completada", "Check complete")
-            } catch { status = error.localizedDescription; return }
+                trace("catalog.success", "releases=" + String(releases.count))
+            } catch { report(error); return }
         }
         guard !Task.isCancelled else { return }
         // At most one automatic download: the highest-priority allowed update.
         if allowDownload, autoDownload, (!wifiOnly || onWiFi), let release = announcedRelease,
            readyTag != release.id || localIPA(release) == nil {
-            do { try await prepare(release) } catch { status = error.localizedDescription }
+            do { try await prepare(release) } catch { report(error) }
         }
         for release in announcements {
             guard !Task.isCancelled else { return }
@@ -197,6 +273,7 @@ import BackgroundTasks
         guard BloomBoxRAMRelease.preservesExtensions(installed: extensions, candidate: Set(ipa["extensions"] as? [String] ?? [])) else { throw invalid("extensiones / extensions") }
     }
     private func prepare(_ release: BloomBoxUpdateRelease) async throws {
+        trace("prepare", "installed=" + installedTag + " target=" + release.id)
         guard let asset = release.officialAsset else { throw failure("asset") }
         downloadingTag = release.id
         downloadFraction = nil
@@ -205,21 +282,27 @@ import BackgroundTasks
         let fm = FileManager.default
         let installedID = Bundle.main.bundleIdentifier ?? ""
         let extensions = Set(((try? fm.contentsOfDirectory(atPath: Bundle.main.builtInPlugInsURL?.path ?? "")) ?? []).filter { $0.hasSuffix(".appex") })
+        trace("cache.inspect", "expectedBytes=" + String(asset.size))
         if BloomBoxUpdateStorage.hasExpectedFile(dest, size: asset.size) {
+            trace("verify.start", "source=cache")
             status = tr("Verificando IPA guardada…", "Verifying cached IPA…")
             do {
                 try await Task.detached(priority: .utility) { try Self.validate(dest, asset: asset, installedID: installedID, extensions: extensions) }.value
                 readyTag = release.id
                 status = tr("IPA verificada, lista para instalar", "Verified IPA, ready to install")
+                trace("ready", "source=cache")
                 return
             } catch {
+                trace("cache.invalid", BloomBoxUpdateLog.safeError(error))
                 if readyTag == release.id { readyTag = "" }
                 try? fm.removeItem(at: dest)
             }
         }
         if readyTag == release.id { readyTag = "" }
         if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+        trace("network.wifi", "wifiOnly=" + String(wifiOnly) + " onWiFi=" + String(onWiFi))
         guard !wifiOnly || onWiFi else { throw failure(tr("Se requiere Wi-Fi", "Wi-Fi required")) }
+        trace("download.start", "expectedBytes=" + String(asset.size))
         status = tr("Descargando IPA…", "Downloading IPA…")
         downloadFraction = 0
         let configuration = URLSessionConfiguration.ephemeral
@@ -240,21 +323,24 @@ import BackgroundTasks
             }
         }
         defer { reporter.cancel(); session.finishTasksAndInvalidate() }
-        let (file, response) = try await session.download(from: asset.browser_download_url)
-        // Claim the URLSession temporary file before the next suspension.
-        defer { try? fm.removeItem(at: file) }
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw failure("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)") }
-        let partial = try BloomBoxUpdateStorage.retainDownload(file, in: dest.deletingLastPathComponent())
+        let partial = try await Self.downloadRetained(session: session, url: asset.browser_download_url,
+                                                      root: dest.deletingLastPathComponent())
         defer { try? fm.removeItem(at: partial) }
         reporter.cancel()
         downloadFraction = nil
+        trace("download.retained", "expectedSize=" + String(BloomBoxUpdateStorage.hasExpectedFile(partial, size: asset.size)))
+        try Task.checkCancellation()
+        trace("verify.start", "source=download")
         status = tr("Verificando SHA-256 e identidad de la IPA…", "Verifying IPA SHA-256 and identity…")
         try await Task.detached(priority: .utility) { try Self.validate(partial, asset: asset, installedID: installedID, extensions: extensions) }.value
         try Task.checkCancellation()
+        trace("publish.start")
         try fm.moveItem(at: partial, to: dest)
+        guard BloomBoxUpdateStorage.hasExpectedFile(dest, size: asset.size) else { throw CocoaError(.fileReadNoSuchFile) }
         for old in (try? fm.contentsOfDirectory(at: dest.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? [] where old != dest && old.pathExtension == "ipa" { try? fm.removeItem(at: old) }
         readyTag = release.id
         status = tr("IPA verificada, lista para instalar", "Verified IPA, ready to install")
+        trace("ready", "source=download")
     }
     func download(_ release: BloomBoxUpdateRelease) async {
         guard !busy else { return }
@@ -264,7 +350,7 @@ import BackgroundTasks
         }
         busy = true
         defer { busy = false }
-        do { try await prepare(release) } catch { status = error.localizedDescription }
+        do { try await prepare(release) } catch { report(error) }
     }
     func install(_ release: BloomBoxUpdateRelease) async {
         guard !installRequested else { return }
@@ -277,7 +363,9 @@ import BackgroundTasks
         busy = true
         defer { busy = false }
         do {
+            trace("install.start", "target=" + release.id)
             if wifiOnly && !onWiFi && localIPA(release) == nil {
+                trace("network.wifi")
                 throw failure(tr("Conéctate a Wi-Fi", "Connect to Wi-Fi"))
             }
             try await prepare(release)
@@ -286,6 +374,7 @@ import BackgroundTasks
             link.scheme = "sidestore"
             link.host = "install"
             if UserDefaults.sideStoreExist() {
+                trace("handoff.stage")
                 status = tr("Preparando IPA para SideStore…", "Preparing IPA for SideStore…")
                 let root = try BloomBoxUpdateStorage.directory()
                 let source = try destination(asset)
@@ -298,7 +387,9 @@ import BackgroundTasks
                     // A missing file can be recovered once without weakening validation.
                     guard !BloomBoxUpdateStorage.hasExpectedFile(source, size: asset.size) else { throw error }
                     readyTag = ""
+                    trace("handoff.retry", BloomBoxUpdateLog.safeError(error))
                     try await prepare(release)
+                    trace("handoff.stage")
                     staged = try await Task.detached(priority: .userInitiated) {
                         try BloomBoxUpdateStorage.stage(source, size: asset.size, in: root)
                     }.value
@@ -306,16 +397,20 @@ import BackgroundTasks
                 link.queryItems = [URLQueryItem(name: "url", value: staged.absoluteString)]
                 guard let url = link.url else { throw failure("SideStore") }
                 status = tr("Enviando la IPA verificada a SideStore…", "Handing the verified IPA to SideStore…")
+                trace("handoff.request", "fileReady=" + String(BloomBoxUpdateStorage.hasExpectedFile(staged, size: asset.size)))
                 try await requestHandoff(url)
+                trace("handoff.returned")
                 status = tr("Solicitud enviada a SideStore. Confirma la instalación allí.", "Request sent to SideStore. Confirm installation there.")
             } else {
                 link.queryItems = [URLQueryItem(name: "url", value: asset.browser_download_url.absoluteString)]
                 guard let url = link.url else { throw failure("SideStore") }
                 status = tr("Abriendo SideStore externo; puede descargar de nuevo.", "Opening external SideStore; it may download again.")
+                trace("handoff.external")
                 let opened = await UIApplication.shared.open(url)
                 if !opened { throw failure(tr("SideStore no está disponible. Comparte la IPA verificada.", "SideStore unavailable. Share the verified IPA.")) }
+                trace("handoff.returned", "external=true")
             }
-        } catch { status = error.localizedDescription }
+        } catch { report(error) }
     }
     // A fire-and-forget notification previously allowed a rejected handoff to disappear silently.
     private func requestHandoff(_ url: URL) async throws {
@@ -332,6 +427,7 @@ import BackgroundTasks
     func claimHandoff(_ url: URL) -> Bool {
         guard pendingHandoff == url, !handoffClaimed else { return false }
         handoffClaimed = true
+        trace("handoff.claim")
         return true
     }
     func finishHandoff(_ url: URL, error: Error? = nil) {
@@ -401,6 +497,11 @@ struct BloomBoxUpdateView: View {
                     } else { ProgressView() }
                 }
                 if !updater.status.isEmpty { Text(updater.status).font(.footnote).foregroundStyle(.secondary) }
+                Button {
+                    sharedIPA = updater.exportLog()
+                } label: {
+                    Label(tr("Exportar registro del actualizador", "Export updater log"), systemImage: "doc.text").frame(maxWidth: .infinity)
+                }.buttonStyle(.bordered).disabled(updater.busy)
                 if let release = highlightedRelease {
                     releaseRow(release)
                     if release.channel != .stable {

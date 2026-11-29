@@ -73,3 +73,33 @@ do {
 try Data([0]).write(to: ready)
 precondition(!BloomBoxUpdateStorage.hasExpectedFile(ready, size: asset.size))
 print("PASS: durable update staging, missing/truncated IPA readiness and independent SideStore handoff")
+
+let callbackFile = storageRoot.appendingPathComponent("callback.tmp")
+try Data(repeating: 9, count: Int(asset.size)).write(to: callbackFile)
+let httpOK = HTTPURLResponse(url: asset.browser_download_url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+let retained = try BloomBoxUpdateTransfer.finish(file: callbackFile, response: httpOK, error: nil, in: storageRoot)
+precondition(!storageFM.fileExists(atPath: callbackFile.path))
+precondition(BloomBoxUpdateStorage.hasExpectedFile(retained, size: asset.size))
+do {
+    _ = try BloomBoxUpdateTransfer.finish(file: callbackFile, response: httpOK, error: nil, in: storageRoot)
+    preconditionFailure("Missing callback file must fail")
+} catch {
+    precondition((error as NSError).domain == "BloomBoxUpdateTransfer" && (error as NSError).code == 4)
+}
+let http404 = HTTPURLResponse(url: asset.browser_download_url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!
+do {
+    _ = try BloomBoxUpdateTransfer.finish(file: nil, response: http404, error: nil, in: storageRoot)
+    preconditionFailure("HTTP errors must fail")
+} catch {
+    precondition((error as NSError).domain == "BloomBoxUpdateHTTP" && (error as NSError).code == 404)
+}
+let redacted = NSError(domain: "NSCocoaErrorDomain", code: 260, userInfo: [NSFilePathErrorKey: "/private/user/account-secret"])
+precondition(!BloomBoxUpdateLog.safeError(redacted).contains("account-secret"))
+try BloomBoxUpdateLog.append("download.start expectedBytes=123", in: storageRoot)
+try BloomBoxUpdateLog.append("error " + BloomBoxUpdateLog.safeError(redacted), in: storageRoot)
+let log = try String(contentsOf: BloomBoxUpdateLog.file(in: storageRoot), encoding: .utf8)
+precondition(log.contains("download.start") && log.contains("NSCocoaErrorDomain:260") && !log.contains("account-secret"))
+for _ in 0..<80 { try BloomBoxUpdateLog.append("test " + String(repeating: "x", count: 1024), in: storageRoot) }
+let logData = try Data(contentsOf: BloomBoxUpdateLog.file(in: storageRoot))
+precondition(logData.count <= BloomBoxUpdateLog.maximumBytes)
+print("PASS: callback-time retention, HTTP/missing file diagnostics and bounded private log")

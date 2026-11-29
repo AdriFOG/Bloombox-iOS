@@ -175,3 +175,59 @@ enum BloomBoxUpdateStorage {
         (try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map { $0.isRegularFile == true && $0.isSymbolicLink != true } == true
     }
 }
+
+/// Consume URLSession's temporary file inside its completion handler, not
+/// after returning to an async caller. URLSession owns the temporary location.
+enum BloomBoxUpdateTransfer {
+    static func finish(file: URL?, response: URLResponse?, error: Error?, in root: URL) throws -> URL {
+        if let error { throw NSError(domain: "BloomBoxUpdateTransfer", code: 1, userInfo: [NSUnderlyingErrorKey: error]) }
+        guard let http = response as? HTTPURLResponse else {
+            throw NSError(domain: "BloomBoxUpdateTransfer", code: 2)
+        }
+        guard http.statusCode == 200 else {
+            throw NSError(domain: "BloomBoxUpdateHTTP", code: http.statusCode)
+        }
+        guard let file else { throw NSError(domain: "BloomBoxUpdateTransfer", code: 3) }
+        do {
+            return try BloomBoxUpdateStorage.retainDownload(file, in: root)
+        } catch {
+            throw NSError(domain: "BloomBoxUpdateTransfer", code: 4, userInfo: [NSUnderlyingErrorKey: error])
+        }
+    }
+}
+
+/// Local diagnostic history. Only callers' fixed event names, public release
+/// tags, byte counts and numeric error codes are logged. No URLs or user paths.
+enum BloomBoxUpdateLog {
+    static let maximumBytes = 64 * 1024
+    static func file(in root: URL) -> URL {
+        root.appendingPathComponent("BloomBox-Updater.log")
+    }
+    static func append(_ event: String, in root: URL) throws {
+        let url = file(in: root)
+        let timestamp = ISO8601DateFormatter().string(from: Date())
+        let line = Data((timestamp + " " + event + "\n").utf8)
+        var data = (try? Data(contentsOf: url)) ?? Data()
+        data.append(line)
+        if data.count > maximumBytes {
+            data = Data(data.suffix(maximumBytes))
+            if let newline = data.firstIndex(of: 10) {
+                data = Data(data.dropFirst(newline + 1))
+            }
+        }
+        try data.write(to: url, options: .atomic)
+    }
+    static func safeError(_ error: Error) -> String {
+        let ns = error as NSError
+        let known = ["NSCocoaErrorDomain", "NSURLErrorDomain", "NSPOSIXErrorDomain",
+                     "BloomBoxUpdater", "BloomBoxUpdateTransfer", "BloomBoxUpdateHTTP", "BloomBoxRAMIPA"]
+        func code(_ item: NSError) -> String {
+            (known.contains(item.domain) ? item.domain : "other") + ":" + String(item.code)
+        }
+        var result = code(ns)
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            result += " underlying=" + code(underlying)
+        }
+        return result
+    }
+}
