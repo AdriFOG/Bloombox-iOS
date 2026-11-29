@@ -34,7 +34,9 @@ Its home screen lives **inside the app**; it does not replace the iOS Home Scree
 
 ## What's new
 
-**BloomBox 4.0 Beta 1 (experimental):** launcher-specific interactive quick start, Learning Center, BloomBox Inspector, BloomBox Lab and credits. / Inicio guiado según la interfaz, Centro de aprendizaje, Inspector, Lab y créditos. [Beta 1 release notes / Notas de la beta](docs/BloomBox-4.0.0-Beta-1-Release-Notes.md). The stable download above remains recommended. / La descarga estable sigue siendo la recomendada.
+**BloomBox 4.0 Beta 3 (experimental):** automatic update discovery, independent Beta/Nightly alerts, verified IPA downloads and a contextual update card in News; includes Beta 2 GameBox improvements. / Detección automática de actualizaciones, avisos independientes de Beta/Nightly, descargas IPA verificadas y tarjeta de actualización en Novedades; incluye las mejoras de GameBox de Beta 2. [Beta 3 release notes / Notas de la beta](docs/BloomBox-4.0.0-Beta-3-Release-Notes.md). The stable download above remains recommended. / La descarga estable sigue siendo la recomendada.
+
+**BloomBox 4.0 Beta 1:** launcher-specific interactive quick start, Learning Center, BloomBox Inspector, BloomBox Lab and credits. / Inicio guiado según la interfaz, Centro de aprendizaje, Inspector, Lab y créditos. [Beta 1 release notes / Notas de la beta](docs/BloomBox-4.0.0-Beta-1-Release-Notes.md). The stable download above remains recommended. / La descarga estable sigue siendo la recomendada.
 
 **BloomBox 3.6.0 — Apple Account Onboarding:** after creating your profile, link your Apple Account through the bundled SideStore sign-in with the existing connection repair option. Saved local accounts are detected without copying credentials. Manage the account from BloomBox Settings. RAM+ release discovery now points at the current repository and selects the latest stable build. See the [3.6.0 release notes](docs/BloomBox-3.6.0-Release-Notes.md) for scope and limitations.
 
