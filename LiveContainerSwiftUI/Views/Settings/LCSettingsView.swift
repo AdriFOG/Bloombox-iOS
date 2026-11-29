@@ -495,15 +495,15 @@ struct LCSettingsView: View {
             .id(settingsCategory)
             .modifier(BloomBoxSettingsBackground())
             .navigationBarTitle(settingsCategory?.title ?? "lc.tabView.settings".loc, displayMode: .inline)
-            .toolbar {
-                if settingsCategory != nil {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Button { settingsCategory = nil } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Settings" : "Ajustes", systemImage: "chevron.left")
-                        }
-                    }
-                }
+            .navigationBarItems(leading: settingsBackButton)
+    }
+
+    @ViewBuilder private var settingsBackButton: some View {
+        if settingsCategory != nil {
+            Button { settingsCategory = nil } label: {
+                Label(BloomBoxL10n.isEnglish ? "Settings" : "Ajustes", systemImage: "chevron.left")
             }
+        }
     }
 
     private var pageWithResultAlerts: some View {
