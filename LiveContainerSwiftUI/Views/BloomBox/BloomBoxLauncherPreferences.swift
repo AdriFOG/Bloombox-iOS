@@ -12,6 +12,7 @@ enum BloomBoxLaunchPreferences {
     static let primaryKey = "BloomBoxPrimaryLauncher"
     static let sessionKey = "LiveBoardMode"
     static let profileModesKey = "BloomBoxProfileLauncherModesV1"
+    static let autoGameBoxKey = "BloomBoxAutoGameBoxByProfileV1"
     static let shortcutKey = "BloomBoxGameBoxShortcutEnabled"
     static let shortcutXKey = "BloomBoxGameBoxShortcutX"
     static let shortcutYKey = "BloomBoxGameBoxShortcutY"
@@ -20,18 +21,45 @@ enum BloomBoxLaunchPreferences {
     static let pendingKey = "BloomBoxGamePendingEntry"
     static let pendingAppKey = "BloomBoxGamePendingApp"
 
-    static let validModes: Set<String> = ["ios", "gamebox", "hybrid", "nova"]
+    static let validModes: Set<String> = ["ios", "gamebox", "nova"]
 
+    /// Translate retired Hybrid choices once, without changing guest data.
     static func savedModes(defaults: UserDefaults) -> [String: String] {
-        guard let result = defaults.dictionary(forKey: profileModesKey) as? [String: String]
-        else { return [:] }
-        return result.filter { !$0.key.isEmpty && validModes.contains($0.value) }
+        let raw = defaults.dictionary(forKey: profileModesKey) as? [String: String] ?? [:]
+        var modes = raw.filter { !$0.key.isEmpty && validModes.contains($0.value) }
+        let legacy = raw.filter { !$0.key.isEmpty && $0.value == "hybrid" }
+        if !legacy.isEmpty {
+            var flags = defaults.dictionary(forKey: autoGameBoxKey) as? [String: Bool] ?? [:]
+            for id in legacy.keys {
+                modes[id] = "ios"
+                if flags[id] == nil { flags[id] = true }
+            }
+            defaults.set(flags, forKey: autoGameBoxKey)
+            defaults.set(modes, forKey: profileModesKey)
+        }
+        return modes
     }
 
     static func preferredMode(defaults: UserDefaults, profileID: String = "primary") -> String {
-        // No migration of the old ephemeral LiveBoardMode: that was never
-        // a deliberate per-profile choice.
         savedModes(defaults: defaults)[profileID] ?? "ios"
+    }
+
+    static func autoGameBox(defaults: UserDefaults, profileID: String) -> Bool {
+        _ = savedModes(defaults: defaults)
+        return (defaults.dictionary(forKey: autoGameBoxKey) as? [String: Bool])?[profileID] ?? false
+    }
+
+    static func setAutoGameBox(_ enabled: Bool, profileID: String, defaults: UserDefaults) {
+        guard !profileID.isEmpty else { return }
+        _ = savedModes(defaults: defaults)
+        var flags = defaults.dictionary(forKey: autoGameBoxKey) as? [String: Bool] ?? [:]
+        flags[profileID] = enabled
+        defaults.set(flags, forKey: autoGameBoxKey)
+    }
+
+    static func shouldAutoGameBox(defaults: UserDefaults, profileID: String) -> Bool {
+        preferredMode(defaults: defaults, profileID: profileID) == "ios" &&
+            autoGameBox(defaults: defaults, profileID: profileID)
     }
 
     static func runtimeMode(for preference: String) -> String {

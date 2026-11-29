@@ -65,10 +65,9 @@ enum BloomBoxProfileStore {
         var all = profiles
         all.append(new)
         persist(all)
-        // New secondary profiles use the wizard's recommended Hybrid
-        // experience. Existing profile choices remain unchanged.
+        // New profiles start in iOS Home. Existing choices remain unchanged.
         BloomBoxLaunchPreferences.setPreferredMode(
-            "hybrid", profileID: id, defaults: defaults)
+            "ios", profileID: id, defaults: defaults)
         return new
     }
 

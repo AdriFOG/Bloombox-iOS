@@ -7,6 +7,8 @@ struct BloomBoxNewsPage: View {
     let openSettings: () -> Void
     var openGameBox: () -> Void = {}
     var openInstall: () -> Void = {}
+    var openInterface: () -> Void = {}
+    @ObservedObject private var updater = BloomBoxUpdater.shared
     var gameNames: [String: String] = [:]
     var singleWidget: String? = nil
 
@@ -23,10 +25,12 @@ struct BloomBoxNewsPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 6) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("BloomBox")
                             .font(.system(size: 32, weight: .bold, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.60)
                         Text(english ? "News and desktop" : "Novedades y escritorio")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -49,6 +53,34 @@ struct BloomBoxNewsPage: View {
                     }
                     .accessibilityLabel(english ? "Customize Home" : "Personalizar escritorio")
                     .accessibilityIdentifier("bloombox.news.settings")
+                    Button {
+                        updater.panelReleaseTag = nil
+                        updater.showPanel = true
+                    } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 18, weight: .medium))
+                            .frame(width: 44, height: 44)
+                            .background(.thinMaterial, in: Circle())
+                            .overlay(alignment: .topTrailing) {
+                                if updater.announcedRelease != nil {
+                                    Circle().fill(Color.purple)
+                                        .frame(width: 9, height: 9)
+                                        .overlay(Circle().strokeBorder(Color.black.opacity(0.4), lineWidth: 1))
+                                        .offset(x: -2, y: 2)
+                                }
+                            }
+                    }
+                    .accessibilityLabel(english ? "Updates" : "Actualizaciones")
+                    .accessibilityValue(updater.announcedRelease != nil ? (english ? "Update available" : "Actualización disponible") : "")
+                    .accessibilityIdentifier("bloombox.news.updater")
+                    Button(action: openInterface) {
+                        Image(systemName: "square.grid.2x2")
+                            .font(.system(size: 18, weight: .medium))
+                            .frame(width: 44, height: 44)
+                            .background(.thinMaterial, in: Circle())
+                    }
+                    .accessibilityLabel(english ? "Interface" : "Interfaz")
+                    .accessibilityIdentifier("bloombox.news.interface")
                 }
                 BloomBoxProfileSwitcherWidget()
                     .bloomBoxTourAnchor("profiles")

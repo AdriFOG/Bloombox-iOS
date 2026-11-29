@@ -211,13 +211,14 @@ jobs:
           assert "struct BloomBoxLauncherRootView: View" in host
           assert "typealias LiveBoardRootView = BloomBoxLauncherRootView" in host
           for term in ("LCAppListView(openInterface:", "BloomBoxLaunchPreferences.resetForNewProcess",
-                       'value: "ios"', 'value: "gamebox"', 'value: "hybrid"'):
+                       'value: "ios"', 'value: "gamebox"', 'value: "nova"', 'BloomBoxLaunchPreferences.setAutoGameBox'):
               assert term in host, term
+          assert 'value: "hybrid"' not in host
           app_list = (root / "AppList/LCAppListView.swift").read_text()
           assert 'liveBoardMode == "reserved"' in app_list
           assert "BloomBoxReservedSection(" in app_list
           assert not (root / "LiveBoard.swift").exists()
-          print("Native Home host has iOS/GameBox/Hybrid choices and preserves reserved route")
+          print("Native Home host has iOS/GameBox/Nova choices and preserves reserved route")
           PY
       - name: Reject removed stock ribbon wallpapers from the active launcher
         run: |
@@ -1943,3 +1944,75 @@ jobs:
             release/BloomBox-SideStore-unsigned.ipa
             release/SHA256SUMS.txt
           body_path: docs/BloomBox-4.0.0-Beta-3-Release-Notes.md
+
+  release__v400beta4:
+    name: Publish BloomBox v4.0.0-beta.4
+    if: >-
+      ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: BloomBox v4.0.0-beta.4') }}
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact tested source
+        uses: actions/checkout@v6
+      - name: Download tested unsigned BloomBox IPA
+        uses: actions/download-artifact@v8
+        with:
+          name: BloomBox-SideStore-unsigned.ipa
+          path: release
+      - name: Validate BloomBox 4.0.0 IPA and calculate SHA256
+        run: |
+          set -euo pipefail
+          test -s release/BloomBox-SideStore-unsigned.ipa
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          import plistlib
+          ipa = "release/BloomBox-SideStore-unsigned.ipa"
+          root = "Payload/LiveContainer.app/"
+          with ZipFile(ipa) as z:
+              if z.testzip() is not None:
+                  raise SystemExit("Damaged BloomBox 4.0.0 IPA")
+              names = set(z.namelist())
+              for path in (
+                  root + "Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI",
+                  root + "PlugIns/LiveProcess.appex/LiveProcess",
+                  root + "PlugIns/JITHelper.appex/ShareExtension",
+                  root + "PlugIns/ManzanaExpiryWidget.appex/ManzanaExpiryWidget",
+                  root + "Frameworks/SideStoreApp.framework/SideStore",
+              ):
+                  if path not in names:
+                      raise SystemExit("Missing required BloomBox/SideStore component: " + path)
+              host = plistlib.loads(z.read(root + "Info.plist"))
+              widget = plistlib.loads(z.read(root + "PlugIns/ManzanaExpiryWidget.appex/Info.plist"))
+              if host.get("CFBundleShortVersionString") != "4.0.0" or str(host.get("CFBundleVersion")) != "40004":
+                  raise SystemExit("Incorrect BloomBox host version: expected 4.0.0 (40004)")
+              if widget.get("CFBundleShortVersionString") != "4.0.0" or str(widget.get("CFBundleVersion")) != "40004":
+                  raise SystemExit("BloomBox 4.0.0 widget version mismatch")
+              if host.get("BloomBoxReleaseTag") != "v4.0.0-beta.4":
+                  raise SystemExit("Wrong embedded update channel/version")
+              import os
+              if host.get("BloomBoxBuildCommit") != os.environ["GITHUB_SHA"]:
+                  raise SystemExit("Incorrect build source commit")
+              if host.get("CFBundleName") != "BloomBox" or host.get("CFBundleDisplayName") != "BloomBox":
+                  raise SystemExit("BloomBox branding missing")
+              if root + "en.lproj/Localizable.strings" not in names:
+                  raise SystemExit("Missing English UI translations")
+              print("Validated v4.0.0-beta.4: version 40004, SideStore, LiveProcess, JIT, widget, and branding")
+          PY
+          (cd release && sha256sum BloomBox-SideStore-unsigned.ipa > SHA256SUMS.txt)
+      - name: Publish BloomBox v4.0.0-beta.4 release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v4.0.0-beta.4
+          name: "BloomBox 4.0 Beta 4 — Visual Interface Selector"
+          target_commitish: ${{ github.sha }}
+          draft: false
+          prerelease: true
+          make_latest: false
+          generate_release_notes: false
+          fail_on_unmatched_files: true
+          files: |
+            release/BloomBox-SideStore-unsigned.ipa
+            release/SHA256SUMS.txt
+          body_path: docs/BloomBox-4.0.0-Beta-4-Release-Notes.md

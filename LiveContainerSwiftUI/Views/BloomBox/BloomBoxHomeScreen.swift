@@ -381,6 +381,7 @@ struct BloomBoxHomeScreen: View {
         BloomBoxNewsPage(openSettings: { desktopSettings = true },
                                      openGameBox: openGameBox,
                                      openInstall: openInstall,
+                                     openInterface: openInterface,
                                      gameNames: newsGameNames,
                                      openShortcut: { shortcut in
                                          switch shortcut {

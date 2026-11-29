@@ -13,7 +13,8 @@ struct BloomBoxWizardFlowView: View {
     @State private var accentHex = BloomBoxProfileStore.active.accentHex
     @State private var photo: UIImage?
     @State private var selectedTheme = "KirbyPink"
-    @State private var selectedLauncher = "hybrid"
+    @State private var selectedLauncher = "ios"
+    @State private var autoGameBox = false
     @State private var restoredCheckpoint = false
 
     var body: some View {
@@ -56,7 +57,7 @@ struct BloomBoxWizardFlowView: View {
                 )
             default:
                 BloomBoxWizardLauncherChoiceView(
-                    selection: $selectedLauncher, accentHex: accentHex,
+                    selection: $selectedLauncher, autoGameBox: $autoGameBox, accentHex: accentHex,
                     onBack: { forward(to: 5) },
                     onFinish: {
                         if !isPreview {
@@ -69,6 +70,7 @@ struct BloomBoxWizardFlowView: View {
                             BloomBoxLaunchPreferences.setPreferredMode(
                                 selectedLauncher, profileID: BloomBoxUserProfile.primaryID,
                                 defaults: defaults)
+                            BloomBoxLaunchPreferences.setAutoGameBox(autoGameBox, profileID: BloomBoxUserProfile.primaryID, defaults: defaults)
                             defaults.set(
                                 BloomBoxLaunchPreferences.runtimeMode(for: selectedLauncher),
                                 forKey: BloomBoxLaunchPreferences.sessionKey)
@@ -602,13 +604,12 @@ struct BloomBoxProfileManagementView: View {
 /// Hybrid is recommended for new profiles and works without an attached controller.
 struct BloomBoxWizardLauncherChoiceView: View {
     @Binding var selection: String
+    @Binding var autoGameBox: Bool
     let accentHex: String
     let onBack: () -> Void
     let onFinish: () -> Void
 
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var previewGameBox = false
     @AppStorage("BloomBoxPreferredLanguage", store: LiveContainerPreferencesAdapter.defaults)
     private var language = "system"
 
@@ -649,16 +650,19 @@ struct BloomBoxWizardLauncherChoiceView: View {
                         .font(.subheadline)
                         .foregroundStyle(ink.opacity(0.68))
 
-                    hybridPreview
-                    option("hybrid", symbol: "square.on.square",
-                           title: "Híbrido", englishTitle: "Hybrid",
-                           detail: "Escritorio iOS y GameBox automático para juegos compatibles.",
-                           englishDetail: "iOS Home with automatic GameBox for compatible games.",
-                           recommended: true)
                     option("ios", symbol: "square.grid.3x3.fill",
-                           title: "Launcher iOS", englishTitle: "iOS Home",
-                           detail: "Escritorio, widgets y Dock. GameBox a un toque.",
-                           englishDetail: "Home Screen, widgets and Dock. GameBox one tap away.")
+                           title: "iOS Home", englishTitle: "iOS Home",
+                           detail: "Escritorio, widgets y Dock.",
+                           englishDetail: "Home Screen, widgets and Dock.", recommended: true)
+                    if selection == "ios" {
+                        Toggle(english ? "Open compatible games in GameBox" : "Abrir juegos compatibles en GameBox",
+                               isOn: $autoGameBox)
+                            .font(.subheadline.weight(.medium))
+                            .tint(tint)
+                            .foregroundStyle(ink)
+                            .padding(15)
+                            .background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                    }
                     option("nova", symbol: "circle.grid.3x3.fill",
                            title: "Nova Launcher", englishTitle: "Nova Launcher",
                            detail: "Escritorio Android, cajón de apps y ajustes propios.",
@@ -698,54 +702,6 @@ struct BloomBoxWizardLauncherChoiceView: View {
             }
         }
         .accessibilityIdentifier("bloombox.wizard.launcher")
-        .task(id: selection) {
-            guard selection == "hybrid", !reduceMotion else {
-                previewGameBox = false
-                return
-            }
-            while !Task.isCancelled {
-                do { try await Task.sleep(nanoseconds: 2_200_000_000) }
-                catch { return }
-                withAnimation(.easeInOut(duration: 0.48)) {
-                    previewGameBox.toggle()
-                }
-            }
-        }
-    }
-
-    private var hybridPreview: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 17)
-                    .fill(ink.opacity(0.07))
-                Image(systemName: "square.grid.3x3.fill")
-                    .font(.system(size: 31))
-                    .foregroundStyle(previewGameBox ? tint.opacity(0.45) : tint)
-                    .scaleEffect(previewGameBox ? 0.85 : 1)
-            }
-            .frame(width: 72, height: 65)
-            Image(systemName: "arrow.left.arrow.right")
-                .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(tint)
-            ZStack {
-                RoundedRectangle(cornerRadius: 17)
-                    .fill(tint.opacity(previewGameBox ? 0.21 : 0.07))
-                Image(systemName: "gamecontroller.fill")
-                    .font(.system(size: 31))
-                    .foregroundStyle(previewGameBox ? tint : tint.opacity(0.45))
-                    .scaleEffect(previewGameBox ? 1.10 : 0.84)
-            }
-            .frame(width: 72, height: 65)
-            Spacer(minLength: 0)
-            Text(english ? "Home → GameBox" : "Inicio → GameBox")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(ink.opacity(0.72))
-        }
-        .padding(13)
-        .background(ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 21))
-        .accessibilityLabel(english ? "Hybrid switches between Home and GameBox" :
-                            "Híbrido alterna entre escritorio y GameBox")
-        .accessibilityIdentifier("bloombox.wizard.hybrid.preview")
     }
 
     private func option(_ id: String, symbol: String, title: String,
