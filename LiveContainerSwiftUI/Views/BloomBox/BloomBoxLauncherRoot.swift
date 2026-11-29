@@ -30,6 +30,7 @@ struct BloomBoxLauncherRootView: View {
     @State private var interfaceAutoGameBox = false
     @Environment(\.accessibilityReduceMotion) private var reduceInterfaceMotion
     @State private var showDestination = false
+    @State private var openInterfaceAfterSettings = false
     @State private var showDiagnostics = false
     @State private var showRecoveryNotice = false
     @State private var showFirstRunWizard = false
@@ -214,6 +215,13 @@ struct BloomBoxLauncherRootView: View {
         .sheet(isPresented: $showDestination, onDismiss: {
             sharedModel.selectedTab = .apps
             finishBasicVisit("settings")
+            if updater.pendingInstallLink != nil {
+                openInterfaceAfterSettings = false
+                updater.deliverPendingInstall()
+            } else if openInterfaceAfterSettings {
+                openInterfaceAfterSettings = false
+                showModeSheet = true
+            }
         }) {
             VStack(spacing: 0) {
                 HStack { Spacer(); Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { showDestination = false }.padding() }
@@ -225,13 +233,28 @@ struct BloomBoxLauncherRootView: View {
                 BloomBoxUpdateBanner().padding(12)
             }
         }
-        .sheet(isPresented: $updater.showPanel, onDismiss: { updater.panelReleaseTag = nil }) {
+        .sheet(isPresented: $updater.showPanel, onDismiss: {
+            updater.panelReleaseTag = nil
+            updater.deliverPendingInstall()
+        }) {
             NavigationView {
                 BloomBoxUpdateView(focusedTag: updater.panelReleaseTag)
                     .toolbar { ToolbarItem(placement: .confirmationAction) {
                         Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { updater.showPanel = false }
                     } }
             }.navigationViewStyle(.stack)
+        }
+        .alert(BloomBoxL10n.isEnglish ? "Update could not start" : "No se pudo iniciar la actualización",
+               isPresented: Binding(get: { updater.handoffError != nil }, set: { if !$0 { updater.handoffError = nil } })) {
+            Button(BloomBoxL10n.isEnglish ? "OK" : "Aceptar", role: .cancel) { updater.handoffError = nil }
+        } message: {
+            Text(updater.handoffError ?? "")
+        }
+        .onChange(of: updater.pendingInstallLink) { link in
+            guard link != nil else { return }
+            if updater.showPanel { updater.showPanel = false }
+            else if showDestination { showDestination = false }
+            else { updater.deliverPendingInstall() }
         }
         .task(id: wizardCompleted) {
             if wizardCompleted { await updater.check() }
@@ -594,7 +617,11 @@ struct BloomBoxLauncherRootView: View {
     @ViewBuilder private var destinationContent: some View {
         switch sharedModel.selectedTab {
         case .apps: EmptyView()
-        case .settings: LCSettingsView()
+        case .settings:
+            LCSettingsView(openInterface: {
+                openInterfaceAfterSettings = true
+                showDestination = false
+            })
         case .sources: LCSourcesView()
         case .tweaks: LCTweaksView()
         }

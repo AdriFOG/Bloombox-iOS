@@ -346,7 +346,12 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .navigationViewStyle(.stack)
         }
-        .accessibilityHidden(glassMenuOpen)
+        // Only the underlying desktop is softened and blocked. The modal
+        // backdrop, floating artwork and its controls stay outside this gate.
+        .allowsHitTesting(!(glassTheme && glassMenuOpen) && !(nativeSwitch && (nativeSettings || nativeGameOptions)))
+        .accessibilityHidden((glassTheme && glassMenuOpen) || (nativeSwitch && (nativeSettings || nativeGameOptions)))
+        .blur(radius: glassTheme && glassMenuOpen && !safeGraphics ? 14 : 0)
+        .opacity(glassTheme && glassMenuOpen ? 0.42 : 1)
         .overlay {
             if glassTheme && glassSettings {
                 glassSettingsPanel
@@ -1548,7 +1553,8 @@ struct BloomBoxGameBoxV2Screen: View {
         content
             .background {
                 RoundedRectangle(cornerRadius: radius).fill(.ultraThinMaterial).opacity(safeGraphics ? 0 : 0.52)
-                RoundedRectangle(cornerRadius: radius).fill(.white.opacity(focused ? 0.15 : 0.065))
+                RoundedRectangle(cornerRadius: radius).fill(.black.opacity(safeGraphics ? 0.55 : 0.25))
+                RoundedRectangle(cornerRadius: radius).fill(.white.opacity(focused ? 0.15 : 0.085))
             }
             .overlay {
                 RoundedRectangle(cornerRadius: radius).strokeBorder(focused ? focusedAccent : .white.opacity(0.15), lineWidth: focused ? 2 : 0.8)
@@ -1654,7 +1660,7 @@ struct BloomBoxGameBoxV2Screen: View {
             let compact = geo.size.height < 420
             let rows = glassGameRows(app)
             ZStack {
-                Color.black.opacity(0.24).ignoresSafeArea().onTapGesture { glassAppID = nil }
+                Color.black.opacity(0.40).ignoresSafeArea().onTapGesture { glassAppID = nil }
                 VStack(spacing: compact ? 7 : 12) {
                     HStack(spacing: 10) {
                         gameIcon(app, size: compact ? 43 : 57)
@@ -3038,6 +3044,7 @@ private struct BloomBoxGlassSettingsBackdrop: View {
         GeometryReader { geo in
             ZStack {
                 LinearGradient(colors: [.black, accent.opacity(0.31), Color(red: 0.06, green: 0.08, blue: 0.16)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .opacity(0.88)
                 ForEach(0..<8, id: \.self) { i in
                     let side: CGFloat = i.isMultiple(of: 2) ? 58 : 82
                     Group {

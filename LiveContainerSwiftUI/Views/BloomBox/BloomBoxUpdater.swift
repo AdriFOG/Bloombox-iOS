@@ -17,6 +17,9 @@ import BackgroundTasks
     @Published var showPanel = false
     @Published var panelReleaseTag: String?
     @Published private(set) var downloadingTag: String?
+    @Published private(set) var pendingInstallLink: URL?
+    private var handoffAcknowledged = false
+    @Published var handoffError: String?
     @Published var channel: BloomBoxUpdateChannel = .stable {
         didSet { defaults.set(channel.rawValue, forKey: "BloomBoxUpdateChannel") }
     }
@@ -193,6 +196,26 @@ import BackgroundTasks
         guard let bundle = ipa["bundle"] as? String, BloomBoxRAMRelease.compatibleIdentity(installed: installedID, sourceBundle: bundle),
               BloomBoxRAMRelease.preservesExtensions(installed: extensions, candidate: Set(ipa["extensions"] as? [String] ?? [])) else { throw invalid() }
     }
+    // The root closes any modal before delivering the link to the mounted
+    // launcher. A rejected or missing receiver is never treated as success.
+    func deliverPendingInstall() {
+        guard let link = pendingInstallLink else { return }
+        pendingInstallLink = nil
+        handoffAcknowledged = false
+        NotificationCenter.default.post(name: Self.installNotification, object: link)
+        if !handoffAcknowledged {
+            let message = tr("No se recibió la solicitud de instalación. Reintenta o comparte la IPA.", "The install request was not received. Retry or share the IPA.")
+            status = message
+            handoffError = message
+        }
+    }
+
+    func acknowledgeInstallHandoff(error: String? = nil) {
+        handoffAcknowledged = true
+        status = error ?? tr("Abriendo SideStore con la IPA verificada…", "Opening SideStore with the verified IPA…")
+        handoffError = error
+    }
+
     private func prepare(_ release: BloomBoxUpdateRelease) async throws {
         guard let asset = release.officialAsset else { throw failure("asset") }
         downloadingTag = release.id
@@ -205,10 +228,17 @@ import BackgroundTasks
             do {
                 try await Task.detached(priority: .utility) { try Self.validate(dest, asset: asset, installedID: installedID, extensions: extensions) }.value
                 readyTag = release.id
+                status = tr("IPA verificada, lista para instalar", "Verified IPA, ready to install")
                 return
-            } catch { try? fm.removeItem(at: dest) }
+            } catch {
+                if readyTag == release.id { readyTag = "" }
+                try? fm.removeItem(at: dest)
+            }
         }
-        status = tr("Descargando y verificando…", "Downloading and verifying…")
+        guard !wifiOnly || onWiFi else {
+            throw failure(tr("Conéctate a Wi-Fi para descargar la actualización.", "Connect to Wi-Fi to download the update."))
+        }
+        status = tr("Descargando…", "Downloading…")
         let configuration = URLSessionConfiguration.ephemeral
         configuration.allowsCellularAccess = !wifiOnly
         configuration.timeoutIntervalForResource = 900
@@ -216,7 +246,10 @@ import BackgroundTasks
         defer { session.finishTasksAndInvalidate() }
         let (file, response) = try await session.download(from: asset.browser_download_url)
         defer { try? fm.removeItem(at: file) }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw failure("HTTP") }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw failure("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+        }
+        status = tr("Verificando la IPA…", "Verifying the IPA…")
         try await Task.detached(priority: .utility) { try Self.validate(file, asset: asset, installedID: installedID, extensions: extensions) }.value
         try fm.moveItem(at: file, to: dest)
         for old in (try? fm.contentsOfDirectory(at: dest.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? [] where old != dest && old.pathExtension == "ipa" { try? fm.removeItem(at: old) }
@@ -234,7 +267,7 @@ import BackgroundTasks
         do { try await prepare(release) } catch { status = error.localizedDescription }
     }
     func install(_ release: BloomBoxUpdateRelease) async {
-        guard !busy else { return }
+        guard !busy, pendingInstallLink == nil else { return }
         busy = true
         defer { busy = false }
         do {
@@ -247,12 +280,12 @@ import BackgroundTasks
             link.scheme = "sidestore"
             link.host = "install"
             if UserDefaults.sideStoreExist() {
+                status = tr("Preparando la IPA para SideStore…", "Preparing the IPA for SideStore…")
                 let staged = try await BloomBoxSideStoreHandoff.prepareFile(destination(asset))
                 link.queryItems = [URLQueryItem(name: "url", value: staged.absoluteString)]
                 guard let url = link.url else { throw failure("SideStore") }
                 status = tr("Enviando la IPA verificada a SideStore…", "Handing the verified IPA to SideStore…")
-                showPanel = false
-                NotificationCenter.default.post(name: Self.installNotification, object: url)
+                pendingInstallLink = url
             } else {
                 link.queryItems = [URLQueryItem(name: "url", value: asset.browser_download_url.absoluteString)]
                 guard let url = link.url else { throw failure("SideStore") }
@@ -421,7 +454,7 @@ struct BloomBoxUpdateNewsCard: View {
                 } else if let body = release.body, !body.isEmpty {
                     Text(body).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
-                if !downloading && !ready && !updater.busy && !updater.status.isEmpty {
+                if !downloading && !updater.busy && (!ready || updater.handoffError != nil) && !updater.status.isEmpty {
                     Text(updater.status).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
                 HStack(spacing: 10) {

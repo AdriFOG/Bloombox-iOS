@@ -530,27 +530,10 @@ struct BloomBoxHomeScreen: View {
                 .accessibilityHidden(searching || installInProgress || huskStartingGame != nil)
                 }
                 if installInProgress {
-                    Group {
-                        if isNova {
-                            ZStack {
-                                Color(red: 0.07, green: 0.09, blue: 0.11).ignoresSafeArea()
-                                VStack(spacing: 18) {
-                                    Image(systemName: installCompleted ? "checkmark.circle.fill" : "square.and.arrow.down")
-                                        .font(.system(size: 52)).foregroundStyle(profileAccent)
-                                    Text(installCompleted
-                                         ? (englishUI ? "App installed" : "App instalada")
-                                         : (englishUI ? "Installing app" : "Instalando app"))
-                                        .font(.title2.bold())
-                                    if !installCompleted { ProgressView().tint(profileAccent) }
-                                }.padding(24)
-                            }
-                        } else {
-                            BloomBoxHomeInstallationNotice(progress: installProgress,
-                                                            completed: installCompleted,
-                                                            reduceMotion: reduceMotion,
-                                                            accentColor: profileAccent)
-                        }
-                    }
+                    BloomBoxHomeInstallationNotice(progress: installProgress,
+                                                    completed: installCompleted,
+                                                    reduceMotion: reduceMotion,
+                                                    accentColor: profileAccent)
                     .transition(.opacity)
                     .zIndex(30)
                 }
