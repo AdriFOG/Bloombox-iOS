@@ -54,7 +54,7 @@ jobs:
           PY
           src=Experiments/BloomTunnelLab/Lab.swift
           xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -sdk "$sdk" -target arm64-apple-ios16.0 -O -module-name BloomTunnelLab -framework UIKit -framework NetworkExtension "$src" -o "$app/BloomTunnelLab"
-          xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -sdk "$sdk" -target arm64-apple-ios16.0 -O -D TUNNEL_EXTENSION -module-name BloomTunnelProvider -application-extension -emit-library -framework NetworkExtension "$src" -o "$ext/BloomTunnelProvider"
+          xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -sdk "$sdk" -target arm64-apple-ios16.0 -O -D TUNNEL_EXTENSION -module-name BloomTunnelProvider -application-extension -emit-executable -Xlinker -e -Xlinker _NSExtensionMain -framework Foundation -framework NetworkExtension "$src" -o "$ext/BloomTunnelProvider"
           # Ad-hoc signatures only: actual distribution entitlements must come from valid provisioning.
           codesign --force --sign - --entitlements "$root/vpn.entitlements" "$ext"
           codesign --force --sign - --entitlements "$root/vpn.entitlements" "$app"
