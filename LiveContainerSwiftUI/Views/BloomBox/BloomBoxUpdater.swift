@@ -185,7 +185,10 @@ import BackgroundTasks
         // At most one automatic download: the highest-priority allowed update.
         if allowDownload, autoDownload, (!wifiOnly || onWiFi), let release = announcedRelease,
            readyTag != release.id || localIPA(release) == nil {
-            do { try await prepare(release) } catch { report(error) }
+            do {
+                let active = try await prepare(release)
+                if let asset = release.officialAsset { pruneAfterDownload(active, size: asset.size) }
+            } catch { report(error) }
         }
         for release in announcements {
             guard !Task.isCancelled else { return }
@@ -272,7 +275,23 @@ import BackgroundTasks
         guard let bundle = ipa["bundle"] as? String, BloomBoxRAMRelease.compatibleIdentity(installed: installedID, sourceBundle: bundle) else { throw invalid("identidad / identity") }
         guard BloomBoxRAMRelease.preservesExtensions(installed: extensions, candidate: Set(ipa["extensions"] as? [String] ?? [])) else { throw invalid("extensiones / extensions") }
     }
-    private func prepare(_ release: BloomBoxUpdateRelease) async throws {
+    // Only the explicit download/check paths may prune, never install().
+    private func pruneAfterDownload(_ active: URL, size: Int64) {
+        guard !installRequested, BloomBoxUpdateStorage.hasExpectedFile(active, size: size) else { return }
+        let root = active.deletingLastPathComponent()
+        BloomBoxUpdateStorage.pruneIdle(in: root, preserving: active) { event in
+            do { try BloomBoxUpdateLog.append(event, in: root) }
+            catch { NSLog("[BloomBoxUpdater] Cleanup log failed: %@", BloomBoxUpdateLog.safeError(error)) }
+        }
+        let exists = BloomBoxUpdateStorage.hasExpectedFile(active, size: size)
+        trace("cleanup.complete", "activeExists=" + String(exists))
+        if !exists {
+            readyTag = ""
+            report(CocoaError(.fileReadNoSuchFile))
+        }
+    }
+
+    private func prepare(_ release: BloomBoxUpdateRelease) async throws -> URL {
         trace("prepare", "installed=" + installedTag + " target=" + release.id)
         guard let asset = release.officialAsset else { throw failure("asset") }
         downloadingTag = release.id
@@ -290,16 +309,21 @@ import BackgroundTasks
                 try await Task.detached(priority: .utility) { try Self.validate(dest, asset: asset, installedID: installedID, extensions: extensions) }.value
                 readyTag = release.id
                 status = tr("IPA verificada, lista para instalar", "Verified IPA, ready to install")
-                trace("ready", "source=cache")
-                return
+                guard BloomBoxUpdateStorage.hasExpectedFile(dest, size: asset.size) else { throw CocoaError(.fileReadNoSuchFile) }
+                trace("ready", "source=cache activeExists=true")
+                return dest
             } catch {
                 trace("cache.invalid", BloomBoxUpdateLog.safeError(error))
                 if readyTag == release.id { readyTag = "" }
-                try? fm.removeItem(at: dest)
+                try Task.checkCancellation()
             }
         }
         if readyTag == release.id { readyTag = "" }
-        if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+        if fm.fileExists(atPath: dest.path) {
+            trace("cache.replace", "file=" + dest.lastPathComponent + " reason=invalid_or_incomplete")
+            try fm.removeItem(at: dest)
+            trace("cache.replace.removed", "file=" + dest.lastPathComponent)
+        }
         trace("network.wifi", "wifiOnly=" + String(wifiOnly) + " onWiFi=" + String(onWiFi))
         guard !wifiOnly || onWiFi else { throw failure(tr("Se requiere Wi-Fi", "Wi-Fi required")) }
         trace("download.start", "expectedBytes=" + String(asset.size))
@@ -337,10 +361,11 @@ import BackgroundTasks
         trace("publish.start")
         try fm.moveItem(at: partial, to: dest)
         guard BloomBoxUpdateStorage.hasExpectedFile(dest, size: asset.size) else { throw CocoaError(.fileReadNoSuchFile) }
-        for old in (try? fm.contentsOfDirectory(at: dest.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? [] where old != dest && old.pathExtension == "ipa" { try? fm.removeItem(at: old) }
+        // No pruning or removal of other cached IPAs on this path.
         readyTag = release.id
         status = tr("IPA verificada, lista para instalar", "Verified IPA, ready to install")
-        trace("ready", "source=download")
+        trace("ready", "source=download activeExists=true")
+        return dest
     }
     func download(_ release: BloomBoxUpdateRelease) async {
         guard !busy else { return }
@@ -350,7 +375,10 @@ import BackgroundTasks
         }
         busy = true
         defer { busy = false }
-        do { try await prepare(release) } catch { report(error) }
+        do {
+                let active = try await prepare(release)
+                if let asset = release.officialAsset { pruneAfterDownload(active, size: asset.size) }
+            } catch { report(error) }
     }
     func install(_ release: BloomBoxUpdateRelease) async {
         guard !installRequested else { return }
@@ -368,8 +396,9 @@ import BackgroundTasks
                 trace("network.wifi")
                 throw failure(tr("Conéctate a Wi-Fi", "Connect to Wi-Fi"))
             }
-            try await prepare(release)
+            let verified = try await prepare(release)
             guard let asset = release.officialAsset else { throw failure("asset") }
+            trace("install.verified", "activeExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(verified, size: asset.size)))
             var link = URLComponents()
             link.scheme = "sidestore"
             link.host = "install"
@@ -377,7 +406,8 @@ import BackgroundTasks
                 trace("handoff.stage")
                 status = tr("Preparando IPA para SideStore…", "Preparing IPA for SideStore…")
                 let root = try BloomBoxUpdateStorage.directory()
-                let source = try destination(asset)
+                let source = verified
+                trace("handoff.source", "activeExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(source, size: asset.size)))
                 let staged: URL
                 do {
                     staged = try await Task.detached(priority: .userInitiated) {
@@ -388,12 +418,14 @@ import BackgroundTasks
                     guard !BloomBoxUpdateStorage.hasExpectedFile(source, size: asset.size) else { throw error }
                     readyTag = ""
                     trace("handoff.retry", BloomBoxUpdateLog.safeError(error))
-                    try await prepare(release)
-                    trace("handoff.stage")
+                    let recovered = try await prepare(release)
+                    trace("handoff.stage", "activeExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(recovered, size: asset.size)))
                     staged = try await Task.detached(priority: .userInitiated) {
-                        try BloomBoxUpdateStorage.stage(source, size: asset.size, in: root)
+                        try BloomBoxUpdateStorage.stage(recovered, size: asset.size, in: root)
                     }.value
                 }
+                trace("handoff.copy", "activeExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(source, size: asset.size)) + " stagedExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(staged, size: asset.size)))
+                guard BloomBoxUpdateStorage.hasExpectedFile(staged, size: asset.size) else { throw CocoaError(.fileReadNoSuchFile) }
                 link.queryItems = [URLQueryItem(name: "url", value: staged.absoluteString)]
                 guard let url = link.url else { throw failure("SideStore") }
                 status = tr("Enviando la IPA verificada a SideStore…", "Handing the verified IPA to SideStore…")

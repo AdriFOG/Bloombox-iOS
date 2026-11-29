@@ -155,17 +155,61 @@ enum BloomBoxUpdateStorage {
             try? fileManager.removeItem(at: target)
             throw error
         }
-        // Keep files long enough for SideStore to import after host suspension.
-        // Only prune old owned handoff IPAs; never touch user files or this target.
-        let cutoff = Date().addingTimeInterval(-7 * 86400)
-        for old in (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey])) ?? [] where old != target && old.pathExtension == "ipa" && UUID(uuidString: old.deletingPathExtension().lastPathComponent) != nil {
-            if let info = try? old.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey]),
-               info.isRegularFile == true, info.isSymbolicLink != true,
-               let modified = info.contentModificationDate, modified < cutoff {
-                try? fileManager.removeItem(at: old)
+        return target
+    }
+
+    // Compare names, not URL equality: directory listings may return a file
+    // URL with different base/reference metadata for exactly the same path.
+    // Only our strictly named, regular files are eligible for deletion.
+    // Call this only outside the installation/handoff flow.
+    static func pruneIdle(in root: URL, preserving active: URL, fileManager: FileManager = .default,
+                          now: Date = Date(), log: (String) -> Void = { _ in }) {
+        let keep = active.lastPathComponent.lowercased()
+        let activePath = active.standardizedFileURL.resolvingSymlinksInPath().path
+        guard keep.range(of: #"^[a-f0-9]{64}\.ipa$"#, options: .regularExpression) != nil,
+              active.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path ==
+                  root.standardizedFileURL.resolvingSymlinksInPath().path,
+              fileManager.fileExists(atPath: activePath) else {
+            log("cleanup.skip reason=no_active_ipa")
+            return
+        }
+        func prune(_ directory: URL, handoff: Bool) {
+            guard let attrs = try? fileManager.attributesOfItem(atPath: directory.path),
+                  attrs[.type] as? FileAttributeType == .typeDirectory else { return }
+            let names: [String]
+            do { names = try fileManager.contentsOfDirectory(atPath: directory.path) }
+            catch { log("cleanup.list_failed " + BloomBoxUpdateLog.safeError(error)); return }
+            for name in names {
+                let normalized = name.lowercased()
+                if !handoff && normalized == keep { continue }
+                let owned: Bool
+                if handoff {
+                    owned = normalized.hasSuffix(".ipa") &&
+                        UUID(uuidString: String(name.dropLast(4))) != nil
+                } else {
+                    owned = normalized.range(of: #"^[a-f0-9]{64}\.ipa$"#, options: .regularExpression) != nil
+                }
+                guard owned else { continue }
+                let candidate = directory.appendingPathComponent(name)
+                guard candidate.standardizedFileURL.resolvingSymlinksInPath().path != activePath,
+                      let info = try? fileManager.attributesOfItem(atPath: candidate.path),
+                      info[.type] as? FileAttributeType == .typeRegular else { continue }
+                if handoff {
+                    guard let modified = info[.modificationDate] as? Date,
+                          now.timeIntervalSince(modified) > 7 * 86400 else { continue }
+                }
+                let reason = handoff ? "expired_handoff" : "obsolete_cache"
+                log("cleanup.remove.start file=" + name + " reason=" + reason)
+                do {
+                    try fileManager.removeItem(at: candidate)
+                    log("cleanup.remove.success file=" + name + " reason=" + reason)
+                } catch {
+                    log("cleanup.remove.error file=" + name + " reason=" + reason + " " + BloomBoxUpdateLog.safeError(error))
+                }
             }
         }
-        return target
+        prune(root, handoff: false)
+        prune(root.appendingPathComponent("SideStoreHandoff", isDirectory: true), handoff: true)
     }
 
     static func isOwnedHandoff(_ file: URL, in root: URL) -> Bool {
