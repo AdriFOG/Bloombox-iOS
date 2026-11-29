@@ -82,7 +82,7 @@ assert "BloomBoxProfileTheme.color(activeID: themeActiveID" in modules
 assert "accent: Color(red: 0.20, green: 0.55, blue: 0.77)" not in stores
 assert "accent: Color(red: 0.48, green: 0.32, blue: 0.76)" not in stores
 
-# Cross-screen launcher experience checks: hybrid keeps the existing guest
+# Cross-screen launcher experience checks: iOS automatic GameBox keeps the existing guest
 # launch pipeline, Games use the signed catalog flag, and UI links remain wired.
 launcher_root = (ui / "BloomBoxLauncherRoot.swift").read_text()
 launcher_prefs = (ui / "BloomBoxLauncherPreferences.swift").read_text()
@@ -93,16 +93,17 @@ host = (root / "LiveContainerSwiftUI/Views/AppList/LCAppListView.swift").read_te
 theme_store = (root / "LiveContainerSwiftUI/Views/BloomBoxThemeStore.swift").read_text()
 assert "struct BloomBoxWizardLauncherChoiceView: View" in wizard_flow
 assert "onBack: { forward(to: 4) }" in wizard_flow
-assert 'selectedLauncher = "hybrid"' in wizard_flow
-assert 'title: "Híbrido"' in wizard_flow
+assert 'selectedLauncher = "ios"' in wizard_flow
+assert 'title: "Híbrido"' not in wizard_flow
+assert 'setAutoGameBox' in wizard_flow
 assert "BloomBoxLaunchPreferences.setPreferredMode(" in wizard_flow
-assert 'validModes: Set<String> = ["ios", "gamebox", "hybrid", "nova"]' in launcher_prefs
+assert 'validModes: Set<String> = ["ios", "gamebox", "nova"]' in launcher_prefs
 assert 'value: "nova"' in launcher_root
 assert 'option("nova",' in wizard_flow
 assert "profileModesKey" in launcher_prefs
-assert 'value: "hybrid"' in launcher_root
-assert "if preferredExperience == \"hybrid\" { liveBoardMode = \"ios\" }" in host
-assert "let hybridLaunch = preferredExperience == \"hybrid\" && isKnownGame" in host
+assert 'value: "hybrid"' not in launcher_root
+assert 'if preferredExperience != "gamebox" { liveBoardMode = "ios" }' in host
+assert 'let hybridLaunch = isKnownGame && liveBoardMode == "ios" && BloomBoxLaunchPreferences.shouldAutoGameBox(' in host
 assert "let isKnownGame = remoteRequiresGame(app)" in host
 assert "app.launchFromLibrary(multitask: true, forceJIT: jitOverride)" in host
 assert "app.launchFromLibrary(multitask: false, forceJIT: jitOverride)" in host
