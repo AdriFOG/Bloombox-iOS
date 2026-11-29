@@ -223,11 +223,24 @@ import BackgroundTasks
         readyTag = release.id
         status = tr("IPA verificada, lista para instalar", "Verified IPA, ready to install")
     }
+    func download(_ release: BloomBoxUpdateRelease) async {
+        guard !busy else { return }
+        guard !wifiOnly || onWiFi else {
+            status = tr("Conéctate a Wi-Fi para descargar la actualización.", "Connect to Wi-Fi to download the update.")
+            return
+        }
+        busy = true
+        defer { busy = false }
+        do { try await prepare(release) } catch { status = error.localizedDescription }
+    }
     func install(_ release: BloomBoxUpdateRelease) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
         do {
+            if wifiOnly && !onWiFi && localIPA(release) == nil {
+                throw failure(tr("Conéctate a Wi-Fi", "Connect to Wi-Fi"))
+            }
             try await prepare(release)
             guard let asset = release.officialAsset else { throw failure("asset") }
             var link = URLComponents()
@@ -259,7 +272,8 @@ struct BloomBoxUpdateView: View {
     @ObservedObject private var updater = BloomBoxUpdater.shared
     @State private var selected: BloomBoxUpdateRelease?
     @State private var sharedIPA: URL?
-    var focusedTag: String? = nil
+    let focusedTag: String?
+    init(focusedTag: String? = nil) { self.focusedTag = focusedTag }
     private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
     var body: some View {
         ScrollView {
@@ -408,8 +422,14 @@ struct BloomBoxUpdateNewsCard: View {
                 } else if let body = release.body, !body.isEmpty {
                     Text(body).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
+                if !downloading && !ready && !updater.busy && !updater.status.isEmpty {
+                    Text(updater.status).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                }
                 HStack(spacing: 10) {
-                    Button { selected = release } label: {
+                    Button {
+                        if ready { selected = release }
+                        else { Task { await updater.download(release) } }
+                    } label: {
                         Label(ready ? tr("Actualizar", "Update") : tr("Descargar", "Download"), systemImage: ready ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
                             .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                     }.buttonStyle(.borderedProminent).tint(accent).disabled(updater.busy)
