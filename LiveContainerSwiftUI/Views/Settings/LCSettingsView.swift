@@ -478,33 +478,36 @@ struct LCSettingsView: View {
                 }
     }
 
-    var body: some View {
-        NavigationView {
-            Form {
-                switch settingsCategory {
-                case .appearance: appearanceSettings
-                case .updates: updateSettings
-                case .security: securitySettings
-                case .advanced: advancedSettings
-                case .diagnostics: diagnosticSettings
-                case .about: aboutSettings
-                case nil: mainSettings
-                }
-            }
+    private var categoryForm: AnyView {
+        switch settingsCategory {
+        case .appearance: return AnyView(Form { appearanceSettings })
+        case .updates: return AnyView(Form { updateSettings })
+        case .security: return AnyView(Form { securitySettings })
+        case .advanced: return AnyView(Form { advancedSettings })
+        case .diagnostics: return AnyView(Form { diagnosticSettings })
+        case .about: return AnyView(Form { aboutSettings })
+        case nil: return AnyView(Form { mainSettings })
+        }
+    }
+
+    private var settingsPage: some View {
+        categoryForm
             .id(settingsCategory)
             .modifier(BloomBoxSettingsBackground())
             .navigationBarTitle(settingsCategory?.title ?? "lc.tabView.settings".loc, displayMode: .inline)
             .toolbar {
                 if settingsCategory != nil {
                     ToolbarItem(placement: .navigationBarLeading) {
-                        Button {
-                            settingsCategory = nil
-                        } label: {
+                        Button { settingsCategory = nil } label: {
                             Label(BloomBoxL10n.isEnglish ? "Settings" : "Ajustes", systemImage: "chevron.left")
                         }
                     }
                 }
             }
+    }
+
+    private var pageWithResultAlerts: some View {
+        settingsPage
             .alert("lc.common.error".loc, isPresented: $errorShow){
             } message: {
                 Text(errorInfo)
@@ -513,6 +516,10 @@ struct LCSettingsView: View {
             } message: {
                 Text(successInfo)
             }
+    }
+
+    private var pageWithCertificateAlerts: some View {
+        pageWithResultAlerts
             .alert("lc.settings.importCertificate".loc, isPresented: $certificateImportAlert.show) {
                 Button {
                     certificateImportAlert.close(result: true)
@@ -551,6 +558,10 @@ struct LCSettingsView: View {
             } message: {
                 Text("lc.settings.importCertFromBuiltinSideStoreDesc".loc)
             }
+    }
+
+    private var pageWithImporters: some View {
+        pageWithCertificateAlerts
             .betterFileImporter(isPresented: $certificateImportFileAlert.show, types: [.p12], multiple: false, callback: { fileUrls in
                 certificateImportFileAlert.close(result: fileUrls[0])
             }, onDismiss: {
@@ -569,6 +580,11 @@ struct LCSettingsView: View {
                     certificateImportPasswordAlert.show = false
                 }
             )
+    }
+
+    var body: some View {
+        NavigationView {
+            pageWithImporters
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .sheet(isPresented: $showBloomBoxLab) { BloomBoxLabView() }
