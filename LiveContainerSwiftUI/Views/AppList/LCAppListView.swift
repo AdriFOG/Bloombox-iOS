@@ -1099,8 +1099,15 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                   let local = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value,
                   let file = URL(string: local), file.isFileURL,
                   file.pathExtension.lowercased() == "ipa",
-                  file.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.appendingPathComponent("BloomBoxSideStoreHandoff", isDirectory: true).standardizedFileURL,
-                  FileManager.default.fileExists(atPath: file.path) else { return }
+                  file.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath() == FileManager.default.temporaryDirectory.appendingPathComponent("BloomBoxSideStoreHandoff", isDirectory: true).standardizedFileURL.resolvingSymlinksInPath(),
+                  FileManager.default.fileExists(atPath: file.path) else {
+                let message = BloomBoxL10n.isEnglish ? "The verified IPA could not be handed to SideStore." : "No se pudo entregar la IPA verificada a SideStore."
+                BloomBoxUpdater.shared.acknowledgeInstallHandoff(error: message)
+                errorInfo = message
+                errorShow = true
+                return
+            }
+            BloomBoxUpdater.shared.acknowledgeInstallHandoff()
             LCUtils.openSideStore(delegate: self, urlStr: link.absoluteString)
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxRAMInstallGetMoreRam"))) { _ in

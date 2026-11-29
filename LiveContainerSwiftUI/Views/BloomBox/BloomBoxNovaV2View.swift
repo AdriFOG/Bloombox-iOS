@@ -604,6 +604,12 @@ struct BloomBoxNovaV2View: View {
     @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.34, dampingFraction: 0.88)))
     private var drawerSwipe: DrawerSwipe = .idle
     @State private var drawer = false
+    @State private var drawerControlsReady = false
+    @State private var drawerControlEpoch = UUID()
+
+    private var drawerHeaderInteractive: Bool {
+        drawer && drawerControlsReady && drawerSwipe == .idle
+    }
     private struct HomeDrag: Equatable {
         let key: String
         let size: CGFloat
@@ -692,6 +698,7 @@ struct BloomBoxNovaV2View: View {
         let language: String
         let shape: Int
         let drawer: Bool
+        let headerInteractive: Bool
     }
 
     private var giftKeys: Set<String> { Set(keys.filter(hasGift)) }
@@ -708,7 +715,7 @@ struct BloomBoxNovaV2View: View {
         BloomBoxNovaStableContent(signature: DrawerSignature(
             style: drawerStyle, names: names, iconRevision: iconRevision,
             gifts: giftKeys, query: query, editing: editing, language: language,
-            shape: workspace.iconShape, drawer: drawer
+            shape: workspace.iconShape, drawer: drawer, headerInteractive: drawerHeaderInteractive
         )) { drawerView() }.equatable()
     }
 
@@ -899,8 +906,19 @@ struct BloomBoxNovaV2View: View {
                 drawer = false
             }
         }
+        .onChange(of: drawerSwipe) { phase in
+            if case .tracking = phase, drawerControlsReady {
+                drawerControlEpoch = UUID()
+                drawerControlsReady = false
+            } else if phase == .idle, drawer, !drawerControlsReady {
+                // Also cover a rejected close gesture returning to the open position.
+                scheduleDrawerHeaderReady()
+            }
+        }
         .onChange(of: drawer) { opened in
             if !opened {
+                drawerControlEpoch = UUID()
+                drawerControlsReady = false
                 searching = false
                 focusDrawerOnAppear = false
             } else if focusDrawerOnAppear {
@@ -1155,7 +1173,11 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func settleDrawer(open: Bool) {
-        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88)) {
+        drawerControlEpoch = UUID()
+        drawerControlsReady = false
+        let token = drawerControlEpoch
+        let animation: Animation? = reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88)
+        let changes = {
             if open {
                 query = ""
                 editing = false
@@ -1164,6 +1186,25 @@ struct BloomBoxNovaV2View: View {
                 focusDrawerOnAppear = false
             }
             drawer = open
+        }
+        if #available(iOS 17.0, *) {
+            withAnimation(animation, completionCriteria: .removed, changes) {
+                if open, drawer, drawerControlEpoch == token, drawerSwipe == .idle {
+                    drawerControlsReady = true
+                }
+            }
+        } else {
+            withAnimation(animation, changes)
+            if open { scheduleDrawerHeaderReady() }
+        }
+    }
+
+    private func scheduleDrawerHeaderReady() {
+        let token = UUID()
+        drawerControlEpoch = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : 0.65)) {
+            guard drawer, drawerSwipe == .idle, drawerControlEpoch == token else { return }
+            drawerControlsReady = true
         }
     }
 
@@ -1497,21 +1538,31 @@ struct BloomBoxNovaV2View: View {
                 // this scrolling grid throughout the interactive transition.
                 Color.clear.frame(height: 62).allowsHitTesting(false)
                 HStack(spacing: 8) {
-                    Button(action: openInstall) {
+                    Button {
+                        guard drawerHeaderInteractive else { return }
+                        openInstall()
+                    } label: {
                         Label(t("Install app", "Instalar app"), systemImage: "plus")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 11).padding(.vertical, 8)
                             .foregroundStyle(Color.white)
                             .background(raised, in: Capsule())
                     }.buttonStyle(.plain)
+                        .disabled(!drawerHeaderInteractive)
+                        .accessibilityHidden(!drawerHeaderInteractive)
                         .bloomBoxTourAnchor("manzana:install")
-                    Button { drawerSettings = true } label: {
+                    Button {
+                        guard drawerHeaderInteractive else { return }
+                        drawerSettings = true
+                    } label: {
                         Label(t("Drawer settings", "Ajustes del cajón"), systemImage: "gearshape")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 11).padding(.vertical, 8)
                             .foregroundStyle(Color.white)
                             .background(raised, in: Capsule())
                     }.buttonStyle(.plain)
+                        .disabled(!drawerHeaderInteractive)
+                        .accessibilityHidden(!drawerHeaderInteractive)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
