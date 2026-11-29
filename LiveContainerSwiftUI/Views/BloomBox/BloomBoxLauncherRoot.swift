@@ -30,6 +30,7 @@ struct BloomBoxLauncherRootView: View {
     @State private var interfaceAutoGameBox = false
     @Environment(\.accessibilityReduceMotion) private var reduceInterfaceMotion
     @State private var showDestination = false
+    @State private var settingsNextDestination: String?
     @State private var showDiagnostics = false
     @State private var showRecoveryNotice = false
     @State private var showFirstRunWizard = false
@@ -214,6 +215,14 @@ struct BloomBoxLauncherRootView: View {
         .sheet(isPresented: $showDestination, onDismiss: {
             sharedModel.selectedTab = .apps
             finishBasicVisit("settings")
+            if let destination = settingsNextDestination {
+                settingsNextDestination = nil
+                if destination == "interface" {
+                    showModeSheet = true
+                } else if destination == "themes", mode == "ios" {
+                    NotificationCenter.default.post(name: BloomBoxTourEvents.explore, object: "themes")
+                }
+            }
         }) {
             VStack(spacing: 0) {
                 HStack { Spacer(); Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { showDestination = false }.padding() }
@@ -594,7 +603,11 @@ struct BloomBoxLauncherRootView: View {
     @ViewBuilder private var destinationContent: some View {
         switch sharedModel.selectedTab {
         case .apps: EmptyView()
-        case .settings: LCSettingsView()
+        case .settings:
+            LCSettingsView(openPersonalization: { destination in
+                settingsNextDestination = destination
+                sharedModel.selectedTab = .apps
+            }, canOpenThemes: mode == "ios")
         case .sources: LCSourcesView()
         case .tweaks: LCTweaksView()
         }

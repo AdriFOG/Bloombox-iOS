@@ -346,7 +346,8 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .navigationViewStyle(.stack)
         }
-        .accessibilityHidden(glassMenuOpen)
+        .allowsHitTesting(!(glassMenuOpen || nativeSettings || nativeGameOptions))
+        .accessibilityHidden(glassMenuOpen || nativeSettings || nativeGameOptions)
         .overlay {
             if glassTheme && glassSettings {
                 glassSettingsPanel
@@ -1547,7 +1548,8 @@ struct BloomBoxGameBoxV2Screen: View {
     private func glassSurface<Content: View>(_ content: Content, focused: Bool = false, radius: CGFloat = 16) -> some View {
         content
             .background {
-                RoundedRectangle(cornerRadius: radius).fill(.ultraThinMaterial).opacity(safeGraphics ? 0 : 0.52)
+                RoundedRectangle(cornerRadius: radius).fill(.black.opacity(0.64))
+                RoundedRectangle(cornerRadius: radius).fill(.ultraThinMaterial).opacity(safeGraphics ? 0 : 0.42)
                 RoundedRectangle(cornerRadius: radius).fill(.white.opacity(focused ? 0.15 : 0.065))
             }
             .overlay {
@@ -1654,7 +1656,7 @@ struct BloomBoxGameBoxV2Screen: View {
             let compact = geo.size.height < 420
             let rows = glassGameRows(app)
             ZStack {
-                Color.black.opacity(0.24).ignoresSafeArea().onTapGesture { glassAppID = nil }
+                Color.black.opacity(0.66).ignoresSafeArea().onTapGesture { glassAppID = nil }
                 VStack(spacing: compact ? 7 : 12) {
                     HStack(spacing: 10) {
                         gameIcon(app, size: compact ? 43 : 57)
@@ -3037,7 +3039,8 @@ private struct BloomBoxGlassSettingsBackdrop: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                LinearGradient(colors: [.black, accent.opacity(0.31), Color(red: 0.06, green: 0.08, blue: 0.16)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Color.black.opacity(0.74)
+                LinearGradient(colors: [.black.opacity(0.42), accent.opacity(0.25), Color(red: 0.06, green: 0.08, blue: 0.16).opacity(0.58)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 ForEach(0..<8, id: \.self) { i in
                     let side: CGFloat = i.isMultiple(of: 2) ? 58 : 82
                     Group {
@@ -3051,7 +3054,6 @@ private struct BloomBoxGlassSettingsBackdrop: View {
                     .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .rotationEffect(.degrees(i.isMultiple(of: 2) ? -15 : 16))
-                    .opacity(0.13)
                     .position(x: geo.size.width * (CGFloat(i % 4) + 0.5) / 4,
                               y: geo.size.height * (i < 4 ? 0.22 : 0.77))
                     .offset(y: animate && lifted ? -12 : 12)

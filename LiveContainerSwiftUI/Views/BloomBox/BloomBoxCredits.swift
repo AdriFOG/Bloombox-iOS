@@ -46,7 +46,6 @@ struct BloomBoxCreditsView: View {
             Credit("ElleKit / CydiaSubstrate.framework", "Évelyne Bélanger", "Aviso de copyright de 2022 conservado en el framework incluido.", "2022 copyright notice retained in the bundled framework.", "https://github.com/AdriFOG/Bloombox-iOS/blob/main/Resources/Frameworks/CydiaSubstrate.framework/LICENSE")
         ]),
         GroupData(es: "Referencias y antecedentes", en: "References and history", items: [
-            Credit("Strata", "huzaifahshahid71-ops", "Antecedente histórico del launcher. La procedencia y avisos se conservan; no implica autoría exclusiva de todos los componentes heredados.", "Historical launcher predecessor. Provenance and notices are preserved; this does not establish exclusive authorship of all inherited components.", "https://github.com/huzaifahshahid71-ops/Strata"),
             Credit("GetMoreRam", "hugeBlack", "Referencia para solicitar Increased Memory Limit en RAM+; no se incluye su código de autenticación.", "Reference for requesting Increased Memory Limit in RAM+; its authentication code is not bundled.", "https://github.com/hugeBlack/GetMoreRam"),
             Credit("StosSign", "stossy11", "Referencia de Developer Services para RAM+; no se incluye su código de autenticación.", "Developer Services reference for RAM+; its authentication code is not bundled.", "https://github.com/stossy11/StosSign"),
             Credit("SideSign", "SideStore team", "Referencia de App ID y firma.", "App ID and signing reference.", "https://github.com/SideStore/SideSign"),

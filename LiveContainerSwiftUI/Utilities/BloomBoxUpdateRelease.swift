@@ -100,3 +100,178 @@ enum BloomBoxUpdatePolicy {
             installedCommit: installedCommit, installedDate: installedDate, skippedTag: skippedTag) }
     }
 }
+
+/// Owned update files are never placed in Caches or tmp. No guest or user files
+/// are touched. The download is first moved to a private partial file and only
+/// promoted to a ready IPA after the caller's full integrity validation.
+enum BloomBoxUpdateStorage {
+    static func directory(fileManager: FileManager = .default) throws -> URL {
+        var root = try fileManager.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                      appropriateFor: nil, create: true)
+            .appendingPathComponent("BloomBoxVerifiedUpdates", isDirectory: true)
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? root.setResourceValues(values)
+        return root
+    }
+
+    static func destination(_ asset: BloomBoxUpdateRelease.Asset, in root: URL) throws -> URL {
+        guard let digest = asset.digest, digest.range(of: #"^sha256:[a-fA-F0-9]{64}$"#, options: .regularExpression) != nil else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return root.appendingPathComponent(String(digest.dropFirst(7)).lowercased() + ".ipa")
+    }
+
+    static func hasExpectedFile(_ url: URL, size: Int64) -> Bool {
+        // URLResourceValues may cache metadata after the file is deleted.
+        // Read fresh attributes every time, including when reusing the same URL.
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              let actualSize = attributes[.size] as? NSNumber else { return false }
+        return actualSize.int64Value == size
+    }
+
+    static func retainDownload(_ source: URL, in root: URL, fileManager: FileManager = .default) throws -> URL {
+        let partial = root.appendingPathComponent(UUID().uuidString + ".partial")
+        try fileManager.moveItem(at: source, to: partial)
+        return partial
+    }
+
+    static func handoffDirectory(in root: URL, fileManager: FileManager = .default) throws -> URL {
+        let directory = root.appendingPathComponent("SideStoreHandoff", isDirectory: true)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    static func stage(_ source: URL, size: Int64, in root: URL, fileManager: FileManager = .default) throws -> URL {
+        guard hasExpectedFile(source, size: size) else { throw CocoaError(.fileReadNoSuchFile) }
+        let directory = try handoffDirectory(in: root, fileManager: fileManager)
+        let target = directory.appendingPathComponent(UUID().uuidString + ".ipa")
+        do {
+            try fileManager.copyItem(at: source, to: target)
+            guard hasExpectedFile(target, size: size) else { throw CocoaError(.fileReadCorruptFile) }
+        } catch {
+            try? fileManager.removeItem(at: target)
+            throw error
+        }
+        return target
+    }
+
+    // Compare names, not URL equality: directory listings may return a file
+    // URL with different base/reference metadata for exactly the same path.
+    // Only our strictly named, regular files are eligible for deletion.
+    // Call this only outside the installation/handoff flow.
+    static func pruneIdle(in root: URL, preserving active: URL, fileManager: FileManager = .default,
+                          now: Date = Date(), log: (String) -> Void = { _ in }) {
+        let keep = active.lastPathComponent.lowercased()
+        let activePath = active.standardizedFileURL.resolvingSymlinksInPath().path
+        guard keep.range(of: #"^[a-f0-9]{64}\.ipa$"#, options: .regularExpression) != nil,
+              active.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path ==
+                  root.standardizedFileURL.resolvingSymlinksInPath().path,
+              fileManager.fileExists(atPath: activePath) else {
+            log("cleanup.skip reason=no_active_ipa")
+            return
+        }
+        func prune(_ directory: URL, handoff: Bool) {
+            guard let attrs = try? fileManager.attributesOfItem(atPath: directory.path),
+                  attrs[.type] as? FileAttributeType == .typeDirectory else { return }
+            let names: [String]
+            do { names = try fileManager.contentsOfDirectory(atPath: directory.path) }
+            catch { log("cleanup.list_failed " + BloomBoxUpdateLog.safeError(error)); return }
+            for name in names {
+                let normalized = name.lowercased()
+                if !handoff && normalized == keep { continue }
+                let owned: Bool
+                if handoff {
+                    owned = normalized.hasSuffix(".ipa") &&
+                        UUID(uuidString: String(name.dropLast(4))) != nil
+                } else {
+                    owned = normalized.range(of: #"^[a-f0-9]{64}\.ipa$"#, options: .regularExpression) != nil
+                }
+                guard owned else { continue }
+                let candidate = directory.appendingPathComponent(name)
+                guard candidate.standardizedFileURL.resolvingSymlinksInPath().path != activePath,
+                      let info = try? fileManager.attributesOfItem(atPath: candidate.path),
+                      info[.type] as? FileAttributeType == .typeRegular else { continue }
+                if handoff {
+                    guard let modified = info[.modificationDate] as? Date,
+                          now.timeIntervalSince(modified) > 7 * 86400 else { continue }
+                }
+                let reason = handoff ? "expired_handoff" : "obsolete_cache"
+                log("cleanup.remove.start file=" + name + " reason=" + reason)
+                do {
+                    try fileManager.removeItem(at: candidate)
+                    log("cleanup.remove.success file=" + name + " reason=" + reason)
+                } catch {
+                    log("cleanup.remove.error file=" + name + " reason=" + reason + " " + BloomBoxUpdateLog.safeError(error))
+                }
+            }
+        }
+        prune(root, handoff: false)
+        prune(root.appendingPathComponent("SideStoreHandoff", isDirectory: true), handoff: true)
+    }
+
+    static func isOwnedHandoff(_ file: URL, in root: URL) -> Bool {
+        file.isFileURL && file.pathExtension.lowercased() == "ipa" &&
+        UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil &&
+        file.deletingLastPathComponent().standardizedFileURL == root.appendingPathComponent("SideStoreHandoff", isDirectory: true).standardizedFileURL &&
+        (try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map { $0.isRegularFile == true && $0.isSymbolicLink != true } == true
+    }
+}
+
+/// Consume URLSession's temporary file inside its completion handler, not
+/// after returning to an async caller. URLSession owns the temporary location.
+enum BloomBoxUpdateTransfer {
+    static func finish(file: URL?, response: URLResponse?, error: Error?, in root: URL) throws -> URL {
+        if let error { throw NSError(domain: "BloomBoxUpdateTransfer", code: 1, userInfo: [NSUnderlyingErrorKey: error]) }
+        guard let http = response as? HTTPURLResponse else {
+            throw NSError(domain: "BloomBoxUpdateTransfer", code: 2)
+        }
+        guard http.statusCode == 200 else {
+            throw NSError(domain: "BloomBoxUpdateHTTP", code: http.statusCode)
+        }
+        guard let file else { throw NSError(domain: "BloomBoxUpdateTransfer", code: 3) }
+        do {
+            return try BloomBoxUpdateStorage.retainDownload(file, in: root)
+        } catch {
+            throw NSError(domain: "BloomBoxUpdateTransfer", code: 4, userInfo: [NSUnderlyingErrorKey: error])
+        }
+    }
+}
+
+/// Local diagnostic history. Only callers' fixed event names, public release
+/// tags, byte counts and numeric error codes are logged. No URLs or user paths.
+enum BloomBoxUpdateLog {
+    static let maximumBytes = 64 * 1024
+    static func file(in root: URL) -> URL {
+        root.appendingPathComponent("BloomBox-Updater.log")
+    }
+    static func append(_ event: String, in root: URL) throws {
+        let url = file(in: root)
+        let timestamp = ISO8601DateFormatter().string(from: Date())
+        let line = Data((timestamp + " " + event + "\n").utf8)
+        var data = (try? Data(contentsOf: url)) ?? Data()
+        data.append(line)
+        if data.count > maximumBytes {
+            data = Data(data.suffix(maximumBytes))
+            if let newline = data.firstIndex(of: 10) {
+                data = Data(data.dropFirst(newline + 1))
+            }
+        }
+        try data.write(to: url, options: .atomic)
+    }
+    static func safeError(_ error: Error) -> String {
+        let ns = error as NSError
+        let known = ["NSCocoaErrorDomain", "NSURLErrorDomain", "NSPOSIXErrorDomain",
+                     "BloomBoxUpdater", "BloomBoxUpdateTransfer", "BloomBoxUpdateHTTP", "BloomBoxRAMIPA"]
+        func code(_ item: NSError) -> String {
+            (known.contains(item.domain) ? item.domain : "other") + ":" + String(item.code)
+        }
+        var result = code(ns)
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            result += " underlying=" + code(underlying)
+        }
+        return result
+    }
+}

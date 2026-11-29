@@ -604,6 +604,7 @@ struct BloomBoxNovaV2View: View {
     @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.34, dampingFraction: 0.88)))
     private var drawerSwipe: DrawerSwipe = .idle
     @State private var drawer = false
+    @State private var drawerActionsReady = false
     private struct HomeDrag: Equatable {
         let key: String
         let size: CGFloat
@@ -692,6 +693,7 @@ struct BloomBoxNovaV2View: View {
         let language: String
         let shape: Int
         let drawer: Bool
+        let headerActionsEnabled: Bool
     }
 
     private var giftKeys: Set<String> { Set(keys.filter(hasGift)) }
@@ -708,7 +710,8 @@ struct BloomBoxNovaV2View: View {
         BloomBoxNovaStableContent(signature: DrawerSignature(
             style: drawerStyle, names: names, iconRevision: iconRevision,
             gifts: giftKeys, query: query, editing: editing, language: language,
-            shape: workspace.iconShape, drawer: drawer
+            shape: workspace.iconShape, drawer: drawer,
+            headerActionsEnabled: drawerActionsReady && drawerSwipe == .idle
         )) { drawerView() }.equatable()
     }
 
@@ -898,6 +901,15 @@ struct BloomBoxNovaV2View: View {
                 searching = false
                 drawer = false
             }
+        }
+        .task(id: drawer && drawerSwipe == .idle) {
+            drawerActionsReady = false
+            guard drawer, drawerSwipe == .idle else { return }
+            if !reduceMotion {
+                do { try await Task.sleep(nanoseconds: 750_000_000) } catch { return }
+            }
+            guard !Task.isCancelled, drawer, drawerSwipe == .idle else { return }
+            drawerActionsReady = true
         }
         .onChange(of: drawer) { opened in
             if !opened {
@@ -1155,6 +1167,7 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func settleDrawer(open: Bool) {
+        drawerActionsReady = false
         withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88)) {
             if open {
                 query = ""
@@ -1497,21 +1510,31 @@ struct BloomBoxNovaV2View: View {
                 // this scrolling grid throughout the interactive transition.
                 Color.clear.frame(height: 62).allowsHitTesting(false)
                 HStack(spacing: 8) {
-                    Button(action: openInstall) {
+                    Button {
+                        guard drawerActionsReady, drawer, drawerSwipe == .idle else { return }
+                        openInstall()
+                    } label: {
                         Label(t("Install app", "Instalar app"), systemImage: "plus")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 11).padding(.vertical, 8)
                             .foregroundStyle(Color.white)
                             .background(raised, in: Capsule())
                     }.buttonStyle(.plain)
+                        .allowsHitTesting(drawerActionsReady && drawerSwipe == .idle)
+                        .accessibilityHidden(!drawerActionsReady || drawerSwipe != .idle)
                         .bloomBoxTourAnchor("manzana:install")
-                    Button { drawerSettings = true } label: {
+                    Button {
+                        guard drawerActionsReady, drawer, drawerSwipe == .idle else { return }
+                        drawerSettings = true
+                    } label: {
                         Label(t("Drawer settings", "Ajustes del cajón"), systemImage: "gearshape")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 11).padding(.vertical, 8)
                             .foregroundStyle(Color.white)
                             .background(raised, in: Capsule())
                     }.buttonStyle(.plain)
+                        .allowsHitTesting(drawerActionsReady && drawerSwipe == .idle)
+                        .accessibilityHidden(!drawerActionsReady || drawerSwipe != .idle)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
