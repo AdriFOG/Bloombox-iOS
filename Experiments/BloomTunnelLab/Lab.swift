@@ -38,10 +38,10 @@ final class LabController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         let title = UILabel()
-        title.text = "BloomTunnel Lab 0.1"
+        title.text = "BloomTunnel Lab 0.2"
         title.font = .systemFont(ofSize: 25, weight: .bold)
         let subtitle = UILabel()
-        subtitle.text = "Prueba de permisos VPN. No modifica rutas ni inicia un túnel."
+        subtitle.text = "Entitlement Lab · perfil y firma. Sin iniciar VPN ni solicitar credenciales."
         subtitle.font = .preferredFont(forTextStyle: .subheadline)
         subtitle.textColor = .secondaryLabel
         subtitle.numberOfLines = 0
@@ -58,7 +58,10 @@ final class LabController: UIViewController {
         let copy = UIButton(type: .system)
         copy.setTitle("Copiar / compartir log", for: .normal)
         copy.addTarget(self, action: #selector(share), for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: [title, subtitle, runButton, saveButton, removeButton, logView, copy])
+        let portal = UIButton(type: .system)
+        portal.setTitle("Abrir portal oficial de Apple", for: .normal)
+        portal.addTarget(self, action: #selector(openPortal), for: .touchUpInside)
+        let stack = UIStackView(arrangedSubviews: [title, subtitle, runButton, saveButton, removeButton, portal, logView, copy])
         stack.axis = .vertical
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -72,7 +75,7 @@ final class LabController: UIViewController {
         ])
         title.setContentCompressionResistancePriority(.required, for: .vertical)
         subtitle.setContentCompressionResistancePriority(.required, for: .vertical)
-        probe()
+        append("UI ready. Pulsa Comprobar permisos para comenzar.")
     }
 
     private func append(_ line: String) {
@@ -106,11 +109,77 @@ final class LabController: UIViewController {
         append("\(label): profile grants are not proof of runtime entitlements")
     }
 
+    @objc private func openPortal() {
+        guard let url = URL(string: "https://developer.apple.com/account/resources/identifiers/list") else { return }
+        UIApplication.shared.open(url)
+    }
+
+    // Read only the current bundle's on-disk Mach-O signature. No private APIs.
+    // This is not a kernel/runtime entitlement query.
+    private func signatureReport(_ bundle: Bundle, label: String) {
+        guard let url = bundle.executableURL,
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+            append("\(label) signature: executable unavailable"); return
+        }
+        func u32(_ o: Int, big: Bool = false) -> UInt32? {
+            guard o >= 0, o <= data.count - 4 else { return nil }
+            let b = (0..<4).map { UInt32(data[o + $0]) }
+            if big { return (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3] }
+            return b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)
+        }
+        // The lab is built as thin arm64. Fat or transformed files are reported unknown.
+        guard u32(0) == 0xfeedfacf, let n = u32(16), let bytes = u32(20),
+              n <= 8192, Int(bytes) <= data.count - 32 else {
+            append("\(label) signature: unsupported Mach-O layout"); return
+        }
+        let commandEnd = 32 + Int(bytes)
+        var offset = 32
+        var region: (Int, Int)?
+        for _ in 0..<Int(n) {
+            guard offset <= commandEnd - 8, let kind = u32(offset), let size = u32(offset + 4),
+                  size >= 8, Int(size) <= commandEnd - offset else { break }
+            if kind == 0x1d, size >= 16, let start = u32(offset + 8), let count = u32(offset + 12),
+               Int(start) <= data.count, Int(count) <= data.count - Int(start) {
+                region = (Int(start), Int(count)); break
+            }
+            offset += Int(size)
+        }
+        guard let (base, size) = region, size >= 12,
+              u32(base, big: true) == 0xfade0cc0, let length = u32(base + 4, big: true),
+              Int(length) <= size, length >= 12, let slots = u32(base + 8, big: true),
+              slots <= (length - 12) / 8 else {
+            append("\(label) signature: no readable superblob"); return
+        }
+        var entitlements: [String: Any]?
+        var der = false
+        for i in 0..<Int(slots) {
+            let index = base + 12 + i * 8
+            guard let kind = u32(index, big: true), let relative = u32(index + 4, big: true),
+                  relative <= length - 8 else { continue }
+            let blob = base + Int(relative)
+            guard let magic = u32(blob, big: true), let blobLength = u32(blob + 4, big: true),
+                  blobLength >= 8, blobLength <= length - relative else { continue }
+            if kind == 7 && magic == 0xfade7172 { der = true }
+            if kind == 5 && magic == 0xfade7171 {
+                let payload = data.subdata(in: (blob + 8)..<(blob + Int(blobLength)))
+                entitlements = (try? PropertyListSerialization.propertyList(from: payload, options: [], format: nil)) as? [String: Any]
+            }
+        }
+        append("\(label) signature DER slot: \(der ? "present" : "not found")")
+        guard let ent = entitlements else {
+            append("\(label) signature XML entitlements: unavailable; permission unknown"); return
+        }
+        for key in ["com.apple.developer.networking.networkextension", "com.apple.developer.networking.vpn.api", "com.apple.developer.kernel.increased-memory-limit"] {
+            append("\(label) signature \(key): \(ent[key].map { String(describing: $0) } ?? "absent")")
+        }
+        append("\(label): disk signature is not proof of runtime authorization")
+    }
+
     @objc private func probe() {
         guard !busy else { return }
         setBusy(true)
         logView.text = ""
-        append("BloomTunnel Lab 0.1 | iOS \(UIDevice.current.systemVersion)")
+        append("BloomTunnel Lab 0.2 | iOS \(UIDevice.current.systemVersion)")
         let main = Bundle.main
         append("Reported bundle: \(main.bundleIdentifier ?? "unknown")")
         let plugs = main.builtInPlugInsURL.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
@@ -121,7 +190,13 @@ final class LabController: UIViewController {
         providerID = provider?.bundleIdentifier
         append("Lab extension: \(providerID ?? "NOT FOUND")")
         profileReport(main, label: "App")
-        if let provider = provider { profileReport(provider, label: "Extension") }
+        signatureReport(main, label: "App")
+        if let provider = provider {
+            profileReport(provider, label: "Extension")
+            signatureReport(provider, label: "Extension")
+        }
+        append("Portal check: use SideStore > Developer Portal > App IDs to inspect these two IDs.")
+        append("Capability request: only via supported Apple account tools. No request sent by Lab.")
         NETunnelProviderManager.loadAllFromPreferences { managers, error in
             if let error = error { self.append("Tunnel manager read: FAIL \(self.errorText(error))") }
             else { self.append("Tunnel manager read: OK (\(managers?.count ?? 0) visible); read success does not establish write permission") }
