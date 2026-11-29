@@ -104,46 +104,170 @@ struct LCSettingsView: View {
     }
     @State private var settingsCategory: SettingsCategory?
 
+    @AppStorage(BloomBoxProfileStore.activeKey, store: LiveContainerPreferencesAdapter.defaults)
+    private var activeProfileID = BloomBoxUserProfile.primaryID
+    @AppStorage(BloomBoxProfileStore.profilesKey, store: LiveContainerPreferencesAdapter.defaults)
+    private var profilesData = Data()
+    @Environment(\.colorScheme) private var settingsScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var settingsProfile: BloomBoxUserProfile {
+        let profiles = (try? JSONDecoder().decode([BloomBoxUserProfile].self, from: profilesData)) ?? []
+        return profiles.first(where: { $0.id == activeProfileID })
+            ?? profiles.first(where: { $0.id == BloomBoxUserProfile.primaryID })
+            ?? .initial
+    }
+
+    private var accountAvailable: Bool {
+        UserDefaults.sideStoreExist() && sharedModel.multiLCStatus != 2
+    }
+
+    private func glassCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        return content()
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.fill(settingsScheme == .dark ? Color.black.opacity(0.22) : Color.white.opacity(0.13)).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.7).allowsHitTesting(false))
+    }
+
+    private func settingsRow(_ title: String, icon: String, subtitle: String? = nil) -> some View {
+        HStack(spacing: 13) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(.tint)
+                .frame(width: 38, height: 38)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                if let subtitle {
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
     private func categoryRow(_ category: SettingsCategory, _ icon: String, _ es: String, _ en: String) -> some View {
         Button {
             settingsCategory = category
         } label: {
-            HStack(spacing: 13) {
-                Image(systemName: icon).font(.title3).foregroundStyle(.tint).frame(width: 28)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(category.title).font(.body.weight(.medium)).foregroundStyle(.primary)
-                    Text(BloomBoxL10n.isEnglish ? en : es).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            }.padding(.vertical, 5)
+            settingsRow(category.title, icon: icon, subtitle: BloomBoxL10n.isEnglish ? en : es)
         }.buttonStyle(.plain)
     }
 
-    @ViewBuilder private var mainSettings: some View {
-                if UserDefaults.sideStoreExist(), sharedModel.multiLCStatus != 2 {
-                    Section {
+    private var settingsDivider: some View {
+        Divider().padding(.leading, 65).padding(.trailing, 14)
+    }
+
+    private var profileRow: some View {
+        let profile = settingsProfile
+        let accent = BloomBoxWizardPalette.color(profile.accentHex)
+        return HStack(spacing: 14) {
+            BloomBoxProfileAvatar(profile: profile, size: 66)
+                .overlay(Circle().strokeBorder(accent.opacity(0.65), lineWidth: 1))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(profile.name).font(.title2.weight(.bold)).foregroundStyle(.primary)
+                Text(accountAvailable
+                     ? (BloomBoxL10n.isEnglish ? "Apple Account, signing and profile" : "Cuenta Apple, firma y perfil")
+                     : (BloomBoxL10n.isEnglish ? "Signing and security" : "Firma y seguridad"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }.fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .padding(15)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var creditsCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        return NavigationLink {
+            BloomBoxCreditsView()
+        } label: {
+            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { context in
+                let angle = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 8) * 45
+                let rainbow = AngularGradient(colors: [.pink, .purple, .blue, .cyan, .green, .yellow, .pink],
+                                              center: .center, angle: .degrees(angle))
+                HStack(spacing: 13) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 23, weight: .medium))
+                        .foregroundStyle(rainbow)
+                        .frame(width: 38, height: 38)
+                        .accessibilityHidden(true)
+                    Text(BloomBoxL10n.isEnglish ? "Credits" : "Créditos")
+                        .font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(minHeight: 48)
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(rainbow, lineWidth: 1.5).allowsHitTesting(false))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("bloombox.settings.credits")
+    }
+
+    private var mainSettings: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                glassCard {
+                    if accountAvailable {
                         NavigationLink {
-                            BloomBoxAppleAccountView(accentHex: BloomBoxProfileStore.active.accentHex,
+                            BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex,
                                 isPreview: false, onBack: nil, onNext: nil)
-                        } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Apple Account" : "Cuenta Apple", systemImage: "person.crop.circle")
-                        }
+                        } label: { profileRow }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button { settingsCategory = .security } label: { profileRow }
+                            .buttonStyle(.plain)
                     }
                 }
-                Section {
-                    categoryRow(.appearance, "palette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")
-                    categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta y Nightly", "Stable, Beta and Nightly")
-                    categoryRow(.security, "checkmark.shield", "Certificados y permisos", "Certificates and permissions")
-                    categoryRow(.advanced, "cpu", "JIT, contenedores y almacenamiento", "JIT, containers and storage")
-                    categoryRow(.diagnostics, "wrench.and.screwdriver", "BloomBox Inspector y registros", "BloomBox Inspector and logs")
-                    Button {
-                        NotificationCenter.default.post(name: BloomBoxTourEvents.center, object: nil)
-                    } label: {
-                        Label(BloomBoxL10n.isEnglish ? "Learning center" : "Centro de aprendizaje", systemImage: "graduationcap.fill")
+                glassCard {
+                    VStack(spacing: 0) {
+                        categoryRow(.appearance, "paintpalette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")
+                        settingsDivider
+                        categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta y Nightly", "Stable, Beta and Nightly")
+                        settingsDivider
+                        categoryRow(.security, "checkmark.shield", "Certificados y permisos", "Certificates and permissions")
+                        settingsDivider
+                        categoryRow(.advanced, "cpu", "JIT, contenedores y almacenamiento", "JIT, containers and storage")
+                        settingsDivider
+                        categoryRow(.diagnostics, "wrench.and.screwdriver", "BloomBox Inspector y registros", "BloomBox Inspector and logs")
+                        settingsDivider
+                        Button {
+                            NotificationCenter.default.post(name: BloomBoxTourEvents.center, object: nil)
+                        } label: {
+                            settingsRow(BloomBoxL10n.isEnglish ? "Learning center" : "Centro de aprendizaje", icon: "graduationcap.fill")
+                        }.buttonStyle(.plain)
                     }
+                }
+                creditsCard
+                glassCard {
                     categoryRow(.about, "info.circle", "Versión, créditos y términos", "Version, credits and terms")
                 }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
+        }
     }
     @ViewBuilder private var appearanceSettings: some View {
                 if let openPersonalization {
@@ -393,7 +517,7 @@ struct LCSettingsView: View {
                         Label(BloomBoxL10n.isEnglish ? "Credits and acknowledgments" : "Créditos y agradecimientos",
                               systemImage: "heart.text.square")
                     }
-                    .accessibilityIdentifier("bloombox.settings.credits")
+                    .accessibilityIdentifier("bloombox.settings.about.credits")
                 } header: {
                     Text("lc.settings.about".loc)
                 } footer: {
@@ -486,7 +610,7 @@ struct LCSettingsView: View {
         case .advanced: return AnyView(Form { advancedSettings })
         case .diagnostics: return AnyView(Form { diagnosticSettings })
         case .about: return AnyView(Form { aboutSettings })
-        case nil: return AnyView(Form { mainSettings })
+        case nil: return AnyView(mainSettings)
         }
     }
 
