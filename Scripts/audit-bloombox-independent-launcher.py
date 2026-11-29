@@ -128,11 +128,13 @@ if "struct BloomBoxReservedSection: View" not in reserved:
 for code in (reserved, launcher, app_list):
     if "BloomBoxRequestGameMode" in code or "BloomBoxGameBoxScreen" in code:
         raise SystemExit("Retired console route returned")
-# Three user-facing launcher modes are iOS, GameBox and Hybrid.
+# Three user-facing launcher modes are iOS, Nova and GameBox.
 # The retired reserved destination stays isolated in the host for future use,
 # but does not need to appear as a fourth onboarding/interface option.
-if 'value: "gamebox"' not in launcher or 'value: "hybrid"' not in launcher:
-    raise SystemExit("GameBox and Hybrid launcher choices must exist")
+if any(f'value: "{mode}"' not in launcher for mode in ("ios", "nova", "gamebox")):
+    raise SystemExit("iOS, Nova and GameBox launcher choices must exist")
+if 'value: "hybrid"' in launcher or "BloomBoxLaunchPreferences.setAutoGameBox" not in launcher:
+    raise SystemExit("Legacy Hybrid must be replaced by the iOS Home automatic GameBox switch")
 if 'liveBoardMode == "reserved"' not in app_list or 'BloomBoxReservedSection(' not in app_list:
     raise SystemExit("Independent reserved destination must remain available to the host")
 gamebox_v2 = (VIEWS / "BloomBox/BloomBoxGameBoxV2Screen.swift").read_text(encoding="utf-8")
