@@ -38,7 +38,7 @@ jobs:
           def base(name, bid, kind):
               return dict(CFBundleExecutable=name, CFBundleIdentifier=bid, CFBundleName=name,
                           CFBundleDisplayName=name, CFBundlePackageType=kind,
-                          CFBundleShortVersionString='0.1', CFBundleVersion='1',
+                          CFBundleShortVersionString='0.2', CFBundleVersion='2',
                           CFBundleInfoDictionaryVersion='6.0', MinimumOSVersion='16.0',
                           CFBundleSupportedPlatforms=['iPhoneOS'], UIDeviceFamily=[1,2])
           main=base('BloomTunnelLab','org.bloombox.bloomtunnellab','APPL')
@@ -61,10 +61,10 @@ jobs:
           codesign --verify --deep --strict "$app"
           plutil -lint "$app/Info.plist" "$ext/Info.plist"
           cd "$root"
-          zip -qry "$GITHUB_WORKSPACE/BloomTunnel-Lab-0.1.ipa" Payload
-          unzip -tq "$GITHUB_WORKSPACE/BloomTunnel-Lab-0.1.ipa"
+          zip -qry "$GITHUB_WORKSPACE/BloomTunnel-Lab-0.2.ipa" Payload
+          unzip -tq "$GITHUB_WORKSPACE/BloomTunnel-Lab-0.2.ipa"
       - uses: actions/upload-artifact@v4
         with:
-          name: BloomTunnel-Lab-0.1
-          path: BloomTunnel-Lab-0.1.ipa
+          name: BloomTunnel-Lab-0.2
+          path: BloomTunnel-Lab-0.2.ipa
           if-no-files-found: error
