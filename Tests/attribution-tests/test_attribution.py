@@ -38,8 +38,13 @@ credits = (ROOT / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxCredits.swift").r
 settings = (ROOT / "LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift").read_text(encoding="utf-8")
 assert "BloomBoxCreditsView()" in settings and "bloombox.settings.credits" in settings
 assert ATTRIBUTION in credits and "https://github.com/adri23rep-stack/BloomBox" in credits
-for name in ("LiveContainer", "SideStore", "StikJIT", "Husk", "Strata", "GetMoreRam", "StosSign", "SideSign", "MeloNX", "Nintendo Switch-ish", "OpenPortsGames", "siboot", "SideInstaller", "Open Minis", "LocalDevVPN"):
+for name in ("LiveContainer", "SideStore", "StikJIT", "Husk", "GetMoreRam", "StosSign", "SideSign", "MeloNX", "Nintendo Switch-ish", "OpenPortsGames", "siboot", "SideInstaller", "Open Minis", "LocalDevVPN"):
     assert name in credits, name
 assert "THIRD_PARTY_NOTICES.md" in credits and "LICENSE-ADDITIONAL-TERMS.md" in credits
+# Historical attribution remains accessible through the provenance links.
+assert "STRATA-PROVENANCE-AUDIT.md" in credits and "STRATA-CONTRIBUTOR-HISTORY-PREVIEW.md" in credits
+assert 'Credit("Strata",' not in credits
+assert (ROOT / "docs/STRATA-PROVENANCE-AUDIT.md").is_file()
+assert (ROOT / "docs/STRATA-CONTRIBUTOR-HISTORY-PREVIEW.md").is_file()
 assert "Créditos" in credits and "Credits" in credits
 print("PASS: in-app bilingual credits and upstream attribution.")
