@@ -10,7 +10,7 @@ A personal home for your apps, widgets and files — with room to experiment.
 
 <a href="https://adrifog.github.io/Bloombox-iOS-Installer/"><img src="https://img.shields.io/badge/INSTALL%20BLOOMBOX-NO%20PC-7856D8?style=for-the-badge&logo=apple&logoColor=white" alt="Install BloomBox without a computer"></a>
 
-[**Download BloomBox 3.6.0**](https://github.com/AdriFOG/Bloombox-iOS/releases/latest) · [Builds](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml) · [Report an issue](https://github.com/AdriFOG/Bloombox-iOS/issues)
+[**Download BloomBox 4.0**](https://github.com/AdriFOG/Bloombox-iOS/releases/latest) · [Builds](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml) · [Report an issue](https://github.com/AdriFOG/Bloombox-iOS/issues)
 
 [![Build](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-purple.svg)](LICENSE) · [Original-work attribution](LICENSE-ADDITIONAL-TERMS.md)
@@ -34,11 +34,9 @@ Its home screen lives **inside the app**; it does not replace the iOS Home Scree
 
 ## What's new
 
-**BloomBox 4.0 Beta 4 (experimental):** redesigned launcher selector with sharper real previews, three distinct experiences, optional automatic GameBox routing in iOS Home, and quick access to Updates and Interface from News. / Selector de interfaces renovado con capturas más nítidas, tres escritorios, apertura automática opcional de GameBox en iOS Home y accesos directos a Actualizaciones e Interfaz desde Novedades. [Beta 4 release notes / Notas de la beta](docs/BloomBox-4.0.0-Beta-4-Release-Notes.md). The stable download above remains recommended. / La descarga estable sigue siendo la recomendada.
+**BloomBox 4.0 — Stable / Estable:** a new visual launcher selector, GameBox Switch HOME and visual theme gallery, categorized translucent Settings with active profile and RGB credits, verified update center, interactive quick start, Learning Center, Inspector and Lab. / Nuevo selector visual, GameBox Switch HOME y galería de temas, Ajustes translúcidos con perfil activo y créditos RGB, centro de actualizaciones verificadas, inicio guiado, Centro de aprendizaje, Inspector y Lab.
 
-**BloomBox 4.0 Beta 3:** automatic update discovery, independent Beta/Nightly alerts, verified IPA downloads and a contextual update card in News; includes Beta 2 GameBox improvements. / Detección automática de actualizaciones, avisos independientes de Beta/Nightly, descargas IPA verificadas y tarjeta de actualización en Novedades; incluye las mejoras de GameBox de Beta 2. [Beta 3 release notes / Notas de la beta](docs/BloomBox-4.0.0-Beta-3-Release-Notes.md). The stable download above remains recommended. / La descarga estable sigue siendo la recomendada.
-
-**BloomBox 4.0 Beta 1:** launcher-specific interactive quick start, Learning Center, BloomBox Inspector, BloomBox Lab and credits. / Inicio guiado según la interfaz, Centro de aprendizaje, Inspector, Lab y créditos. [Beta 1 release notes / Notas de la beta](docs/BloomBox-4.0.0-Beta-1-Release-Notes.md). The stable download above remains recommended. / La descarga estable sigue siendo la recomendada.
+[Complete 4.0 release notes / Novedades completas de la 4.0](docs/BloomBox-4.0.0-Release-Notes.md)
 
 **BloomBox 3.6.0 — Apple Account Onboarding:** after creating your profile, link your Apple Account through the bundled SideStore sign-in with the existing connection repair option. Saved local accounts are detected without copying credentials. Manage the account from BloomBox Settings. RAM+ release discovery now points at the current repository and selects the latest stable build. See the [3.6.0 release notes](docs/BloomBox-3.6.0-Release-Notes.md) for scope and limitations.
 
