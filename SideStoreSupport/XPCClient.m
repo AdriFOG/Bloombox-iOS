@@ -6,6 +6,7 @@
 //  Copyright © 2025 SideStore. All rights reserved.
 //
 #include "XPCServer.h"
+#import <objc/message.h>
 #include "../LiveContainer/utils.h"
 #include "../LiveContainer/LCSharedUtils.h"
 @import UIKit;
@@ -62,6 +63,18 @@ void installSideStoreHooks(void);
 
 - (void)refreshAllAppsWithIdentifier:(NSString*)identifier mangledTypeName:(NSString *)mangledTypeName {
     if(!handler) {
+        return;
+    }
+    if ([identifier isEqualToString:@"BloomSignEngineV1"]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            Class bridge = NSClassFromString(@"BloomSignEngineV1");
+            SEL execute = NSSelectorFromString(@"execute:progress:completion:");
+            id<RefreshServer> server = handler.server;
+            if (!bridge || ![bridge respondsToSelector:execute]) { [server finish:@"source-api-unavailable"]; return; }
+            void (^progress)(double) = ^(double value) { [server updateProgress:value]; };
+            void (^completion)(NSString *) = ^(NSString *error) { [server finish:error]; };
+            ((void (*)(id, SEL, NSString *, void (^)(double), void (^)(NSString *)))objc_msgSend)(bridge, execute, mangledTypeName, progress, completion);
+        });
         return;
     }
     [self performRefreshForRealWithIdentifier:identifier mangledTypeName:mangledTypeName server:handler.server];

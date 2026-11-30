@@ -108,7 +108,7 @@ struct BloomBoxAppleAccountView: View {
 
     private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("BloomSign · Beta 2", systemImage: "shield.lefthalf.filled")
+            Label("BloomSign · Beta 3", systemImage: "shield.lefthalf.filled")
                 .font(.headline).foregroundStyle(tint)
             Text(snapshot.account == .unavailable
                  ? t("Motor de firma no incluido", "Signing engine not included")
@@ -276,6 +276,8 @@ struct BloomSignRenewalView: View {
     @State private var busy = false
     @State private var confirm = false
     @State private var failed = false
+    @State private var progress = 0.0
+    @State private var completed = false
     private var en: Bool { BloomBoxL10n.isEnglish }
     private func tr(_ es: String, _ english: String) -> String { en ? english : es }
 
@@ -328,9 +330,12 @@ struct BloomSignRenewalView: View {
                     Label(tr("Renovar firmas", "Renew signatures"), systemImage: "arrow.clockwise")
                 }.disabled(busy)
                 Button(tr("Comprobar fechas", "Check expiration dates")) { reload() }.disabled(busy)
-                if failed { Text(tr("No se pudo abrir el motor de firma.", "Could not open signing engine.")).foregroundStyle(.secondary) }
+                if busy { ProgressView(value: progress) }
+                if completed { Text(tr("El motor terminó la renovación. Comprueba los vencimientos publicados.", "Engine refresh completed. Check published expiration dates.")).foregroundStyle(.secondary) }
+                if failed { Text(tr("No se pudo renovar sin abrir el motor. Revisa la cuenta, VPN y LiveProcess.", "Headless renewal failed. Check account, VPN and LiveProcess.")).foregroundStyle(.orange) }
+                if !BloomSignSourceAdapter.available { Text(tr("Esta compilación no contiene la API del motor desde fuente.", "This build lacks the source engine API.")).foregroundStyle(.secondary) }
             } footer: {
-                Text(tr("Confirma la renovación en Mis apps del motor integrado. BloomBox solo verifica las nuevas fechas publicadas; no comprueba directamente la firma de iOS.", "Confirm refresh in the embedded engine's My Apps. BloomBox verifies published dates only, not the iOS signature itself."))
+                Text(tr("La renovación se ejecuta mediante el motor integrado en LiveProcess sin abrir su interfaz. No se omiten permisos ni la verificación de Apple.", "Refresh runs through the embedded engine in LiveProcess without opening its UI. Apple verification and permissions are preserved."))
             }
         }
         .navigationTitle(tr("Renovación", "Renewal"))
@@ -341,7 +346,7 @@ struct BloomSignRenewalView: View {
             Button(tr("Continuar", "Continue")) { start() }
             Button(tr("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
-            Text(tr("Se abrirá Mis apps del motor de firma integrado. Elige renovar todas y vuelve a BloomBox.", "The embedded signing engine opens My Apps. Choose refresh all, then return to BloomBox."))
+            Text(tr("Se solicitará renovar las firmas mediante el motor integrado. Mantén BloomBox abierto y la VPN configurada.", "Refresh signatures using the embedded engine. Keep BloomBox open with VPN configured."))
         }
     }
 
@@ -358,8 +363,14 @@ struct BloomSignRenewalView: View {
         failed = false
         Task { @MainActor in
             defer { busy = false; reload() }
-            do { try await BloomSignRenewalAdapter.openRenewal() }
-            catch { failed = true }
+            progress = 0
+            completed = false
+            do {
+                try await BloomSignRenewalAdapter.renewDirectly { value in
+                    Task { @MainActor in progress = value }
+                }
+                completed = true
+            } catch { failed = true }
         }
     }
 }
@@ -452,6 +463,54 @@ struct BloomSignNativePreferencesView: View {
             pairingHost = result.host
             pairingSigner = result.signer
             pairingMatches = result.matches
+        }
+    }
+}
+
+
+struct BloomSignDeveloperInventoryView: View {
+    @State private var inventory: BloomSignDeveloperInventory?
+    @State private var busy = false
+    @State private var failed = false
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    var body: some View {
+        List {
+            Section {
+                Button {
+                    guard !busy else { return }
+                    busy = true
+                    failed = false
+                    Task { @MainActor in
+                        defer { busy = false }
+                        do { inventory = try await BloomSignSourceAdapter.inventory { _ in } }
+                        catch { failed = true }
+                    }
+                } label: {
+                    Label(tr("Consultar cuenta de desarrollador", "Fetch developer account"), systemImage: "arrow.clockwise")
+                }.disabled(busy || !BloomSignSourceAdapter.available)
+                if busy { ProgressView() }
+                if failed { Text(tr("No se pudo consultar. Revisa la cuenta y conexión.", "Could not fetch. Check account and connection.")).foregroundStyle(.orange) }
+                if !BloomSignSourceAdapter.available {
+                    Text(tr("API del motor no disponible.", "Engine API unavailable.")).foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text(tr("Consulta real a Apple mediante el motor integrado. Solo lectura; no se exportan claves, tokens ni identificadores de dispositivos.", "Real Apple query through the embedded engine. Read-only; no keys, tokens or device identifiers exported."))
+            }
+            if let inventory {
+                inventorySection(tr("Certificados", "Certificates"), inventory.certificates)
+                inventorySection(tr("Perfiles", "Profiles"), inventory.profiles)
+                inventorySection(tr("Dispositivos", "Devices"), inventory.devices)
+                inventorySection("App IDs", inventory.appIDs)
+                if inventory.truncated { Text(tr("Lista limitada a 500 por categoría.", "List limited to 500 per category.")).font(.caption) }
+            }
+        }
+        .navigationTitle(tr("Cuenta de desarrollador", "Developer account"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+    private func inventorySection(_ title: String, _ names: [String]) -> some View {
+        Section(title) {
+            if names.isEmpty { Text(tr("Sin elementos", "No items")).foregroundStyle(.secondary) }
+            ForEach(Array(names.enumerated()), id: \.offset) { row in Text(row.element) }
         }
     }
 }

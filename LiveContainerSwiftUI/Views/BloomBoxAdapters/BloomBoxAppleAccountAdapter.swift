@@ -130,6 +130,15 @@ enum BloomSignRenewalAdapter {
     }
     static func clear() { defaults.removeObject(forKey: key) }
 
+    static func renewDirectly(progress: @escaping (Double) -> Void) async throws {
+        if let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
+           let baseline = BloomSignRenewalReceipt(snapshot: snapshot),
+           let data = try? JSONEncoder().encode(baseline) {
+            defaults.set(data, forKey: key)
+        }
+        try await BloomSignSourceAdapter.refresh(progress: progress)
+    }
+
     static func openRenewal() async throws {
         let previous = receipt()
         // Never overwrite a still-pending baseline simply because the user
@@ -203,5 +212,48 @@ enum BloomSignPreferencesAdapter {
         let signer = try? storage.readSideStoreRemote()
         let matches = host.flatMap { lhs in signer.map { BloomBoxJITPairingStorage.matches(lhs, $0) } } ?? false
         return (host != nil, signer != nil, matches)
+    }
+}
+
+
+/// Real source-engine operations; never calls the guest UI launcher.
+@MainActor
+enum BloomSignSourceAdapter {
+    static var available: Bool {
+        let framework = Bundle.main.bundleURL.appendingPathComponent("Frameworks/SideStoreApp.framework")
+        return (Bundle(url: framework)?.object(forInfoDictionaryKey: "BloomSignSourceAPIVersion") as? NSNumber)?.intValue == 1
+    }
+
+    private static func run(_ operation: String, progress: @escaping (Double) -> Void) async throws {
+        guard available else { throw CocoaError(.featureUnsupported) }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            LCUtils.runBloomSignOperation(operation, progress: progress) { error in
+                if let error {
+                    continuation.resume(throwing: NSError(domain: "BloomSignSource", code: 1, userInfo: [NSLocalizedDescriptionKey: error]))
+                } else { continuation.resume() }
+            }
+        }
+    }
+
+    static func refresh(progress: @escaping (Double) -> Void) async throws {
+        try await run("refresh", progress: progress)
+    }
+
+    static func inventory(progress: @escaping (Double) -> Void) async throws -> BloomSignDeveloperInventory {
+        let id = UUID()
+        guard let group = LCSharedUtils.appGroupID(),
+              let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let file = root.appendingPathComponent("BloomSign-inventory-" + id.uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await run("inventory:" + id.uuidString, progress: progress)
+        guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false,
+              let size = info.fileSize, size > 0, size <= 1_048_576,
+              let result = BloomSignDeveloperInventory.decode(try Data(contentsOf: file), expected: id) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return result
     }
 }

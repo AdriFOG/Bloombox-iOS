@@ -140,3 +140,11 @@ precondition(BloomSignPreferenceStatus.resolve(saved: false, command: prefReques
 precondition(!BloomSignPreferenceStatus.resolve(saved: nil, command: nil, receipt: nil, fallback: true).known)
 precondition(BloomSignPreferenceStatus.resolve(saved: true, command: prefRequest, receipt: prefRequest, fallback: false).value)
 print("PASS: native settings allowlist, property list interoperability and pending/acknowledged state.")
+
+let inventoryID = UUID()
+let inv = BloomSignDeveloperInventory(id: inventoryID, certificates: ["Dev certificate"], profiles: ["Profile"], devices: ["Test device"], appIDs: ["Sample"], truncated: false)
+let invBytes = try JSONEncoder().encode(inv)
+precondition(BloomSignDeveloperInventory.decode(invBytes, expected: inventoryID) == inv)
+precondition(BloomSignDeveloperInventory.decode(invBytes, expected: UUID()) == nil)
+precondition(BloomSignDeveloperInventory.decode(Data(), expected: inventoryID) == nil)
+print("PASS: source developer inventory correlation and validation.")

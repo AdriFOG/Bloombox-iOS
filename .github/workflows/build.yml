@@ -66,9 +66,53 @@ jobs:
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
+  bloomsign_source:
+    name: Compile pinned BloomSign engine from source
+    if: github.ref == 'refs/heads/feature/bloomsign-integration'
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: LiveContainer/SideStore
+          ref: 044bd72ad4eb270c3900bd04dc6f508d0ac474db
+          path: bloomsign-source
+          submodules: recursive
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.2'
+      - name: Verify source and add BloomSign engine API
+        run: |
+          set -euo pipefail
+          test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
+          cat Vendor/BloomSign/BloomSignEngineV1.swift >> "bloomsign-source/AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
+      - name: Build source engine and package IPA
+        run: |
+          set -euo pipefail
+          brew install ldid
+          cd bloomsign-source
+          make build
+          app=SideStore.xcarchive/Products/Applications/SideStore.app
+          test -s "$app/SideStore"
+          /usr/libexec/PlistBuddy -c 'Add :BloomSignSourceAPIVersion integer 1' "$app/Info.plist"
+          make fakesign
+          make ipa
+          test -s SideStore.ipa
+          shasum -a 256 SideStore.ipa > SideStore.ipa.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BloomSign-source-engine
+          path: |
+            bloomsign-source/SideStore.ipa
+            bloomsign-source/SideStore.ipa.sha256
   build:
-    needs: [nightly_preflight]
-    if: needs.nightly_preflight.outputs.build == 'true'
+    needs: [nightly_preflight, bloomsign_source]
+    if: always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
     name: Build using xcodebuild command
     runs-on: macos-latest
     env:
@@ -534,8 +578,20 @@ jobs:
         with:
           name: ${{ env.archive_path }}.xcarchive.tar
           path: ${{ env.archive_path }}.xcarchive.tar
+      - name: Retrieve compiled BloomSign source engine
+        if: needs.bloomsign_source.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: BloomSign-source-engine
+          path: source-engine
       - name: Create IPA
         run: |
+          set -e
+          if [ "${{ needs.bloomsign_source.result }}" = success ]; then
+            (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
+            test -s source-engine/SideStore.ipa
+            cp source-engine/SideStore.ipa tmp/SideStore.ipa
+          fi
           sh .github/build_github.sh
 
       - name: Preserve BloomBox branding in freshly compiled IPA
@@ -550,6 +606,17 @@ jobs:
       - name: Verify Dynamic Island + SideStore IPA contents
         run: python3 Scripts/verify-bloombox-ipa.py "LiveContainer+SideStore.ipa"
 
+      - name: Verify source engine marker in combined IPA
+        if: needs.bloomsign_source.result == 'success'
+        run: |
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile("LiveContainer+SideStore.ipa") as z:
+              base = "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/"
+              info = plistlib.loads(z.read(base + "Info.plist"))
+              assert info.get("BloomSignSourceAPIVersion") == 1
+              assert b"BloomSignEngineV1" in z.read(base + "SideStore")
+          PY
       - name: Verify RAM+ requested by packaged executables
         run: |
           python3 Scripts/verify-ramplus-ipa.py "LiveContainer+SideStore.ipa"

@@ -262,3 +262,23 @@ struct BloomSignPreferenceStatus: Equatable, Sendable {
         return Self(value: fallback, pending: false, known: false)
     }
 }
+
+
+/// Read-only inventory from the source engine, correlated to one explicit request.
+struct BloomSignDeveloperInventory: Codable, Equatable, Sendable {
+    let id: UUID
+    let certificates: [String]
+    let profiles: [String]
+    let devices: [String]
+    let appIDs: [String]
+    let truncated: Bool
+
+    static func decode(_ data: Data, expected: UUID) -> Self? {
+        guard data.count <= 1_048_576,
+              let result = try? JSONDecoder().decode(Self.self, from: data), result.id == expected,
+              [result.certificates, result.profiles, result.devices, result.appIDs].allSatisfy({
+                  $0.count <= 500 && $0.allSatisfy { $0.count <= 128 }
+              }) else { return nil }
+        return result
+    }
+}

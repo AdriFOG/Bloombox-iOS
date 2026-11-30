@@ -406,7 +406,12 @@ struct LCSettingsView: View {
                         } label: {
                             Label(BloomBoxL10n.isEnglish ? "Apple account and signing status" : "Cuenta Apple y estado de firma", systemImage: "person.crop.circle")
                         }
-                        Text(BloomBoxL10n.isEnglish ? "Signer certificates, provisioning profiles, devices and backups still require engine recovery." : "Los certificados del motor, perfiles, dispositivos y respaldos aún requieren recuperación del motor.")
+                        NavigationLink {
+                            BloomSignDeveloperInventoryView()
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Certificates, profiles and devices" : "Certificados, perfiles y dispositivos", systemImage: "checkmark.seal")
+                        }
+                        Text(BloomBoxL10n.isEnglish ? "Read-only account inventory; changes and backups still require recovery." : "Consulta de cuenta en modo lectura; cambios y respaldos aún requieren recuperación.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

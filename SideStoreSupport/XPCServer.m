@@ -7,6 +7,7 @@
 
 #import <Foundation/Foundation.h>
 #import "XPCServer.h"
+#import <objc/runtime.h>
 
 @interface ServerDelegate : NSObject <NSXPCListenerDelegate>
 @property NSObject<RefreshServer>* reporter;
@@ -24,13 +25,13 @@
 
 @end
 
-ServerDelegate* staticDelegate = nil;
+static char BBListenerDelegateKey;
 
 NSXPCListener* startAnonymousListener(NSObject<RefreshServer>* reporter) {
     ServerDelegate *delegate = [ServerDelegate new];
-    staticDelegate = delegate;
     delegate.reporter = reporter;
     NSXPCListener *listener = [NSXPCListener anonymousListener];
+    objc_setAssociatedObject(listener, &BBListenerDelegateKey, delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     listener.delegate = delegate;
     [listener resume];
     return listener;

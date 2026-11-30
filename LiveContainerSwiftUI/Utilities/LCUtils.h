@@ -26,6 +26,7 @@ uint32_t dyld_get_sdk_version(const struct mach_header* mh);
 
 @interface LCUtils : NSObject
 + (BOOL)bloomBoxCanDebug;
++ (void)runBloomSignOperation:(NSString * _Nonnull)operation progress:(void (^ _Nonnull)(double))progress completion:(void (^ _Nonnull)(NSString * _Nullable))completion;
 + (NSNumber * _Nullable)bloomBoxMemoryEntitlement;
 + (unsigned long long)bloomBoxAvailableMemory;
 + (NSObject *)bloomBoxStartJITHelper:(NSDictionary *)payload error:(NSError **)error;
