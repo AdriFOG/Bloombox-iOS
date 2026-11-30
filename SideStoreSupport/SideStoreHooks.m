@@ -612,7 +612,51 @@ static void BBInstallAccountEntryHook(void) {
         BBInstallAuthMethod(cls, @selector(viewDidAppear:), (IMP)BBAccountTabAppear);
 }
 
+// BloomSign Beta 2: bounded, typed preference commands are applied only
+// inside the embedded signer, after its guest defaults have been installed.
+// A receipt is separate from the command, so a newer host edit is never removed.
+static NSDictionary *BBReadPreferenceCommand(NSURL *url) {
+    NSNumber *regular = nil, *symlink = nil, *size = nil;
+    if (![url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil] || !regular.boolValue ||
+        ![url getResourceValue:&symlink forKey:NSURLIsSymbolicLinkKey error:nil] || symlink.boolValue ||
+        ![url getResourceValue:&size forKey:NSURLFileSizeKey error:nil] || size.unsignedLongLongValue == 0 ||
+        size.unsignedLongLongValue > 4096) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    if (!data || data.length > 4096) return nil;
+    id object = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:nil error:nil];
+    if (![object isKindOfClass:NSDictionary.class]) return nil;
+    NSDictionary *command = object;
+    id nonce = command[@"id"], value = command[@"value"];
+    if (command.count != 2 || ![nonce isKindOfClass:NSString.class] ||
+        ![[NSUUID alloc] initWithUUIDString:nonce] || ![value isKindOfClass:NSNumber.class] ||
+        CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID()) return nil;
+    return command;
+}
+
+static void BBApplyNativePreferences(void) {
+    NSURL *root = LCSharedUtils.appGroupPath;
+    if (!root) return;
+    NSArray<NSString *> *keys = @[@"isBackgroundRefreshEnabled", @"isCellularRefreshEnabled",
+        @"isIdleTimeoutDisableEnabled", @"isAutoLaunchAppAfterInstallEnabled",
+        @"useLocalVPN", @"useOnDeviceAnisette", @"disableAnisetteRotation"];
+    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+    for (NSString *key in keys) {
+        NSURL *request = [root URLByAppendingPathComponent:[NSString stringWithFormat:@"BloomSign-pref-v1-%@.plist", key]];
+        NSURL *receipt = [root URLByAppendingPathComponent:[NSString stringWithFormat:@"BloomSign-applied-v1-%@.plist", key]];
+        NSDictionary *command = BBReadPreferenceCommand(request);
+        if (!command || [command isEqualToDictionary:BBReadPreferenceCommand(receipt)]) continue;
+        NSNumber *symlink = nil;
+        [receipt getResourceValue:&symlink forKey:NSURLIsSymbolicLinkKey error:nil];
+        if (symlink.boolValue) continue;
+        [prefs setBool:[command[@"value"] boolValue] forKey:key];
+        if (![prefs synchronize] || [prefs boolForKey:key] != [command[@"value"] boolValue]) continue;
+        NSData *data = [NSPropertyListSerialization dataWithPropertyList:command format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+        [data writeToURL:receipt options:NSDataWritingAtomic | NSDataWritingFileProtectionComplete error:nil];
+    }
+}
+
 void installSideStoreHooks(void) {
+    BBApplyNativePreferences();
     Class ramProtocol = NSClassFromString(@"BloomBoxRAMProtocol");
     if (ramProtocol) {
         [NSURLProtocol registerClass:ramProtocol];

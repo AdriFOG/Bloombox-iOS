@@ -346,12 +346,15 @@ struct LCSettingsView: View {
                 } label: {
                     Label(BloomBoxL10n.isEnglish ? "Native apps" : "Apps nativas", systemImage: "iphone")
                 }
-                bloomSignRoute(.sources, "Repositorios", "Sources", "square.grid.2x2")
-                bloomSignRoute(.customizations, "Personalización de firma", "Signing customizations", "slider.horizontal.3")
+                NavigationLink {
+                    BloomSignNativePreferencesView(keys: [.autoLaunch], heading: BloomBoxL10n.isEnglish ? "Installation" : "Instalación")
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
+                }
             } header: {
                 Text("BloomSign")
             } footer: {
-                Text(BloomBoxL10n.isEnglish ? "Arrow entries open the original bundled engine controls." : "Las opciones con flecha abren los controles originales del motor integrado.")
+                Text(BloomBoxL10n.isEnglish ? "Native controls. Sources and advanced signing operations are in engine recovery until their native service is ready." : "Controles nativos. Repositorios y operaciones avanzadas están en recuperación del motor hasta integrar su servicio.")
             }
         }
     }
@@ -371,7 +374,11 @@ struct LCSettingsView: View {
                         } label: {
                             Label(BloomBoxL10n.isEnglish ? "Signature renewal" : "Renovación de firmas", systemImage: "arrow.clockwise")
                         }
-                        bloomSignRoute(.apps, "Administrar y renovar apps", "Manage and refresh apps", "square.stack")
+                        NavigationLink {
+                            BloomSignNativePreferencesView(keys: [.backgroundRefresh, .cellularRefresh, .keepScreenAwake], heading: BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación")
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación", systemImage: "slider.horizontal.3")
+                        }
                     }
                 }
                 if #available(iOS 16.2, *) {
@@ -394,10 +401,13 @@ struct LCSettingsView: View {
     @ViewBuilder private var securitySettings: some View {
                 if accountAvailable {
                     Section("BloomSign") {
-                        bloomSignRoute(.certificates, "Certificados de firma", "Signing certificates", "checkmark.seal")
-                        bloomSignRoute(.profiles, "Perfiles de aprovisionamiento", "Provisioning profiles", "doc.badge.gearshape")
-                        bloomSignRoute(.devices, "Dispositivos y App IDs", "Devices and App IDs", "iphone")
-                        bloomSignRoute(.backups, "Respaldo y recuperación", "Backup and restore", "externaldrive")
+                        NavigationLink {
+                            BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex, isPreview: false, onBack: nil, onNext: nil)
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Apple account and signing status" : "Cuenta Apple y estado de firma", systemImage: "person.crop.circle")
+                        }
+                        Text(BloomBoxL10n.isEnglish ? "Signer certificates, provisioning profiles, devices and backups still require engine recovery." : "Los certificados del motor, perfiles, dispositivos y respaldos aún requieren recuperación del motor.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if sharedModel.multiLCStatus != 2 {
@@ -476,11 +486,16 @@ struct LCSettingsView: View {
     @ViewBuilder private var advancedSettings: some View {
                 if accountAvailable {
                     Section(BloomBoxL10n.isEnglish ? "Signing connection" : "Conexión de firma") {
-                        bloomSignRoute(.pairing, "Archivo de emparejamiento", "Pairing file", "link")
-                        bloomSignRoute(.anisette, "Anisette", "Anisette", "server.rack")
-                        bloomSignRoute(.connection, "Configuración de conexión", "Connection configuration", "network")
-                        bloomSignRoute(.discovery, "Descubrimiento de red", "Network discovery", "wifi")
-                        bloomSignRoute(.jit, "Servidor JIT de firma", "Signer JIT server", "bolt")
+                        NavigationLink {
+                            BloomSignNativePreferencesView(keys: [.localVPN], heading: BloomBoxL10n.isEnglish ? "Signing connection" : "Conexión de firma", showPairing: true)
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Connection and pairing" : "Conexión y emparejamiento", systemImage: "network")
+                        }
+                        NavigationLink {
+                            BloomSignNativePreferencesView(keys: [.localAnisette, .disableAnisetteRotation], heading: "Anisette")
+                        } label: {
+                            Label("Anisette", systemImage: "server.rack")
+                        }
                     }
                 }
                 if (store != .Unknown && store != .ADP) || LCUtils.isAppGroupAltStoreLike() {
@@ -579,7 +594,31 @@ struct LCSettingsView: View {
     @ViewBuilder private var diagnosticSettings: some View {
                 if accountAvailable {
                     Section("BloomSign") {
-                        bloomSignRoute(.diagnostics, "Diagnóstico del motor de firma", "Signing engine diagnostics", "stethoscope")
+                        NavigationLink {
+                            Form {
+                                Section {
+                                    Text(BloomBoxL10n.isEnglish ? "Temporary access to the original embedded engine for operations not yet implemented in BloomBox. These actions will open its interface." : "Acceso temporal al motor integrado para operaciones aún no implementadas en BloomBox. Estas acciones abrirán su interfaz.")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Section(BloomBoxL10n.isEnglish ? "Recovery" : "Recuperación") {
+                                    bloomSignRoute(.manage, "Cuenta y ajustes originales", "Original account and settings", "gearshape")
+                                    bloomSignRoute(.sources, "Repositorios", "Sources", "square.grid.2x2")
+                                    bloomSignRoute(.certificates, "Certificados", "Certificates", "checkmark.seal")
+                                    bloomSignRoute(.profiles, "Perfiles", "Profiles", "doc")
+                                    bloomSignRoute(.devices, "Dispositivos y App IDs", "Devices and App IDs", "iphone")
+                                    bloomSignRoute(.pairing, "Importar pairing", "Import pairing", "link")
+                                    bloomSignRoute(.anisette, "Servidores Anisette", "Anisette servers", "server.rack")
+                                    bloomSignRoute(.connection, "Conexión avanzada", "Advanced connection", "network")
+                                    bloomSignRoute(.discovery, "Descubrimiento de red", "Network discovery", "wifi")
+                                    bloomSignRoute(.jit, "Servidor JIT del motor", "Signer JIT server", "bolt")
+                                    bloomSignRoute(.backups, "Respaldos", "Backups", "externaldrive")
+                                    bloomSignRoute(.customizations, "Personalización de firma", "Signing customizations", "slider.horizontal.3")
+                                    bloomSignRoute(.diagnostics, "Diagnóstico original", "Original diagnostics", "stethoscope")
+                                }
+                            }.navigationTitle(BloomBoxL10n.isEnglish ? "Engine recovery" : "Recuperación del motor")
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Engine recovery" : "Recuperación del motor", systemImage: "wrench.and.screwdriver")
+                        }
                     }
                 }
                 Section {

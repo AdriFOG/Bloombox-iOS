@@ -108,7 +108,7 @@ struct BloomBoxAppleAccountView: View {
 
     private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("BloomSign · Alpha 4", systemImage: "shield.lefthalf.filled")
+            Label("BloomSign · Beta 2", systemImage: "shield.lefthalf.filled")
                 .font(.headline).foregroundStyle(tint)
             Text(snapshot.account == .unavailable
                  ? t("Motor de firma no incluido", "Signing engine not included")
@@ -360,6 +360,98 @@ struct BloomSignRenewalView: View {
             defer { busy = false; reload() }
             do { try await BloomSignRenewalAdapter.openRenewal() }
             catch { failed = true }
+        }
+    }
+}
+
+
+/// Native controls; no guest launch from this screen. Changes are acknowledged
+/// by the actual signer at its next cold start, not by an optimistic UI toggle.
+struct BloomSignNativePreferencesView: View {
+    let keys: [BloomSignPreference]
+    let heading: String
+    var showPairing = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var states: [BloomSignPreference: BloomSignPreferenceStatus] = [:]
+    @State private var available = false
+    @State private var pairingHost = false
+    @State private var pairingSigner = false
+    @State private var pairingMatches = false
+    @State private var failed = false
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+
+    private func label(_ key: BloomSignPreference) -> String {
+        switch key {
+        case .backgroundRefresh: return tr("Renovación en segundo plano", "Background refresh")
+        case .cellularRefresh: return tr("Renovar con datos móviles", "Refresh on cellular")
+        case .keepScreenAwake: return tr("Mantener pantalla activa", "Keep screen awake")
+        case .autoLaunch: return tr("Abrir app después de instalar", "Open app after install")
+        case .localVPN: return tr("Usar VPN local", "Use local VPN")
+        case .localAnisette: return tr("Anisette en el dispositivo", "On-device Anisette")
+        case .disableAnisetteRotation: return tr("Desactivar rotación de Anisette", "Disable Anisette rotation")
+        }
+    }
+    var body: some View {
+        Form {
+            if !available {
+                Section {
+                    Text(tr("No se puede acceder al grupo compartido del motor de firma.", "Signing engine shared group is unavailable.")).foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                ForEach(keys) { key in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(label(key), isOn: Binding(
+                            get: { states[key]?.value ?? key.defaultValue },
+                            set: { value in
+                                do { try BloomSignPreferencesAdapter.set(key, value: value); failed = false }
+                                catch { failed = true }
+                                reload()
+                            }
+                        )).disabled(!available)
+                        if states[key]?.pending == true {
+                            Text(tr("Guardado · pendiente de aplicar al iniciar el motor", "Saved · pending engine startup"))
+                                .font(.caption).foregroundStyle(.orange)
+                        } else if states[key]?.known != true {
+                            Text(tr("Valor predeterminado · aún sin confirmar", "Default · not yet confirmed"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Text(tr("Valor registrado", "Recorded value")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } footer: {
+                Text(tr("Los cambios se envían al motor integrado y se aplican cuando vuelve a iniciarse. No se abre SideStore ni se fuerzan permisos de iOS.", "Changes are sent to the embedded engine and applied on its next start. SideStore is not opened and iOS permissions are not forced."))
+            }
+            if showPairing {
+                Section(tr("Emparejamiento remoto", "Remote pairing")) {
+                    Label(pairingHost ? tr("BloomBox: archivo válido", "BloomBox: valid file") : tr("BloomBox: sin archivo remoto válido", "BloomBox: no valid remote file"), systemImage: pairingHost ? "checkmark.circle" : "questionmark.circle")
+                    Label(pairingSigner ? tr("Firma: archivo válido", "Signer: valid file") : tr("Firma: sin archivo remoto válido", "Signer: no valid remote file"), systemImage: pairingSigner ? "checkmark.circle" : "questionmark.circle")
+                    if pairingHost && pairingSigner {
+                        Text(pairingMatches ? tr("Los archivos coinciden.", "Files match.") : tr("Los archivos no coinciden.", "Files differ.")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(tr("Solo comprobación local del archivo remoto; no confirma conexión al dispositivo. La importación de firma aún usa recuperación.", "Local remote-file check only; not a device connection test. Signer import still uses recovery.")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if failed {
+                Text(tr("No se pudo guardar el cambio.", "Could not save the change.")).foregroundStyle(.orange)
+            }
+            Button(tr("Comprobar estado", "Check status")) { reload() }
+        }
+        .navigationTitle(heading)
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { reload() }
+        .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
+    }
+
+    @MainActor private func reload() {
+        available = BloomSignPreferencesAdapter.available
+        states = Dictionary(uniqueKeysWithValues: keys.map { ($0, BloomSignPreferencesAdapter.status($0)) })
+        if showPairing {
+            let result = BloomSignPreferencesAdapter.pairingStatus()
+            pairingHost = result.host
+            pairingSigner = result.signer
+            pairingMatches = result.matches
         }
     }
 }

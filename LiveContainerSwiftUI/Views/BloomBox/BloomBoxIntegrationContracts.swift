@@ -219,3 +219,46 @@ struct BloomSignRenewalReceipt: Codable, Equatable, Sendable {
         return renewed > 0 ? .partial : .waiting
     }
 }
+
+
+/// The exact public preference names in pinned SideStore source 044bd72a.
+/// Only these harmless boolean settings are allowed through the bridge.
+enum BloomSignPreference: String, CaseIterable, Identifiable, Sendable {
+    case backgroundRefresh = "isBackgroundRefreshEnabled"
+    case cellularRefresh = "isCellularRefreshEnabled"
+    case keepScreenAwake = "isIdleTimeoutDisableEnabled"
+    case autoLaunch = "isAutoLaunchAppAfterInstallEnabled"
+    case localVPN = "useLocalVPN"
+    case localAnisette = "useOnDeviceAnisette"
+    case disableAnisetteRotation = "disableAnisetteRotation"
+
+    var id: String { rawValue }
+    var defaultValue: Bool {
+        switch self {
+        case .backgroundRefresh, .keepScreenAwake, .localVPN, .localAnisette: return true
+        case .cellularRefresh, .autoLaunch, .disableAnisetteRotation: return false
+        }
+    }
+    var commandName: String { "BloomSign-pref-v1-" + rawValue + ".plist" }
+    var receiptName: String { "BloomSign-applied-v1-" + rawValue + ".plist" }
+}
+
+struct BloomSignPreferenceCommand: Codable, Equatable, Sendable {
+    let id: UUID
+    let value: Bool
+    init(value: Bool) { id = UUID(); self.value = value }
+}
+
+struct BloomSignPreferenceStatus: Equatable, Sendable {
+    let value: Bool
+    let pending: Bool
+    let known: Bool
+    static func resolve(saved: Bool?, command: BloomSignPreferenceCommand?, receipt: BloomSignPreferenceCommand?, fallback: Bool) -> Self {
+        if let command, receipt != command {
+            return Self(value: command.value, pending: true, known: true)
+        }
+        if let saved { return Self(value: saved, pending: false, known: true) }
+        if let receipt, command == receipt { return Self(value: receipt.value, pending: false, known: true) }
+        return Self(value: fallback, pending: false, known: false)
+    }
+}

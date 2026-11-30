@@ -157,3 +157,51 @@ enum BloomSignRenewalAdapter {
         }
     }
 }
+
+
+/// Commands contain only a UUID and an allowlisted boolean. The embedded
+/// engine applies them to its own UserDefaults at its next cold launch.
+@MainActor
+enum BloomSignPreferencesAdapter {
+    private static var group: URL? {
+        guard let id = LCSharedUtils.appGroupID() else { return nil }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+    }
+    static var available: Bool { UserDefaults.sideStoreExist() && group != nil }
+
+    private static func read(_ name: String) -> BloomSignPreferenceCommand? {
+        guard let file = group?.appendingPathComponent(name),
+              let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false,
+              let size = info.fileSize, size > 0, size <= 4096,
+              let data = try? Data(contentsOf: file), data.count <= 4096 else { return nil }
+        return try? PropertyListDecoder().decode(BloomSignPreferenceCommand.self, from: data)
+    }
+
+    static func status(_ key: BloomSignPreference) -> BloomSignPreferenceStatus {
+        BloomSignPreferenceStatus.resolve(
+            saved: BloomBoxJITPairingStorage().bloomSignBoolean(key.rawValue),
+            command: read(key.commandName), receipt: read(key.receiptName), fallback: key.defaultValue)
+    }
+
+    static func set(_ key: BloomSignPreference, value: Bool) throws {
+        guard available, let file = group?.appendingPathComponent(key.commandName) else {
+            throw CocoaError(.featureUnsupported)
+        }
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: file.path)) != nil {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        let command = BloomSignPreferenceCommand(value: value)
+        let bytes = try PropertyListEncoder().encode(command)
+        try bytes.write(to: file, options: [.atomic, .completeFileProtection])
+        guard read(key.commandName) == command else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    static func pairingStatus() -> (host: Bool, signer: Bool, matches: Bool) {
+        let storage = BloomBoxJITPairingStorage()
+        let host = try? storage.readCurrentPairing()
+        let signer = try? storage.readSideStoreRemote()
+        let matches = host.flatMap { lhs in signer.map { BloomBoxJITPairingStorage.matches(lhs, $0) } } ?? false
+        return (host != nil, signer != nil, matches)
+    }
+}

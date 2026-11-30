@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 import CryptoKit
 
 /// BloomBox's remote pairing validation. No private keys are logged or uploaded.
@@ -156,6 +157,18 @@ struct BloomBoxJITPairingStorage {
               let ad = try? PropertyListSerialization.propertyList(from: a, format: nil) as? NSDictionary,
               let bd = try? PropertyListSerialization.propertyList(from: b, format: nil) as? NSDictionary else { return false }
         return ad.isEqual(bd)
+    }
+
+    // Expose only the allowlisted boolean values, never the guest preference dictionary.
+    func bloomSignBoolean(_ key: String) -> Bool? {
+        guard ["isBackgroundRefreshEnabled", "isCellularRefreshEnabled", "isIdleTimeoutDisableEnabled",
+               "isAutoLaunchAppAfterInstallEnabled", "useLocalVPN", "useOnDeviceAnisette",
+               "disableAnisetteRotation"].contains(key) else { return nil }
+        guard isLocal(sideStorePreferencesURL),
+              let values = try? preferences(),
+              let value = values[key] as? NSNumber,
+              CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
+        return value.boolValue
     }
 
     private func preferences() throws -> [String: Any] {
