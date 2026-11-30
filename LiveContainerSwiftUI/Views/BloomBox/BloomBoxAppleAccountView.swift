@@ -188,10 +188,15 @@ struct BloomSignNativeAppsView: View {
         List {
             Section {
                 if let data = snapshot?.publishedApps {
-                    LabeledContent(english ? "Recorded active apps" : "Apps activas registradas",
-                                   value: String(data.count))
-                    LabeledContent(english ? "Last snapshot" : "Último registro") {
-                        Text(data.publishedAt, style: .relative)
+                    HStack {
+                        Text(english ? "Recorded active apps" : "Apps activas registradas")
+                        Spacer()
+                        Text(String(data.count)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Text(english ? "Last snapshot" : "Último registro")
+                        Spacer()
+                        Text(data.publishedAt, style: .relative).foregroundStyle(.secondary)
                     }
                     if data.apps.isEmpty {
                         Text(english ? "No recorded apps" : "No hay apps registradas")

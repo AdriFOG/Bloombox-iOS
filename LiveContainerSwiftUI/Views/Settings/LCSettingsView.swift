@@ -340,7 +340,7 @@ struct LCSettingsView: View {
 
     @ViewBuilder private var applicationSettings: some View {
         if accountAvailable {
-            Section("BloomSign") {
+            Section {
                 NavigationLink {
                     BloomSignNativeAppsView()
                 } label: {
@@ -348,6 +348,8 @@ struct LCSettingsView: View {
                 }
                 bloomSignRoute(.sources, "Repositorios", "Sources", "square.grid.2x2")
                 bloomSignRoute(.customizations, "Personalización de firma", "Signing customizations", "slider.horizontal.3")
+            } header: {
+                Text("BloomSign")
             } footer: {
                 Text(BloomBoxL10n.isEnglish ? "Arrow entries open the original bundled engine controls." : "Las opciones con flecha abren los controles originales del motor integrado.")
             }
