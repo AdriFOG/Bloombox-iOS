@@ -514,6 +514,46 @@ static void BBAccountShowNativeLogin(UITableViewController *settings, NSUInteger
     }
 }
 
+// Routes scroll to existing controls only; never invoke destructive operations.
+static void BBSettingsScroll(UITableViewController *settings, NSString *mode, NSUInteger remaining) {
+    if (!settings.viewIfLoaded.window || settings.presentedViewController ||
+        settings.navigationController.presentedViewController) {
+        if (remaining > 0) {
+            __weak UITableViewController *weakSettings = settings;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (weakSettings) BBSettingsScroll(weakSettings, mode, remaining - 1);
+            });
+        }
+        return;
+    }
+    UITableView *table = settings.tableView;
+    NSInteger section = 9, row = 0;
+    if ([mode isEqualToString:@"renewal"]) { section = 4; }
+    else if ([mode isEqualToString:@"diagnostics"]) { section = 6; }
+    else {
+        // Exact section and row layout of the pinned 044bd72a settings controller.
+        NSDictionary<NSString *, NSNumber *> *rows = @{
+            @"jit": @2, @"pairing": @3, @"anisette": @4, @"connection": @5,
+            @"discovery": @6, @"devices": @7, @"profiles": @8,
+            @"certificates": @9, @"backups": @10, @"customizations": @11
+        };
+        NSNumber *target = rows[mode];
+        if (!target) return;
+        row = target.integerValue;
+        if (table.numberOfSections <= section) return;
+        NSInteger count = [table numberOfRowsInSection:section];
+        if (count != 11 && count != 12) return;
+        if (count == 11) {
+            if (row == 4) { row = 0; } // local Anisette: show section, not another action
+            else if (row > 4) row--;
+        }
+    }
+    if (table.numberOfSections > section && [table numberOfRowsInSection:section] > row) {
+        [table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:section]
+                     atScrollPosition:UITableViewScrollPositionTop animated:NO];
+    }
+}
+
 static void BBAccountTabAppear(UITabBarController *tab, SEL cmd, BOOL animated) {
     BBAccountOriginalTabAppear(tab, cmd, animated);
     NSString *group = LCSharedUtils.appGroupID;
@@ -527,14 +567,19 @@ static void BBAccountTabAppear(UITabBarController *tab, SEL cmd, BOOL animated) 
     if (![nonce isKindOfClass:NSString.class] || ![[NSUUID alloc] initWithUUIDString:nonce] ||
         ![expiry isKindOfClass:NSDate.class] || [expiry timeIntervalSinceNow] <= 0 ||
         [expiry timeIntervalSinceNow] > 125 ||
-        ![mode isKindOfClass:NSString.class] || ![@[@"signin", @"manage"] containsObject:mode]) return;
-    Class cls = BBAccountControllerClass(@"SettingsViewController");
-    if (!cls || ![cls isSubclassOfClass:UITableViewController.class]) return;
+        ![mode isKindOfClass:NSString.class] || ![@[@"signin", @"manage", @"apps", @"sources", @"renewal", @"certificates",
+            @"profiles", @"devices", @"pairing", @"anisette", @"connection", @"discovery",
+            @"jit", @"backups", @"customizations", @"diagnostics"] containsObject:mode]) return;
+    BOOL isApps = [mode isEqualToString:@"apps"];
+    BOOL isSources = [mode isEqualToString:@"sources"];
+    Class cls = BBAccountControllerClass(isApps ? @"MyAppsViewController" : (isSources ? @"SourcesViewController" : @"SettingsViewController"));
+    if (!cls || ![cls isSubclassOfClass:UIViewController.class]) return;
+    if (!isApps && !isSources && ![cls isSubclassOfClass:UITableViewController.class]) return;
     for (UIViewController *candidate in tab.viewControllers) {
         UIViewController *root = [candidate isKindOfClass:UINavigationController.class] ?
             ((UINavigationController *)candidate).viewControllers.firstObject : candidate;
         if (![root isKindOfClass:cls]) continue;
-        UITableViewController *settings = (UITableViewController *)root;
+        UIViewController *settings = root;
         if (!objc_getAssociatedObject(settings, &BBAccountReturnKey)) {
             BBAccountReturnTarget *target = [BBAccountReturnTarget new];
             UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:@"BloomBox" style:UIBarButtonItemStylePlain
@@ -546,9 +591,14 @@ static void BBAccountTabAppear(UITabBarController *tab, SEL cmd, BOOL animated) 
         }
         tab.selectedViewController = candidate;
         if ([mode isEqualToString:@"signin"]) {
-            __weak UITableViewController *weakSettings = settings;
+            __weak UITableViewController *weakSettings = (UITableViewController *)settings;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 if (weakSettings) BBAccountShowNativeLogin(weakSettings, 8);
+            });
+        } else if (!isApps && !isSources && ![mode isEqualToString:@"manage"]) {
+            __weak UITableViewController *weakSettings = (UITableViewController *)settings;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (weakSettings) BBSettingsScroll(weakSettings, mode, 8);
             });
         }
         break;

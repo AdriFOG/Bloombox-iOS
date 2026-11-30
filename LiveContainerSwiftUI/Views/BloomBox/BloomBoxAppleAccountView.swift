@@ -108,7 +108,7 @@ struct BloomBoxAppleAccountView: View {
 
     private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("BloomSign · Alpha 2", systemImage: "shield.lefthalf.filled")
+            Label("BloomSign · Alpha 4", systemImage: "shield.lefthalf.filled")
                 .font(.headline).foregroundStyle(tint)
             Text(snapshot.account == .unavailable
                  ? t("Motor de firma no incluido", "Signing engine not included")
@@ -171,6 +171,92 @@ struct BloomBoxAppleAccountView: View {
             defer { busy = false; reload() }
             do { try await BloomBoxAppleAccount.open(mode: mode) }
             catch { failure = t("No se pudo abrir SideStore. Reintenta desde Ajustes.", "Could not open SideStore. Retry from Settings.") }
+        }
+    }
+}
+
+
+/// Read-only native library; the signing engine remains the owner of mutations.
+struct BloomSignNativeAppsView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var snapshot: BloomSignSnapshot?
+    @State private var busy = false
+    @State private var failed = false
+    private var english: Bool { BloomBoxL10n.isEnglish }
+
+    var body: some View {
+        List {
+            Section {
+                if let data = snapshot?.publishedApps {
+                    LabeledContent(english ? "Recorded active apps" : "Apps activas registradas",
+                                   value: String(data.count))
+                    LabeledContent(english ? "Last snapshot" : "Último registro") {
+                        Text(data.publishedAt, style: .relative)
+                    }
+                    if data.apps.isEmpty {
+                        Text(english ? "No recorded apps" : "No hay apps registradas")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(english ? "App data unavailable" : "Registro de apps no disponible")
+                        .foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text(english ? "Published signing data, not a live iOS inventory or verified free slots." : "Datos publicados por el motor; no son un inventario en tiempo real ni espacios libres verificados.")
+            }
+            if let data = snapshot?.publishedApps {
+                Section(english ? "Active" : "Activas") {
+                    ForEach(data.apps.filter { $0.isActive }) { app in appRow(app) }
+                }
+                if data.includesInactiveApps {
+                    Section(english ? "Inactive" : "Inactivas") {
+                        ForEach(data.apps.filter { !$0.isActive }) { app in appRow(app) }
+                    }
+                }
+            }
+            Section {
+                Button {
+                    guard !busy else { return }
+                    busy = true
+                    failed = false
+                    Task { @MainActor in
+                        defer { busy = false }
+                        do { try await BloomBoxAppleAccount.open(mode: "apps") }
+                        catch { failed = true }
+                    }
+                } label: {
+                    Label(english ? "Manage in signing engine" : "Administrar en motor de firma", systemImage: "square.stack")
+                }.disabled(busy || snapshot?.account == .unavailable)
+                if failed {
+                    Text(english ? "Could not open signing engine." : "No se pudo abrir el motor de firma.")
+                        .foregroundStyle(.secondary)
+                }
+                Button(english ? "Reload recorded data" : "Consultar registro") { reload() }
+            }
+        }
+        .navigationTitle(english ? "Native apps" : "Apps nativas")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { reload() }
+        .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
+    }
+
+    @MainActor private func reload() {
+        snapshot = BloomSignEmbeddedStatusAdapter().snapshot()
+    }
+
+    private func appRow(_ app: BloomSignPublishedApp) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "app.fill").font(.title2).foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(app.name).font(.body.weight(.medium))
+                Text(app.id).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if app.isActive {
+                    Text(english ? "Recorded expiration" : "Vencimiento registrado")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(app.expiration, style: .date).font(.caption)
+                }
+            }
         }
     }
 }

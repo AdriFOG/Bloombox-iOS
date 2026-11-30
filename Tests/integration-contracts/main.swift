@@ -82,3 +82,22 @@ precondition(BloomSignNativeInstallRequest.link(for: URL(string: "https://exampl
 precondition(BloomSignNativeInstallRequest.link(for: URL(fileURLWithPath: "/tmp/a.apk")) == nil)
 precondition(BloomSignNativeInstallRequest.link(for: URL(string: "file://remote.example/a.ipa")!) == nil)
 print("PASS: native installation URL round-trip and invalid destination rejection.")
+
+let fullData = try JSONSerialization.data(withJSONObject: [
+    "activeApps": [["name": "Active", "bundleIdentifier": "org.example.a", "expirationDate": 800_000_500.0]],
+    "allApps": [
+        ["name": "Inactive", "bundleIdentifier": "org.example.c", "expirationDate": 799_000_000.0],
+        ["name": "Active", "bundleIdentifier": "org.example.a", "expirationDate": 800_000_500.0]
+    ],
+    "lastUpdated": 800_000_000.0
+])
+let full = BloomSignPublishedApps.decode(fullData, now: snapshotNow)
+precondition(full?.includesInactiveApps == true && full?.count == 1 && full?.apps.count == 2)
+precondition(full?.apps.first?.isActive == true && full?.apps.last?.isActive == false)
+precondition(full?.apps.first?.name == "Active")
+precondition(published?.includesInactiveApps == false)
+let inconsistent = try JSONSerialization.data(withJSONObject: [
+    "activeApps": recorded, "allApps": [], "lastUpdated": 800_000_000.0
+])
+precondition(BloomSignPublishedApps.decode(inconsistent, now: snapshotNow) == nil)
+print("PASS: active/inactive native library snapshot and inconsistent inventory rejection.")

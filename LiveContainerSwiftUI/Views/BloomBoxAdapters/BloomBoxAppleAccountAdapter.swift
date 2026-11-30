@@ -36,6 +36,9 @@ enum BloomBoxAppleAccount {
             throw NSError(domain: "BloomBoxAccount", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "SideStore is not included in this build."])
         }
+        guard BloomBoxAccountPolicy.Destination(rawValue: mode) != nil else {
+            throw CocoaError(.featureUnsupported)
+        }
         let defaults = LCUtils.appGroupUserDefault
         let request = BloomBoxAccountPolicy.request(mode: mode)
         defaults.set(request, forKey: BloomBoxAccountPolicy.requestKey)

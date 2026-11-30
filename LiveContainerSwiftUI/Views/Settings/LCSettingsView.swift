@@ -76,6 +76,7 @@ struct LCSettingsView: View {
     @State private var labTaps = 0
     @State private var lastLabTap = Date.distantPast
     @State private var showBloomBoxLab = false
+    @State private var bloomSignOpening = false
     
     let storeName = LCUtils.getStoreName()
     
@@ -89,11 +90,12 @@ struct LCSettingsView: View {
     }
     
     private enum SettingsCategory: Hashable {
-        case appearance, updates, security, advanced, diagnostics, about
+        case appearance, applications, updates, security, advanced, diagnostics, about
         var title: String {
             let english = BloomBoxL10n.isEnglish
             switch self {
             case .appearance: return english ? "Personalization" : "Personalización"
+            case .applications: return english ? "Applications" : "Aplicaciones"
             case .updates: return english ? "Updates" : "Actualizaciones"
             case .security: return english ? "Security" : "Seguridad"
             case .advanced: return english ? "Advanced settings" : "Configuración avanzada"
@@ -245,7 +247,11 @@ struct LCSettingsView: View {
                     VStack(spacing: 0) {
                         categoryRow(.appearance, "paintpalette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")
                         settingsDivider
-                        categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta y Nightly", "Stable, Beta and Nightly")
+                        if accountAvailable {
+                            categoryRow(.applications, "square.stack", "Apps nativas, firma y repositorios", "Native apps, signing and sources")
+                            settingsDivider
+                        }
+                        categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta, Nightly y renovación", "Stable, Beta, Nightly and renewal")
                         settingsDivider
                         categoryRow(.security, "checkmark.shield", "Certificados y permisos", "Certificates and permissions")
                         settingsDivider
@@ -309,12 +315,57 @@ struct LCSettingsView: View {
                     Text("lc.settings.FrameIconDesc".loc)
                 }
     }
+    private func bloomSignRoute(_ mode: BloomBoxAccountPolicy.Destination, _ es: String, _ en: String, _ icon: String) -> some View {
+        Button {
+            guard accountAvailable, !bloomSignOpening else { return }
+            bloomSignOpening = true
+            Task { @MainActor in
+                defer { bloomSignOpening = false }
+                do { try await BloomBoxAppleAccount.open(mode: mode.rawValue) }
+                catch {
+                    errorInfo = BloomBoxL10n.isEnglish ? "Could not open the signing engine." : "No se pudo abrir el motor de firma."
+                    errorShow = true
+                }
+            }
+        } label: {
+            HStack {
+                Label(BloomBoxL10n.isEnglish ? en : es, systemImage: icon)
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .disabled(bloomSignOpening)
+        .accessibilityIdentifier("bloombox.bloomsign.route." + mode.rawValue)
+    }
+
+    @ViewBuilder private var applicationSettings: some View {
+        if accountAvailable {
+            Section("BloomSign") {
+                NavigationLink {
+                    BloomSignNativeAppsView()
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Native apps" : "Apps nativas", systemImage: "iphone")
+                }
+                bloomSignRoute(.sources, "Repositorios", "Sources", "square.grid.2x2")
+                bloomSignRoute(.customizations, "Personalización de firma", "Signing customizations", "slider.horizontal.3")
+            } footer: {
+                Text(BloomBoxL10n.isEnglish ? "Arrow entries open the original bundled engine controls." : "Las opciones con flecha abren los controles originales del motor integrado.")
+            }
+        }
+    }
+
     @ViewBuilder private var updateSettings: some View {
                 Section {
                     NavigationLink {
                         BloomBoxUpdateView()
                     } label: {
                         Label(BloomBoxL10n.isEnglish ? "Updates" : "Actualizaciones", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                }
+                if accountAvailable {
+                    Section("BloomSign") {
+                        bloomSignRoute(.renewal, "Renovación de firmas", "Signature renewal", "arrow.clockwise")
+                        bloomSignRoute(.apps, "Administrar y renovar apps", "Manage and refresh apps", "square.stack")
                     }
                 }
                 if #available(iOS 16.2, *) {
@@ -335,6 +386,14 @@ struct LCSettingsView: View {
                 }
     }
     @ViewBuilder private var securitySettings: some View {
+                if accountAvailable {
+                    Section("BloomSign") {
+                        bloomSignRoute(.certificates, "Certificados de firma", "Signing certificates", "checkmark.seal")
+                        bloomSignRoute(.profiles, "Perfiles de aprovisionamiento", "Provisioning profiles", "doc.badge.gearshape")
+                        bloomSignRoute(.devices, "Dispositivos y App IDs", "Devices and App IDs", "iphone")
+                        bloomSignRoute(.backups, "Respaldo y recuperación", "Backup and restore", "externaldrive")
+                    }
+                }
                 if sharedModel.multiLCStatus != 2 {
                     Section{
                         if !certificateDataFound {
@@ -409,6 +468,15 @@ struct LCSettingsView: View {
                 }
     }
     @ViewBuilder private var advancedSettings: some View {
+                if accountAvailable {
+                    Section(BloomBoxL10n.isEnglish ? "Signing connection" : "Conexión de firma") {
+                        bloomSignRoute(.pairing, "Archivo de emparejamiento", "Pairing file", "link")
+                        bloomSignRoute(.anisette, "Anisette", "Anisette", "server.rack")
+                        bloomSignRoute(.connection, "Configuración de conexión", "Connection configuration", "network")
+                        bloomSignRoute(.discovery, "Descubrimiento de red", "Network discovery", "wifi")
+                        bloomSignRoute(.jit, "Servidor JIT de firma", "Signer JIT server", "bolt")
+                    }
+                }
                 if (store != .Unknown && store != .ADP) || LCUtils.isAppGroupAltStoreLike() {
                     Section{
                         NavigationLink {
@@ -503,6 +571,11 @@ struct LCSettingsView: View {
                 }
     }
     @ViewBuilder private var diagnosticSettings: some View {
+                if accountAvailable {
+                    Section("BloomSign") {
+                        bloomSignRoute(.diagnostics, "Diagnóstico del motor de firma", "Signing engine diagnostics", "stethoscope")
+                    }
+                }
                 Section {
                     NavigationLink {
                         BloomBoxInspectorView(apps: LiveContainerDiagnosticsAdapter.inspectorApps(sharedModel.apps))
@@ -607,6 +680,7 @@ struct LCSettingsView: View {
     private var categoryForm: AnyView {
         switch settingsCategory {
         case .appearance: return AnyView(Form { appearanceSettings })
+        case .applications: return AnyView(Form { applicationSettings })
         case .updates: return AnyView(Form { updateSettings })
         case .security: return AnyView(Form { securitySettings })
         case .advanced: return AnyView(Form { advancedSettings })

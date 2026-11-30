@@ -17,3 +17,13 @@ precondition(UUID(uuidString: r["id"] as! String) != nil)
 precondition(r["mode"] as? String == "signin")
 precondition((r["expires"] as! Date).timeIntervalSince(now) == 120)
 print("PASS: local account presence, optional onboarding and short-lived credential-free entry request.")
+
+precondition(P.Destination.allCases.count == 16)
+precondition(P.Destination(rawValue: "delete") == nil)
+precondition(P.Destination(rawValue: "certificates") == .certificates)
+for destination in P.Destination.allCases {
+    let request = P.request(mode: destination.rawValue, now: now)
+    precondition(request["mode"] as? String == destination.rawValue)
+    precondition(Set(request.keys) == Set(["id", "mode", "expires"]))
+}
+print("PASS: allowlisted signer settings destinations.")

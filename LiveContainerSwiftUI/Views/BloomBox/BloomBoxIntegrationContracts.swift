@@ -90,7 +90,16 @@ enum BloomSignAccountStatus: String, Equatable, Sendable {
     case unavailable, notLinked, incomplete, saved, unknown
 }
 
+struct BloomSignPublishedApp: Equatable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    let expiration: Date
+    let isActive: Bool
+}
+
 struct BloomSignPublishedApps: Equatable, Sendable {
+    let apps: [BloomSignPublishedApp]
+    let includesInactiveApps: Bool
     let count: Int
     let nearestExpiration: Date?
     let publishedAt: Date
@@ -101,8 +110,10 @@ struct BloomSignPublishedApps: Equatable, Sendable {
         struct App: Decodable {
             let bundleIdentifier: String
             let expirationDate: Date
+            let name: String?
         }
         let activeApps: [App]
+        let allApps: [App]?
         let lastUpdated: Date
     }
 
@@ -120,7 +131,27 @@ struct BloomSignPublishedApps: Equatable, Sendable {
                   identifiers.insert(app.bundleIdentifier).inserted else { return nil }
             earliest = earliest.map { min($0, app.expirationDate) } ?? app.expirationDate
         }
-        return Self(count: identifiers.count, nearestExpiration: earliest,
+        let source = payload.allApps ?? payload.activeApps
+        guard source.count <= 10_000 else { return nil }
+        var seen = Set<String>()
+        var apps: [BloomSignPublishedApp] = []
+        for app in source {
+            guard !app.bundleIdentifier.isEmpty,
+                  app.expirationDate.timeIntervalSinceReferenceDate.isFinite,
+                  seen.insert(app.bundleIdentifier).inserted else { return nil }
+            let name = app.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            apps.append(BloomSignPublishedApp(id: app.bundleIdentifier,
+                name: String((name.isEmpty ? app.bundleIdentifier : name).prefix(256)),
+                expiration: app.expirationDate, isActive: identifiers.contains(app.bundleIdentifier)))
+        }
+        guard identifiers.isSubset(of: seen) else { return nil }
+        apps.sort {
+            if $0.isActive != $1.isActive { return $0.isActive }
+            if $0.expiration != $1.expiration { return $0.expiration < $1.expiration }
+            return $0.id < $1.id
+        }
+        return Self(apps: apps, includesInactiveApps: payload.allApps != nil,
+                    count: identifiers.count, nearestExpiration: earliest,
                     publishedAt: payload.lastUpdated)
     }
 }
