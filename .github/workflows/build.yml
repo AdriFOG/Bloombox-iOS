@@ -25,6 +25,7 @@ on:
       - feature/nova-launcher-v2
       - fix/installer-pairing-import
       - feature/native-sidestore-integration
+      - feature/bloomsign-integration
   pull_request:
     branches:
       - main
