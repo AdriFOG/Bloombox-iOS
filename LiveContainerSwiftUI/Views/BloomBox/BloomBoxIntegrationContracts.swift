@@ -136,3 +136,18 @@ struct BloomSignSnapshot: Equatable, Sendable {
 protocol BloomSignStatusProvider {
     func snapshot() -> BloomSignSnapshot
 }
+
+/// Alpha 3: validated URL construction for the existing embedded installation
+/// entry point. A submitted request is not an installed application.
+enum BloomSignNativeInstallRequest {
+    static func link(for localIPA: URL) -> URL? {
+        guard localIPA.isFileURL, localIPA.pathExtension.lowercased() == "ipa",
+              localIPA.host == nil || localIPA.host == "" || localIPA.host == "localhost",
+              localIPA.query == nil, localIPA.fragment == nil else { return nil }
+        var link = URLComponents()
+        link.scheme = "sidestore"
+        link.host = "install"
+        link.queryItems = [URLQueryItem(name: "url", value: localIPA.absoluteString)]
+        return link.url
+    }
+}

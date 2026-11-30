@@ -39,12 +39,18 @@ assert "await importAPK(request.url, host: husk)" in app_list
 assert "BloomBoxIPAOpenSheet(" in app_list
 # The SideStore button must launch the bundled signer directly with the local
 # staged IPA. A ShareLink opens the system share sheet instead of installing.
-assert 'Button {' in app_list and 'Label("Instalar con SideStore"' in app_list
-assert 'link.scheme = "sidestore"' in app_list
-assert 'link.host = "install"' in app_list
-assert 'URLQueryItem(name: "url", value: sideStoreIPA.absoluteString)' in app_list
-assert 'installWithSideStore(installURL)' in app_list
-assert 'LCUtils.openSideStore(delegate: self, urlStr: installURL.absoluteString)' in app_list
+contracts = (ROOT / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxIntegrationContracts.swift").read_text()
+adapter = (ROOT / "LiveContainerSwiftUI/Views/BloomBoxAdapters/BloomBoxAppleAccountAdapter.swift").read_text()
+assert '"Instalar en iOS"' in app_list and 'confirmNative = true' in app_list
+assert 'link.scheme = "sidestore"' in contracts
+assert 'link.host = "install"' in contracts
+assert 'URLQueryItem(name: "url", value: localIPA.absoluteString)' in contracts
+assert 'installWithSideStore(staged)' in app_list
+assert 'BloomSignNativeInstallAdapter.submit(staged, delegate: self)' in app_list
+assert 'signer.runApp(bundleIdOverride: "builtinSideStore", urlStr: link.absoluteString)' in adapter
+assert 'receivedIPA = BloomBoxReceivedIPA(url: file, prepared: prepared)' in app_list
+assert 'file.deletingLastPathComponent().standardizedFileURL.path' in adapter
+assert 'attributes.isSymbolicLink == false' in adapter
 assert "ShareLink(item:" not in app_list
 assert "UIActivityViewController" not in app_list
 assert "CoreTransferable" not in app_list
@@ -55,7 +61,7 @@ assert "ShareLink(item: fileURL)" not in app_list
 assert "await installFromUrl(urlStr: preparedURL.absoluteString)" in app_list
 # Files/open-in and the news button must install from a private staged copy.
 assert 'let installInBloomBox: (URL) -> Void' in app_list
-assert 'if let stagedIPA = sideStoreIPA { installInBloomBox(stagedIPA) }' in app_list
+assert 'if let stagedIPA = sideStoreIPA {' in app_list and 'installInBloomBox(stagedIPA)' in app_list
 assert '.disabled(sideStoreIPA == nil)' in app_list
 assert '["ipa", "tipa"].contains(original.pathExtension.lowercased())' in app_list
 assert 'let stagedIPA = try await BloomBoxSideStoreHandoff.prepareFile(fileUrl)' in app_list

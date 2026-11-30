@@ -41,6 +41,7 @@ struct AppReplaceOption : Hashable {
 private struct BloomBoxReceivedIPA: Identifiable {
     let id = UUID()
     let url: URL
+    var prepared: URL? = nil
 }
 
 // Files opens BloomBox first. SideStore receives a local IPA via the existing
@@ -80,10 +81,14 @@ private struct BloomBoxIPAOpenSheet: View {
     let openSideStore: () -> Void
     let installWithSideStore: (URL) -> Void
     let dismiss: () -> Void
+    var preparedIPA: URL? = nil
     var isAPK = false
     var hasHusk = false
     @State private var sideStoreIPA: URL?
     @State private var sideStoreHandoffError: String?
+    @State private var confirmNative = false
+    @State private var submitted = false
+    @State private var signerSnapshot: BloomSignSnapshot?
 
     var body: some View {
         NavigationView {
@@ -99,7 +104,7 @@ private struct BloomBoxIPAOpenSheet: View {
                             Text(fileURL.lastPathComponent)
                                 .font(.headline)
                                 .lineLimit(2)
-                            Text("Archivo recibido desde Archivos")
+                            Text(BloomBoxL10n.isEnglish ? "Selected application archive" : "Archivo de aplicación seleccionado")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -120,7 +125,10 @@ private struct BloomBoxIPAOpenSheet: View {
                     Text("¿Dónde quieres instalar esta aplicación?")
                         .font(.headline)
                     Button {
-                        if let stagedIPA = sideStoreIPA { installInBloomBox(stagedIPA) }
+                        if let stagedIPA = sideStoreIPA {
+                            submitted = true
+                            installInBloomBox(stagedIPA)
+                        }
                     } label: {
                         Label("Instalar dentro de BloomBox", systemImage: "square.stack.3d.up.fill")
                             .font(.headline)
@@ -131,33 +139,21 @@ private struct BloomBoxIPAOpenSheet: View {
                     // Files access may expire when the chooser closes. Use the staged local copy.
                     .disabled(sideStoreIPA == nil)
 
-                    if let sideStoreIPA {
+                    if sideStoreIPA != nil {
                         Button {
-                            // Hand the staged *local* IPA directly to embedded SideStore.
-                            // Use URLComponents to escape the file URL (spaces, #, ?).
-                            var link = URLComponents()
-                            link.scheme = "sidestore"
-                            link.host = "install"
-                            link.queryItems = [URLQueryItem(name: "url", value: sideStoreIPA.absoluteString)]
-                            if let installURL = link.url {
-                                installWithSideStore(installURL)
-                            } else {
-                                sideStoreHandoffError = BloomBoxL10n.isEnglish
-                                    ? "Unable to create the SideStore installation link."
-                                    : "No se pudo crear el enlace de instalación para SideStore."
-                            }
+                            confirmNative = true
                         } label: {
-                            Label("Instalar con SideStore", systemImage: "square.and.arrow.down")
+                            Label(BloomBoxL10n.isEnglish ? "Install on iOS" : "Instalar en iOS", systemImage: "iphone.and.arrow.forward")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 9)
                         }
                         .buttonStyle(.bordered)
-                        .disabled(!hasSideStore)
+                        .disabled(!hasSideStore || submitted)
                     } else if sideStoreHandoffError == nil {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text(BloomBoxL10n.isEnglish ? "Preparing IPA for SideStore…" : "Preparando IPA para SideStore…")
+                            Text(BloomBoxL10n.isEnglish ? "Preparing IPA…" : "Preparando IPA…")
                         }.font(.subheadline)
                     }
                     if let handoffError = sideStoreHandoffError {
@@ -175,8 +171,8 @@ private struct BloomBoxIPAOpenSheet: View {
                             .foregroundStyle(.secondary)
                     } else {
                         Text(BloomBoxL10n.isEnglish
-                             ? "Opens SideStore directly with this IPA, without the iOS Share sheet."
-                             : "Abre SideStore directamente con esta IPA, sin pasar por el menú Compartir.")
+                             ? "BloomSign sends the IPA to the bundled signing engine. Its confirmation screen is still required."
+                             : "BloomSign envía la IPA al motor de firma integrado. Todavía debes confirmar en su pantalla.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -186,6 +182,15 @@ private struct BloomBoxIPAOpenSheet: View {
                     Text("Con una cuenta gratuita normalmente hay un máximo de 3 aplicaciones nativas, incluyendo SideStore. BloomBox no puede leer con seguridad cuántos espacios te quedan: revisa Mis apps en SideStore. El límite de App IDs es diferente.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if let snapshot = signerSnapshot?.publishedApps {
+                        HStack {
+                            Text(BloomBoxL10n.isEnglish ? "Recorded active apps" : "Apps activas registradas")
+                            Spacer()
+                            Text(String(snapshot.count)).monospacedDigit()
+                        }.font(.subheadline)
+                        Text(BloomBoxL10n.isEnglish ? "Historical count, not verified free slots." : "Registro histórico, no indica espacios libres verificados.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if hasSideStore {
                         Button("Abrir SideStore", action: openSideStore)
                             .font(.subheadline)
@@ -224,7 +229,23 @@ private struct BloomBoxIPAOpenSheet: View {
         .navigationViewStyle(.stack)
         .modifier(BloomBoxIPACompactSheet())
         .task(id: fileURL) {
-            if !isAPK { await prepareSideStoreShare() }
+            if !isAPK {
+                if let preparedIPA { sideStoreIPA = preparedIPA }
+                else { await prepareSideStoreShare() }
+                if hasSideStore { signerSnapshot = BloomSignEmbeddedStatusAdapter().snapshot() }
+            }
+        }
+        .alert(BloomBoxL10n.isEnglish ? "Install on iOS?" : "¿Instalar en iOS?", isPresented: $confirmNative) {
+            Button(BloomBoxL10n.isEnglish ? "Continue" : "Continuar") {
+                guard !submitted, let staged = sideStoreIPA else { return }
+                submitted = true
+                installWithSideStore(staged)
+            }
+            Button(BloomBoxL10n.isEnglish ? "Cancel" : "Cancelar", role: .cancel) {}
+        } message: {
+            Text(BloomBoxL10n.isEnglish
+                 ? "This installs a separate iOS app and may use a signing slot. The bundled signer will ask for confirmation."
+                 : "Se instalará una app independiente en iOS y puede ocupar un espacio de firma. El motor integrado solicitará confirmación.")
         }
     }
 
@@ -807,7 +828,20 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         .betterFileImporter(isPresented: $choosingIPA, types: [.ipa, .tipa, UTType(importedAs: "com.android.package-archive")], multiple: false, callback: { fileUrls in
             guard let file = fileUrls.first else { return }
             if file.pathExtension.lowercased() == "apk" { handleURL(url: file) }
-            else { Task { await startInstallApp(file) } }
+            else {
+                // Retain access while copying the document before presenting the chooser.
+                let scoped = file.startAccessingSecurityScopedResource()
+                Task { @MainActor in
+                    defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+                    do {
+                        let prepared = try await BloomBoxSideStoreHandoff.prepareFile(file)
+                        receivedIPA = BloomBoxReceivedIPA(url: file, prepared: prepared)
+                    } catch {
+                        errorInfo = error.localizedDescription
+                        errorShow = true
+                    }
+                }
+            }
         }, onDismiss: {
             choosingIPA = false
             NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "install")
@@ -837,18 +871,20 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         errorShow = true
                     }
                 },
-                installWithSideStore: { installURL in
-                    guard UserDefaults.sideStoreExist() else {
-                        errorInfo = "SideStore no está disponible en esta instalación."
-                        errorShow = true
-                        return
-                    }
+                installWithSideStore: { staged in
                     receivedIPA = nil
-                    // Use the existing built-in SideStore guest (same IPA / sandbox),
-                    // not an external app, Share sheet, or a file:// web download.
-                    LCUtils.openSideStore(delegate: self, urlStr: installURL.absoluteString)
+                    Task { @MainActor in
+                        do {
+                            // Give the presented chooser time to dismiss before launching.
+                            try await Task.sleep(nanoseconds: 400_000_000)
+                            try await BloomSignNativeInstallAdapter.submit(staged, delegate: self)
+                        } catch {
+                            didFailToLaunchSideStore(error.localizedDescription)
+                        }
+                    }
                 },
                 dismiss: { receivedIPA = nil },
+                preparedIPA: request.prepared,
                 isAPK: isAPK, hasHusk: husk != nil
             )
         }

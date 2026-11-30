@@ -90,3 +90,26 @@ struct BloomSignEmbeddedStatusAdapter: BloomSignStatusProvider {
         return BloomSignPublishedApps.decode(data)
     }
 }
+
+/// Launch the existing embedded signer, never the external URL handler.
+/// The caller owns the staged file until the signer has consumed it.
+@MainActor
+enum BloomSignNativeInstallAdapter {
+    static func submit(_ file: URL, delegate: LCAppModelDelegate) async throws {
+        guard UserDefaults.sideStoreExist() else {
+            throw CocoaError(.featureUnsupported)
+        }
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BloomBoxSideStoreHandoff", isDirectory: true)
+        guard file.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path,
+              UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil,
+              let attributes = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              attributes.isRegularFile == true, attributes.isSymbolicLink == false,
+              (attributes.fileSize ?? 0) > 0,
+              let link = BloomSignNativeInstallRequest.link(for: file) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let signer = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: delegate)
+        try await signer.runApp(bundleIdOverride: "builtinSideStore", urlStr: link.absoluteString)
+    }
+}
