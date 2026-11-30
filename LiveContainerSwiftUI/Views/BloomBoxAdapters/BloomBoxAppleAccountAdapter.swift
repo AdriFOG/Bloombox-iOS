@@ -53,3 +53,40 @@ enum BloomBoxAppleAccount {
     }
 }
 
+
+/// Only published app metadata and the existing presence-only account policy
+/// cross this boundary. Do not open the signer's private database.
+@MainActor
+struct BloomSignEmbeddedStatusAdapter: BloomSignStatusProvider {
+    func snapshot() -> BloomSignSnapshot {
+        let account: BloomSignAccountStatus
+        switch BloomBoxAppleAccount.state() {
+        case .unavailable: account = .unavailable
+        case .notLinked: account = .notLinked
+        case .incomplete: account = .incomplete
+        case .saved: account = .saved
+        case .unknown: account = .unknown
+        }
+        guard account != .unavailable else {
+            return BloomSignSnapshot(engineVersion: nil, account: account, publishedApps: nil)
+        }
+        let framework = Bundle.main.bundleURL
+            .appendingPathComponent("Frameworks/SideStoreApp.framework", isDirectory: true)
+        let version = Bundle(url: framework)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return BloomSignSnapshot(engineVersion: version, account: account,
+                                 publishedApps: readPublishedApps())
+    }
+
+    private func readPublishedApps() -> BloomSignPublishedApps? {
+        guard let groupID = LCSharedUtils.appGroupID(),
+              let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
+        else { return nil }
+        let file = directory.appendingPathComponent("widget_data.json")
+        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink == false,
+              let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: BloomSignPublishedApps.maximumBytes + 1) else { return nil }
+        return BloomSignPublishedApps.decode(data)
+    }
+}

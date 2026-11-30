@@ -84,3 +84,55 @@ protocol BloomBoxSigningService: AnyObject {
 enum BloomBoxIntegrationProtocol {
     static let majorVersion = 1
 }
+
+ // BloomSign Alpha 2: read-only data from the embedded signer's published snapshot.
+enum BloomSignAccountStatus: String, Equatable, Sendable {
+    case unavailable, notLinked, incomplete, saved, unknown
+}
+
+struct BloomSignPublishedApps: Equatable, Sendable {
+    let count: Int
+    let nearestExpiration: Date?
+    let publishedAt: Date
+
+    static let maximumBytes = 1_048_576
+
+    private struct Payload: Decodable {
+        struct App: Decodable {
+            let bundleIdentifier: String
+            let expirationDate: Date
+        }
+        let activeApps: [App]
+        let lastUpdated: Date
+    }
+
+    static func decode(_ data: Data, now: Date = Date()) -> Self? {
+        guard !data.isEmpty, data.count <= maximumBytes,
+              let payload = try? JSONDecoder().decode(Payload.self, from: data),
+              payload.lastUpdated.timeIntervalSinceReferenceDate.isFinite,
+              payload.lastUpdated <= now.addingTimeInterval(300),
+              payload.activeApps.count <= 10_000 else { return nil }
+        var identifiers = Set<String>()
+        var earliest: Date?
+        for app in payload.activeApps {
+            guard !app.bundleIdentifier.isEmpty,
+                  app.expirationDate.timeIntervalSinceReferenceDate.isFinite,
+                  identifiers.insert(app.bundleIdentifier).inserted else { return nil }
+            earliest = earliest.map { min($0, app.expirationDate) } ?? app.expirationDate
+        }
+        return Self(count: identifiers.count, nearestExpiration: earliest,
+                    publishedAt: payload.lastUpdated)
+    }
+}
+
+struct BloomSignSnapshot: Equatable, Sendable {
+    let engineVersion: String?
+    let account: BloomSignAccountStatus
+    // A missing/invalid snapshot is not an empty app list or live verification.
+    let publishedApps: BloomSignPublishedApps?
+}
+
+@MainActor
+protocol BloomSignStatusProvider {
+    func snapshot() -> BloomSignSnapshot
+}

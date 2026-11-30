@@ -49,3 +49,26 @@ precondition(homeGuest != BloomBoxHomeGuestSnapshot(
     isSigning: true, isEmbeddedSigner: false, isNetworkBlocked: false
 ))
 print("BloomBox integration contracts are portable, Codable and host-independent.")
+
+ // BloomSign never treats missing or malformed metadata as zero apps.
+let snapshotNow = Date(timeIntervalSinceReferenceDate: 800_000_000)
+func widgetData(_ apps: [[String: Any]], time: Double = 800_000_000) throws -> Data {
+    try JSONSerialization.data(withJSONObject: ["activeApps": apps, "lastUpdated": time])
+}
+let recorded = [
+    ["bundleIdentifier": "org.example.a", "expirationDate": 800_000_500.0],
+    ["bundleIdentifier": "org.example.b", "expirationDate": 800_000_100.0]
+]
+let published = BloomSignPublishedApps.decode(try widgetData(recorded), now: snapshotNow)
+precondition(published?.count == 2)
+precondition(published?.nearestExpiration == Date(timeIntervalSinceReferenceDate: 800_000_100))
+precondition(published?.publishedAt == snapshotNow)
+let empty = BloomSignPublishedApps.decode(try widgetData([]), now: snapshotNow)
+precondition(empty?.count == 0 && empty?.nearestExpiration == nil)
+let invalidDuplicate = BloomSignPublishedApps.decode(try widgetData([recorded[0], recorded[0]]), now: snapshotNow)
+precondition(invalidDuplicate == nil)
+let invalidFuture = BloomSignPublishedApps.decode(try widgetData([], time: 800_000_301), now: snapshotNow)
+precondition(invalidFuture == nil)
+precondition(BloomSignPublishedApps.decode(Data(), now: snapshotNow) == nil)
+precondition(BloomSignPublishedApps.decode(Data(repeating: 0, count: BloomSignPublishedApps.maximumBytes + 1), now: snapshotNow) == nil)
+print("PASS: BloomSign published metadata, zero versus unavailable, date and size validation.")

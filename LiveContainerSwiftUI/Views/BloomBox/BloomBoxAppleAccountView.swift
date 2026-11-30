@@ -9,6 +9,7 @@ struct BloomBoxAppleAccountView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("BloomBoxPreferredLanguage", store: LiveContainerPreferencesAdapter.defaults) private var language = "system"
     @State private var state: BloomBoxAccountPolicy.State = .unknown
+    @State private var signerSnapshot: BloomSignSnapshot?
     @State private var busy = false
     @State private var failure: String?
     private var es: Bool { language == "es" || (language == "system" && (Locale.preferredLanguages.first ?? "en").hasPrefix("es")) }
@@ -65,6 +66,7 @@ struct BloomBoxAppleAccountView: View {
                     }
                     .padding(18).frame(maxWidth: .infinity, alignment: .leading)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    if onNext == nil, let signerSnapshot { signerStatus(signerSnapshot) }
                     if state != .unavailable {
                         Button {
                             launch(mode: state == .saved || state == .unknown ? "manage" : "signin")
@@ -103,9 +105,63 @@ struct BloomBoxAppleAccountView: View {
         .onAppear { reload() }
         .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
     }
+
+    private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("BloomSign · Alpha 2", systemImage: "shield.lefthalf.filled")
+                .font(.headline).foregroundStyle(tint)
+            Text(snapshot.account == .unavailable
+                 ? t("Motor de firma no incluido", "Signing engine not included")
+                 : t("Motor de firma incluido", "Bundled signing engine"))
+                .font(.subheadline.weight(.medium))
+            if let version = snapshot.engineVersion {
+                Text(t("Motor", "Engine") + " · " + version)
+                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            if let apps = snapshot.publishedApps {
+                Divider()
+                HStack {
+                    Text(t("Apps activas registradas", "Recorded active apps"))
+                    Spacer()
+                    Text(String(apps.count)).monospacedDigit()
+                }.font(.subheadline)
+                if let expiration = apps.nearestExpiration {
+                    Text(t("Próximo vencimiento registrado", "Earliest recorded expiration"))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(expiration, style: .date).font(.subheadline.weight(.medium))
+                }
+                HStack {
+                    Text(t("Último registro", "Last snapshot"))
+                    Spacer()
+                    Text(apps.publishedAt, style: .relative)
+                }.font(.caption).foregroundStyle(.secondary)
+                Text(t("Datos publicados por el motor de firma; no son una comprobación en tiempo real.", "Data published by the signing engine; not a live verification."))
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(t("Todavía no hay un registro de aplicaciones disponible.", "No app snapshot is available yet."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .accessibilityIdentifier("bloombox.bloomsign.status")
+    }
+
     @MainActor private func reload() {
-        guard !isPreview else { state = .notLinked; return }
-        state = BloomBoxAppleAccount.state()
+        guard !isPreview else { state = .notLinked; signerSnapshot = nil; return }
+        if onNext == nil {
+            let snapshot = BloomSignEmbeddedStatusAdapter().snapshot()
+            signerSnapshot = snapshot
+            switch snapshot.account {
+            case .unavailable: state = .unavailable
+            case .notLinked: state = .notLinked
+            case .incomplete: state = .incomplete
+            case .saved: state = .saved
+            case .unknown: state = .unknown
+            }
+        } else {
+            state = BloomBoxAppleAccount.state()
+        }
     }
     @MainActor private func launch(mode: String) {
         guard !busy, !isPreview else { return }
