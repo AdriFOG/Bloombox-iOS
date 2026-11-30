@@ -20,6 +20,7 @@ import BackgroundTasks
     @Published private(set) var downloadFraction: Double?
     private var pendingHandoff: URL?
     private var handoffClaimed = false
+    private var handoffTimeout: Task<Void, Never>?
     private var handoffContinuation: CheckedContinuation<Void, Error>?
     private var installRequested = false
     private var diagnosticStage = "idle"
@@ -426,8 +427,7 @@ import BackgroundTasks
                 }
                 trace("handoff.copy", "activeExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(source, size: asset.size)) + " stagedExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(staged, size: asset.size)))
                 guard BloomBoxUpdateStorage.hasExpectedFile(staged, size: asset.size) else { throw CocoaError(.fileReadNoSuchFile) }
-                link.queryItems = [URLQueryItem(name: "url", value: staged.absoluteString)]
-                guard let url = link.url else { throw failure("SideStore") }
+                guard let url = BloomSignNativeInstallRequest.link(for: staged) else { throw failure("SideStore") }
                 status = tr("Enviando la IPA verificada a SideStore…", "Handing the verified IPA to SideStore…")
                 trace("handoff.request", "fileReady=" + String(BloomBoxUpdateStorage.hasExpectedFile(staged, size: asset.size)))
                 try await requestHandoff(url)
@@ -453,6 +453,12 @@ import BackgroundTasks
             NotificationCenter.default.post(name: Self.installNotification, object: url)
             if !handoffClaimed {
                 finishHandoff(url, error: failure(tr("SideStore no recibió la solicitud", "SideStore did not receive the request")))
+            } else if pendingHandoff == url {
+                handoffTimeout = Task { @MainActor [weak self] in
+                    do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { return }
+                    guard let self, self.pendingHandoff == url else { return }
+                    self.finishHandoff(url, error: self.failure(self.tr("No se confirmó la apertura del instalador. Revisa el motor antes de reintentar.", "Installer opening was not confirmed. Check the signing engine before retrying.")))
+                }
             }
         }
     }
@@ -464,6 +470,8 @@ import BackgroundTasks
     }
     func finishHandoff(_ url: URL, error: Error? = nil) {
         guard pendingHandoff == url, let continuation = handoffContinuation else { return }
+        handoffTimeout?.cancel()
+        handoffTimeout = nil
         pendingHandoff = nil
         handoffContinuation = nil
         handoffClaimed = false

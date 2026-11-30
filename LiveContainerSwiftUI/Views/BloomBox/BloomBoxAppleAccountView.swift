@@ -265,3 +265,101 @@ struct BloomSignNativeAppsView: View {
         }
     }
 }
+
+
+/// Renewal dashboard. The original signing engine still performs the actual
+/// refresh; this screen only verifies published expiration changes.
+struct BloomSignRenewalView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var snapshot: BloomSignPublishedApps?
+    @State private var receipt: BloomSignRenewalReceipt?
+    @State private var busy = false
+    @State private var confirm = false
+    @State private var failed = false
+    private var en: Bool { BloomBoxL10n.isEnglish }
+    private func tr(_ es: String, _ english: String) -> String { en ? english : es }
+
+    private var resultText: String {
+        guard let receipt else { return tr("No hay una renovación registrada.", "No recorded renewal.") }
+        switch receipt.result(snapshot: snapshot) {
+        case .verified: return tr("Vencimientos extendidos en todas las apps registradas.", "Expiration extended for all tracked apps.")
+        case .partial: return tr("Solo algunas apps muestran una fecha nueva.", "Only some apps show a new expiration.")
+        case .waiting: return tr("Todavía no se confirman nuevas fechas.", "New expiration dates not confirmed yet.")
+        case .unavailable: return tr("No se pudo consultar el registro.", "App snapshot unavailable.")
+        case .expired: return tr("La comprobación caducó. Inicia una nueva renovación.", "Verification expired. Start a new renewal.")
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if let snapshot {
+                    HStack {
+                        Text(tr("Apps activas", "Active apps"))
+                        Spacer()
+                        Text(String(snapshot.count)).monospacedDigit()
+                    }
+                    if let expiry = snapshot.nearestExpiration {
+                        HStack {
+                            Text(tr("Primer vencimiento", "Earliest expiration"))
+                            Spacer()
+                            Text(expiry, style: .date)
+                        }
+                    }
+                    Text(tr("Último registro", "Last snapshot") + ": " + snapshot.publishedAt.formatted())
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(tr("Aún no hay datos del motor.", "No engine snapshot yet."))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Text(resultText).foregroundStyle(.secondary)
+                if let receipt {
+                    Text(receipt.requestedAt, style: .date).font(.caption)
+                    Button(tr("Descartar comprobación", "Clear verification")) {
+                        BloomSignRenewalAdapter.clear()
+                        reload()
+                    }.disabled(busy)
+                }
+                Button {
+                    confirm = true
+                } label: {
+                    Label(tr("Renovar firmas", "Renew signatures"), systemImage: "arrow.clockwise")
+                }.disabled(busy)
+                Button(tr("Comprobar fechas", "Check expiration dates")) { reload() }.disabled(busy)
+                if failed { Text(tr("No se pudo abrir el motor de firma.", "Could not open signing engine.")).foregroundStyle(.secondary) }
+            } footer: {
+                Text(tr("Confirma la renovación en Mis apps del motor integrado. BloomBox solo verifica las nuevas fechas publicadas; no comprueba directamente la firma de iOS.", "Confirm refresh in the embedded engine's My Apps. BloomBox verifies published dates only, not the iOS signature itself."))
+            }
+        }
+        .navigationTitle(tr("Renovación", "Renewal"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { reload() }
+        .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
+        .alert(tr("¿Renovar firmas?", "Renew signatures?"), isPresented: $confirm) {
+            Button(tr("Continuar", "Continue")) { start() }
+            Button(tr("Cancelar", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(tr("Se abrirá Mis apps del motor de firma integrado. Elige renovar todas y vuelve a BloomBox.", "The embedded signing engine opens My Apps. Choose refresh all, then return to BloomBox."))
+        }
+    }
+
+    @MainActor private func reload() {
+        snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps()
+        receipt = BloomSignRenewalAdapter.receipt()
+        if #available(iOS 16.2, *) {
+            Task { await BloomBoxExpiryReminderCenter.shared.synchronize() }
+        }
+    }
+    @MainActor private func start() {
+        guard !busy else { return }
+        busy = true
+        failed = false
+        Task { @MainActor in
+            defer { busy = false; reload() }
+            do { try await BloomSignRenewalAdapter.openRenewal() }
+            catch { failed = true }
+        }
+    }
+}

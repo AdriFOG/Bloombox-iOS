@@ -58,10 +58,10 @@ struct BloomBoxExpiryReminderSettings: View {
                 Button("Actualizar fechas y recordatorios") {
                     Task { await center.synchronize() }
                 }
-                Button("Abrir SideStore") {
-                    if let url = URL(string: "sidestore://") {
-                        UIApplication.shared.open(url)
-                    }
+                NavigationLink {
+                    BloomSignRenewalView()
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Renew signatures" : "Renovar firmas", systemImage: "arrow.clockwise")
                 }
             }
 

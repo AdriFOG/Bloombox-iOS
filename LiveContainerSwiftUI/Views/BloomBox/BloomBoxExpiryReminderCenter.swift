@@ -66,27 +66,6 @@ final class BloomBoxExpiryReminderCenter: ObservableObject {
         Task { await synchronize() }
     }
 
-    /// SideStore itself publishes this Codable JSON to its signing App Group.
-    /// Date is encoded by JSONEncoder as seconds since the Apple reference date.
-    private struct SideStoreSnapshot: Decodable {
-        struct App: Decodable {
-            let name: String
-            let bundleIdentifier: String
-            let expirationDate: Date
-        }
-        let activeApps: [App]
-        let lastUpdated: Date
-    }
-
-    private func readSnapshot() -> SideStoreSnapshot? {
-        guard let groupID = LCSharedUtils.appGroupID(),
-              let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
-        else { return nil }
-        let file = directory.appendingPathComponent("widget_data.json")
-        guard let bytes = try? Data(contentsOf: file) else { return nil }
-        return try? JSONDecoder().decode(SideStoreSnapshot.self, from: bytes)
-    }
-
     func synchronize() async {
         guard !refreshing else { return }
         refreshing = true
@@ -99,15 +78,15 @@ final class BloomBoxExpiryReminderCenter: ObservableObject {
             return
         }
 
-        guard let snapshot = readSnapshot() else {
+        guard let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps() else {
             status = "SideStore aún no ha publicado widget_data.json en el App Group compartido. Abre SideStore, actualiza su información y vuelve a BloomBox."
             // Preserve existing reminders when the snapshot is temporarily unavailable.
             return
         }
-        snapshotDate = snapshot.lastUpdated
+        snapshotDate = snapshot.publishedAt
         let now = Date()
-        let upcoming = snapshot.activeApps.filter { $0.expirationDate > now }
-            .sorted { $0.expirationDate < $1.expirationDate }
+        let upcoming = snapshot.apps.filter { $0.isActive && $0.expiration > now }
+            .sorted { $0.expiration < $1.expiration }
 
         guard let first = upcoming.first else {
             nearestExpiration = nil
@@ -117,14 +96,14 @@ final class BloomBoxExpiryReminderCenter: ObservableObject {
             return
         }
 
-        nearestExpiration = first.expirationDate
-        appCount = upcoming.filter { $0.expirationDate <= first.expirationDate.addingTimeInterval(Self.reminderHours) }.count
+        nearestExpiration = first.expiration
+        appCount = upcoming.filter { $0.expiration <= first.expiration.addingTimeInterval(Self.reminderHours) }.count
         let targetState = ManzanaExpiryAttributes.ContentState(
-            expiresAt: first.expirationDate,
+            expiresAt: first.expiration,
             earliestAppName: first.name,
             expiringAppCount: appCount
         )
-        let start = first.expirationDate.addingTimeInterval(-Self.reminderHours)
+        let start = first.expiration.addingTimeInterval(-Self.reminderHours)
         let current = Activity<ManzanaExpiryAttributes>.activities
 
         // A refresh may move the expiration. Never leave an old pending countdown
@@ -144,7 +123,7 @@ final class BloomBoxExpiryReminderCenter: ObservableObject {
         var activityAvailable = ActivityAuthorizationInfo().areActivitiesEnabled
         if activityAvailable && !matchingActivity {
             do {
-                let content = ActivityContent(state: targetState, staleDate: first.expirationDate)
+                let content = ActivityContent(state: targetState, staleDate: first.expiration)
                 if start <= now {
                     _ = try Activity<ManzanaExpiryAttributes>.request(
                         attributes: ManzanaExpiryAttributes(source: "SideStore"),
@@ -175,7 +154,7 @@ final class BloomBoxExpiryReminderCenter: ObservableObject {
 
         // Local alerts cover the one-hour milestone and offer a fallback
         // when Live Activities are disabled or the iOS version is older.
-        await configureNotifications(expiry: first.expirationDate, appName: first.name,
+        await configureNotifications(expiry: first.expiration, appName: first.name,
                                      includeEightHour: !activityAvailable)
         if activityAvailable {
             status = start > now

@@ -101,3 +101,26 @@ let inconsistent = try JSONSerialization.data(withJSONObject: [
 ])
 precondition(BloomSignPublishedApps.decode(inconsistent, now: snapshotNow) == nil)
 print("PASS: active/inactive native library snapshot and inconsistent inventory rejection.")
+
+let renewalStart = snapshotNow.addingTimeInterval(1)
+let renewal = BloomSignRenewalReceipt(snapshot: published!, now: renewalStart)!
+let unchanged = BloomSignPublishedApps.decode(try widgetData(recorded, time: 800_000_002), now: snapshotNow.addingTimeInterval(2))
+precondition(renewal.result(snapshot: unchanged, now: snapshotNow.addingTimeInterval(3)) == .waiting)
+let oneRenewed: [[String: Any]] = [
+    ["bundleIdentifier": "org.example.a", "expirationDate": 800_600_000.0],
+    recorded[1]
+]
+let partialRenewal = BloomSignPublishedApps.decode(try widgetData(oneRenewed, time: 800_000_002), now: snapshotNow.addingTimeInterval(2))
+precondition(renewal.result(snapshot: partialRenewal, now: snapshotNow.addingTimeInterval(3)) == .partial)
+let bothRenewed: [[String: Any]] = [
+    oneRenewed[0], ["bundleIdentifier": "org.example.b", "expirationDate": 800_600_000.0]
+]
+let verifiedRenewal = BloomSignPublishedApps.decode(try widgetData(bothRenewed, time: 800_000_002), now: snapshotNow.addingTimeInterval(2))
+precondition(renewal.result(snapshot: verifiedRenewal, now: snapshotNow.addingTimeInterval(3)) == .verified)
+precondition(renewal.result(snapshot: nil, now: renewalStart) == .unavailable)
+precondition(renewal.result(snapshot: verifiedRenewal, now: renewalStart.addingTimeInterval(86401)) == .expired)
+precondition(renewal.result(snapshot: published, now: renewalStart) == .waiting)
+precondition(BloomSignRenewalReceipt(snapshot: empty!, now: renewalStart) == nil)
+let restoredRenewal = try JSONDecoder().decode(BloomSignRenewalReceipt.self, from: JSONEncoder().encode(renewal))
+precondition(restoredRenewal == renewal)
+print("PASS: renewal baseline, stale, partial, verified, missing and expired status.")

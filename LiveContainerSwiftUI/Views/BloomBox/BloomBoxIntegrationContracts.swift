@@ -182,3 +182,40 @@ enum BloomSignNativeInstallRequest {
         return link.url
     }
 }
+
+
+/// A local receipt records the expiration dates seen before a user-requested
+/// renewal. Opening the signer is not proof that the renewal ran.
+struct BloomSignRenewalReceipt: Codable, Equatable, Sendable {
+    enum Result: String, Equatable, Sendable {
+        case unavailable, waiting, partial, verified, expired
+    }
+    let id: UUID
+    let requestedAt: Date
+    let baseline: [String: Date]
+    static let lifetime: TimeInterval = 24 * 60 * 60
+
+    init?(snapshot: BloomSignPublishedApps, now: Date = Date()) {
+        guard snapshot.publishedAt <= now, !snapshot.apps.isEmpty,
+              now.timeIntervalSince(snapshot.publishedAt) <= Self.lifetime else { return nil }
+        let active = snapshot.apps.filter { $0.isActive }
+        guard !active.isEmpty else { return nil }
+        id = UUID()
+        requestedAt = now
+        baseline = Dictionary(uniqueKeysWithValues: active.map { ($0.id, $0.expiration) })
+    }
+
+    func result(snapshot: BloomSignPublishedApps?, now: Date = Date()) -> Result {
+        guard !baseline.isEmpty, baseline.count <= 10_000,
+              requestedAt <= now, now.timeIntervalSince(requestedAt) <= Self.lifetime else { return .expired }
+        guard let snapshot else { return .unavailable }
+        guard snapshot.publishedAt > requestedAt, snapshot.publishedAt <= now else { return .waiting }
+        let active = Dictionary(uniqueKeysWithValues: snapshot.apps.filter { $0.isActive }.map { ($0.id, $0.expiration) })
+        let renewed = baseline.filter { key, old in
+            guard let updated = active[key] else { return false }
+            return updated > old && updated > now
+        }.count
+        if renewed == baseline.count { return .verified }
+        return renewed > 0 ? .partial : .waiting
+    }
+}

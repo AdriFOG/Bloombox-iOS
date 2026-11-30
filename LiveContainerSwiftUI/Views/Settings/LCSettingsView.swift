@@ -366,7 +366,11 @@ struct LCSettingsView: View {
                 }
                 if accountAvailable {
                     Section("BloomSign") {
-                        bloomSignRoute(.renewal, "Renovación de firmas", "Signature renewal", "arrow.clockwise")
+                        NavigationLink {
+                            BloomSignRenewalView()
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Signature renewal" : "Renovación de firmas", systemImage: "arrow.clockwise")
+                        }
                         bloomSignRoute(.apps, "Administrar y renovar apps", "Manage and refresh apps", "square.stack")
                     }
                 }

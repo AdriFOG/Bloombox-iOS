@@ -77,10 +77,10 @@ struct BloomSignEmbeddedStatusAdapter: BloomSignStatusProvider {
             .appendingPathComponent("Frameworks/SideStoreApp.framework", isDirectory: true)
         let version = Bundle(url: framework)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         return BloomSignSnapshot(engineVersion: version, account: account,
-                                 publishedApps: readPublishedApps())
+                                 publishedApps: Self.readPublishedApps())
     }
 
-    private func readPublishedApps() -> BloomSignPublishedApps? {
+    static func readPublishedApps() -> BloomSignPublishedApps? {
         guard let groupID = LCSharedUtils.appGroupID(),
               let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
         else { return nil }
@@ -114,5 +114,46 @@ enum BloomSignNativeInstallAdapter {
         }
         let signer = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: delegate)
         try await signer.runApp(bundleIdOverride: "builtinSideStore", urlStr: link.absoluteString)
+    }
+}
+
+
+/// Local, non-secret receipt survives the embedded app switching processes.
+@MainActor
+enum BloomSignRenewalAdapter {
+    private static let key = "BloomSignRenewalReceiptV1"
+    private static var defaults: UserDefaults { LCUtils.appGroupUserDefault }
+
+    static func receipt() -> BloomSignRenewalReceipt? {
+        guard let data = defaults.data(forKey: key), data.count <= BloomSignPublishedApps.maximumBytes else { return nil }
+        return try? JSONDecoder().decode(BloomSignRenewalReceipt.self, from: data)
+    }
+    static func clear() { defaults.removeObject(forKey: key) }
+
+    static func openRenewal() async throws {
+        let previous = receipt()
+        // Never overwrite a still-pending baseline simply because the user
+        // reopens the signing engine to finish a renewal.
+        let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps()
+        if let previous, ![.verified, .expired].contains(previous.result(snapshot: snapshot)) {
+            try await BloomBoxAppleAccount.open(mode: "apps")
+            return
+        }
+        guard let snapshot, let newReceipt = BloomSignRenewalReceipt(snapshot: snapshot),
+              let bytes = try? JSONEncoder().encode(newReceipt) else {
+            // Allow manual renewal even without a usable baseline; do not claim success.
+            try await BloomBoxAppleAccount.open(mode: "apps")
+            return
+        }
+        defaults.set(bytes, forKey: key)
+        defaults.synchronize()
+        do { try await BloomBoxAppleAccount.open(mode: "apps") }
+        catch {
+            if receipt()?.id == newReceipt.id {
+                if let previous, let old = try? JSONEncoder().encode(previous) { defaults.set(old, forKey: key) }
+                else { clear() }
+            }
+            throw error
+        }
     }
 }
