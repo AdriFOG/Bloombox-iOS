@@ -85,7 +85,7 @@ jobs:
           persist-credentials: false
       - uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '27.2'
+          xcode-version: '26.6'
       - name: Verify source and add BloomSign engine API
         run: |
           set -euo pipefail
