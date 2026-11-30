@@ -55,7 +55,7 @@ let snapshotNow = Date(timeIntervalSinceReferenceDate: 800_000_000)
 func widgetData(_ apps: [[String: Any]], time: Double = 800_000_000) throws -> Data {
     try JSONSerialization.data(withJSONObject: ["activeApps": apps, "lastUpdated": time])
 }
-let recorded = [
+let recorded: [[String: Any]] = [
     ["bundleIdentifier": "org.example.a", "expirationDate": 800_000_500.0],
     ["bundleIdentifier": "org.example.b", "expirationDate": 800_000_100.0]
 ]
@@ -70,5 +70,6 @@ precondition(invalidDuplicate == nil)
 let invalidFuture = BloomSignPublishedApps.decode(try widgetData([], time: 800_000_301), now: snapshotNow)
 precondition(invalidFuture == nil)
 precondition(BloomSignPublishedApps.decode(Data(), now: snapshotNow) == nil)
+precondition(BloomSignPublishedApps.decode(Data("{}".utf8), now: snapshotNow) == nil)
 precondition(BloomSignPublishedApps.decode(Data(repeating: 0, count: BloomSignPublishedApps.maximumBytes + 1), now: snapshotNow) == nil)
 print("PASS: BloomSign published metadata, zero versus unavailable, date and size validation.")
