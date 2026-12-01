@@ -31,8 +31,14 @@ static BloomSignNativeHost *active = nil;
 + (void)run:(NSString *)operation progress:(void (^)(double))progress completion:(void (^)(NSString *))completion {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (active) { completion(@"busy"); return; }
-        if (![operation isEqualToString:@"refresh"] &&
-            !([operation hasPrefix:@"inventory:"] && [[NSUUID alloc] initWithUUIDString:[operation substringFromIndex:10]])) {
+        BOOL permitted = [operation isEqualToString:@"refresh"] || [operation isEqualToString:@"configure"];
+        for (NSString *prefix in @[@"inventory:", @"sources:", @"source-add:", @"source-remove:", @"pairing:"]) {
+            if ([operation hasPrefix:prefix] && [[NSUUID alloc] initWithUUIDString:[operation substringFromIndex:prefix.length]]) {
+                permitted = YES;
+                break;
+            }
+        }
+        if (!permitted) {
             completion(@"unsupported"); return;
         }
         NSURL *root = [LCSharedUtils appGroupPath];

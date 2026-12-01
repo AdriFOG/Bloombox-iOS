@@ -235,6 +235,64 @@ enum BloomSignSourceAdapter {
         }
     }
 
+    static func applyPreferences() async throws {
+        try await run("configure", progress: { _ in })
+    }
+
+    static func sources(url: URL? = nil, remove: Bool = false) async throws -> BloomSignSourceInventory {
+        let id = UUID()
+        guard let group = LCSharedUtils.appGroupID(),
+              let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let request = root.appendingPathComponent("BloomSign-source-request-" + id.uuidString + ".json")
+        let reply = root.appendingPathComponent("BloomSign-sources-" + id.uuidString + ".json")
+        defer {
+            try? FileManager.default.removeItem(at: request)
+            try? FileManager.default.removeItem(at: reply)
+        }
+        var operation = "sources:"
+        if let url {
+            guard BloomSignSourceURLPolicy.parse(url.absoluteString) == url else { throw CocoaError(.fileReadCorruptFile) }
+            struct Request: Codable { let id: UUID; let url: String }
+            let data = try JSONEncoder().encode(Request(id: id, url: url.absoluteString))
+            try data.write(to: request, options: [.withoutOverwriting, .completeFileProtection])
+            operation = remove ? "source-remove:" : "source-add:"
+        }
+        try await run(operation + id.uuidString, progress: { _ in })
+        let info = try reply.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink == false,
+              let size = info.fileSize, size > 0, size <= 2_097_152 else { throw CocoaError(.fileReadCorruptFile) }
+        let handle = try FileHandle(forReadingFrom: reply)
+        defer { try? handle.close() }
+        guard let bytes = try handle.read(upToCount: 2_097_153),
+              let result = BloomSignSourceInventory.decode(bytes, expected: id) else { throw CocoaError(.fileReadCorruptFile) }
+        return result
+    }
+
+    static func importPairing(from url: URL? = nil) async throws {
+        let storage = BloomBoxJITPairingStorage()
+        let data: Data
+        if let url {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            guard let bytes = try handle.read(upToCount: BloomBoxRemotePairingRecord.maximumBytes),
+                  bytes.count < BloomBoxRemotePairingRecord.maximumBytes else { throw CocoaError(.fileReadCorruptFile) }
+            data = bytes
+        } else {
+            data = try storage.readCurrentPairing()
+        }
+        let id = UUID()
+        let staged = try storage.stageBloomSignPairing(data, id: id)
+        defer { try? FileManager.default.removeItem(at: staged) }
+        try await run("pairing:" + id.uuidString, progress: { _ in })
+        guard BloomBoxJITPairingStorage.matches(try storage.readSideStoreRemote(), data) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
     static func refresh(progress: @escaping (Double) -> Void) async throws {
         try await run("refresh", progress: progress)
     }

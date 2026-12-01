@@ -148,3 +148,15 @@ precondition(BloomSignDeveloperInventory.decode(invBytes, expected: inventoryID)
 precondition(BloomSignDeveloperInventory.decode(invBytes, expected: UUID()) == nil)
 precondition(BloomSignDeveloperInventory.decode(Data(), expected: inventoryID) == nil)
 print("PASS: source developer inventory correlation and validation.")
+
+let sourceID = UUID()
+let sourceURL = "https://example.org/apps.json"
+precondition(BloomSignSourceURLPolicy.parse(sourceURL)?.absoluteString == sourceURL)
+for bad in ["http://example.org", "file:///tmp/source.json", "https://user:password@example.org", "https://example.org/?token=secret", "https://example.org/#secret", "https://example.org:1234"] {
+    precondition(BloomSignSourceURLPolicy.parse(bad) == nil)
+}
+let sourceInventory = BloomSignSourceInventory(id: sourceID, sources: [.init(name: "Example", url: sourceURL, removable: true)], omitted: 0)
+let sourceBytes = try JSONEncoder().encode(sourceInventory)
+precondition(BloomSignSourceInventory.decode(sourceBytes, expected: sourceID) == sourceInventory)
+precondition(BloomSignSourceInventory.decode(sourceBytes, expected: UUID()) == nil)
+print("PASS: native source URL policy and correlated source inventory.")

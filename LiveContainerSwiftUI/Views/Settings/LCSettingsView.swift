@@ -347,6 +347,11 @@ struct LCSettingsView: View {
                     Label(BloomBoxL10n.isEnglish ? "Native apps" : "Apps nativas", systemImage: "iphone")
                 }
                 NavigationLink {
+                    BloomSignSourcesView()
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Sources" : "Repositorios", systemImage: "square.grid.2x2")
+                }
+                NavigationLink {
                     BloomSignNativePreferencesView(keys: [.autoLaunch], heading: BloomBoxL10n.isEnglish ? "Installation" : "Instalación")
                 } label: {
                     Label(BloomBoxL10n.isEnglish ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
@@ -354,7 +359,7 @@ struct LCSettingsView: View {
             } header: {
                 Text("BloomSign")
             } footer: {
-                Text(BloomBoxL10n.isEnglish ? "Native controls. Sources and advanced signing operations are in engine recovery until their native service is ready." : "Controles nativos. Repositorios y operaciones avanzadas están en recuperación del motor hasta integrar su servicio.")
+                Text(BloomBoxL10n.isEnglish ? "Native controls for sources, apps and installation preferences. Advanced signing operations remain in recovery." : "Controles nativos de repositorios, apps y preferencias de instalación. Operaciones avanzadas en recuperación.")
             }
         }
     }

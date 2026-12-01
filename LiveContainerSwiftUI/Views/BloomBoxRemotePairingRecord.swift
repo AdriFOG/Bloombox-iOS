@@ -159,6 +159,17 @@ struct BloomBoxJITPairingStorage {
         return ad.isEqual(bd)
     }
 
+    /// One-time pairing staging within the signer's private data container.
+    func stageBloomSignPairing(_ data: Data, id: UUID) throws -> URL {
+        let file = sideStoreRemoteURL.deletingLastPathComponent()
+            .appendingPathComponent("BloomSign-pairing-" + id.uuidString + ".plist")
+        guard isLocal(file), !exists(file) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
+        let bytes = try Self.remoteXML(data)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: file, options: [.withoutOverwriting, .completeFileProtection])
+        return file
+    }
+
     // Expose only the allowlisted boolean values, never the guest preference dictionary.
     func bloomSignBoolean(_ key: String) -> Bool? {
         guard ["isBackgroundRefreshEnabled", "isCellularRefreshEnabled", "isIdleTimeoutDisableEnabled",

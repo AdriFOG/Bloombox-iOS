@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BloomBoxAppleAccountView: View {
     let accentHex: String
@@ -108,7 +109,7 @@ struct BloomBoxAppleAccountView: View {
 
     private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("BloomSign · Beta 3", systemImage: "shield.lefthalf.filled")
+            Label("BloomSign · Beta 4", systemImage: "shield.lefthalf.filled")
                 .font(.headline).foregroundStyle(tint)
             Text(snapshot.account == .unavailable
                  ? t("Motor de firma no incluido", "Signing engine not included")
@@ -389,6 +390,10 @@ struct BloomSignNativePreferencesView: View {
     @State private var pairingSigner = false
     @State private var pairingMatches = false
     @State private var failed = false
+    @State private var applying = false
+    @State private var choosePairing = false
+    @State private var confirmSync = false
+    @State private var applied = false
     private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
 
     private func label(_ key: BloomSignPreference) -> String {
@@ -419,7 +424,7 @@ struct BloomSignNativePreferencesView: View {
                                 catch { failed = true }
                                 reload()
                             }
-                        )).disabled(!available)
+                        )).disabled(!available || applying)
                         if states[key]?.pending == true {
                             Text(tr("Guardado · pendiente de aplicar al iniciar el motor", "Saved · pending engine startup"))
                                 .font(.caption).foregroundStyle(.orange)
@@ -432,7 +437,7 @@ struct BloomSignNativePreferencesView: View {
                     }
                 }
             } footer: {
-                Text(tr("Los cambios se envían al motor integrado y se aplican cuando vuelve a iniciarse. No se abre SideStore ni se fuerzan permisos de iOS.", "Changes are sent to the embedded engine and applied on its next start. SideStore is not opened and iOS permissions are not forced."))
+                Text(tr("Los cambios se guardan en BloomBox. Pulsa Aplicar para iniciar el motor sin mostrar su interfaz y confirmar los ajustes.", "Changes are saved in BloomBox. Tap Apply to start the engine without showing its UI and confirm settings."))
             }
             if showPairing {
                 Section(tr("Emparejamiento remoto", "Remote pairing")) {
@@ -441,18 +446,55 @@ struct BloomSignNativePreferencesView: View {
                     if pairingHost && pairingSigner {
                         Text(pairingMatches ? tr("Los archivos coinciden.", "Files match.") : tr("Los archivos no coinciden.", "Files differ.")).font(.caption).foregroundStyle(.secondary)
                     }
-                    Text(tr("Solo comprobación local del archivo remoto; no confirma conexión al dispositivo. La importación de firma aún usa recuperación.", "Local remote-file check only; not a device connection test. Signer import still uses recovery.")).font(.caption).foregroundStyle(.secondary)
+                    Button(tr("Usar pairing de BloomBox para firma", "Use BloomBox pairing for signing")) { confirmSync = true }
+                        .disabled(applying || !pairingHost || !BloomSignSourceAdapter.available)
+                    Button(tr("Importar pairing para firma", "Import signer pairing")) { choosePairing = true }
+                        .disabled(applying || !BloomSignSourceAdapter.available)
+                    Text(tr("La importación reemplaza solo el pairing remoto de firma. No modifica el pairing de JIT ni confirma la conexión al dispositivo.", "Import replaces only the remote signer pairing. It does not alter JIT pairing or prove device connectivity.")).font(.caption).foregroundStyle(.secondary)
                 }
             }
             if failed {
                 Text(tr("No se pudo guardar el cambio.", "Could not save the change.")).foregroundStyle(.orange)
             }
-            Button(tr("Comprobar estado", "Check status")) { reload() }
+            Section {
+                Button(tr("Aplicar ajustes ahora", "Apply settings now")) { performApply() }
+                    .disabled(applying || !available || !BloomSignSourceAdapter.available)
+                Button(tr("Comprobar estado", "Check status")) { reload() }.disabled(applying)
+                if applying { ProgressView() }
+                if applied { Text(tr("Operación completada. Revisa el estado de cada ajuste.", "Operation finished. Check each setting status.")).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        .fileImporter(isPresented: $choosePairing, allowedContentTypes: [.propertyList, .xml, .data]) { result in
+            switch result {
+            case .success(let url): performApply(pairing: true, url: url)
+            case .failure: failed = true
+            }
+        }
+        .alert(tr("¿Reemplazar pairing de firma?", "Replace signer pairing?"), isPresented: $confirmSync) {
+            Button(tr("Confirmar", "Confirm")) { performApply(pairing: true) }
+            Button(tr("Cancelar", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(tr("Se utilizará el archivo remoto guardado en BloomBox. El pairing de JIT no cambia.", "The remote file saved in BloomBox will be used. JIT pairing is unchanged."))
         }
         .navigationTitle(heading)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { reload() }
         .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
+    }
+
+    @MainActor private func performApply(pairing: Bool = false, url: URL? = nil) {
+        guard !applying else { return }
+        applying = true
+        failed = false
+        applied = false
+        Task { @MainActor in
+            defer { applying = false; reload() }
+            do {
+                if pairing { try await BloomSignSourceAdapter.importPairing(from: url) }
+                else { try await BloomSignSourceAdapter.applyPreferences() }
+                applied = true
+            } catch { failed = true }
+        }
     }
 
     @MainActor private func reload() {
@@ -511,6 +553,80 @@ struct BloomSignDeveloperInventoryView: View {
         Section(title) {
             if names.isEmpty { Text(tr("Sin elementos", "No items")).foregroundStyle(.secondary) }
             ForEach(Array(names.enumerated()), id: \.offset) { row in Text(row.element) }
+        }
+    }
+}
+
+
+/// Read and mutate the existing source database through the source-engine API.
+struct BloomSignSourcesView: View {
+    @State private var inventory: BloomSignSourceInventory?
+    @State private var input = ""
+    @State private var pending: URL?
+    @State private var removing = false
+    @State private var confirm = false
+    @State private var busy = false
+    @State private var failed = false
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    var body: some View {
+        Form {
+            Section {
+                TextField(tr("URL HTTPS del repositorio", "HTTPS source URL"), text: $input)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .disabled(busy)
+                Button(tr("Agregar repositorio", "Add source")) {
+                    pending = BloomSignSourceURLPolicy.parse(input)
+                    removing = false
+                    confirm = pending != nil
+                }.disabled(busy || BloomSignSourceURLPolicy.parse(input) == nil || !BloomSignSourceAdapter.available)
+                Button(tr("Consultar repositorios", "Load sources")) { load() }
+                    .disabled(busy || !BloomSignSourceAdapter.available)
+                if busy { ProgressView() }
+                if failed { Text(tr("No se confirmó la operación. Actualiza la lista antes de reintentar.", "Operation not confirmed. Reload the list before retrying.")).foregroundStyle(.orange) }
+            } footer: {
+                Text(tr("Solo agrega repositorios en los que confíes. No se aceptan enlaces con credenciales ni tokens.", "Only add sources you trust. URLs with credentials or tokens are not accepted."))
+            }
+            if let inventory {
+                Section(tr("Repositorios instalados", "Installed sources")) {
+                    if inventory.sources.isEmpty { Text(tr("Sin repositorios visibles", "No visible sources")).foregroundStyle(.secondary) }
+                    ForEach(inventory.sources) { source in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(source.name).font(.headline)
+                            Text(source.url).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                            if source.removable {
+                                Button(tr("Eliminar repositorio", "Remove source"), role: .destructive) {
+                                    pending = BloomSignSourceURLPolicy.parse(source.url)
+                                    removing = true
+                                    confirm = pending != nil
+                                }.disabled(busy)
+                            }
+                        }
+                    }
+                    if inventory.omitted > 0 { Text(tr("Hay repositorios no mostrados por seguridad o límite de lista.", "Some sources were omitted for safety or list limits.")).font(.caption) }
+                }
+            }
+        }
+        .navigationTitle(tr("Repositorios", "Sources"))
+        .navigationBarTitleDisplayMode(.inline)
+        .alert(removing ? tr("¿Eliminar repositorio?", "Remove source?") : tr("¿Confías en este repositorio?", "Do you trust this source?"), isPresented: $confirm) {
+            Button(removing ? tr("Eliminar", "Remove") : tr("Agregar", "Add"), role: removing ? .destructive : nil) {
+                if let pending { load(url: pending, remove: removing) }
+            }
+            Button(tr("Cancelar", "Cancel"), role: .cancel) {}
+        } message: {
+            Text((pending?.absoluteString ?? "") + "\n\n" + (removing ? tr("Las apps instaladas se conservarán, pero dejarán de recibir actualizaciones de esta fuente.", "Installed apps remain, but will no longer receive updates from this source.") : tr("El motor descargará y validará esta fuente.", "The engine will download and validate this source.")))
+        }
+    }
+    @MainActor private func load(url: URL? = nil, remove: Bool = false) {
+        guard !busy else { return }
+        busy = true
+        failed = false
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                inventory = try await BloomSignSourceAdapter.sources(url: url, remove: remove)
+                if url != nil && !remove { input = "" }
+            } catch { failed = true }
         }
     }
 }

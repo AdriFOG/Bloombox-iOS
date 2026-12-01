@@ -282,3 +282,37 @@ struct BloomSignDeveloperInventory: Codable, Equatable, Sendable {
         return result
     }
 }
+
+
+/// Public HTTPS repository URLs only. Keep authentication tokens out of the
+/// command channel; reject arbitrary protocols and credentials.
+enum BloomSignSourceURLPolicy {
+    static func parse(_ text: String) -> URL? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.utf8.count <= 2048, let parts = URLComponents(string: value),
+              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              parts.port == nil || parts.port == 443 else { return nil }
+        return parts.url
+    }
+}
+
+struct BloomSignSourceInventory: Codable, Equatable, Sendable {
+    struct Row: Codable, Equatable, Sendable, Identifiable {
+        let name: String
+        let url: String
+        let removable: Bool
+        var id: String { url }
+    }
+    let id: UUID
+    let sources: [Row]
+    let omitted: Int
+
+    static func decode(_ bytes: Data, expected: UUID) -> Self? {
+        guard bytes.count <= 2_097_152, let reply = try? JSONDecoder().decode(Self.self, from: bytes),
+              reply.id == expected, reply.sources.count <= 500, reply.omitted >= 0,
+              Set(reply.sources.map(\.url)).count == reply.sources.count,
+              reply.sources.allSatisfy({ $0.name.count <= 128 && BloomSignSourceURLPolicy.parse($0.url) != nil }) else { return nil }
+        return reply
+    }
+}
