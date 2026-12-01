@@ -330,6 +330,7 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
     let details: [String]
     var choices: [String] {
         switch kind {
+        case "host-replace": return ["replace-host", "cancel"]
         case "permissions": return ["approve", "cancel"]
         case "extensions": return ["keep-main", "keep-separate", "cancel"]
         case "bundle-id": return ["original-team", "original-exact", "cancel"]
@@ -359,6 +360,7 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
     }
     var titleES: String {
         switch kind {
+        case "host-replace": return "¿Reemplazar BloomBox?"
         case "permissions": return "Revisar permisos"
         case "extensions": return "Conservar extensiones"
         case "bundle-id": return "Identificador de la app"
@@ -372,6 +374,7 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
     }
     var titleEN: String {
         switch kind {
+        case "host-replace": return "Replace BloomBox?"
         case "permissions": return "Review permissions"
         case "extensions": return "Keep extensions"
         case "bundle-id": return "App identifier"
@@ -385,6 +388,7 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
     }
     static func choiceLabel(_ choice: String, english: Bool) -> String {
         switch choice {
+        case "replace-host": return english ? "Replace BloomBox" : "Reemplazar BloomBox"
         case "approve": return english ? "Approve permissions" : "Aprobar permisos"
         case "keep-main": return english ? "Keep with main profile" : "Conservar con perfil principal"
         case "keep-separate": return english ? "Keep separate App IDs" : "Conservar con App IDs separados"

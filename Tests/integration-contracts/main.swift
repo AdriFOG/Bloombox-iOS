@@ -210,3 +210,12 @@ let iconChoicePrompt = BloomSignInstallPrompt(requestID: installID, id: UUID(), 
 precondition(iconChoicePrompt.accepts("custom-icon"))
 precondition(!nativePrompt.accepts("custom-icon"))
 print("PASS: limited cosmetic signing customizations and typed icon choice.")
+
+let replacementPrompt = BloomSignInstallPrompt(requestID: installID, id: UUID(), kind: "host-replace", details: ["BloomBox", "com.kdt.livecontainer"])
+let replacementBytes = try JSONEncoder().encode(replacementPrompt)
+precondition(BloomSignInstallPrompt.decode(replacementBytes, request: installID) == replacementPrompt)
+precondition(replacementPrompt.choices == ["replace-host", "cancel"])
+precondition(!replacementPrompt.accepts("approve"))
+precondition(!nativePrompt.accepts("replace-host"))
+precondition(!BloomSignAppAction.permits("com.kdt.livecontainer"))
+print("PASS: explicit host replacement is scoped to installation, not destructive app management.")

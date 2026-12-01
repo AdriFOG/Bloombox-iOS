@@ -83,6 +83,10 @@ source_handler = (ROOT / "Vendor/BloomSign/BloomSignInstallHandler.swift").read_
 assert 'return .keepAll(useMainProfile:' in source_handler
 assert 'allowed: ["approve"]' in source_handler
 assert '.removeAll' not in source_handler and '.removeSelected' not in source_handler
-assert 'Self-install requires the original updater.' in source_handler
+assert 'Self-install requires the original updater.' not in source_handler
+assert 'try await handler.confirmHostReplacement(bundle: bundle, name: name)' in source_handler
+assert 'allowed: ["replace-host"]' in source_handler
+assert 'prompt.kind == "host-replace"' in app_list
+assert 'choice == "replace-host"' in app_list
 assert 'throw OperationError.cancelled' in source_handler
 print("PASS: native installer requires explicit permission and extension review; recovery remains separate.")

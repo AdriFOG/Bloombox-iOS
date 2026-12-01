@@ -96,6 +96,7 @@ private struct BloomBoxIPAOpenSheet: View {
     @State private var nativePrompt: BloomSignInstallPrompt?
     @State private var answeredPrompt: UUID?
     @State private var nativeFinished = false
+    @State private var replacingHost = false
     @State private var nativeFailed = false
     @State private var nativeAnswerFailed = false
     @State private var customBundleID = ""
@@ -186,8 +187,16 @@ private struct BloomBoxIPAOpenSheet: View {
                         VStack(alignment: .leading, spacing: 10) {
                             ProgressView(value: nativeProgress)
                             Text(tr("Instalando con BloomSign…", "Installing with BloomSign…")).font(.subheadline)
+                            if replacingHost && nativePrompt == nil {
+                                Text(tr("Actualización de BloomBox en curso. Si iOS espera a que salgas de la app, vuelve a la pantalla de inicio. No desinstales BloomBox ni fuerces su cierre. Comprueba la versión al abrirlo de nuevo.", "BloomBox update in progress. If iOS waits for you to leave the app, return to the Home Screen. Do not uninstall or force quit BloomBox. Check the version after reopening."))
+                                    .font(.caption).foregroundStyle(.orange)
+                            }
                             if let prompt = nativePrompt {
                                 Text(BloomBoxL10n.isEnglish ? prompt.titleEN : prompt.titleES).font(.headline)
+                                if prompt.kind == "host-replace" {
+                                    Label(tr("Esta IPA puede reemplazar BloomBox. La app podría cerrarse durante la instalación. Usa únicamente una IPA de confianza; se conservarán los datos solo si iOS permite actualizar la misma identidad.", "This IPA may replace BloomBox. The app may close during installation. Use only a trusted IPA; data is retained only if iOS allows an update of the same identity."), systemImage: "exclamationmark.triangle.fill")
+                                        .font(.subheadline).foregroundStyle(.orange)
+                                }
                                 ForEach(Array(prompt.details.enumerated()), id: \.offset) { row in
                                     Text(row.element).font(.caption.monospaced()).textSelection(.enabled)
                                 }
@@ -207,7 +216,7 @@ private struct BloomBoxIPAOpenSheet: View {
                                         .disabled(!prompt.accepts(choice))
                                 }
                                 ForEach(prompt.choices, id: \.self) { choice in
-                                    Button(BloomSignInstallPrompt.choiceLabel(choice, english: BloomBoxL10n.isEnglish), role: choice == "cancel" ? .destructive : nil) {
+                                    Button(BloomSignInstallPrompt.choiceLabel(choice, english: BloomBoxL10n.isEnglish), role: choice == "cancel" || choice == "replace-host" ? .destructive : nil) {
                                         if choice == "custom-icon" { iconPrompt = prompt; choosingNativeIcon = true }
                                         else { answer(prompt, choice) }
                                     }
@@ -221,7 +230,7 @@ private struct BloomBoxIPAOpenSheet: View {
                         Button(tr("Cerrar", "Close"), action: dismiss).buttonStyle(.borderedProminent)
                     }
                     if nativeFailed {
-                        Text(tr("El motor no confirmó la instalación. Comprueba las apps instaladas antes de reintentar. Si requiere opciones avanzadas, usa recuperación.", "Installation was not confirmed. Check installed apps before retrying. Use recovery for advanced options.")).font(.caption).foregroundStyle(.orange)
+                        Text(replacingHost ? tr("No se confirmó el reemplazo. Comprueba la versión instalada antes de reintentar; puedes usar el instalador original como recuperación.", "Replacement was not confirmed. Check the installed version before retrying; the original installer is available for recovery.") : tr("El motor no confirmó la instalación. Comprueba las apps instaladas antes de reintentar. Si requiere opciones avanzadas, usa recuperación.", "Installation was not confirmed. Check installed apps before retrying. Use recovery for advanced options.")).font(.caption).foregroundStyle(.orange)
                     }
                     if !hasSideStore {
                         Text(BloomBoxL10n.isEnglish ? "SideStore is not available in this BloomBox installation." : "SideStore no está disponible en esta instalación de BloomBox.")
@@ -335,6 +344,7 @@ private struct BloomBoxIPAOpenSheet: View {
     @MainActor private func answer(_ prompt: BloomSignInstallPrompt, _ choice: String) {
         do {
             try BloomSignSourceAdapter.answer(prompt, choice: choice)
+            if prompt.kind == "host-replace" && choice == "replace-host" { replacingHost = true }
             answeredPrompt = prompt.id
             nativePrompt = nil
             nativeAnswerFailed = false
@@ -346,6 +356,8 @@ private struct BloomBoxIPAOpenSheet: View {
         nativeBusy = true
         nativeFailed = false
         nativeProgress = 0
+        replacingHost = false
+        answeredPrompt = nil
         let id = UUID()
         Task { @MainActor in
             let polling = Task { @MainActor in

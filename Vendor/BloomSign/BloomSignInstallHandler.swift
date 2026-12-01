@@ -1,7 +1,7 @@
 
 // BloomBox contributors — AGPL-3.0-or-later.
 // Appended to the pinned AppManager.swift so the original metadata parser is reused.
-// Native install is intentionally not used for self-update or arbitrary customization.
+// Native installation accepts a manually selected host IPA after explicit replacement confirmation.
 import Foundation
 import UIKit
 import SideSign
@@ -64,16 +64,16 @@ extension AppManager {
     func bloomSignInstall(id: UUID, url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         let (bundle, name) = try Self.readAppMetadata(from: url, packageType: .ipa)
         let lower = bundle.lowercased()
-        guard !bundle.isAltStoreAppID,
-              !lower.hasPrefix("com.kdt.livecontainer"),
-              !lower.hasPrefix("com.bloombox"),
-              !lower.hasPrefix("org.bloombox"),
-              lower != Bundle.main.bundleIdentifier?.lowercased() else {
-            throw OperationError.invalidParameters("Self-install requires the original updater.")
+        // Identify a possible host replacement by the IPA's metadata, never its filename.
+        let replacesHost = bundle.isAltStoreAppID ||
+            ["com.kdt.livecontainer", "com.bloombox", "org.bloombox"].contains(where: { lower.hasPrefix($0) }) ||
+            lower == Bundle.main.bundleIdentifier?.lowercased()
+        let handler = BloomSignInstallHandler(id: id, replacingHost: replacesHost)
+        if replacesHost {
+            try await handler.confirmHostReplacement(bundle: bundle, name: name)
         }
         let app = AnyApp(name: name, bundleIdentifier: bundle, url: url, storeApp: nil)
         let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
-        let handler = BloomSignInstallHandler(id: id)
         let once = BloomSignInstallOnce()
         var observation: NSKeyValueObservation?
         defer { observation?.invalidate() }
@@ -94,7 +94,14 @@ final class BloomSignInstallHandler: PipelineExecutionHandler, PreflightChecksHa
     EntitlementsReviewHandler, ExtensionRemovalHandler, UnsupportedVersionHandler,
     InstallAppHandler, UserCustomizationHandler, Sendable {
     let id: UUID
-    init(id: UUID) { self.id = id }
+    let replacingHost: Bool
+    init(id: UUID, replacingHost: Bool = false) {
+        self.id = id
+        self.replacingHost = replacingHost
+    }
+    @MainActor func confirmHostReplacement(bundle: String, name: String) async throws {
+        _ = try await ask(kind: "host-replace", details: [String(name.prefix(128)), String(bundle.prefix(200))], allowed: ["replace-host"])
+    }
     var preflightChecksHandler: PreflightChecksHandler { self }
     var entitlementsReviewHandler: EntitlementsReviewHandler { self }
     var extensionRemovalHandler: ExtensionRemovalHandler { self }
@@ -161,7 +168,8 @@ final class BloomSignInstallHandler: PipelineExecutionHandler, PreflightChecksHa
 
     @MainActor func resolveBundleIDMismatch(targetID: String, activeEffectiveID: String) async -> Bool { false }
     @MainActor func resolveUnsupportediOSVersion(errorDescription: String, appName: String, compatibleVersion: String) async throws -> Bool { false }
-    // Self-reinstallation is blocked before reaching the pipeline.
+    // The host UI warns the user that iOS may require leaving BloomBox.
+    // Do not force-kill the host or pretend the replacement has completed.
     func requestBackgroundSuspension() async {}
     func suspendToHomeScreen() async {}
     func isAppInForeground() async -> Bool { await MainActor.run { UIApplication.shared.applicationState == .active } }
@@ -184,6 +192,9 @@ final class BloomSignInstallHandler: PipelineExecutionHandler, PreflightChecksHa
         let team = try await AuthManager.shared.getAuthenticatedTeam()
         let suffix = "." + team.identifier
         let original = initialBundleID.hasSuffix(suffix) ? String(initialBundleID.dropLast(suffix.count)) : initialBundleID
+        // For an explicitly approved host replacement, retain the upstream
+        // original identity convention rather than offering a new custom ID.
+        if replacingHost { return (original, true) }
         let choice = try await ask(kind: "bundle-id", details: [original], allowed: ["original-team", "original-exact"])
         if let (bundle, append) = Self.customBundle(choice) { return (bundle, append) }
         guard Self.customBundle("custom-exact:" + original) != nil else { throw OperationError.cancelled }

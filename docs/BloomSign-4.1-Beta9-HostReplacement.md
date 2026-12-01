@@ -1,0 +1,5 @@
+# BloomSign Beta 9 hotfix — manually imported BloomBox updates
+
+Removes the blanket rejection of a manually chosen BloomBox/host IPA in the native signing pipeline. The engine identifies likely host identities using parsed bundle metadata and requires a correlated explicit replacement approval before starting the original pipeline. BloomBox displays a bilingual warning that the app may be replaced or closed; data preservation depends on iOS accepting the same signed identity. The existing automatic updater is unchanged. The original installer remains available as recovery. Host replacement keeps the original identity convention when identifier customization is enabled, and no management/deletion protections or permission/extension checks are removed.
+
+No automatic force quit, no unconditional success on disconnection. The actual iOS self-reinstall lifecycle may require the user to return to Home Screen and verify the installed version after reopening. LiveProcess survival and same-identity data retention are not yet device-verified. This is a targeted experimental fix, not a guarantee of successful native self-update.
