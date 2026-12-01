@@ -15,14 +15,21 @@ final class BloomSignEngineV1: NSObject {
     static func login(_ operation: String, progress: @escaping @Sendable (Double) -> Void,
                       prompt: @escaping BloomSignAuthPrompt,
                       completion: @escaping @Sendable (String?) -> Void) {
-        guard operation == "account-login", !busy else { completion("busy"); return }
+        guard !busy else { completion("busy"); return }
         busy = true
         Task { @MainActor in
             defer { busy = false }
             do {
                 try await DatabaseManager.shared.start()
-                guard !AuthManager.shared.isAuthenticated else { completion("already-linked"); return }
                 let handler = BloomSignAuthHandler(prompt: prompt)
+                if operation.hasPrefix("certificate-file:"),
+                   let id = UUID(uuidString: String(operation.dropFirst("certificate-file:".count))) {
+                    try await certificateFile(id: id, handler: handler)
+                    progress(1)
+                    completion(nil)
+                    return
+                }
+                guard operation == "account-login", !AuthManager.shared.isAuthenticated else { completion("already-linked"); return }
                 let context = StandaloneOperationContext(steps: .signIn, dbBackgroundContext: DatabaseManager.shared.persistentContainer.newBackgroundContext())
                 let signIn = try SignInOperation(context: context, signInHandler: handler, anisetteServerHandler: handler)
                 progress(0.15)
@@ -266,6 +273,8 @@ final class BloomSignEngineV1: NSObject {
         let id: UUID
         let certificates: [ManagementRow]
         let servers: [ManagementRow]
+        let profiles: [ManagementRow]
+        let remoteCertificates: [ManagementRow]
     }
     // Certificate serials are used by upstream as local key passwords. Only
     // opaque digests leave the engine, never serials, private keys or passwords.
@@ -299,6 +308,58 @@ final class BloomSignEngineV1: NSObject {
             let cert = try await DeveloperPortalProxy.shared.createCertificate(machineName: "BloomBox", type: .development)
             certManager.saveCertificate(cert)
             guard certManager.getLocalCertificate(serialNumber: cert.serialNumber) != nil else { throw CocoaError(.fileWriteUnknown) }
+        case "certificate-delete", "certificate-revoke":
+            guard let target = req.target else { throw OperationError.cancelled }
+            if req.action == "certificate-delete" {
+                guard let cert = certManager.getAllLocalX509Certificates().first(where: { token($0.serialNumber) == target }) else { throw OperationError.cancelled }
+                try await protectCertificate(cert.serialNumber)
+                certManager.deleteCertificate(serialNumber: cert.serialNumber)
+                guard certManager.getLocalX509Certificate(serialNumber: cert.serialNumber) == nil else { throw CocoaError(.fileWriteUnknown) }
+            } else {
+                guard AuthManager.shared.isAuthenticated,
+                      let cert = try await DeveloperPortalProxy.shared.fetchCertificates().first(where: { token($0.serialNumber) == target }) else { throw OperationError.cancelled }
+                try await protectCertificate(cert.serialNumber)
+                guard try await DeveloperPortalProxy.shared.revokeCertificate(cert) else { throw CocoaError(.fileWriteUnknown) }
+            }
+        case "profile-import":
+            let file = FileManager.default.documentsDirectory.appendingPathComponent("BloomSign-asset-" + id.uuidString + ".mobileprovision")
+            defer { try? FileManager.default.removeItem(at: file) }
+            let bytes = try boundedFile(file, maximum: 4_194_304)
+            let profile = try ALTProvisioningProfile(data: bytes)
+            guard profile.expirationDate > Date(), ProfileManager.shared.getProfile(uuid: profile.uuid) == nil else { throw OperationError.cancelled }
+            _ = try ProfileManager.shared.importProfile(data: bytes)
+            guard ProfileManager.shared.getProfile(uuid: profile.uuid) != nil else { throw CocoaError(.fileWriteUnknown) }
+        case "profile-delete":
+            guard let target = req.target, let uuid = UUID(uuidString: target),
+                  ProfileManager.shared.getProfile(uuid: uuid) != nil,
+                  ProfileManager.shared.getAppsUsingProfile(uuid: uuid).isEmpty else { throw OperationError.cancelled }
+            ProfileManager.shared.deleteProfile(uuid: uuid)
+            guard ProfileManager.shared.getProfile(uuid: uuid) == nil else { throw CocoaError(.fileWriteUnknown) }
+        case "profile-assign", "profile-unassign":
+            guard let target = req.target else { throw OperationError.cancelled }
+            let parts = target.components(separatedBy: "|")
+            let bundle = parts[0]
+            guard !bundle.isEmpty, !bundle.isAltStoreAppID,
+                  !["com.sidestore", "com.rileytestut.altstore", "com.kdt.livecontainer", "com.bloombox", "org.bloombox"].contains(where: { bundle.lowercased().hasPrefix($0) }) else { throw OperationError.cancelled }
+            let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+            let exists = try await context.perform {
+                let request = InstalledApp.fetchRequest()
+                request.predicate = NSPredicate(format: "bundleIdentifier == %@", bundle)
+                return try context.count(for: request) == 1
+            }
+            guard exists else { throw OperationError.cancelled }
+            if req.action == "profile-assign" {
+                guard parts.count == 2, let profile = ProfileManager.shared.getProfile(uuidString: parts[1]),
+                      ProfileManager.shared.isProfileReadyToSign(profile) else { throw OperationError.cancelled }
+                ProfileManager.shared.setAssignedProfile(profile, for: bundle)
+                guard ProfileManager.shared.getAssignedProfile(for: bundle)?.uuid == profile.uuid else { throw CocoaError(.fileWriteUnknown) }
+            } else {
+                guard parts.count == 1 else { throw OperationError.cancelled }
+                ProfileManager.shared.setAssignedProfile(nil, for: bundle)
+                guard ProfileManager.shared.getAssignedProfile(for: bundle) == nil else { throw CocoaError(.fileWriteUnknown) }
+            }
+        case "certificate-list-remote":
+            guard AuthManager.shared.isAuthenticated else { throw OperationError.cancelled }
         case "anisette-sync":
             _ = try await AnisetteServersManager.shared.syncWithRemote()
         case "anisette-select":
@@ -320,9 +381,64 @@ final class BloomSignEngineV1: NSObject {
         let visible = servers.filter { !$0.isHidden && publicSourceURL($0.address) != nil }.map {
             ManagementRow(id: token($0.address), name: String(($0.name + " · " + $0.address).prefix(256)), active: $0.address == selected)
         }
-        let reply = ManagementReply(id: id, certificates: Array(certificates.prefix(500)), servers: Array(visible.prefix(500)))
+        let profiles = ProfileManager.shared.getAllLocalProfiles().map {
+            ManagementRow(id: $0.uuid.uuidString, name: String($0.name.prefix(128)), active: ProfileManager.shared.isProfileReadyToSign($0))
+        }
+        var remote: [ManagementRow] = []
+        if req.action == "certificate-list-remote" || req.action == "certificate-revoke" {
+            let fetched = try await DeveloperPortalProxy.shared.fetchCertificates()
+            remote = fetched.map { ManagementRow(id: token($0.serialNumber), name: String($0.name.prefix(128)), active: $0.serialNumber == active) }
+        }
+        let reply = ManagementReply(id: id, certificates: Array(certificates.prefix(500)), servers: Array(visible.prefix(500)), profiles: Array(profiles.prefix(500)), remoteCertificates: Array(remote.prefix(500)))
         let data = try JSONEncoder().encode(reply)
         guard data.count <= 1_048_576 else { throw CocoaError(.fileWriteOutOfSpace) }
         try data.write(to: root.appendingPathComponent("BloomSign-manage-reply-" + id.uuidString + ".json"), options: [.atomic, .completeFileProtection])
+    }
+
+    private static func protectCertificate(_ serial: String) async throws {
+        guard CertificateManager.shared.activeCertificate?.serialNumber.caseInsensitiveCompare(serial) != .orderedSame else { throw OperationError.cancelled }
+        // Protect the certificate currently signing the host and any registered app.
+        if let hostSerial = Bundle.main.object(forInfoDictionaryKey: Bundle.Info.certificateID) as? String,
+           hostSerial.caseInsensitiveCompare(serial) == .orderedSame { throw OperationError.cancelled }
+        let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+        let inUse = try await context.perform {
+            let request = InstalledApp.fetchRequest()
+            request.predicate = NSPredicate(format: "certificateSerialNumber ==[c] %@", serial)
+            return try context.count(for: request) > 0
+        }
+        guard !inUse else { throw OperationError.cancelled }
+    }
+
+    private struct CertificateFileRequest: Codable {
+        let id: UUID
+        let action: String
+        let target: String?
+    }
+    private static func certificateFile(id: UUID, handler: BloomSignAuthHandler) async throws {
+        let root = FileManager.default.documentsDirectory
+        let reqURL = root.appendingPathComponent("BloomSign-asset-" + id.uuidString + ".json")
+        let p12URL = root.appendingPathComponent("BloomSign-asset-" + id.uuidString + ".p12")
+        defer { try? FileManager.default.removeItem(at: reqURL) }
+        let request = try JSONDecoder().decode(CertificateFileRequest.self, from: boundedFile(reqURL, maximum: 8192))
+        guard request.id == id else { throw OperationError.cancelled }
+        let manager = CertificateManager.shared
+        if request.action == "import" {
+            defer { try? FileManager.default.removeItem(at: p12URL) }
+            let bytes = try boundedFile(p12URL, maximum: 4_194_304)
+            let password = try await handler.assetPassword(exporting: false)
+            let cert = try CertificateManager.parse(bytes, password: password.isEmpty ? nil : password)
+            guard manager.getLocalCertificate(serialNumber: cert.serialNumber) == nil else { throw OperationError.cancelled }
+            // Confirm a usable signable PKCS12 can be encoded before caching.
+            _ = try CertificateManager.convert(cert, password: cert.serialNumber)
+            manager.saveCertificate(cert)
+            guard manager.getLocalCertificate(serialNumber: cert.serialNumber) != nil else { throw CocoaError(.fileWriteUnknown) }
+        } else if request.action == "export", let target = request.target,
+                  let cert = manager.getAllLocalCertificates().first(where: { token($0.serialNumber) == target }) {
+            let password = try await handler.assetPassword(exporting: true)
+            guard password.count >= 12 else { throw OperationError.cancelled }
+            let bytes = try CertificateManager.convert(cert, password: password)
+            guard !bytes.isEmpty, bytes.count <= 4_194_304 else { throw CocoaError(.fileWriteOutOfSpace) }
+            try bytes.write(to: p12URL, options: [.withoutOverwriting, .completeFileProtection])
+        } else { throw OperationError.cancelled }
     }
 }

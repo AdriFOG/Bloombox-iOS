@@ -159,6 +159,22 @@ struct BloomBoxJITPairingStorage {
         return ad.isEqual(bd)
     }
 
+    /// Stage signing assets exclusively in the private guest Documents.
+    func bloomSignAssetURL(id: UUID, ext: String) throws -> URL {
+        guard ["json", "p12", "mobileprovision"].contains(ext) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
+        let file = sideStoreRemoteURL.deletingLastPathComponent().appendingPathComponent("BloomSign-asset-" + id.uuidString + "." + ext)
+        guard isLocal(file) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
+        return file
+    }
+
+    func stageBloomSignAsset(_ data: Data, id: UUID, ext: String) throws {
+        guard !data.isEmpty, data.count <= 4_194_304 else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
+        let file = try bloomSignAssetURL(id: id, ext: ext)
+        guard !exists(file) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file, options: [.withoutOverwriting, .completeFileProtection])
+    }
+
     /// One-time pairing staging within the signer's private data container.
     func stageBloomSignPairing(_ data: Data, id: UUID) throws -> URL {
         let file = sideStoreRemoteURL.deletingLastPathComponent()

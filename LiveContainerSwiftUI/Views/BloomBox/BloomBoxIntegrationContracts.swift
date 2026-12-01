@@ -361,13 +361,18 @@ struct BloomSignManagementReply: Codable, Equatable, Sendable {
     let id: UUID
     let certificates: [Row]
     let servers: [Row]
+    let profiles: [Row]?
+    let remoteCertificates: [Row]?
     static func decode(_ data: Data, expected: UUID) -> Self? {
         guard data.count <= 1_048_576, let reply = try? JSONDecoder().decode(Self.self, from: data),
               reply.id == expected,
-              [reply.certificates, reply.servers].allSatisfy({ rows in
+              [reply.certificates, reply.servers, reply.remoteCertificates ?? []].allSatisfy({ rows in
                   rows.count <= 500 && Set(rows.map(\.id)).count == rows.count &&
                   rows.allSatisfy { $0.id.count == 64 && $0.id.allSatisfy { $0.isHexDigit } && $0.name.count <= 256 }
-              }) else { return nil }
+              }),
+              (reply.profiles ?? []).count <= 500,
+              Set((reply.profiles ?? []).map(\.id)).count == (reply.profiles ?? []).count,
+              (reply.profiles ?? []).allSatisfy({ UUID(uuidString: $0.id) != nil && $0.name.count <= 128 }) else { return nil }
         return reply
     }
 }

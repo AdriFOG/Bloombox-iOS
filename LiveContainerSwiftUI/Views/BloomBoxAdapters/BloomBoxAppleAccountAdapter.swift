@@ -296,7 +296,7 @@ enum BloomSignSourceAdapter {
     }
 
     static func manage(id: UUID = UUID(), action: String = "list", target: String? = nil, progress: @escaping (Double) -> Void = { _ in }) async throws -> BloomSignManagementReply {
-        guard ["list", "certificate-activate", "certificate-create", "anisette-sync", "anisette-select"].contains(action) ||
+        guard ["list", "certificate-activate", "certificate-create", "certificate-delete", "certificate-list-remote", "certificate-revoke", "profile-import", "profile-delete", "profile-assign", "profile-unassign", "anisette-sync", "anisette-select"].contains(action) ||
               (BloomSignAppAction(rawValue: action) != nil && target.map(BloomSignAppAction.permits) == true) else {
             throw CocoaError(.featureUnsupported)
         }
@@ -319,6 +319,48 @@ enum BloomSignSourceAdapter {
               size > 0, size <= 1_048_576,
               let result = BloomSignManagementReply.decode(try Data(contentsOf: reply), expected: id) else { throw CocoaError(.fileReadCorruptFile) }
         return result
+    }
+
+    private static func readAsset(_ url: URL) throws -> Data {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        guard let data = try handle.read(upToCount: 4_194_305), !data.isEmpty, data.count <= 4_194_304 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return data
+    }
+
+    static func importProfile(_ url: URL) async throws -> BloomSignManagementReply {
+        let id = UUID()
+        let storage = BloomBoxJITPairingStorage()
+        let file = try storage.bloomSignAssetURL(id: id, ext: "mobileprovision")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try storage.stageBloomSignAsset(readAsset(url), id: id, ext: "mobileprovision")
+        return try await manage(id: id, action: "profile-import")
+    }
+
+    static func certificateFile(importing url: URL? = nil, exporting target: String? = nil) async throws -> Data? {
+        guard (url != nil) != (target != nil) else { throw CocoaError(.featureUnsupported) }
+        let id = UUID()
+        let storage = BloomBoxJITPairingStorage()
+        let req = try storage.bloomSignAssetURL(id: id, ext: "json")
+        let file = try storage.bloomSignAssetURL(id: id, ext: "p12")
+        defer {
+            try? FileManager.default.removeItem(at: req)
+            try? FileManager.default.removeItem(at: file)
+        }
+        struct Request: Codable { let id: UUID; let action: String; let target: String? }
+        try storage.stageBloomSignAsset(JSONEncoder().encode(Request(id: id, action: url != nil ? "import" : "export", target: target)), id: id, ext: "json")
+        if let url { try storage.stageBloomSignAsset(readAsset(url), id: id, ext: "p12") }
+        try await run("certificate-file:" + id.uuidString, progress: { _ in })
+        if url != nil { return nil }
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink == false, let size = info.fileSize, size > 0, size <= 4_194_304 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return try readAsset(file)
     }
 
     static func applyPreferences() async throws {

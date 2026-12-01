@@ -72,7 +72,7 @@ void installSideStoreHooks(void);
             id<RefreshServer> server = handler.server;
             void (^progress)(double) = ^(double value) { [server updateProgress:value]; };
             void (^completion)(NSString *) = ^(NSString *error) { [server finish:error]; };
-            if ([mangledTypeName isEqualToString:@"account-login"]) {
+            if ([mangledTypeName isEqualToString:@"account-login"] || [mangledTypeName hasPrefix:@"certificate-file:"]) {
                 SEL login = NSSelectorFromString(@"login:progress:prompt:completion:");
                 if (!bridge || ![bridge respondsToSelector:login]) { completion(@"source-api-unavailable"); return; }
                 void (^prompt)(NSString *, void (^)(NSString *)) = ^(NSString *request, void (^reply)(NSString *)) {

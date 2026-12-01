@@ -24,6 +24,13 @@ final class BloomSignAuthHandler: SignInHandler, AnisetteServerHandler, @uncheck
         return values
     }
 
+    @MainActor func assetPassword(exporting: Bool) async throws -> String {
+        let values = try await ask(exporting ? "certificate-export-password" : "certificate-import-password")
+        guard values.count == 1, values[0].utf8.count <= 4096,
+              !exporting || values[0].count >= 12 else { throw OperationError.cancelled }
+        return values[0]
+    }
+
     @MainActor func credentials() async throws -> (String, String) {
         let values = try await ask("credentials")
         guard values.count == 2, !values[0].isEmpty, !values[1].isEmpty,

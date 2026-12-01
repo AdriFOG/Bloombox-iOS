@@ -412,6 +412,11 @@ struct LCSettingsView: View {
                             Label(BloomBoxL10n.isEnglish ? "Apple account and signing status" : "Cuenta Apple y estado de firma", systemImage: "person.crop.circle")
                         }
                         NavigationLink {
+                            BloomSignSigningAssetsView()
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Manage signing assets" : "Administrar certificados y perfiles", systemImage: "doc.badge.gearshape")
+                        }
+                        NavigationLink {
                             BloomSignManagementView(certificates: true)
                         } label: {
                             Label(BloomBoxL10n.isEnglish ? "Local certificates" : "Certificados locales", systemImage: "key")

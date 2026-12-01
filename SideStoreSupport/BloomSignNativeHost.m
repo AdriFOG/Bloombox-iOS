@@ -36,7 +36,7 @@ static BloomSignNativeHost *active = nil;
         BOOL permitted = [operation isEqualToString:@"refresh"] || [operation isEqualToString:@"configure"] ||
             [operation isEqualToString:@"account-check"] || [operation isEqualToString:@"account-signout"] ||
             [operation isEqualToString:@"account-login"];
-        for (NSString *prefix in @[@"inventory:", @"sources:", @"source-add:", @"source-remove:", @"pairing:", @"install:", @"manage:"]) {
+        for (NSString *prefix in @[@"inventory:", @"sources:", @"source-add:", @"source-remove:", @"pairing:", @"install:", @"manage:", @"certificate-file:"]) {
             if ([operation hasPrefix:prefix] && [[NSUUID alloc] initWithUUIDString:[operation substringFromIndex:prefix.length]]) {
                 permitted = YES;
                 break;
@@ -146,7 +146,7 @@ static BloomSignNativeHost *active = nil;
 
 - (void)requestBloomSignAuthentication:(NSString *)prompt reply:(void (^)(NSString *))reply {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (self.done || !self.sent || self.authReply || ![self.operation isEqualToString:@"account-login"] ||
+        if (self.done || !self.sent || self.authReply || (![self.operation isEqualToString:@"account-login"] && ![self.operation hasPrefix:@"certificate-file:"]) ||
             UIApplication.sharedApplication.applicationState != UIApplicationStateActive || prompt.length > 20000) { reply(nil); return; }
         NSData *data = [prompt dataUsingEncoding:NSUTF8StringEncoding];
         id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
@@ -165,23 +165,28 @@ static BloomSignNativeHost *active = nil;
         while (presenter.presentedViewController) presenter = presenter.presentedViewController;
         if (!presenter.view.window || [presenter isKindOfClass:UIAlertController.class]) { reply(nil); return; }
         BOOL creds = [kind isEqualToString:@"credentials"], code = [kind isEqualToString:@"code"];
+        BOOL certImport = [kind isEqualToString:@"certificate-import-password"], certExport = [kind isEqualToString:@"certificate-export-password"];
+        BOOL certPassword = certImport || certExport;
+        if (certPassword != [self.operation hasPrefix:@"certificate-file:"]) { reply(nil); return; }
         BOOL choice = [@[@"team", @"delivery", @"certificate"] containsObject:kind];
         NSString *title = creds ? @"BloomSign · Cuenta Apple" : code ? @"BloomSign · Verificación de Apple" : @"BloomSign";
         NSString *message = nil;
         if ([kind isEqualToString:@"repair"]) message = @"Apple requiere reparar tu cuenta. Completa la verificación en los ajustes de Apple y vuelve a intentar.";
         else if ([kind isEqualToString:@"resign"]) message = @"La firma de BloomBox necesita revisión. Usa el actualizador original antes de continuar.";
+        else if (certPassword) message = certExport ? @"Elige una contraseña nueva de al menos 12 caracteres para proteger el archivo exportado. / Choose a new password of at least 12 characters." : @"Introduce la contraseña de tu certificado. Si no tiene, deja el campo vacío. / Enter your certificate password.";
         else if (!creds && !code && !choice) { reply(nil); return; }
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
         self.authAlert = alert;
         self.authReply = reply;
         __weak typeof(self) weakSelf = self;
-        if (creds || code) {
+        if (creds || code || certPassword) {
             [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-                field.placeholder = creds ? @"Apple ID" : @"Código de 6 dígitos / 6-digit code";
+                field.placeholder = certPassword ? @"Contraseña del certificado / Certificate password" : creds ? @"Apple ID" : @"Código de 6 dígitos / 6-digit code";
+                field.secureTextEntry = certPassword;
                 field.autocapitalizationType = UITextAutocapitalizationTypeNone;
                 field.autocorrectionType = UITextAutocorrectionTypeNo;
-                field.keyboardType = creds ? UIKeyboardTypeEmailAddress : UIKeyboardTypeNumberPad;
-                field.textContentType = creds ? UITextContentTypeUsername : UITextContentTypeOneTimeCode;
+                field.keyboardType = certPassword ? UIKeyboardTypeDefault : creds ? UIKeyboardTypeEmailAddress : UIKeyboardTypeNumberPad;
+                field.textContentType = certPassword ? UITextContentTypePassword : creds ? UITextContentTypeUsername : UITextContentTypeOneTimeCode;
             }];
             if (creds) [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
                 field.placeholder = @"Contraseña / Password";

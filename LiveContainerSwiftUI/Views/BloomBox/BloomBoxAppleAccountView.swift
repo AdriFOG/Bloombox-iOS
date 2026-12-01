@@ -149,7 +149,7 @@ struct BloomBoxAppleAccountView: View {
 
     private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("BloomSign · Beta 7", systemImage: "shield.lefthalf.filled")
+            Label("BloomSign · Beta 8", systemImage: "shield.lefthalf.filled")
                 .font(.headline).foregroundStyle(tint)
             Text(snapshot.account == .unavailable
                  ? t("Motor de firma no incluido", "Signing engine not included")
@@ -803,6 +803,150 @@ struct BloomSignManagementView: View {
             defer { busy = false }
             do { data = try await BloomSignSourceAdapter.manage(action: action, target: target) }
             catch { failed = true }
+        }
+    }
+}
+
+
+private struct BloomSignEncryptedCertificateDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.data] }
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents, bytes.count <= 4_194_304 else { throw CocoaError(.fileReadCorruptFile) }
+        data = bytes
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+struct BloomSignSigningAssetsView: View {
+    @State private var inventory: BloomSignManagementReply?
+    @State private var apps: [BloomSignPublishedApp] = []
+    @State private var busy = false
+    @State private var error = false
+    @State private var done = false
+    @State private var importing = false
+    @State private var importCertificate = true
+    @State private var exporting = false
+    @State private var document: BloomSignEncryptedCertificateDocument?
+    @State private var selectedApp = ""
+    @State private var target = ""
+    @State private var action = ""
+    @State private var title = ""
+    @State private var confirm = false
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+
+    var body: some View {
+        List {
+            Section {
+                Button(tr("Actualizar inventario local", "Reload local inventory")) { perform("list") }
+                Button(tr("Consultar certificados de Apple", "Fetch Apple certificates")) { perform("certificate-list-remote") }
+                Button(tr("Importar certificado P12", "Import P12 certificate")) { importCertificate = true; importing = true }
+                Button(tr("Importar perfil de firma", "Import provisioning profile")) { importCertificate = false; importing = true }
+                if busy { ProgressView() }
+                if error { Text(tr("Operación no confirmada. Revisa el estado antes de reintentar.", "Operation not confirmed. Check status before retrying.")).foregroundStyle(.orange) }
+                if done { Text(tr("Operación confirmada por el motor.", "Operation confirmed by engine.")).foregroundStyle(.green) }
+            }.disabled(busy || !BloomSignSourceAdapter.available)
+            if let inventory {
+                Section(tr("Certificados locales", "Local certificates")) {
+                    ForEach(inventory.certificates) { row in
+                        VStack(alignment: .leading) {
+                            Text(row.name)
+                            if row.active { Label(tr("Activo", "Active"), systemImage: "checkmark.circle").foregroundStyle(.green) }
+                            Button(tr("Exportar P12 protegido", "Export protected P12")) { ask("export", row.id, row.name) }.disabled(busy)
+                            if !row.active {
+                                Button(tr("Eliminar copia local", "Delete local copy"), role: .destructive) { ask("certificate-delete", row.id, row.name) }.disabled(busy)
+                            }
+                        }
+                    }
+                }
+                Section(tr("Certificados de Apple", "Apple certificates")) {
+                    ForEach(inventory.remoteCertificates ?? []) { row in
+                        VStack(alignment: .leading) {
+                            Text(row.name)
+                            if !row.active {
+                                Button(tr("Revocar en Apple", "Revoke at Apple"), role: .destructive) { ask("certificate-revoke", row.id, row.name) }.disabled(busy)
+                            }
+                        }
+                    }
+                }
+                Section(tr("Perfiles locales y asignación", "Local profiles and assignment")) {
+                    Picker(tr("Aplicación", "Application"), selection: $selectedApp) {
+                        Text(tr("Seleccionar app", "Select app")).tag("")
+                        ForEach(apps) { app in Text(app.name).tag(app.id) }
+                    }.disabled(busy)
+                    ForEach(inventory.profiles ?? []) { row in
+                        VStack(alignment: .leading) {
+                            Text(row.name)
+                            Text(row.active ? tr("Listo para firmar", "Ready to sign") : tr("Sin certificado compatible o no válido", "No matching certificate or invalid")).font(.caption).foregroundStyle(.secondary)
+                            if row.active {
+                                Button(tr("Asignar a la app seleccionada", "Assign to selected app")) {
+                                    ask("profile-assign", selectedApp + "|" + row.id, row.name)
+                                }.disabled(busy || selectedApp.isEmpty)
+                            }
+                            Button(tr("Eliminar perfil local", "Delete local profile"), role: .destructive) { ask("profile-delete", row.id, row.name) }.disabled(busy)
+                        }
+                    }
+                    Button(tr("Usar perfil automático para esta app", "Use automatic profile for this app")) {
+                        ask("profile-unassign", selectedApp, selectedApp)
+                    }.disabled(busy || selectedApp.isEmpty)
+                }
+            }
+        }
+        .navigationTitle(tr("Certificados y perfiles", "Certificates and profiles"))
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(busy)
+        .onAppear {
+            apps = BloomSignEmbeddedStatusAdapter().snapshot().publishedApps?.apps.filter { BloomSignAppAction.permits($0.id) } ?? []
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
+            switch result {
+            case .success(let url):
+                let certificate = importCertificate
+                guard url.pathExtension.lowercased() == (certificate ? "p12" : "mobileprovision") else { error = true; return }
+                task {
+                    if certificate {
+                        _ = try await BloomSignSourceAdapter.certificateFile(importing: url)
+                        inventory = try await BloomSignSourceAdapter.manage()
+                    } else { inventory = try await BloomSignSourceAdapter.importProfile(url) }
+                }
+            case .failure: error = true
+            }
+        }
+        .fileExporter(isPresented: $exporting, document: document, contentType: UTType(filenameExtension: "p12") ?? .data, defaultFilename: "BloomSign-certificate.p12") { result in
+            if case .failure = result { error = true }
+            document = nil
+        }
+        .alert(tr("¿Confirmar operación?", "Confirm operation?"), isPresented: $confirm) {
+            Button(tr("Continuar", "Continue"), role: action == "certificate-delete" || action == "certificate-revoke" || action == "profile-delete" ? .destructive : nil) {
+                let op = action, value = target
+                if op == "export" {
+                    task {
+                        guard let bytes = try await BloomSignSourceAdapter.certificateFile(exporting: value) else { throw CocoaError(.fileReadCorruptFile) }
+                        document = BloomSignEncryptedCertificateDocument(data: bytes)
+                        exporting = true
+                    }
+                } else { perform(op, target: value) }
+            }
+            Button(tr("Cancelar", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(title + "\n" + tr("Revocar certificados puede invalidar firmas incluso de otros dispositivos. El motor protege los certificados y perfiles que identifica como utilizados localmente. Exportar contiene una clave privada: conserva el archivo y su contraseña en un lugar seguro.", "Revoking certificates can invalidate signatures on other devices. The engine protects certificates and profiles identified as locally used. Export contains a private key: keep the file and password secure."))
+        }
+    }
+
+    private func ask(_ action: String, _ target: String, _ title: String) {
+        self.action = action; self.target = target; self.title = title; confirm = true
+    }
+    @MainActor private func perform(_ action: String, target: String? = nil) {
+        task { inventory = try await BloomSignSourceAdapter.manage(action: action, target: target) }
+    }
+    @MainActor private func task(_ operation: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true; done = false; error = false
+        Task { @MainActor in
+            defer { busy = false }
+            do { try await operation(); done = true }
+            catch { error = true }
         }
     }
 }
