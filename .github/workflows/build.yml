@@ -234,6 +234,8 @@ jobs:
         run: python3 Tests/provenance-tests/test_manifest.py
       - name: Guard new BloomBox code from direct LiveContainer / SideStore coupling
         run: python3 Tests/upstream-boundaries-tests/test_boundaries.py
+      - name: Verify essential BloomSign settings and hidden Lab routes
+        run: python3 Tests/bloomsign-settings/test_visibility.py
       - name: Test portable host and signer bridge contracts
         run: |
           swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxIntegrationContracts.swift Tests/integration-contracts/main.swift -o "$RUNNER_TEMP/bloombox-integration-tests"

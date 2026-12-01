@@ -154,6 +154,8 @@ enum BloomBoxLabReset {
 }
 
 struct BloomBoxLabView: View {
+    let signingTools: AnyView?
+    init(signingTools: AnyView? = nil) { self.signingTools = signingTools }
     @Environment(\.dismiss) private var dismiss
     @AppStorage(BloomBoxLabReset.pendingKey) private var pending = ""
     @AppStorage(BloomBoxLabReset.statusKey) private var status = ""
@@ -174,6 +176,16 @@ struct BloomBoxLabView: View {
                         Label(en ? "Shared storage detected. Shared apps and preferences will remain." :
                                 "Almacenamiento compartido detectado. Las apps y preferencias compartidas permanecerán.", systemImage: "exclamationmark.shield")
                             .font(.footnote).foregroundStyle(.orange)
+                    }
+                }
+                if let signingTools {
+                    Section("BloomSign") {
+                        NavigationLink {
+                            signingTools
+                        } label: {
+                            Label(en ? "Advanced signing options" : "Opciones avanzadas de firma", systemImage: "shield.lefthalf.filled")
+                        }
+                        .accessibilityIdentifier("bloombox.lab.bloomsign")
                     }
                 }
                 if let scope = BloomBoxLabReset.Scope(rawValue: pending) {

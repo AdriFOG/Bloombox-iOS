@@ -32,7 +32,7 @@ struct BloomBoxAppleAccountView: View {
         case .saved: return t("SideStore conserva una sesión local. Se comprobará con Apple al usarla.", "SideStore has a saved local session. Apple will validate it when used.")
         case .unavailable: return t("Esta edición no incluye el motor de firma. Puedes seguir usando BloomBox.", "This edition has no bundled signing engine. You can continue using BloomBox.")
         case .incomplete: return t("Hay datos de cuenta, pero falta una sesión completa.", "Some account data exists, but the session is incomplete.")
-        case .unknown: return t("Desbloquea el iPhone o abre SideStore para revisar la cuenta.", "Unlock your iPhone or open SideStore to check your account.")
+        case .unknown: return t("Desbloquea el iPhone y vuelve a comprobar la cuenta.", "Unlock your iPhone and check the account again.")
         case .notLinked: return t("Inicia sesión para firmar aplicaciones, renovar firmas y solicitar RAM+.", "Sign in to install apps, refresh signatures and request RAM+.")
         }
     }
@@ -74,16 +74,24 @@ struct BloomBoxAppleAccountView: View {
                         Button {
                             if BloomSignSourceAdapter.available && state == .saved { accountAction(signOut: false) }
                             else if BloomSignSourceAdapter.available && (state == .notLinked || state == .incomplete) { nativeLogin() }
-                            else { launch(mode: state == .saved || state == .unknown ? "manage" : "signin") }
+                            else if onNext != nil && !BloomSignSourceAdapter.available {
+                                launch(mode: state == .saved || state == .unknown ? "manage" : "signin")
+                            } else { reload() }
                         } label: {
-                            Label(state == .saved || state == .unknown ? (BloomSignSourceAdapter.available && state == .saved ? t("Validar sesión con Apple", "Verify Apple session") : t("Administrar cuenta", "Manage account")) : t("Iniciar sesión con Apple", "Sign in with Apple"), systemImage: "person.crop.circle")
+                            Label(!BloomSignSourceAdapter.available && onNext != nil
+                                  ? t("Abrir cuenta en motor original", "Open account in original engine")
+                                  : state == .unknown || !BloomSignSourceAdapter.available
+                                  ? t("Comprobar cuenta", "Check account")
+                                  : state == .saved ? t("Validar sesión con Apple", "Verify Apple session")
+                                  : t("Iniciar sesión con Apple", "Sign in with Apple"), systemImage: "person.crop.circle")
                                 .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                         }
                         .buttonStyle(.borderedProminent).tint(tint).disabled(busy || isPreview)
                         .accessibilityIdentifier("bloombox.account.signin")
-                        if state == .notLinked || state == .incomplete {
+                        // Preserve explicit setup recovery for the welcome wizard.
+                        if onNext != nil && (state == .notLinked || state == .incomplete || state == .unknown) {
                             Button { launch(mode: "signin") } label: {
-                                Label(t("Abrir login y reparar conexión", "Open login and repair connection"), systemImage: "arrow.clockwise")
+                                Label(t("Abrir login original y reparar conexión", "Open original login and repair connection"), systemImage: "arrow.clockwise")
                                     .font(.subheadline.weight(.medium))
                             }
                             .disabled(busy || isPreview)
@@ -149,7 +157,7 @@ struct BloomBoxAppleAccountView: View {
 
     private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("BloomSign · Beta 9", systemImage: "shield.lefthalf.filled")
+            Label("BloomSign", systemImage: "shield.lefthalf.filled")
                 .font(.headline).foregroundStyle(tint)
             Text(snapshot.account == .unavailable
                  ? t("Motor de firma no incluido", "Signing engine not included")
@@ -219,6 +227,8 @@ struct BloomBoxAppleAccountView: View {
 
 /// Read-only native library; the signing engine remains the owner of mutations.
 struct BloomSignNativeAppsView: View {
+    let showAdvancedActions: Bool
+    init(showAdvancedActions: Bool = false) { self.showAdvancedActions = showAdvancedActions }
     @Environment(\.scenePhase) private var scenePhase
     @State private var snapshot: BloomSignSnapshot?
     @State private var busy = false
@@ -360,7 +370,10 @@ struct BloomSignNativeAppsView: View {
             Spacer()
             if BloomSignAppAction.permits(app.id), BloomSignSourceAdapter.available {
                 Menu {
-                    ForEach(BloomSignAppAction.allCases.filter { app.isActive ? $0 != .activate : ($0 == .activate || $0 == .delete) }) { item in
+                    ForEach(BloomSignAppAction.allCases.filter { item in
+                        let supported = app.isActive ? item != .activate : (item == .activate || item == .delete)
+                        return supported && (showAdvancedActions || (item != .backup && item != .restore))
+                    }) { item in
                         Button(label(item), role: item.destructive ? .destructive : nil) {
                             action = item
                             actionApp = app

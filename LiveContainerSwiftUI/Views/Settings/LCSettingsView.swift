@@ -248,7 +248,7 @@ struct LCSettingsView: View {
                         categoryRow(.appearance, "paintpalette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")
                         settingsDivider
                         if accountAvailable {
-                            categoryRow(.applications, "square.stack", "Apps nativas, firma y repositorios", "Native apps, signing and sources")
+                            categoryRow(.applications, "square.stack", "Apps nativas y preferencias de instalación", "Native apps and installation preferences")
                             settingsDivider
                         }
                         categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta, Nightly y renovación", "Stable, Beta, Nightly and renewal")
@@ -347,19 +347,14 @@ struct LCSettingsView: View {
                     Label(BloomBoxL10n.isEnglish ? "Native apps" : "Apps nativas", systemImage: "iphone")
                 }
                 NavigationLink {
-                    BloomSignSourcesView()
-                } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Sources" : "Repositorios", systemImage: "square.grid.2x2")
-                }
-                NavigationLink {
-                    BloomSignNativePreferencesView(keys: [.autoLaunch, .customizeAppID, .customizeProfile, .customizeName, .customizeIcon, .reviewEntitlements], heading: BloomBoxL10n.isEnglish ? "Installation" : "Instalación")
+                    BloomSignNativePreferencesView(keys: [.autoLaunch], heading: BloomBoxL10n.isEnglish ? "Installation" : "Instalación")
                 } label: {
                     Label(BloomBoxL10n.isEnglish ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
                 }
             } header: {
                 Text("BloomSign")
             } footer: {
-                Text(BloomBoxL10n.isEnglish ? "Native controls for sources, apps and installation preferences. Advanced signing operations remain in recovery." : "Controles nativos de repositorios, apps y preferencias de instalación. Operaciones avanzadas en recuperación.")
+                Text(BloomBoxL10n.isEnglish ? "Manage installed iOS apps and basic installation preferences." : "Administra las apps de iOS instaladas y las preferencias básicas de instalación.")
             }
         }
     }
@@ -380,7 +375,7 @@ struct LCSettingsView: View {
                             Label(BloomBoxL10n.isEnglish ? "Signature renewal" : "Renovación de firmas", systemImage: "arrow.clockwise")
                         }
                         NavigationLink {
-                            BloomSignNativePreferencesView(keys: [.backgroundRefresh, .cellularRefresh, .keepScreenAwake], heading: BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación")
+                            BloomSignNativePreferencesView(keys: [.backgroundRefresh, .cellularRefresh], heading: BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación")
                         } label: {
                             Label(BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación", systemImage: "slider.horizontal.3")
                         }
@@ -412,22 +407,10 @@ struct LCSettingsView: View {
                             Label(BloomBoxL10n.isEnglish ? "Apple account and signing status" : "Cuenta Apple y estado de firma", systemImage: "person.crop.circle")
                         }
                         NavigationLink {
-                            BloomSignSigningAssetsView()
-                        } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Manage signing assets" : "Administrar certificados y perfiles", systemImage: "doc.badge.gearshape")
-                        }
-                        NavigationLink {
                             BloomSignManagementView(certificates: true)
                         } label: {
                             Label(BloomBoxL10n.isEnglish ? "Local certificates" : "Certificados locales", systemImage: "key")
                         }
-                        NavigationLink {
-                            BloomSignDeveloperInventoryView()
-                        } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Certificates, profiles and devices" : "Certificados, perfiles y dispositivos", systemImage: "checkmark.seal")
-                        }
-                        Text(BloomBoxL10n.isEnglish ? "Read-only account inventory; changes and backups still require recovery." : "Consulta de cuenta en modo lectura; cambios y respaldos aún requieren recuperación.")
-                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if sharedModel.multiLCStatus != 2 {
@@ -510,11 +493,6 @@ struct LCSettingsView: View {
                             BloomSignNativePreferencesView(keys: [.localVPN], heading: BloomBoxL10n.isEnglish ? "Signing connection" : "Conexión de firma", showPairing: true)
                         } label: {
                             Label(BloomBoxL10n.isEnglish ? "Connection and pairing" : "Conexión y emparejamiento", systemImage: "network")
-                        }
-                        NavigationLink {
-                            BloomSignNativePreferencesView(keys: [.localAnisette, .disableAnisetteRotation], heading: "Anisette")
-                        } label: {
-                            Label("Anisette", systemImage: "server.rack")
                         }
                         NavigationLink {
                             BloomSignManagementView(certificates: false)
@@ -616,34 +594,89 @@ struct LCSettingsView: View {
                     }
                 }
     }
+    // Only injected into the existing BloomBox Lab sheet; never part of normal settings.
+    private var bloomSignLabSettings: some View {
+        Form {
+            Section(BloomBoxL10n.isEnglish ? "Applications and preferences" : "Aplicaciones y preferencias") {
+                NavigationLink {
+                    BloomSignNativeAppsView(showAdvancedActions: true)
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Apps, backups and restore" : "Apps, respaldos y restauración", systemImage: "externaldrive")
+                }
+                NavigationLink {
+                    BloomSignSourcesView()
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Sources" : "Repositorios", systemImage: "square.grid.2x2")
+                }
+                NavigationLink {
+                    BloomSignNativePreferencesView(keys: [.autoLaunch, .customizeAppID, .customizeProfile, .customizeName, .customizeIcon, .reviewEntitlements], heading: BloomBoxL10n.isEnglish ? "Installation" : "Instalación")
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
+                }
+                NavigationLink {
+                    BloomSignNativePreferencesView(keys: [.backgroundRefresh, .cellularRefresh, .keepScreenAwake], heading: BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación")
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación", systemImage: "slider.horizontal.3")
+                }
+            }
+            Section(BloomBoxL10n.isEnglish ? "Signing and account" : "Firma y cuenta") {
+                NavigationLink {
+                    BloomSignSigningAssetsView()
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Manage signing assets" : "Administrar certificados y perfiles", systemImage: "doc.badge.gearshape")
+                }
+                NavigationLink {
+                    BloomSignDeveloperInventoryView()
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Certificates, profiles and devices" : "Certificados, perfiles y dispositivos", systemImage: "checkmark.seal")
+                }
+                Text(BloomBoxL10n.isEnglish ? "Read-only account inventory; changes and backups still require recovery." : "Consulta de cuenta en modo lectura; cambios y respaldos aún requieren recuperación.")
+                    .font(.caption).foregroundStyle(.secondary)
+                NavigationLink {
+                    BloomSignNativePreferencesView(keys: [.localAnisette, .disableAnisetteRotation], heading: "Anisette")
+                } label: {
+                    Label("Anisette", systemImage: "server.rack")
+                }
+            }
+            Section("BloomSign") {
+                NavigationLink {
+                    Form {
+                        Section {
+                            Text(BloomBoxL10n.isEnglish ? "Temporary access to the original embedded engine for operations not yet implemented in BloomBox. These actions will open its interface." : "Acceso temporal al motor integrado para operaciones aún no implementadas en BloomBox. Estas acciones abrirán su interfaz.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Section(BloomBoxL10n.isEnglish ? "Recovery" : "Recuperación") {
+                            bloomSignRoute(.manage, "Cuenta y ajustes originales", "Original account and settings", "gearshape")
+                            bloomSignRoute(.sources, "Repositorios", "Sources", "square.grid.2x2")
+                            bloomSignRoute(.certificates, "Certificados", "Certificates", "checkmark.seal")
+                            bloomSignRoute(.profiles, "Perfiles", "Profiles", "doc")
+                            bloomSignRoute(.devices, "Dispositivos y App IDs", "Devices and App IDs", "iphone")
+                            bloomSignRoute(.pairing, "Importar pairing", "Import pairing", "link")
+                            bloomSignRoute(.anisette, "Servidores Anisette", "Anisette servers", "server.rack")
+                            bloomSignRoute(.connection, "Conexión avanzada", "Advanced connection", "network")
+                            bloomSignRoute(.discovery, "Descubrimiento de red", "Network discovery", "wifi")
+                            bloomSignRoute(.jit, "Servidor JIT del motor", "Signer JIT server", "bolt")
+                            bloomSignRoute(.backups, "Respaldos", "Backups", "externaldrive")
+                            bloomSignRoute(.customizations, "Personalización de firma", "Signing customizations", "slider.horizontal.3")
+                            bloomSignRoute(.diagnostics, "Diagnóstico original", "Original diagnostics", "stethoscope")
+                        }
+                    }.navigationTitle(BloomBoxL10n.isEnglish ? "Engine recovery" : "Recuperación del motor")
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Engine recovery" : "Recuperación del motor", systemImage: "wrench.and.screwdriver")
+                }
+            }
+        }
+        .navigationTitle("BloomSign")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("lc.common.error".loc, isPresented: $errorShow) { } message: { Text(errorInfo) }
+    }
+
     @ViewBuilder private var diagnosticSettings: some View {
                 if accountAvailable {
                     Section("BloomSign") {
-                        NavigationLink {
-                            Form {
-                                Section {
-                                    Text(BloomBoxL10n.isEnglish ? "Temporary access to the original embedded engine for operations not yet implemented in BloomBox. These actions will open its interface." : "Acceso temporal al motor integrado para operaciones aún no implementadas en BloomBox. Estas acciones abrirán su interfaz.")
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                }
-                                Section(BloomBoxL10n.isEnglish ? "Recovery" : "Recuperación") {
-                                    bloomSignRoute(.manage, "Cuenta y ajustes originales", "Original account and settings", "gearshape")
-                                    bloomSignRoute(.sources, "Repositorios", "Sources", "square.grid.2x2")
-                                    bloomSignRoute(.certificates, "Certificados", "Certificates", "checkmark.seal")
-                                    bloomSignRoute(.profiles, "Perfiles", "Profiles", "doc")
-                                    bloomSignRoute(.devices, "Dispositivos y App IDs", "Devices and App IDs", "iphone")
-                                    bloomSignRoute(.pairing, "Importar pairing", "Import pairing", "link")
-                                    bloomSignRoute(.anisette, "Servidores Anisette", "Anisette servers", "server.rack")
-                                    bloomSignRoute(.connection, "Conexión avanzada", "Advanced connection", "network")
-                                    bloomSignRoute(.discovery, "Descubrimiento de red", "Network discovery", "wifi")
-                                    bloomSignRoute(.jit, "Servidor JIT del motor", "Signer JIT server", "bolt")
-                                    bloomSignRoute(.backups, "Respaldos", "Backups", "externaldrive")
-                                    bloomSignRoute(.customizations, "Personalización de firma", "Signing customizations", "slider.horizontal.3")
-                                    bloomSignRoute(.diagnostics, "Diagnóstico original", "Original diagnostics", "stethoscope")
-                                }
-                            }.navigationTitle(BloomBoxL10n.isEnglish ? "Engine recovery" : "Recuperación del motor")
-                        } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Engine recovery" : "Recuperación del motor", systemImage: "wrench.and.screwdriver")
-                        }
+                        Label(BloomSignSourceAdapter.available ? (BloomBoxL10n.isEnglish ? "Signing engine available" : "Motor de firma disponible") : (BloomBoxL10n.isEnglish ? "Signing engine unavailable" : "Motor de firma no disponible"), systemImage: "shield.lefthalf.filled")
+                        Text(BloomBoxL10n.isEnglish ? "Local engine status only. Account and device connection must be checked separately." : "Estado local del motor. La cuenta y la conexión del dispositivo se comprueban por separado.")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Section {
@@ -676,8 +709,8 @@ struct LCSettingsView: View {
                             if now.timeIntervalSince(lastLabTap) > 1.5 { labTaps = 0 }
                             lastLabTap = now
                             labTaps += 1
-                            if labTaps == 5 { sharedModel.developerMode = true }
-                            if labTaps >= 7 {
+                            if labTaps >= 5 {
+                                sharedModel.developerMode = true
                                 labTaps = 0
                                 showBloomBoxLab = true
                                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -857,7 +890,9 @@ struct LCSettingsView: View {
             pageWithImporters
         }
         .navigationViewStyle(StackNavigationViewStyle())
-        .sheet(isPresented: $showBloomBoxLab) { BloomBoxLabView() }
+        .sheet(isPresented: $showBloomBoxLab) {
+            BloomBoxLabView(signingTools: accountAvailable ? AnyView(bloomSignLabSettings) : nil)
+        }
         .onAppear() {
             if !isViewAppeared {
                 guard sharedModel.selectedTab == .settings, let link = sharedModel.deepLink else { return }
