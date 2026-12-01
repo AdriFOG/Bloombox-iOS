@@ -149,7 +149,7 @@ struct BloomBoxAppleAccountView: View {
 
     private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("BloomSign · Beta 8", systemImage: "shield.lefthalf.filled")
+            Label("BloomSign · Beta 9", systemImage: "shield.lefthalf.filled")
                 .font(.headline).foregroundStyle(tint)
             Text(snapshot.account == .unavailable
                  ? t("Motor de firma no incluido", "Signing engine not included")
@@ -282,7 +282,7 @@ struct BloomSignNativeAppsView: View {
                 if let prompt {
                     Text(english ? prompt.titleEN : prompt.titleES).font(.headline)
                     ForEach(Array(prompt.details.enumerated()), id: \.offset) { row in Text(row.element).font(.caption.monospaced()) }
-                    ForEach(prompt.choices, id: \.self) { choice in
+                    ForEach(prompt.choices.filter { $0 != "custom-icon" }, id: \.self) { choice in
                         Button(choiceLabel(choice), role: choice == "cancel" ? .destructive : nil) { reply(prompt, choice) }
                     }
                 }
@@ -512,6 +512,9 @@ struct BloomSignNativePreferencesView: View {
         case .autoLaunch: return tr("Abrir app después de instalar", "Open app after install")
         case .customizeAppID: return tr("Elegir identificador al instalar", "Choose identifier during install")
         case .customizeProfile: return tr("Elegir perfil al instalar", "Choose profile during install")
+        case .customizeName: return tr("Personalizar nombre al instalar", "Customize display name during install")
+        case .reviewEntitlements: return tr("Revisar permisos solicitados", "Review requested entitlements")
+        case .customizeIcon: return tr("Elegir icono al instalar", "Choose icon during install")
         case .localVPN: return tr("Usar VPN local", "Use local VPN")
         case .localAnisette: return tr("Anisette en el dispositivo", "On-device Anisette")
         case .disableAnisetteRotation: return tr("Desactivar rotación de Anisette", "Disable Anisette rotation")

@@ -1,0 +1,5 @@
+# BloomSign Beta 9 — native cosmetic signing and review
+
+Extends Beta 8 with explicit native app display name editing (CFBundleDisplayName only), PNG/JPEG icon choice (bounded decoded thumbnail, temporary PNG in shared group, original source icon operation), and requested-entitlement review. The original signing/provisioning checks remain intact; this is not an arbitrary entitlements or Info.plist editor. App-management flow may keep the original icon; custom icon selection is available from the install sheet. Native preference bridge has 12 allowlisted booleans, no app-limit or install-confirmation bypass. Existing certificate/profile integration remains experimental.
+
+Independent self-update, complex Apple account repair, remote provisioning profile mutation, arbitrary plist/entitlement editing remain pending. Self-update intentionally retains the working original path: replacing the host while the extension is running requires a separate lifecycle and post-relaunch verification design. No main merge/release. All source/host builds and device tests still required.

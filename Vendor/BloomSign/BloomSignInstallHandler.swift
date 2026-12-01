@@ -138,7 +138,8 @@ final class BloomSignInstallHandler: PipelineExecutionHandler, PreflightChecksHa
                let answer = try? JSONDecoder().decode(Answer.self, from: data),
                answer.id == prompt.id, answer.requestID == id {
                 let custom = kind == "bundle-id" && Self.customBundle(answer.choice) != nil
-                guard allowed.contains(answer.choice) || custom else { throw OperationError.cancelled }
+                let name = kind == "display-name" && Self.customDisplayName(answer.choice) != nil
+                guard allowed.contains(answer.choice) || custom || name else { throw OperationError.cancelled }
                 return answer.choice
             }
             try await Task.sleep(nanoseconds: 400_000_000)
@@ -188,18 +189,65 @@ final class BloomSignInstallHandler: PipelineExecutionHandler, PreflightChecksHa
         guard Self.customBundle("custom-exact:" + original) != nil else { throw OperationError.cancelled }
         return (original, choice == "original-team")
     }
-    // Unsupported arbitrary plist and entitlement editing still fails closed.
-    @MainActor func resolveInfoPlistCustomization(targets: [InfoPlistTarget], initialBundleID: String, appendTeamID: Bool, installedAppIdentities: [String: String], teamID: String) async throws -> (modifiedPlists: [String: [String: any Sendable]], appendTeamID: Bool)? { throw OperationError.cancelled }
-    @MainActor func resolveInfoPlistCustomization(initialPlist: [String: any Sendable], initialBundleID: String, appendTeamID: Bool, installedAppIdentities: [String: String], teamID: String) async throws -> (modifiedPlist: [String: any Sendable], appendTeamID: Bool)? { throw OperationError.cancelled }
-    @MainActor func resolveEntitlementsCustomization(targets: [EntitlementsTarget], teamType: ALTTeamType) async throws -> [String: [String: any Sendable]]? { throw OperationError.cancelled }
-    @MainActor func resolveEntitlementsCustomization(initialEntitlements: [String: any Sendable], bundleID: String, teamType: ALTTeamType) async throws -> [String: any Sendable]? { throw OperationError.cancelled }
+    // Only cosmetic plist keys can be edited by the initial native editor.
+    private static func customDisplayName(_ choice: String) -> String? {
+        guard choice.hasPrefix("display-name:") else { return nil }
+        let value = String(choice.dropFirst("display-name:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value.utf8.count <= 128,
+              value.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        return value
+    }
+    @MainActor func resolveInfoPlistCustomization(targets: [InfoPlistTarget], initialBundleID: String, appendTeamID: Bool, installedAppIdentities: [String: String], teamID: String) async throws -> (modifiedPlists: [String: [String: any Sendable]], appendTeamID: Bool)? {
+        guard targets.count <= 200, Set(targets.map(\.id)).count == targets.count else { throw OperationError.cancelled }
+        var result: [String: [String: any Sendable]] = [:]
+        for target in targets { result[target.id] = target.initialPlist }
+        if let main = targets.first(where: { !$0.isExtension }) {
+            let current = (main.initialPlist["CFBundleDisplayName"] as? String) ?? main.name
+            let choice = try await ask(kind: "display-name", details: [String(current.prefix(128))], allowed: ["original-name"])
+            if let name = Self.customDisplayName(choice) { result[main.id]?["CFBundleDisplayName"] = name }
+        }
+        return (result, appendTeamID)
+    }
+    @MainActor func resolveInfoPlistCustomization(initialPlist: [String: any Sendable], initialBundleID: String, appendTeamID: Bool, installedAppIdentities: [String: String], teamID: String) async throws -> (modifiedPlist: [String: any Sendable], appendTeamID: Bool)? {
+        var result = initialPlist
+        let current = (initialPlist["CFBundleDisplayName"] as? String) ?? initialBundleID
+        let choice = try await ask(kind: "display-name", details: [String(current.prefix(128))], allowed: ["original-name"])
+        if let name = Self.customDisplayName(choice) { result["CFBundleDisplayName"] = name }
+        return (result, appendTeamID)
+    }
+    // Review requested entitlement names without granting extra capabilities or
+    // bypassing the original provisioning/signing validation.
+    @MainActor func resolveEntitlementsCustomization(targets: [EntitlementsTarget], teamType: ALTTeamType) async throws -> [String: [String: any Sendable]]? {
+        guard targets.count <= 200, Set(targets.map(\.id)).count == targets.count else { throw OperationError.cancelled }
+        var result: [String: [String: any Sendable]] = [:]
+        for target in targets {
+            let keys = target.initialEntitlements.keys.sorted()
+            _ = try await ask(kind: "entitlement-review", details: [target.id] + keys, allowed: ["original-entitlements"])
+            result[target.id] = target.initialEntitlements
+        }
+        return result
+    }
+    @MainActor func resolveEntitlementsCustomization(initialEntitlements: [String: any Sendable], bundleID: String, teamType: ALTTeamType) async throws -> [String: any Sendable]? {
+        _ = try await ask(kind: "entitlement-review", details: [bundleID] + initialEntitlements.keys.sorted(), allowed: ["original-entitlements"])
+        return initialEntitlements
+    }
     @MainActor func resolveAppGroupMismatch(originalGroup: String, correctedGroup: String) async throws -> AppGroupResolution {
         let choice = try await ask(kind: "app-group", details: [originalGroup, correctedGroup], allowed: ["group-correct", "group-original"])
         return choice == "group-correct" ? .correctAndProceed(correctedGroup) : .keepOriginal(originalGroup)
     }
     @MainActor func resolveAppIconCustomization(appName: String) async throws -> URL? {
-        _ = try await ask(kind: "icon", details: [appName], allowed: ["original-icon"])
-        return nil
+        let choice = try await ask(kind: "icon", details: [appName], allowed: ["original-icon", "custom-icon"])
+        if choice == "original-icon" { return nil }
+        guard let root = FileManager.default.altstoreSharedDirectory else { throw OperationError.cancelled }
+        let file = root.appendingPathComponent("BloomSign-install-icon-" + id.uuidString + ".png")
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink == false,
+              let size = info.fileSize, size > 0, size <= 1_048_576 else { throw OperationError.cancelled }
+        let bytes = try Data(contentsOf: file)
+        guard bytes.count <= 1_048_576, let image = UIImage(data: bytes),
+              let cg = image.cgImage, cg.width <= 512, cg.height <= 512,
+              cg.width > 0, cg.height > 0 else { throw OperationError.cancelled }
+        return file
     }
     @MainActor func resolveProvisioningProfileCustomization(appName: String, bundleID: String) async throws -> ProfileCustomizationChoice? {
         let profile = ProfileManager.shared.getAssignedProfile(for: bundleID)

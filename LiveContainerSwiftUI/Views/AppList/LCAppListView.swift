@@ -9,6 +9,8 @@ import Combine
 import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
+import ImageIO
+import UIKit
 
 class SearchContext: ObservableObject {
     @Published var query: String = ""
@@ -98,6 +100,9 @@ private struct BloomBoxIPAOpenSheet: View {
     @State private var nativeAnswerFailed = false
     @State private var customBundleID = ""
     @State private var appendTeamID = true
+    @State private var customDisplayName = ""
+    @State private var choosingNativeIcon = false
+    @State private var iconPrompt: BloomSignInstallPrompt?
     private var nativeAvailable: Bool { BloomSignSourceAdapter.available }
     private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
 
@@ -195,8 +200,17 @@ private struct BloomBoxIPAOpenSheet: View {
                                     Button(tr("Usar identificador personalizado", "Use custom identifier")) { answer(prompt, choice) }
                                         .disabled(!prompt.accepts(choice))
                                 }
+                                if prompt.kind == "display-name" {
+                                    TextField(tr("Nombre personalizado", "Custom name"), text: $customDisplayName)
+                                    let choice = "display-name:" + customDisplayName
+                                    Button(tr("Usar nombre personalizado", "Use custom name")) { answer(prompt, choice) }
+                                        .disabled(!prompt.accepts(choice))
+                                }
                                 ForEach(prompt.choices, id: \.self) { choice in
-                                    Button(BloomSignInstallPrompt.choiceLabel(choice, english: BloomBoxL10n.isEnglish), role: choice == "cancel" ? .destructive : nil) { answer(prompt, choice) }
+                                    Button(BloomSignInstallPrompt.choiceLabel(choice, english: BloomBoxL10n.isEnglish), role: choice == "cancel" ? .destructive : nil) {
+                                        if choice == "custom-icon" { iconPrompt = prompt; choosingNativeIcon = true }
+                                        else { answer(prompt, choice) }
+                                    }
                                 }
                                 if nativeAnswerFailed { Text(tr("No se pudo enviar la respuesta.", "Could not send answer.")).font(.caption).foregroundStyle(.orange) }
                             }
@@ -277,6 +291,27 @@ private struct BloomBoxIPAOpenSheet: View {
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(nativeBusy)
         .modifier(BloomBoxIPACompactSheet())
+        .fileImporter(isPresented: $choosingNativeIcon, allowedContentTypes: [.png, .jpeg]) { result in
+            guard let prompt = iconPrompt else { return }
+            iconPrompt = nil
+            do {
+                let url = try result.get()
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                let handle = try FileHandle(forReadingFrom: url)
+                defer { try? handle.close() }
+                guard let bytes = try handle.read(upToCount: 16_777_217), bytes.count <= 16_777_216,
+                      let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 512,
+                        kCGImageSourceCreateThumbnailWithTransform: true
+                      ] as CFDictionary),
+                      let png = UIImage(cgImage: image).pngData() else { throw CocoaError(.fileReadCorruptFile) }
+                try BloomSignSourceAdapter.stageInstallIcon(png, prompt: prompt)
+                answer(prompt, "custom-icon")
+            } catch { nativeAnswerFailed = true }
+        }
         .task(id: fileURL) {
             if !isAPK {
                 if let preparedIPA { sideStoreIPA = preparedIPA }
@@ -319,6 +354,7 @@ private struct BloomBoxIPAOpenSheet: View {
                         if nativePrompt?.id != prompt.id {
                             customBundleID = prompt.kind == "bundle-id" ? (prompt.details.first ?? "") : ""
                             appendTeamID = true
+                            customDisplayName = prompt.kind == "display-name" ? (prompt.details.first ?? "") : ""
                         }
                         nativePrompt = prompt
                     }

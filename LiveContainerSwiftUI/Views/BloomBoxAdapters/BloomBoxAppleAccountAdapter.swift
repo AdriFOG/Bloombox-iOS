@@ -252,6 +252,14 @@ enum BloomSignSourceAdapter {
         return BloomSignInstallPrompt.decode(data, request: id)
     }
 
+    static func stageInstallIcon(_ png: Data, prompt: BloomSignInstallPrompt) throws {
+        guard prompt.kind == "icon", installPrompt(id: prompt.requestID) == prompt,
+              !png.isEmpty, png.count <= 1_048_576 else { throw CocoaError(.fileReadCorruptFile) }
+        let file = try installFile("icon-", id: prompt.requestID, ext: ".png")
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: file.path)) != nil { throw CocoaError(.fileWriteInvalidFileName) }
+        try png.write(to: file, options: [.atomic, .completeFileProtection])
+    }
+
     static func answer(_ prompt: BloomSignInstallPrompt, choice: String) throws {
         guard installPrompt(id: prompt.requestID) == prompt, prompt.accepts(choice) else {
             throw CocoaError(.fileWriteUnknown)
@@ -273,6 +281,7 @@ enum BloomSignSourceAdapter {
         let staged = try installFile("", id: id, ext: ".ipa")
         defer {
             try? FileManager.default.removeItem(at: staged)
+            if let icon = try? installFile("icon-", id: id, ext: ".png") { try? FileManager.default.removeItem(at: icon) }
             for name in ["prompt-", "answer-"] {
                 if let url = try? installFile(name, id: id, ext: ".json") { try? FileManager.default.removeItem(at: url) }
             }

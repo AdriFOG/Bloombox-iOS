@@ -230,6 +230,9 @@ enum BloomSignPreference: String, CaseIterable, Identifiable, Sendable {
     case autoLaunch = "isAutoLaunchAppAfterInstallEnabled"
     case customizeAppID = "customizeAppId"
     case customizeProfile = "customizeProvisioningProfile"
+    case customizeName = "customizeInfoPlist"
+    case reviewEntitlements = "customizeEntitlements"
+    case customizeIcon = "customizeAppIcon"
     case localVPN = "useLocalVPN"
     case localAnisette = "useOnDeviceAnisette"
     case disableAnisetteRotation = "disableAnisetteRotation"
@@ -238,7 +241,7 @@ enum BloomSignPreference: String, CaseIterable, Identifiable, Sendable {
     var defaultValue: Bool {
         switch self {
         case .backgroundRefresh, .keepScreenAwake, .localVPN, .localAnisette: return true
-        case .cellularRefresh, .autoLaunch, .disableAnisetteRotation, .customizeAppID, .customizeProfile: return false
+        case .cellularRefresh, .autoLaunch, .disableAnisetteRotation, .customizeAppID, .customizeProfile, .customizeName, .reviewEntitlements, .customizeIcon: return false
         }
     }
     var commandName: String { "BloomSign-pref-v1-" + rawValue + ".plist" }
@@ -333,12 +336,18 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
         case "app-group": return ["group-correct", "group-original", "cancel"]
         case "profile-auto": return ["profile-default", "cancel"]
         case "profile-assigned": return ["profile-default", "profile-use-assigned", "cancel"]
-        case "icon": return ["original-icon", "cancel"]
+        case "icon": return ["original-icon", "custom-icon", "cancel"]
+        case "display-name": return ["original-name", "cancel"]
+        case "entitlement-review": return ["original-entitlements", "cancel"]
         default: return []
         }
     }
     func accepts(_ choice: String) -> Bool {
         if choices.contains(choice) { return true }
+        if kind == "display-name", choice.hasPrefix("display-name:") {
+            let value = String(choice.dropFirst("display-name:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return !value.isEmpty && value.utf8.count <= 128 && value.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
+        }
         guard kind == "bundle-id" else { return false }
         for prefix in ["custom-team:", "custom-exact:"] where choice.hasPrefix(prefix) {
             let bundle = String(choice.dropFirst(prefix.count))
@@ -356,6 +365,8 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
         case "app-group": return "Grupo de aplicaciones: revisar discrepancia"
         case "profile-auto", "profile-assigned": return "Perfil de firma"
         case "icon": return "Icono de la app"
+        case "display-name": return "Nombre de la app"
+        case "entitlement-review": return "Revisar permisos solicitados"
         default: return "Confirmar"
         }
     }
@@ -367,6 +378,8 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
         case "app-group": return "Review app group discrepancy"
         case "profile-auto", "profile-assigned": return "Signing profile"
         case "icon": return "App icon"
+        case "display-name": return "App display name"
+        case "entitlement-review": return "Review requested entitlements"
         default: return "Confirm"
         }
     }
@@ -382,6 +395,9 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
         case "profile-default": return english ? "Automatic profile" : "Perfil automático"
         case "profile-use-assigned": return english ? "Use assigned profile" : "Usar perfil asignado"
         case "original-icon": return english ? "Keep original icon" : "Conservar icono original"
+        case "custom-icon": return english ? "Choose icon file" : "Elegir archivo de icono"
+        case "original-name": return english ? "Keep original name" : "Conservar nombre original"
+        case "original-entitlements": return english ? "Keep requested entitlements" : "Conservar permisos solicitados"
         default: return english ? "Cancel" : "Cancelar"
         }
     }

@@ -190,7 +190,7 @@ struct BloomBoxJITPairingStorage {
     func bloomSignBoolean(_ key: String) -> Bool? {
         guard ["isBackgroundRefreshEnabled", "isCellularRefreshEnabled", "isIdleTimeoutDisableEnabled",
                "isAutoLaunchAppAfterInstallEnabled", "useLocalVPN", "useOnDeviceAnisette",
-               "disableAnisetteRotation", "customizeAppId", "customizeProvisioningProfile"].contains(key) else { return nil }
+               "disableAnisetteRotation", "customizeAppId", "customizeProvisioningProfile", "customizeInfoPlist", "customizeEntitlements", "customizeAppIcon"].contains(key) else { return nil }
         guard isLocal(sideStorePreferencesURL),
               let values = try? preferences(),
               let value = values[key] as? NSNumber,
