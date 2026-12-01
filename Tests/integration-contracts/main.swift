@@ -168,5 +168,6 @@ precondition(BloomSignInstallPrompt.decode(promptBytes, request: installID) == n
 precondition(BloomSignInstallPrompt.decode(promptBytes, request: UUID()) == nil)
 precondition(nativePrompt.choices == ["keep-main", "keep-separate", "cancel"])
 let unknownPrompt = BloomSignInstallPrompt(requestID: installID, id: UUID(), kind: "unknown", details: [])
-precondition(BloomSignInstallPrompt.decode(try JSONEncoder().encode(unknownPrompt), request: installID) == nil)
+let unknownPromptBytes = try JSONEncoder().encode(unknownPrompt)
+precondition(BloomSignInstallPrompt.decode(unknownPromptBytes, request: installID) == nil)
 print("PASS: native install prompt identity, bounds and explicit extension choices.")
