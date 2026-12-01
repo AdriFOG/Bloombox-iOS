@@ -823,7 +823,7 @@ struct BloomSignSigningAssetsView: View {
     @State private var inventory: BloomSignManagementReply?
     @State private var apps: [BloomSignPublishedApp] = []
     @State private var busy = false
-    @State private var error = false
+    @State private var operationFailed = false
     @State private var done = false
     @State private var importing = false
     @State private var importCertificate = true
@@ -844,7 +844,7 @@ struct BloomSignSigningAssetsView: View {
                 Button(tr("Importar certificado P12", "Import P12 certificate")) { importCertificate = true; importing = true }
                 Button(tr("Importar perfil de firma", "Import provisioning profile")) { importCertificate = false; importing = true }
                 if busy { ProgressView() }
-                if error { Text(tr("Operación no confirmada. Revisa el estado antes de reintentar.", "Operation not confirmed. Check status before retrying.")).foregroundStyle(.orange) }
+                if operationFailed { Text(tr("Operación no confirmada. Revisa el estado antes de reintentar.", "Operation not confirmed. Check status before retrying.")).foregroundStyle(.orange) }
                 if done { Text(tr("Operación confirmada por el motor.", "Operation confirmed by engine.")).foregroundStyle(.green) }
             }.disabled(busy || !BloomSignSourceAdapter.available)
             if let inventory {
@@ -903,18 +903,18 @@ struct BloomSignSigningAssetsView: View {
             switch result {
             case .success(let url):
                 let certificate = importCertificate
-                guard url.pathExtension.lowercased() == (certificate ? "p12" : "mobileprovision") else { error = true; return }
+                guard url.pathExtension.lowercased() == (certificate ? "p12" : "mobileprovision") else { operationFailed = true; return }
                 task {
                     if certificate {
                         _ = try await BloomSignSourceAdapter.certificateFile(importing: url)
                         inventory = try await BloomSignSourceAdapter.manage()
                     } else { inventory = try await BloomSignSourceAdapter.importProfile(url) }
                 }
-            case .failure: error = true
+            case .failure: operationFailed = true
             }
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: UTType(filenameExtension: "p12") ?? .data, defaultFilename: "BloomSign-certificate.p12") { result in
-            if case .failure = result { error = true }
+            if case .failure = result { operationFailed = true }
             document = nil
         }
         .alert(tr("¿Confirmar operación?", "Confirm operation?"), isPresented: $confirm) {
@@ -942,11 +942,11 @@ struct BloomSignSigningAssetsView: View {
     }
     @MainActor private func task(_ operation: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
-        busy = true; done = false; error = false
+        busy = true; done = false; operationFailed = false
         Task { @MainActor in
             defer { busy = false }
             do { try await operation(); done = true }
-            catch { error = true }
+            catch { operationFailed = true }
         }
     }
 }
