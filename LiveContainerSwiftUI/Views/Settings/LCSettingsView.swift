@@ -412,6 +412,11 @@ struct LCSettingsView: View {
                             Label(BloomBoxL10n.isEnglish ? "Apple account and signing status" : "Cuenta Apple y estado de firma", systemImage: "person.crop.circle")
                         }
                         NavigationLink {
+                            BloomSignManagementView(certificates: true)
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Local certificates" : "Certificados locales", systemImage: "key")
+                        }
+                        NavigationLink {
                             BloomSignDeveloperInventoryView()
                         } label: {
                             Label(BloomBoxL10n.isEnglish ? "Certificates, profiles and devices" : "Certificados, perfiles y dispositivos", systemImage: "checkmark.seal")
@@ -505,6 +510,11 @@ struct LCSettingsView: View {
                             BloomSignNativePreferencesView(keys: [.localAnisette, .disableAnisetteRotation], heading: "Anisette")
                         } label: {
                             Label("Anisette", systemImage: "server.rack")
+                        }
+                        NavigationLink {
+                            BloomSignManagementView(certificates: false)
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Anisette servers" : "Servidores Anisette", systemImage: "network")
                         }
                     }
                 }

@@ -338,3 +338,36 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
         return prompt
     }
 }
+
+
+enum BloomSignAppAction: String, CaseIterable, Identifiable, Sendable {
+    case refresh = "app-refresh", activate = "app-activate", deactivate = "app-deactivate"
+    case backup = "app-backup", restore = "app-restore", delete = "app-delete"
+    var id: String { rawValue }
+    var destructive: Bool { self == .deactivate || self == .restore || self == .delete }
+    static func permits(_ bundle: String) -> Bool {
+        let lower = bundle.lowercased()
+        return !lower.isEmpty && lower.utf8.count <= 512 &&
+            !["com.sidestore", "com.rileytestut.altstore", "com.kdt.livecontainer", "com.bloombox", "org.bloombox"].contains(where: { lower.hasPrefix($0) })
+    }
+}
+
+struct BloomSignManagementReply: Codable, Equatable, Sendable {
+    struct Row: Codable, Equatable, Identifiable, Sendable {
+        let id: String
+        let name: String
+        let active: Bool
+    }
+    let id: UUID
+    let certificates: [Row]
+    let servers: [Row]
+    static func decode(_ data: Data, expected: UUID) -> Self? {
+        guard data.count <= 1_048_576, let reply = try? JSONDecoder().decode(Self.self, from: data),
+              reply.id == expected,
+              [reply.certificates, reply.servers].allSatisfy({ rows in
+                  rows.count <= 500 && Set(rows.map(\.id)).count == rows.count &&
+                  rows.allSatisfy { $0.id.count == 64 && $0.id.allSatisfy { $0.isHexDigit } && $0.name.count <= 256 }
+              }) else { return nil }
+        return reply
+    }
+}

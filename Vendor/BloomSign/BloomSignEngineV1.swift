@@ -4,6 +4,7 @@
 import Foundation
 import UIKit
 import SideSign
+import CryptoKit
 
 @MainActor
 @objc(BloomSignEngineV1)
@@ -44,6 +45,15 @@ final class BloomSignEngineV1: NSObject {
                 } else if operation.hasPrefix("pairing:"),
                           let id = UUID(uuidString: String(operation.dropFirst("pairing:".count))) {
                     try importRemotePairing(id: id)
+                } else if operation == "account-check" {
+                    guard AuthManager.shared.isAuthenticated else { completion("account"); return }
+                    _ = try await DeveloperPortalProxy.shared.fetchAppIDs()
+                } else if operation == "account-signout" {
+                    await AuthManager.shared.signOut(keepCertificate: true)
+                    guard !AuthManager.shared.isAuthenticated else { throw CocoaError(.fileWriteUnknown) }
+                } else if operation.hasPrefix("manage:"),
+                          let id = UUID(uuidString: String(operation.dropFirst("manage:".count))) {
+                    try await manage(id: id, progress: progress)
                 } else if operation.hasPrefix("install:"),
                           let id = UUID(uuidString: String(operation.dropFirst("install:".count))) {
                     guard AuthManager.shared.isAuthenticated else { completion("account"); return }
@@ -215,5 +225,79 @@ final class BloomSignEngineV1: NSObject {
         manager.preferredProtocol = .rppairing
         UserDefaults.standard.isPairingReset = false
         guard UserDefaults.standard.synchronize() else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    private struct ManagementRequest: Decodable {
+        let id: UUID
+        let action: String
+        let target: String?
+    }
+    private struct ManagementRow: Codable {
+        let id: String
+        let name: String
+        let active: Bool
+    }
+    private struct ManagementReply: Codable {
+        let id: UUID
+        let certificates: [ManagementRow]
+        let servers: [ManagementRow]
+    }
+    // Certificate serials are used by upstream as local key passwords. Only
+    // opaque digests leave the engine, never serials, private keys or passwords.
+    private static func token(_ string: String) -> String {
+        SHA256.hash(data: Data(string.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+    private static func manage(id: UUID, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let root = try sourceRoot()
+        let requestURL = root.appendingPathComponent("BloomSign-manage-request-" + id.uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: requestURL) }
+        let req = try JSONDecoder().decode(ManagementRequest.self, from: boundedFile(requestURL, maximum: 8192))
+        guard req.id == id, (req.target?.utf8.count ?? 0) <= 512 else { throw CocoaError(.fileReadCorruptFile) }
+        let certManager = CertificateManager.shared
+        switch req.action {
+        case "list":
+            break
+        case "app-refresh", "app-activate", "app-deactivate", "app-backup", "app-restore", "app-delete":
+            guard AuthManager.shared.isAuthenticated, let target = req.target else { throw OperationError.notAuthenticated }
+            try await AppManager.shared.bloomSignManageApp(id: id, target: target, action: req.action, progress: progress)
+            let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+            await WidgetDataManager.publishCurrentInstalledApps(in: context)
+        case "certificate-activate":
+            guard AuthManager.shared.isAuthenticated, let target = req.target,
+                  let cert = certManager.getAllLocalCertificates().first(where: { token($0.serialNumber) == target }) else {
+                throw OperationError.notAuthenticated
+            }
+            try certManager.setActiveCertificate(cert)
+            guard try certManager.loadActiveCertificate()?.serialNumber == cert.serialNumber else { throw CocoaError(.fileWriteUnknown) }
+        case "certificate-create":
+            guard AuthManager.shared.isAuthenticated else { throw OperationError.notAuthenticated }
+            let cert = try await DeveloperPortalProxy.shared.createCertificate(machineName: "BloomBox", type: .development)
+            certManager.saveCertificate(cert)
+            guard certManager.getLocalCertificate(serialNumber: cert.serialNumber) != nil else { throw CocoaError(.fileWriteUnknown) }
+        case "anisette-sync":
+            _ = try await AnisetteServersManager.shared.syncWithRemote()
+        case "anisette-select":
+            let servers = await AnisetteServersManager.shared.loadLocalServers()
+            guard let target = req.target,
+                  let server = servers.first(where: { !$0.isHidden && token($0.address) == target }),
+                  publicSourceURL(server.address) != nil else { throw CocoaError(.fileReadCorruptFile) }
+            UserDefaults.standard.menuAnisetteURL = server.address
+            guard UserDefaults.standard.synchronize() else { throw CocoaError(.fileWriteUnknown) }
+        default:
+            throw OperationError.cancelled
+        }
+        let active = certManager.activeCertificate?.serialNumber
+        let certificates = certManager.getAllLocalCertificates().map {
+            ManagementRow(id: token($0.serialNumber), name: String($0.name.prefix(128)), active: $0.serialNumber == active)
+        }
+        let servers = await AnisetteServersManager.shared.loadLocalServers()
+        let selected = UserDefaults.standard.menuAnisetteURL
+        let visible = servers.filter { !$0.isHidden && publicSourceURL($0.address) != nil }.map {
+            ManagementRow(id: token($0.address), name: String(($0.name + " · " + $0.address).prefix(256)), active: $0.address == selected)
+        }
+        let reply = ManagementReply(id: id, certificates: Array(certificates.prefix(500)), servers: Array(visible.prefix(500)))
+        let data = try JSONEncoder().encode(reply)
+        guard data.count <= 1_048_576 else { throw CocoaError(.fileWriteOutOfSpace) }
+        try data.write(to: root.appendingPathComponent("BloomSign-manage-reply-" + id.uuidString + ".json"), options: [.atomic, .completeFileProtection])
     }
 }

@@ -19,6 +19,48 @@ private final class BloomSignInstallOnce: @unchecked Sendable {
 
 extension AppManager {
     @MainActor
+    func bloomSignManageApp(id: UUID, target: String, action: String, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let lower = target.lowercased()
+        guard !target.isAltStoreAppID, !lower.hasPrefix("com.kdt.livecontainer"),
+              !lower.hasPrefix("com.bloombox"), !lower.hasPrefix("org.bloombox"),
+              lower != Bundle.main.bundleIdentifier?.lowercased() else {
+            throw OperationError.cancelled
+        }
+        let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+        let app = try await context.perform {
+            let request = InstalledApp.fetchRequest()
+            request.predicate = NSPredicate(format: "bundleIdentifier == %@", target)
+            request.fetchLimit = 2
+            let matches = try context.fetch(request)
+            guard matches.count == 1, let app = matches.first else { throw OperationError.cancelled }
+            return app
+        }
+        let operation: AppOperation
+        switch action {
+        case "app-refresh": operation = .refresh(app)
+        case "app-activate": operation = .activate(app)
+        case "app-deactivate": operation = .deactivate(app)
+        case "app-backup": operation = .backup(app)
+        case "app-restore": operation = .restore(app)
+        case "app-delete": operation = .deleteApp(app)
+        default: throw OperationError.cancelled
+        }
+        let once = BloomSignInstallOnce()
+        var observation: NSKeyValueObservation?
+        defer { observation?.invalidate() }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let group = self.pipelineRunner.performSingleOperation(operation, handler: BloomSignInstallHandler(id: id), dbContext: context) { result in
+                guard once.claim() else { return }
+                switch result {
+                case .success: continuation.resume()
+                case .failure(let error): continuation.resume(throwing: error)
+                }
+            }
+            observation = group.progress.observe(\.fractionCompleted, options: [.initial, .new]) { p, _ in progress(p.fractionCompleted) }
+        }
+    }
+
+    @MainActor
     func bloomSignInstall(id: UUID, url: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         let (bundle, name) = try Self.readAppMetadata(from: url, packageType: .ipa)
         let lower = bundle.lowercased()

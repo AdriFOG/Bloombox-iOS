@@ -13,6 +13,8 @@ struct BloomBoxAppleAccountView: View {
     @State private var signerSnapshot: BloomSignSnapshot?
     @State private var busy = false
     @State private var failure: String?
+    @State private var accountVerified = false
+    @State private var signOutConfirm = false
     private var es: Bool { language == "es" || (language == "system" && (Locale.preferredLanguages.first ?? "en").hasPrefix("es")) }
     private func t(_ spanish: String, _ english: String) -> String { es ? spanish : english }
     private var tint: Color { BloomBoxWizardPalette.color(accentHex) }
@@ -70,9 +72,10 @@ struct BloomBoxAppleAccountView: View {
                     if onNext == nil, let signerSnapshot { signerStatus(signerSnapshot) }
                     if state != .unavailable {
                         Button {
-                            launch(mode: state == .saved || state == .unknown ? "manage" : "signin")
+                            if BloomSignSourceAdapter.available && state == .saved { accountAction(signOut: false) }
+                            else { launch(mode: state == .saved || state == .unknown ? "manage" : "signin") }
                         } label: {
-                            Label(state == .saved || state == .unknown ? t("Administrar cuenta", "Manage account") : t("Iniciar sesión con Apple", "Sign in with Apple"), systemImage: "person.crop.circle")
+                            Label(state == .saved || state == .unknown ? (BloomSignSourceAdapter.available && state == .saved ? t("Validar sesión con Apple", "Verify Apple session") : t("Administrar cuenta", "Manage account")) : t("Iniciar sesión con Apple", "Sign in with Apple"), systemImage: "person.crop.circle")
                                 .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                         }
                         .buttonStyle(.borderedProminent).tint(tint).disabled(busy || isPreview)
@@ -85,7 +88,11 @@ struct BloomBoxAppleAccountView: View {
                             .disabled(busy || isPreview)
                             .accessibilityIdentifier("bloombox.account.repair")
                         }
-                        if busy { ProgressView(t("Abriendo autenticación de SideStore…", "Opening SideStore authentication…")) }
+                        if BloomSignSourceAdapter.available && state == .saved {
+                            if accountVerified { Label(t("Sesión validada con Apple", "Apple session verified"), systemImage: "checkmark.circle").foregroundStyle(.green) }
+                            Button(t("Cerrar sesión", "Sign out"), role: .destructive) { signOutConfirm = true }.disabled(busy || isPreview)
+                        }
+                        if busy { ProgressView(t("Procesando cuenta…", "Processing account…")) }
                         Text(t("El login original de SideStore conserva la verificación de dos pasos. BloomBox no solicita ni copia tu contraseña.", "SideStore’s original sign-in preserves two-factor authentication. BloomBox does not request or copy your password."))
                             .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button(t("Comprobar cuenta", "Check account")) { reload() }
@@ -105,11 +112,31 @@ struct BloomBoxAppleAccountView: View {
         }
         .onAppear { reload() }
         .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
+        .alert(t("¿Cerrar sesión?", "Sign out?"), isPresented: $signOutConfirm) {
+            Button(t("Cerrar sesión", "Sign out"), role: .destructive) { accountAction(signOut: true) }
+            Button(t("Cancelar", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(t("Se eliminará la sesión guardada del motor. Se conservarán los certificados; necesitarás volver a iniciar sesión para firmar.", "The engine's saved session will be removed. Certificates are kept; sign in again to sign apps."))
+        }
+    }
+
+    @MainActor private func accountAction(signOut: Bool) {
+        guard !busy, !isPreview else { return }
+        busy = true
+        failure = nil
+        accountVerified = false
+        Task { @MainActor in
+            defer { busy = false; reload() }
+            do {
+                if signOut { try await BloomSignSourceAdapter.signOut() }
+                else { try await BloomSignSourceAdapter.checkAccount(); accountVerified = true }
+            } catch { failure = t("No se confirmó la operación. Revisa la conexión y la cuenta.", "Operation not confirmed. Check connection and account.") }
+        }
     }
 
     private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("BloomSign · Beta 5", systemImage: "shield.lefthalf.filled")
+            Label("BloomSign · Beta 6", systemImage: "shield.lefthalf.filled")
                 .font(.headline).foregroundStyle(tint)
             Text(snapshot.account == .unavailable
                  ? t("Motor de firma no incluido", "Signing engine not included")
@@ -183,7 +210,24 @@ struct BloomSignNativeAppsView: View {
     @State private var snapshot: BloomSignSnapshot?
     @State private var busy = false
     @State private var failed = false
+    @State private var actionApp: BloomSignPublishedApp?
+    @State private var action: BloomSignAppAction = .refresh
+    @State private var confirmAction = false
+    @State private var prompt: BloomSignInstallPrompt?
+    @State private var answered: UUID?
+    @State private var progress = 0.0
+    @State private var done = false
     private var english: Bool { BloomBoxL10n.isEnglish }
+    private func label(_ action: BloomSignAppAction) -> String {
+        switch action {
+        case .refresh: return english ? "Refresh" : "Renovar"
+        case .activate: return english ? "Activate" : "Activar"
+        case .deactivate: return english ? "Deactivate" : "Desactivar"
+        case .backup: return english ? "Back up" : "Respaldar"
+        case .restore: return english ? "Restore" : "Restaurar"
+        case .delete: return english ? "Delete app" : "Eliminar app"
+        }
+    }
 
     var body: some View {
         List {
@@ -221,33 +265,75 @@ struct BloomSignNativeAppsView: View {
                 }
             }
             Section {
-                Button {
-                    guard !busy else { return }
-                    busy = true
-                    failed = false
-                    Task { @MainActor in
-                        defer { busy = false }
-                        do { try await BloomBoxAppleAccount.open(mode: "apps") }
-                        catch { failed = true }
+                if busy { ProgressView(value: progress) }
+                if let prompt {
+                    Text(prompt.kind == "permissions" ? (english ? "Review permissions" : "Revisar permisos") : (english ? "Keep extensions" : "Conservar extensiones")).font(.headline)
+                    ForEach(Array(prompt.details.enumerated()), id: \.offset) { row in Text(row.element).font(.caption.monospaced()) }
+                    ForEach(prompt.choices, id: \.self) { choice in
+                        Button(choiceLabel(choice), role: choice == "cancel" ? .destructive : nil) { reply(prompt, choice) }
                     }
-                } label: {
-                    Label(english ? "Manage in signing engine" : "Administrar en motor de firma", systemImage: "square.stack")
-                }.disabled(busy || snapshot?.account == .unavailable)
-                if failed {
-                    Text(english ? "Could not open signing engine." : "No se pudo abrir el motor de firma.")
-                        .foregroundStyle(.secondary)
                 }
-                Button(english ? "Reload recorded data" : "Consultar registro") { reload() }
+                if done { Text(english ? "Engine confirmed operation." : "El motor confirmó la operación.").foregroundStyle(.green) }
+                if failed { Text(english ? "Operation not confirmed. Check app state before retrying." : "Operación no confirmada. Revisa el estado de la app antes de reintentar.").foregroundStyle(.orange) }
+                Button(english ? "Reload recorded data" : "Consultar registro") { reload() }.disabled(busy)
+                if !BloomSignSourceAdapter.available {
+                    Text(english ? "Source engine unavailable." : "Motor desde fuente no disponible.").foregroundStyle(.secondary)
+                }
             }
         }
         .navigationTitle(english ? "Native apps" : "Apps nativas")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(busy)
+        .alert(label(action) + " · " + (actionApp?.name ?? ""), isPresented: $confirmAction) {
+            Button(label(action), role: action.destructive ? .destructive : nil) { executeAction() }
+            Button(english ? "Cancel" : "Cancelar", role: .cancel) {}
+        } message: {
+            Text(english ? "The engine will perform this operation. Deactivation, restore and deletion may change installed app data. Confirm only if you intend this." : "El motor ejecutará esta operación. Desactivar, restaurar o eliminar puede cambiar los datos de la app instalada. Confirma solo si deseas hacerlo.")
+        }
         .onAppear { reload() }
         .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
     }
 
     @MainActor private func reload() {
         snapshot = BloomSignEmbeddedStatusAdapter().snapshot()
+    }
+
+    private func choiceLabel(_ choice: String) -> String {
+        switch choice {
+        case "approve": return english ? "Approve permissions" : "Aprobar permisos"
+        case "keep-main": return english ? "Keep with main profile" : "Conservar con perfil principal"
+        case "keep-separate": return english ? "Keep separate IDs" : "Conservar con IDs separados"
+        default: return english ? "Cancel" : "Cancelar"
+        }
+    }
+    @MainActor private func reply(_ value: BloomSignInstallPrompt, _ choice: String) {
+        do { try BloomSignSourceAdapter.answer(value, choice: choice); answered = value.id; prompt = nil }
+        catch { failed = true }
+    }
+    @MainActor private func executeAction() {
+        guard !busy, let app = actionApp else { return }
+        busy = true
+        failed = false
+        done = false
+        progress = 0
+        answered = nil
+        let id = UUID()
+        let selected = action
+        Task { @MainActor in
+            let poll = Task { @MainActor in
+                while !Task.isCancelled {
+                    if let current = BloomSignSourceAdapter.installPrompt(id: id), current.id != answered { prompt = current }
+                    do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+                }
+            }
+            defer { poll.cancel(); prompt = nil; busy = false; reload() }
+            do {
+                _ = try await BloomSignSourceAdapter.manage(id: id, action: selected.rawValue, target: app.id) { value in
+                    Task { @MainActor in progress = value }
+                }
+                done = true
+            } catch { failed = true }
+        }
     }
 
     private func appRow(_ app: BloomSignPublishedApp) -> some View {
@@ -262,6 +348,20 @@ struct BloomSignNativeAppsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Text(app.expiration, style: .date).font(.caption)
                 }
+            }
+            Spacer()
+            if BloomSignAppAction.permits(app.id), BloomSignSourceAdapter.available {
+                Menu {
+                    ForEach(BloomSignAppAction.allCases.filter { app.isActive ? $0 != .activate : ($0 == .activate || $0 == .delete) }) { item in
+                        Button(label(item), role: item.destructive ? .destructive : nil) {
+                            action = item
+                            actionApp = app
+                            confirmAction = true
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title2)
+                }.disabled(busy)
             }
         }
     }
@@ -627,6 +727,69 @@ struct BloomSignSourcesView: View {
                 inventory = try await BloomSignSourceAdapter.sources(url: url, remove: remove)
                 if url != nil && !remove { input = "" }
             } catch { failed = true }
+        }
+    }
+}
+
+
+struct BloomSignManagementView: View {
+    let certificates: Bool
+    @State private var data: BloomSignManagementReply?
+    @State private var busy = false
+    @State private var failed = false
+    @State private var confirmed = false
+    @State private var action = "list"
+    @State private var target: BloomSignManagementReply.Row?
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    var body: some View {
+        List {
+            Section {
+                Button(tr("Consultar", "Load")) { execute("list") }.disabled(busy || !BloomSignSourceAdapter.available)
+                if certificates {
+                    Button(tr("Crear certificado de desarrollo", "Create development certificate")) {
+                        action = "certificate-create"; target = nil; confirmed = true
+                    }.disabled(busy || !BloomSignSourceAdapter.available)
+                } else {
+                    Button(tr("Sincronizar catálogo de servidores", "Sync server catalog")) { execute("anisette-sync") }
+                        .disabled(busy || !BloomSignSourceAdapter.available)
+                }
+                if busy { ProgressView() }
+                if failed { Text(tr("Operación no confirmada. Consulta el estado antes de reintentar.", "Operation not confirmed. Reload before retrying.")).foregroundStyle(.orange) }
+            } footer: {
+                Text(certificates ? tr("Los certificados se conservan en el llavero del motor. Crear uno puede consumir un espacio de certificados.", "Certificates stay in the engine keychain. Creating one may consume a certificate slot.") : tr("Solo servidores HTTPS existentes en el catálogo del motor. La selección se guarda; el modo local y la rotación pueden cambiar cuál se usa.", "Only existing HTTPS servers from the engine catalog. Selection is saved; local mode and rotation may affect which is used."))
+            }
+            if let data {
+                ForEach(certificates ? data.certificates : data.servers) { row in
+                    HStack {
+                        Text(row.name)
+                        Spacer()
+                        if row.active { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                        else {
+                            Button(certificates ? tr("Activar", "Activate") : tr("Elegir", "Select")) {
+                                target = row; action = certificates ? "certificate-activate" : "anisette-select"; confirmed = true
+                            }.disabled(busy)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(certificates ? tr("Certificados locales", "Local certificates") : "Anisette")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert(tr("¿Confirmar cambio?", "Confirm change?"), isPresented: $confirmed) {
+            Button(tr("Confirmar", "Confirm")) { execute(action, target: target?.id) }
+            Button(tr("Cancelar", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(target?.name ?? tr("Se solicitará un nuevo certificado de desarrollo a Apple.", "A new development certificate will be requested from Apple."))
+        }
+    }
+    @MainActor private func execute(_ action: String, target: String? = nil) {
+        guard !busy else { return }
+        busy = true
+        failed = false
+        Task { @MainActor in
+            defer { busy = false }
+            do { data = try await BloomSignSourceAdapter.manage(action: action, target: target) }
+            catch { failed = true }
         }
     }
 }

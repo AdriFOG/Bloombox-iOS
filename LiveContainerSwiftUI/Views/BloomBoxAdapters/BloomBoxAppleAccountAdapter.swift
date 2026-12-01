@@ -283,6 +283,40 @@ enum BloomSignSourceAdapter {
         try await run("install:" + id.uuidString, progress: progress)
     }
 
+    static func checkAccount() async throws {
+        try await run("account-check", progress: { _ in })
+    }
+
+    static func signOut() async throws {
+        try await run("account-signout", progress: { _ in })
+    }
+
+    static func manage(id: UUID = UUID(), action: String = "list", target: String? = nil, progress: @escaping (Double) -> Void = { _ in }) async throws -> BloomSignManagementReply {
+        guard ["list", "certificate-activate", "certificate-create", "anisette-sync", "anisette-select"].contains(action) ||
+              (BloomSignAppAction(rawValue: action) != nil && target.map(BloomSignAppAction.permits) == true) else {
+            throw CocoaError(.featureUnsupported)
+        }
+        guard let group = LCSharedUtils.appGroupID(),
+              let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { throw CocoaError(.fileNoSuchFile) }
+        let request = root.appendingPathComponent("BloomSign-manage-request-" + id.uuidString + ".json")
+        let reply = root.appendingPathComponent("BloomSign-manage-reply-" + id.uuidString + ".json")
+        defer {
+            try? FileManager.default.removeItem(at: request)
+            try? FileManager.default.removeItem(at: reply)
+            for name in ["prompt-", "answer-"] {
+                if let url = try? installFile(name, id: id, ext: ".json") { try? FileManager.default.removeItem(at: url) }
+            }
+        }
+        struct Request: Codable { let id: UUID; let action: String; let target: String? }
+        try JSONEncoder().encode(Request(id: id, action: action, target: target)).write(to: request, options: [.withoutOverwriting, .completeFileProtection])
+        try await run("manage:" + id.uuidString, progress: progress)
+        let info = try reply.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink == false, let size = info.fileSize,
+              size > 0, size <= 1_048_576,
+              let result = BloomSignManagementReply.decode(try Data(contentsOf: reply), expected: id) else { throw CocoaError(.fileReadCorruptFile) }
+        return result
+    }
+
     static func applyPreferences() async throws {
         try await run("configure", progress: { _ in })
     }
