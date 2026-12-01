@@ -33,7 +33,7 @@ static BloomSignNativeHost *active = nil;
 + (void)run:(NSString *)operation progress:(void (^)(double))progress completion:(void (^)(NSString *))completion {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (active) { completion(@"busy"); return; }
-        BOOL permitted = [operation isEqualToString:@"refresh"] || [operation isEqualToString:@"configure"] ||
+        BOOL permitted = [operation isEqualToString:@"refresh"] || [operation isEqualToString:@"refresh-status"] || [operation isEqualToString:@"configure"] ||
             [operation isEqualToString:@"account-check"] || [operation isEqualToString:@"account-signout"] ||
             [operation isEqualToString:@"account-login"];
         for (NSString *prefix in @[@"inventory:", @"sources:", @"source-add:", @"source-remove:", @"pairing:", @"install:", @"manage:", @"certificate-file:"]) {

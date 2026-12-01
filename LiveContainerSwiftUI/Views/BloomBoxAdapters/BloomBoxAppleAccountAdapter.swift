@@ -131,12 +131,22 @@ enum BloomSignRenewalAdapter {
     static func clear() { defaults.removeObject(forKey: key) }
 
     static func renewDirectly(progress: @escaping (Double) -> Void) async throws {
+        let previous = defaults.data(forKey: key)
         if let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
            let baseline = BloomSignRenewalReceipt(snapshot: snapshot),
            let data = try? JSONEncoder().encode(baseline) {
             defaults.set(data, forKey: key)
+        } else {
+            clear()
         }
-        try await BloomSignSourceAdapter.refresh(progress: progress)
+        do { try await BloomSignSourceAdapter.refresh(progress: progress) }
+        catch {
+            // A competing operation did not start a new renewal.
+            if (error as NSError).localizedDescription == "busy" {
+                if let previous { defaults.set(previous, forKey: key) } else { clear() }
+            }
+            throw error
+        }
     }
 
     static func openRenewal() async throws {
@@ -432,6 +442,11 @@ enum BloomSignSourceAdapter {
 
     static func refresh(progress: @escaping (Double) -> Void) async throws {
         try await run("refresh", progress: progress)
+    }
+
+    // Read-only inventory publication; not a signature renewal or an iOS scan.
+    static func refreshPublishedApps() async throws {
+        try await run("refresh-status", progress: { _ in })
     }
 
     static func inventory(progress: @escaping (Double) -> Void) async throws -> BloomSignDeveloperInventory {

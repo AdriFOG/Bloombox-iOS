@@ -56,7 +56,19 @@ final class BloomSignEngineV1: NSObject {
                     // Startup hook has already applied allowlisted preference commands.
                 } else if operation == "refresh" {
                     guard AuthManager.shared.isAuthenticated else { completion("account"); return }
-                    try await refresh(progress: progress)
+                    do {
+                        try await refresh(progress: progress)
+                    } catch {
+                        // A batch may have renewed some apps before another failed.
+                        // Publish the actual stored dates before reporting a failure.
+                        let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+                        await WidgetDataManager.publishCurrentInstalledApps(in: context)
+                        completion("refresh-not-confirmed")
+                        return
+                    }
+                    let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+                    await WidgetDataManager.publishCurrentInstalledApps(in: context)
+                } else if operation == "refresh-status" {
                     let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
                     await WidgetDataManager.publishCurrentInstalledApps(in: context)
                 } else if operation.hasPrefix("inventory:"),

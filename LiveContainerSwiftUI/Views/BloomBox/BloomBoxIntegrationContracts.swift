@@ -210,13 +210,31 @@ struct BloomSignRenewalReceipt: Codable, Equatable, Sendable {
               requestedAt <= now, now.timeIntervalSince(requestedAt) <= Self.lifetime else { return .expired }
         guard let snapshot else { return .unavailable }
         guard snapshot.publishedAt > requestedAt, snapshot.publishedAt <= now else { return .waiting }
-        let active = Dictionary(uniqueKeysWithValues: snapshot.apps.filter { $0.isActive }.map { ($0.id, $0.expiration) })
-        let renewed = baseline.filter { key, old in
-            guard let updated = active[key] else { return false }
-            return updated > old && updated > now
-        }.count
+        let renewed = verifiedIDs(snapshot: snapshot, now: now).count
         if renewed == baseline.count { return .verified }
         return renewed > 0 ? .partial : .waiting
+    }
+
+    func verifiedIDs(snapshot: BloomSignPublishedApps?, now: Date = Date()) -> Set<String> {
+        guard !baseline.isEmpty, baseline.count <= 10_000, requestedAt <= now,
+              now.timeIntervalSince(requestedAt) <= Self.lifetime,
+              let snapshot, snapshot.publishedAt > requestedAt, snapshot.publishedAt <= now else { return [] }
+        return Set(snapshot.apps.compactMap { app in
+            guard app.isActive, let previous = baseline[app.id],
+                  app.expiration > previous, app.expiration > now else { return nil }
+            return app.id
+        })
+    }
+}
+
+enum BloomSignExpiryHealth: Equatable, Sendable {
+    case expired, urgent, soon, healthy
+    static func classify(_ expiration: Date, now: Date = Date()) -> Self {
+        let remaining = expiration.timeIntervalSince(now)
+        if remaining <= 0 { return .expired }
+        if remaining <= 24 * 60 * 60 { return .urgent }
+        if remaining <= 3 * 24 * 60 * 60 { return .soon }
+        return .healthy
     }
 }
 

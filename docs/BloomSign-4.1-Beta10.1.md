@@ -1,0 +1,3 @@
+# BloomSign Beta 10.1 — Refresh polish
+
+Native refresh dashboard: active count, closest expiry, color-coded dates, real engine progress, verified per-app dates, link to individual renewal and safe diagnostic codes. Refresh-status publishes the engine's database snapshot without signing. Batch failures publish partial results before returning a safe error. The host allows only the new exact operation string. Existing native install, updater, permissions, background refresh preferences and signing pipeline remain unchanged. A published date is not cryptographic verification; background execution, physical iOS behavior and partial failure handling need device tests. 

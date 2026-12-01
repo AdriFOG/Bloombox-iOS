@@ -298,7 +298,8 @@ struct BloomSignNativeAppsView: View {
                 }
                 if done { Text(english ? "Engine confirmed operation." : "El motor confirmó la operación.").foregroundStyle(.green) }
                 if failed { Text(english ? "Operation not confirmed. Check app state before retrying." : "Operación no confirmada. Revisa el estado de la app antes de reintentar.").foregroundStyle(.orange) }
-                Button(english ? "Reload recorded data" : "Consultar registro") { reload() }.disabled(busy)
+                Button(english ? "Update app list" : "Actualizar lista") { updateInventory() }
+                    .disabled(busy || !BloomSignSourceAdapter.available)
                 if !BloomSignSourceAdapter.available {
                     Text(english ? "Source engine unavailable." : "Motor desde fuente no disponible.").foregroundStyle(.secondary)
                 }
@@ -319,6 +320,19 @@ struct BloomSignNativeAppsView: View {
 
     @MainActor private func reload() {
         snapshot = BloomSignEmbeddedStatusAdapter().snapshot()
+    }
+
+    @MainActor private func updateInventory() {
+        guard !busy else { return }
+        busy = true
+        failed = false
+        done = false
+        progress = 0
+        Task { @MainActor in
+            defer { busy = false; reload() }
+            do { try await BloomSignSourceAdapter.refreshPublishedApps() }
+            catch { failed = true }
+        }
     }
 
     private func choiceLabel(_ choice: String) -> String {
@@ -389,89 +403,182 @@ struct BloomSignNativeAppsView: View {
 }
 
 
-/// Renewal dashboard. The original signing engine still performs the actual
-/// refresh; this screen only verifies published expiration changes.
+/// Renewal uses the original signing pipeline and verifies published dates separately.
 struct BloomSignRenewalView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var snapshot: BloomSignPublishedApps?
     @State private var receipt: BloomSignRenewalReceipt?
     @State private var busy = false
+    @State private var checking = false
     @State private var confirm = false
-    @State private var failed = false
+    @State private var failure: String?
     @State private var progress = 0.0
     @State private var completed = false
     private var en: Bool { BloomBoxL10n.isEnglish }
     private func tr(_ es: String, _ english: String) -> String { en ? english : es }
+    private var activeApps: [BloomSignPublishedApp] { snapshot?.apps.filter { $0.isActive } ?? [] }
+    private var verifiedIDs: Set<String> { receipt?.verifiedIDs(snapshot: snapshot) ?? [] }
+    private var locked: Bool { busy || checking }
 
     private var resultText: String {
-        guard let receipt else { return tr("No hay una renovación registrada.", "No recorded renewal.") }
+        guard let receipt else { return tr("Sin comprobación de fechas registrada.", "No recorded date verification.") }
         switch receipt.result(snapshot: snapshot) {
-        case .verified: return tr("Vencimientos extendidos en todas las apps registradas.", "Expiration extended for all tracked apps.")
-        case .partial: return tr("Solo algunas apps muestran una fecha nueva.", "Only some apps show a new expiration.")
-        case .waiting: return tr("Todavía no se confirman nuevas fechas.", "New expiration dates not confirmed yet.")
+        case .verified: return tr("Todas las fechas registradas se extendieron.", "All tracked expiration dates were extended.")
+        case .partial: return tr("Renovación parcialmente comprobada.", "Refresh partially verified.")
+        case .waiting: return tr("Aún no se confirman fechas nuevas.", "New dates not yet confirmed.")
         case .unavailable: return tr("No se pudo consultar el registro.", "App snapshot unavailable.")
-        case .expired: return tr("La comprobación caducó. Inicia una nueva renovación.", "Verification expired. Start a new renewal.")
+        case .expired: return tr("La comprobación anterior caducó.", "Previous verification expired.")
         }
     }
 
     var body: some View {
         Form {
             Section {
-                if let snapshot {
-                    HStack {
-                        Text(tr("Apps activas", "Active apps"))
+                VStack(alignment: .leading, spacing: 14) {
+                    Label("BloomSign", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.headline).foregroundStyle(.tint)
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(tr("Apps activas", "Active apps")).font(.caption).foregroundStyle(.secondary)
+                            Text(snapshot.map { String($0.count) } ?? "—").font(.largeTitle.bold()).monospacedDigit()
+                        }
                         Spacer()
-                        Text(String(snapshot.count)).monospacedDigit()
-                    }
-                    if let expiry = snapshot.nearestExpiration {
-                        HStack {
-                            Text(tr("Primer vencimiento", "Earliest expiration"))
-                            Spacer()
-                            Text(expiry, style: .date)
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Text(tr("Próximo vencimiento", "Next expiration")).font(.caption).foregroundStyle(.secondary)
+                            if let expiry = snapshot?.nearestExpiration {
+                                Text(expiry, style: .date).font(.headline)
+                                Text(expiry, style: .relative).font(.caption).foregroundStyle(expiry <= Date() ? Color.red : Color.secondary)
+                            } else { Text("—").font(.headline) }
                         }
                     }
-                    Text(tr("Último registro", "Last snapshot") + ": " + snapshot.publishedAt.formatted())
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text(tr("Aún no hay datos del motor.", "No engine snapshot yet."))
-                        .foregroundStyle(.secondary)
+                    if let snapshot {
+                        Text(tr("Registro del motor", "Engine snapshot") + " · " + snapshot.publishedAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    } else {
+                        Text(tr("Actualiza la lista para consultar las apps.", "Update the list to see your apps.")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button { confirm = true } label: {
+                        Label(tr("Renovar todas", "Refresh all"), systemImage: "arrow.clockwise")
+                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 5)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(locked || !BloomSignSourceAdapter.available)
+                    Button { check() } label: {
+                        Label(tr("Actualizar lista", "Update app list"), systemImage: "list.bullet")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(locked || !BloomSignSourceAdapter.available)
+                }.padding(.vertical, 7)
+            }
+
+            if busy || checking || receipt != nil || completed || failure != nil {
+                Section(tr("Estado", "Status")) {
+                    if checking { ProgressView(tr("Consultando el motor…", "Checking the engine…")) }
+                    if busy {
+                        if progress > 0 {
+                            ProgressView(value: min(progress, 0.99)) {
+                                Text(progress >= 0.99 ? tr("Confirmando resultado…", "Confirming result…") : tr("Renovando firmas…", "Refreshing signatures…"))
+                            }
+                            Text("\(Int(min(progress, 0.99) * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        } else { ProgressView(tr("Iniciando motor…", "Starting engine…")) }
+                        Text(tr("Mantén BloomBox abierto y la VPN configurada.", "Keep BloomBox open with VPN configured.")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let receipt, !busy {
+                        Label(resultText, systemImage: receipt.result(snapshot: snapshot) == .verified ? "checkmark.circle.fill" : "info.circle")
+                            .foregroundStyle(receipt.result(snapshot: snapshot) == .verified ? Color.green : Color.secondary)
+                        Text(tr("Fechas comprobadas", "Verified dates") + ": \(verifiedIDs.count)/\(receipt.baseline.count)").font(.subheadline.monospacedDigit())
+                        ProgressView(value: Double(verifiedIDs.count), total: Double(max(1, receipt.baseline.count)))
+                    }
+                    if completed && !busy {
+                        Text(tr("El motor terminó. Las fechas se comprueban por separado.", "Engine finished. Dates are verified separately.")).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let failure {
+                        Label(errorText(failure), systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
+                        Text(tr("Código", "Code") + ": " + failure).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    }
                 }
             }
+
+            Section(tr("Firmas instaladas", "Installed signatures")) {
+                if activeApps.isEmpty {
+                    Text(snapshot == nil ? tr("Registro no disponible", "Snapshot unavailable") : tr("No hay apps activas registradas", "No recorded active apps")).foregroundStyle(.secondary)
+                }
+                ForEach(activeApps) { app in
+                    let health = BloomSignExpiryHealth.classify(app.expiration)
+                    HStack(spacing: 12) {
+                        Image(systemName: "app.fill").font(.title2).foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(app.name).font(.body.weight(.medium))
+                            Text(app.expiration, style: .date).font(.caption).foregroundStyle(.secondary)
+                            if verifiedIDs.contains(app.id) {
+                                Label(tr("Fecha extendida", "Date extended"), systemImage: "checkmark.circle.fill").font(.caption2).foregroundStyle(.green)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Group {
+                                if health == .expired { Text(tr("Vencida", "Expired")) }
+                                else { Text(app.expiration, style: .relative) }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(health == .expired || health == .urgent ? Color.red : health == .soon ? Color.orange : Color.green)
+                            Image(systemName: health == .expired || health == .urgent ? "exclamationmark.circle" : "clock").font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }.padding(.vertical, 3)
+                }
+                NavigationLink {
+                    BloomSignNativeAppsView()
+                } label: {
+                    Label(tr("Administrar o renovar una app", "Manage or refresh one app"), systemImage: "square.stack")
+                }.disabled(locked)
+            }
             Section {
-                Text(resultText).foregroundStyle(.secondary)
-                if let receipt {
-                    Text(receipt.requestedAt, style: .date).font(.caption)
-                    Button(tr("Descartar comprobación", "Clear verification")) {
+                if !BloomSignSourceAdapter.available {
+                    Text(tr("El motor de firma no está disponible en esta compilación.", "Signing engine unavailable in this build.")).foregroundStyle(.secondary)
+                }
+                if receipt != nil {
+                    Button(tr("Descartar comprobación anterior", "Clear previous verification")) {
                         BloomSignRenewalAdapter.clear()
                         reload()
-                    }.disabled(busy)
+                    }.disabled(locked)
                 }
-                Button {
-                    confirm = true
-                } label: {
-                    Label(tr("Renovar firmas", "Renew signatures"), systemImage: "arrow.clockwise")
-                }.disabled(busy)
-                Button(tr("Comprobar fechas", "Check expiration dates")) { reload() }.disabled(busy)
-                if busy { ProgressView(value: progress) }
-                if completed { Text(tr("El motor terminó la renovación. Comprueba los vencimientos publicados.", "Engine refresh completed. Check published expiration dates.")).foregroundStyle(.secondary) }
-                if failed { Text(tr("No se pudo renovar sin abrir el motor. Revisa la cuenta, VPN y LiveProcess.", "Headless renewal failed. Check account, VPN and LiveProcess.")).foregroundStyle(.orange) }
-                if !BloomSignSourceAdapter.available { Text(tr("Esta compilación no contiene la API del motor desde fuente.", "This build lacks the source engine API.")).foregroundStyle(.secondary) }
-            } footer: {
-                Text(tr("La renovación se ejecuta mediante el motor integrado en LiveProcess sin abrir su interfaz. No se omiten permisos ni la verificación de Apple.", "Refresh runs through the embedded engine in LiveProcess without opening its UI. Apple verification and permissions are preserved."))
+                Text(tr("Las fechas provienen del registro del motor; no son una comprobación criptográfica ni un inventario en tiempo real de iOS. La renovación utiliza el sistema original de firma.", "Dates come from the engine snapshot; they are not cryptographic verification or a live iOS inventory. Refresh uses the original signing pipeline."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .navigationTitle(tr("Renovación", "Renewal"))
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(locked)
         .onAppear { reload() }
         .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
-        .alert(tr("¿Renovar firmas?", "Renew signatures?"), isPresented: $confirm) {
-            Button(tr("Continuar", "Continue")) { start() }
+        .alert(tr("¿Renovar todas las firmas?", "Refresh all signatures?"), isPresented: $confirm) {
+            Button(tr("Renovar", "Refresh")) { start() }
             Button(tr("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
-            Text(tr("Se solicitará renovar las firmas mediante el motor integrado. Mantén BloomBox abierto y la VPN configurada.", "Refresh signatures using the embedded engine. Keep BloomBox open with VPN configured."))
+            Text(tr("El motor decidirá qué apps activas puede renovar. Mantén BloomBox abierto; si se interrumpe, comprueba las fechas antes de reintentar.", "The engine decides which active apps it can refresh. Keep BloomBox open; if interrupted, check dates before retrying."))
         }
     }
 
+    private func safeCode(_ error: Error) -> String {
+        let code = (error as NSError).localizedDescription
+        let allowed = ["busy", "account", "shared-container", "source-api-unavailable", "liveprocess-unavailable", "signer-container-unavailable", "listener-unavailable", "interrupted", "launch-failed", "launch-timeout", "operation-timeout", "connection-failed", "refresh-not-confirmed", "engine-error", "unsupported"]
+        return allowed.contains(code) ? code : "not-confirmed"
+    }
+    private func errorText(_ code: String) -> String {
+        switch code {
+        case "busy": return tr("Ya hay una operación de firma en curso.", "A signing operation is already running.")
+        case "account": return tr("Revisa tu sesión de Apple.", "Check your Apple account session.")
+        case "launch-timeout", "launch-failed", "liveprocess-unavailable", "connection-failed", "listener-unavailable":
+            return tr("No se pudo conectar con el motor de firma.", "Could not connect to the signing engine.")
+        case "operation-timeout", "interrupted":
+            return tr("Operación interrumpida o fuera de tiempo. Actualiza la lista antes de reintentar.", "Operation interrupted or timed out. Update the list before retrying.")
+        case "refresh-not-confirmed":
+            return tr("El motor informó un fallo. Algunas apps podrían haberse renovado; revisa las fechas.", "Engine reported a failure. Some apps may have refreshed; check dates.")
+        default: return tr("No se confirmó la operación. Revisa la cuenta y la conexión.", "Operation not confirmed. Check account and connection.")
+        }
+    }
     @MainActor private func reload() {
         snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps()
         receipt = BloomSignRenewalAdapter.receipt()
@@ -479,20 +586,32 @@ struct BloomSignRenewalView: View {
             Task { await BloomBoxExpiryReminderCenter.shared.synchronize() }
         }
     }
+    @MainActor private func check() {
+        guard !locked else { return }
+        checking = true
+        failure = nil
+        Task { @MainActor in
+            defer { checking = false; reload() }
+            do { try await BloomSignSourceAdapter.refreshPublishedApps() }
+            catch { failure = safeCode(error) }
+        }
+    }
     @MainActor private func start() {
-        guard !busy else { return }
+        guard !locked, BloomSignSourceAdapter.available else { return }
         busy = true
-        failed = false
+        failure = nil
+        progress = 0
+        completed = false
         Task { @MainActor in
             defer { busy = false; reload() }
-            progress = 0
-            completed = false
             do {
                 try await BloomSignRenewalAdapter.renewDirectly { value in
-                    Task { @MainActor in progress = value }
+                    Task { @MainActor in
+                        if busy, value.isFinite { progress = max(progress, min(value, 1)) }
+                    }
                 }
                 completed = true
-            } catch { failed = true }
+            } catch { failure = safeCode(error) }
         }
     }
 }
