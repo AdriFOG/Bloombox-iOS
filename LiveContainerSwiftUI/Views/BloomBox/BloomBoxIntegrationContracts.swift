@@ -316,3 +316,25 @@ struct BloomSignSourceInventory: Codable, Equatable, Sendable {
         return reply
     }
 }
+
+
+struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
+    let requestID: UUID
+    let id: UUID
+    let kind: String
+    let details: [String]
+    var choices: [String] {
+        switch kind {
+        case "permissions": return ["approve", "cancel"]
+        case "extensions": return ["keep-main", "keep-separate", "cancel"]
+        default: return []
+        }
+    }
+    static func decode(_ bytes: Data, request: UUID) -> Self? {
+        guard bytes.count <= 512_000,
+              let prompt = try? JSONDecoder().decode(Self.self, from: bytes),
+              prompt.requestID == request, !prompt.choices.isEmpty,
+              prompt.details.count <= 200, prompt.details.allSatisfy({ $0.utf8.count <= 1024 }) else { return nil }
+        return prompt
+    }
+}

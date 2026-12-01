@@ -32,7 +32,7 @@ static BloomSignNativeHost *active = nil;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (active) { completion(@"busy"); return; }
         BOOL permitted = [operation isEqualToString:@"refresh"] || [operation isEqualToString:@"configure"];
-        for (NSString *prefix in @[@"inventory:", @"sources:", @"source-add:", @"source-remove:", @"pairing:"]) {
+        for (NSString *prefix in @[@"inventory:", @"sources:", @"source-add:", @"source-remove:", @"pairing:", @"install:"]) {
             if ([operation hasPrefix:prefix] && [[NSUUID alloc] initWithUUIDString:[operation substringFromIndex:prefix.length]]) {
                 permitted = YES;
                 break;
@@ -91,7 +91,7 @@ static BloomSignNativeHost *active = nil;
         BloomSignNativeHost *strong = weakSelf;
         if (strong && !strong.sent) [strong end:@"launch-timeout"];
     });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ( [self.operation hasPrefix:@"install:"] ? 900 : 300 ) * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         [weakSelf end:@"operation-timeout"];
     });
 }

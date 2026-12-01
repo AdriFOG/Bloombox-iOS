@@ -73,3 +73,16 @@ assert '"Instalar dentro de BloomBox" = "Install in BloomBox";' in en
 assert '"Instalar con SideStore" = "Install with SideStore";' in en
 assert "espacios libres sin verificar" in app_list
 print("PASS: Files IPA routing, direct SideStore IPA deep link without Share sheet, and English labels")
+
+# Native installer must use the source engine, not a disguised guest route.
+assert 'if nativeAvailable { beginNative(staged) }' in app_list
+assert 'BloomSignSourceAdapter.install(staged, id: id)' in app_list
+assert 'BloomSignSourceAdapter.answer(prompt, choice: choice)' in app_list
+assert '.interactiveDismissDisabled(nativeBusy)' in app_list
+source_handler = (ROOT / "Vendor/BloomSign/BloomSignInstallHandler.swift").read_text()
+assert 'return .keepAll(useMainProfile:' in source_handler
+assert 'allowed: ["approve"]' in source_handler
+assert '.removeAll' not in source_handler and '.removeSelected' not in source_handler
+assert 'Self-install requires the original updater.' in source_handler
+assert 'throw OperationError.cancelled' in source_handler
+print("PASS: native installer requires explicit permission and extension review; recovery remains separate.")

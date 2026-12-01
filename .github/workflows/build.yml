@@ -91,6 +91,15 @@ jobs:
           set -euo pipefail
           test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
           cat Vendor/BloomSign/BloomSignEngineV1.swift >> "bloomsign-source/AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
+          cat Vendor/BloomSign/BloomSignInstallHandler.swift >> "bloomsign-source/AltStore/Managing Apps/AppManager.swift"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("bloomsign-source/SideStore/Core/Operations/PipelineOperations/RemoveAppExtensionsOperation.swift")
+          s = p.read_text()
+          old = "if let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {"
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, "if !(handler is BloomSignInstallHandler), let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {"))
+          PY
       - name: Build source engine and package IPA
         run: |
           set -euo pipefail

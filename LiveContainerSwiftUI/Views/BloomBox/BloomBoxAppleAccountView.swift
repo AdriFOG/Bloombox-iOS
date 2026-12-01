@@ -109,7 +109,7 @@ struct BloomBoxAppleAccountView: View {
 
     private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("BloomSign · Beta 4", systemImage: "shield.lefthalf.filled")
+            Label("BloomSign · Beta 5", systemImage: "shield.lefthalf.filled")
                 .font(.headline).foregroundStyle(tint)
             Text(snapshot.account == .unavailable
                  ? t("Motor de firma no incluido", "Signing engine not included")

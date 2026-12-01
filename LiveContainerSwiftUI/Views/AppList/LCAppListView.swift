@@ -89,6 +89,15 @@ private struct BloomBoxIPAOpenSheet: View {
     @State private var confirmNative = false
     @State private var submitted = false
     @State private var signerSnapshot: BloomSignSnapshot?
+    @State private var nativeBusy = false
+    @State private var nativeProgress = 0.0
+    @State private var nativePrompt: BloomSignInstallPrompt?
+    @State private var answeredPrompt: UUID?
+    @State private var nativeFinished = false
+    @State private var nativeFailed = false
+    @State private var nativeAnswerFailed = false
+    private var nativeAvailable: Bool { BloomSignSourceAdapter.available }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
 
     var body: some View {
         NavigationView {
@@ -138,6 +147,7 @@ private struct BloomBoxIPAOpenSheet: View {
                     .buttonStyle(.borderedProminent)
                     // Files access may expire when the chooser closes. Use the staged local copy.
                     .disabled(sideStoreIPA == nil)
+                    .disabled(nativeBusy || nativeFinished)
 
                     if sideStoreIPA != nil {
                         Button {
@@ -165,14 +175,42 @@ private struct BloomBoxIPAOpenSheet: View {
                             Task { await prepareSideStoreShare() }
                         }
                     }
+                    if nativeBusy {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ProgressView(value: nativeProgress)
+                            Text(tr("Instalando con BloomSign…", "Installing with BloomSign…")).font(.subheadline)
+                            if let prompt = nativePrompt {
+                                Text(prompt.kind == "permissions" ? tr("Revisar permisos", "Review permissions") : tr("Conservar extensiones", "Keep extensions")).font(.headline)
+                                ForEach(Array(prompt.details.enumerated()), id: \.offset) { row in
+                                    Text(row.element).font(.caption.monospaced()).textSelection(.enabled)
+                                }
+                                if prompt.kind == "permissions" {
+                                    Button(tr("Aprobar permisos", "Approve permissions")) { answer(prompt, "approve") }
+                                        .buttonStyle(.borderedProminent)
+                                } else {
+                                    Button(tr("Conservar con perfil principal", "Keep with main profile")) { answer(prompt, "keep-main") }
+                                    Button(tr("Conservar con App IDs separados", "Keep with separate App IDs")) { answer(prompt, "keep-separate") }
+                                }
+                                Button(tr("Cancelar instalación", "Cancel installation"), role: .destructive) { answer(prompt, "cancel") }
+                                if nativeAnswerFailed { Text(tr("No se pudo enviar la respuesta.", "Could not send answer.")).font(.caption).foregroundStyle(.orange) }
+                            }
+                        }.padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    if nativeFinished {
+                        Label(tr("El motor confirmó la instalación.", "The engine confirmed installation."), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Button(tr("Cerrar", "Close"), action: dismiss).buttonStyle(.borderedProminent)
+                    }
+                    if nativeFailed {
+                        Text(tr("El motor no confirmó la instalación. Comprueba las apps instaladas antes de reintentar. Si requiere opciones avanzadas, usa recuperación.", "Installation was not confirmed. Check installed apps before retrying. Use recovery for advanced options.")).font(.caption).foregroundStyle(.orange)
+                    }
                     if !hasSideStore {
                         Text(BloomBoxL10n.isEnglish ? "SideStore is not available in this BloomBox installation." : "SideStore no está disponible en esta instalación de BloomBox.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text(BloomBoxL10n.isEnglish
-                             ? "BloomSign sends the IPA to the bundled signing engine. Its confirmation screen is still required."
-                             : "BloomSign envía la IPA al motor de firma integrado. Todavía debes confirmar en su pantalla.")
+                        Text(nativeAvailable
+                             ? tr("BloomSign firma e instala desde esta pantalla. Los permisos y extensiones requieren tu aprobación.", "BloomSign signs and installs here. Permissions and extensions require your approval.")
+                             : tr("Esta compilación necesita el instalador original.", "This build requires the original installer."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -191,9 +229,13 @@ private struct BloomBoxIPAOpenSheet: View {
                         Text(BloomBoxL10n.isEnglish ? "Historical count, not verified free slots." : "Registro histórico, no indica espacios libres verificados.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    if hasSideStore {
-                        Button("Abrir SideStore", action: openSideStore)
-                            .font(.subheadline)
+                    if hasSideStore && !nativeBusy && !nativeFinished {
+                        Button(tr("Instalador original (recuperación)", "Original installer (recovery)")) {
+                            if let staged = sideStoreIPA {
+                                submitted = true
+                                installWithSideStore(staged)
+                            } else { openSideStore() }
+                        }.font(.subheadline)
                     }
                     }
                 }
@@ -222,11 +264,12 @@ private struct BloomBoxIPAOpenSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar", action: dismiss)
+                    Button("Cancelar", action: dismiss).disabled(nativeBusy)
                 }
             }
         }
         .navigationViewStyle(.stack)
+        .interactiveDismissDisabled(nativeBusy)
         .modifier(BloomBoxIPACompactSheet())
         .task(id: fileURL) {
             if !isAPK {
@@ -239,13 +282,53 @@ private struct BloomBoxIPAOpenSheet: View {
             Button(BloomBoxL10n.isEnglish ? "Continue" : "Continuar") {
                 guard !submitted, let staged = sideStoreIPA else { return }
                 submitted = true
-                installWithSideStore(staged)
+                if nativeAvailable { beginNative(staged) }
+                else { installWithSideStore(staged) }
             }
             Button(BloomBoxL10n.isEnglish ? "Cancel" : "Cancelar", role: .cancel) {}
         } message: {
-            Text(BloomBoxL10n.isEnglish
-                 ? "This installs a separate iOS app and may use a signing slot. The bundled signer will ask for confirmation."
-                 : "Se instalará una app independiente en iOS y puede ocupar un espacio de firma. El motor integrado solicitará confirmación.")
+            Text(tr("Se instalará una app independiente en iOS y puede ocupar un espacio de firma. Se conservan las verificaciones de permisos y extensiones.", "This installs a separate iOS app and may use a signing slot. Permission and extension checks are preserved."))
+        }
+    }
+
+    @MainActor private func answer(_ prompt: BloomSignInstallPrompt, _ choice: String) {
+        do {
+            try BloomSignSourceAdapter.answer(prompt, choice: choice)
+            answeredPrompt = prompt.id
+            nativePrompt = nil
+            nativeAnswerFailed = false
+        } catch { nativeAnswerFailed = true }
+    }
+
+    @MainActor private func beginNative(_ staged: URL) {
+        guard !nativeBusy else { return }
+        nativeBusy = true
+        nativeFailed = false
+        nativeProgress = 0
+        let id = UUID()
+        Task { @MainActor in
+            let polling = Task { @MainActor in
+                while !Task.isCancelled {
+                    if let prompt = BloomSignSourceAdapter.installPrompt(id: id), prompt.id != answeredPrompt {
+                        nativePrompt = prompt
+                    }
+                    do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+                }
+            }
+            defer {
+                polling.cancel()
+                nativePrompt = nil
+                nativeBusy = false
+                submitted = nativeFinished
+                signerSnapshot = BloomSignEmbeddedStatusAdapter().snapshot()
+            }
+            do {
+                try await BloomSignSourceAdapter.install(staged, id: id) { progress in
+                    Task { @MainActor in nativeProgress = progress }
+                }
+                nativeFinished = true
+                try? FileManager.default.removeItem(at: staged)
+            } catch { nativeFailed = true }
         }
     }
 

@@ -44,6 +44,16 @@ final class BloomSignEngineV1: NSObject {
                 } else if operation.hasPrefix("pairing:"),
                           let id = UUID(uuidString: String(operation.dropFirst("pairing:".count))) {
                     try importRemotePairing(id: id)
+                } else if operation.hasPrefix("install:"),
+                          let id = UUID(uuidString: String(operation.dropFirst("install:".count))) {
+                    guard AuthManager.shared.isAuthenticated else { completion("account"); return }
+                    let file = try sourceRoot().appendingPathComponent("BloomSign-install-" + id.uuidString + ".ipa")
+                    let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                    guard info.isRegularFile == true, info.isSymbolicLink == false,
+                          let size = info.fileSize, size > 0, size <= 2_147_483_648 else { throw CocoaError(.fileReadCorruptFile) }
+                    try await AppManager.shared.bloomSignInstall(id: id, url: file, progress: progress)
+                    let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+                    await WidgetDataManager.publishCurrentInstalledApps(in: context)
                 } else {
                     completion("unsupported"); return
                 }

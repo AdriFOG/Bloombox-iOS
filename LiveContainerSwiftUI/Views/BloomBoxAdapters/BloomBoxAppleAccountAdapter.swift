@@ -235,6 +235,54 @@ enum BloomSignSourceAdapter {
         }
     }
 
+    private static func installFile(_ name: String, id: UUID, ext: String) throws -> URL {
+        guard let group = LCSharedUtils.appGroupID(),
+              let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        return root.appendingPathComponent("BloomSign-install-" + name + id.uuidString + ext)
+    }
+
+    static func installPrompt(id: UUID) -> BloomSignInstallPrompt? {
+        guard let file = try? installFile("prompt-", id: id, ext: ".json"),
+              let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false,
+              let size = info.fileSize, size > 0, size <= 512_000,
+              let data = try? Data(contentsOf: file) else { return nil }
+        return BloomSignInstallPrompt.decode(data, request: id)
+    }
+
+    static func answer(_ prompt: BloomSignInstallPrompt, choice: String) throws {
+        guard installPrompt(id: prompt.requestID) == prompt, prompt.choices.contains(choice) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        struct Answer: Codable { let requestID: UUID; let id: UUID; let choice: String }
+        let data = try JSONEncoder().encode(Answer(requestID: prompt.requestID, id: prompt.id, choice: choice))
+        try data.write(to: installFile("answer-", id: prompt.requestID, ext: ".json"), options: [.atomic, .completeFileProtection])
+    }
+
+    static func install(_ local: URL, id: UUID, progress: @escaping (Double) -> Void) async throws {
+        guard available else { throw CocoaError(.featureUnsupported) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("BloomBoxSideStoreHandoff", isDirectory: true)
+        guard local.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path,
+              UUID(uuidString: local.deletingPathExtension().lastPathComponent) != nil,
+              local.pathExtension.lowercased() == "ipa" else { throw CocoaError(.fileReadCorruptFile) }
+        let info = try local.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink == false,
+              let size = info.fileSize, size > 0, size <= 2_147_483_648 else { throw CocoaError(.fileReadCorruptFile) }
+        let staged = try installFile("", id: id, ext: ".ipa")
+        defer {
+            try? FileManager.default.removeItem(at: staged)
+            for name in ["prompt-", "answer-"] {
+                if let url = try? installFile(name, id: id, ext: ".json") { try? FileManager.default.removeItem(at: url) }
+            }
+        }
+        try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.copyItem(at: local, to: staged)
+        }.value
+        try await run("install:" + id.uuidString, progress: progress)
+    }
+
     static func applyPreferences() async throws {
         try await run("configure", progress: { _ in })
     }
