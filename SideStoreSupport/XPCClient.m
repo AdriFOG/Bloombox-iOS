@@ -70,9 +70,18 @@ void installSideStoreHooks(void);
             Class bridge = NSClassFromString(@"BloomSignEngineV1");
             SEL execute = NSSelectorFromString(@"execute:progress:completion:");
             id<RefreshServer> server = handler.server;
-            if (!bridge || ![bridge respondsToSelector:execute]) { [server finish:@"source-api-unavailable"]; return; }
             void (^progress)(double) = ^(double value) { [server updateProgress:value]; };
             void (^completion)(NSString *) = ^(NSString *error) { [server finish:error]; };
+            if ([mangledTypeName isEqualToString:@"account-login"]) {
+                SEL login = NSSelectorFromString(@"login:progress:prompt:completion:");
+                if (!bridge || ![bridge respondsToSelector:login]) { completion(@"source-api-unavailable"); return; }
+                void (^prompt)(NSString *, void (^)(NSString *)) = ^(NSString *request, void (^reply)(NSString *)) {
+                    [server requestBloomSignAuthentication:request reply:reply];
+                };
+                ((void (*)(id, SEL, NSString *, void (^)(double), void (^)(NSString *, void (^)(NSString *)), void (^)(NSString *)))objc_msgSend)(bridge, login, mangledTypeName, progress, prompt, completion);
+                return;
+            }
+            if (!bridge || ![bridge respondsToSelector:execute]) { completion(@"source-api-unavailable"); return; }
             ((void (*)(id, SEL, NSString *, void (^)(double), void (^)(NSString *)))objc_msgSend)(bridge, execute, mangledTypeName, progress, completion);
         });
         return;

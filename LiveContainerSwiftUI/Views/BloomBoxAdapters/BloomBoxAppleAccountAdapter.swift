@@ -283,6 +283,10 @@ enum BloomSignSourceAdapter {
         try await run("install:" + id.uuidString, progress: progress)
     }
 
+    static func login() async throws {
+        try await run("account-login", progress: { _ in })
+    }
+
     static func checkAccount() async throws {
         try await run("account-check", progress: { _ in })
     }

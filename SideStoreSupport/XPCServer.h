@@ -16,6 +16,8 @@ __attribute__((swift_attr("@Sendable")))
 - (void)finishedLaunching;
 - (void)addNotificationRequest:(UNNotificationRequest*)request;
 - (void)removePendingNotificationRequestsWithIdentifiers:(NSArray<NSString*>*)identifiers;
+@optional
+- (void)requestBloomSignAuthentication:(NSString *)prompt reply:(void (^)(NSString * _Nullable))reply;
 @end
 
 @protocol RefreshClient

@@ -90,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
-          cat Vendor/BloomSign/BloomSignEngineV1.swift >> "bloomsign-source/AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
+          cat Vendor/BloomSign/BloomSignEngineV1.swift Vendor/BloomSign/BloomSignAuthHandler.swift >> "bloomsign-source/AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
           cat Vendor/BloomSign/BloomSignInstallHandler.swift >> "bloomsign-source/AltStore/Managing Apps/AppManager.swift"
           python3 - <<'PY'
           from pathlib import Path
@@ -100,12 +100,25 @@ jobs:
           assert s.count(old) == 1
           p.write_text(s.replace(old, "if !(handler is BloomSignInstallHandler), let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {"))
           PY
+      - name: Cache pinned Swift package downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: bloomsign-spm-${{ runner.os }}-${{ runner.arch }}-xcode26.6-044bd72a-${{ hashFiles('bloomsign-source/**/Package.resolved') }}
       - name: Build source engine and package IPA
         run: |
           set -euo pipefail
           brew install ldid
           cd bloomsign-source
-          make build
+          for attempt in 1 2 3; do
+            if make build 2>&1 | tee "$RUNNER_TEMP/bloomsign-build.log"; then
+              break
+            fi
+            if [ "$attempt" = 3 ] || ! grep -Eq 'Could not resolve package dependencies|badResponseStatusCode\(618\)' "$RUNNER_TEMP/bloomsign-build.log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 15))"
+          done
           app=SideStore.xcarchive/Products/Applications/SideStore.app
           test -s "$app/SideStore"
           /usr/libexec/PlistBuddy -c 'Add :BloomSignSourceAPIVersion integer 1' "$app/Info.plist"

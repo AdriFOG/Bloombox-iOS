@@ -73,6 +73,7 @@ struct BloomBoxAppleAccountView: View {
                     if state != .unavailable {
                         Button {
                             if BloomSignSourceAdapter.available && state == .saved { accountAction(signOut: false) }
+                            else if BloomSignSourceAdapter.available && (state == .notLinked || state == .incomplete) { nativeLogin() }
                             else { launch(mode: state == .saved || state == .unknown ? "manage" : "signin") }
                         } label: {
                             Label(state == .saved || state == .unknown ? (BloomSignSourceAdapter.available && state == .saved ? t("Validar sesión con Apple", "Verify Apple session") : t("Administrar cuenta", "Manage account")) : t("Iniciar sesión con Apple", "Sign in with Apple"), systemImage: "person.crop.circle")
@@ -93,7 +94,7 @@ struct BloomBoxAppleAccountView: View {
                             Button(t("Cerrar sesión", "Sign out"), role: .destructive) { signOutConfirm = true }.disabled(busy || isPreview)
                         }
                         if busy { ProgressView(t("Procesando cuenta…", "Processing account…")) }
-                        Text(t("El login original de SideStore conserva la verificación de dos pasos. BloomBox no solicita ni copia tu contraseña.", "SideStore’s original sign-in preserves two-factor authentication. BloomBox does not request or copy your password."))
+                        Text(t("BloomSign usa la autenticación original de Apple. Las credenciales y el código se envían al motor en memoria; no se escriben en archivos de intercambio. El login original permanece como recuperación.", "BloomSign uses the original Apple authentication flow. Credentials and codes are sent to the engine in memory, never written to exchange files. Original sign-in remains available for recovery."))
                             .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button(t("Comprobar cuenta", "Check account")) { reload() }
                             .font(.footnote).disabled(busy || isPreview)
@@ -120,6 +121,18 @@ struct BloomBoxAppleAccountView: View {
         }
     }
 
+    @MainActor private func nativeLogin() {
+        guard !busy, !isPreview else { return }
+        busy = true
+        failure = nil
+        accountVerified = false
+        Task { @MainActor in
+            defer { busy = false; reload() }
+            do { try await BloomSignSourceAdapter.login(); accountVerified = true }
+            catch { failure = t("No se confirmó la configuración completa. Revisa la sesión y el estado de firma; recuperación disponible.", "Full setup was not confirmed. Check session and signing status; recovery is available.") }
+        }
+    }
+
     @MainActor private func accountAction(signOut: Bool) {
         guard !busy, !isPreview else { return }
         busy = true
@@ -136,7 +149,7 @@ struct BloomBoxAppleAccountView: View {
 
     private func signerStatus(_ snapshot: BloomSignSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("BloomSign · Beta 6", systemImage: "shield.lefthalf.filled")
+            Label("BloomSign · Beta 7", systemImage: "shield.lefthalf.filled")
                 .font(.headline).foregroundStyle(tint)
             Text(snapshot.account == .unavailable
                  ? t("Motor de firma no incluido", "Signing engine not included")

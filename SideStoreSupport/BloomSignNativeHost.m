@@ -22,6 +22,8 @@
 @property(nonatomic) BOOL sent;
 @property(nonatomic) BOOL done;
 @property(nonatomic) int lockFD;
+@property(nonatomic, strong) UIAlertController *authAlert;
+@property(nonatomic, copy) void (^authReply)(NSString *);
 + (void)run:(NSString *)operation progress:(void (^)(double))progress completion:(void (^)(NSString *))completion;
 @end
 
@@ -32,7 +34,8 @@ static BloomSignNativeHost *active = nil;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (active) { completion(@"busy"); return; }
         BOOL permitted = [operation isEqualToString:@"refresh"] || [operation isEqualToString:@"configure"] ||
-            [operation isEqualToString:@"account-check"] || [operation isEqualToString:@"account-signout"];
+            [operation isEqualToString:@"account-check"] || [operation isEqualToString:@"account-signout"] ||
+            [operation isEqualToString:@"account-login"];
         for (NSString *prefix in @[@"inventory:", @"sources:", @"source-add:", @"source-remove:", @"pairing:", @"install:", @"manage:"]) {
             if ([operation hasPrefix:prefix] && [[NSUUID alloc] initWithUUIDString:[operation substringFromIndex:prefix.length]]) {
                 permitted = YES;
@@ -92,7 +95,7 @@ static BloomSignNativeHost *active = nil;
         BloomSignNativeHost *strong = weakSelf;
         if (strong && !strong.sent) [strong end:@"launch-timeout"];
     });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ( ([self.operation hasPrefix:@"install:"] || [self.operation hasPrefix:@"manage:"]) ? 900 : 300 ) * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ( ([self.operation hasPrefix:@"install:"] || [self.operation hasPrefix:@"manage:"] || [self.operation isEqualToString:@"account-login"]) ? 900 : 300 ) * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         [weakSelf end:@"operation-timeout"];
     });
 }
@@ -131,9 +134,86 @@ static BloomSignNativeHost *active = nil;
 - (void)removePendingNotificationRequestsWithIdentifiers:(NSArray<NSString *> *)identifiers {
     [UNUserNotificationCenter.currentNotificationCenter removePendingNotificationRequestsWithIdentifiers:identifiers];
 }
+- (void)finishAuthPrompt:(NSArray<NSString *> *)values {
+    void (^reply)(NSString *) = self.authReply;
+    self.authReply = nil;
+    for (UITextField *field in self.authAlert.textFields) field.text = nil;
+    self.authAlert = nil;
+    if (!reply) return;
+    NSData *data = values ? [NSJSONSerialization dataWithJSONObject:values options:0 error:nil] : nil;
+    reply(data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil);
+}
+
+- (void)requestBloomSignAuthentication:(NSString *)prompt reply:(void (^)(NSString *))reply {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.done || !self.sent || self.authReply || ![self.operation isEqualToString:@"account-login"] ||
+            UIApplication.sharedApplication.applicationState != UIApplicationStateActive || prompt.length > 20000) { reply(nil); return; }
+        NSData *data = [prompt dataUsingEncoding:NSUTF8StringEncoding];
+        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![obj isKindOfClass:NSDictionary.class]) { reply(nil); return; }
+        NSString *kind = obj[@"kind"];
+        NSArray *labels = obj[@"labels"];
+        if (![kind isKindOfClass:NSString.class] || ![labels isKindOfClass:NSArray.class] || labels.count > 30) { reply(nil); return; }
+        for (id label in labels) if (![label isKindOfClass:NSString.class] || [label length] > 512) { reply(nil); return; }
+        UIViewController *presenter = nil;
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState != UISceneActivationStateForegroundActive) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                if (window.isKeyWindow) { presenter = window.rootViewController; break; }
+            }
+        }
+        while (presenter.presentedViewController) presenter = presenter.presentedViewController;
+        if (!presenter.view.window || [presenter isKindOfClass:UIAlertController.class]) { reply(nil); return; }
+        BOOL creds = [kind isEqualToString:@"credentials"], code = [kind isEqualToString:@"code"];
+        BOOL choice = [@[@"team", @"delivery", @"certificate"] containsObject:kind];
+        NSString *title = creds ? @"BloomSign · Cuenta Apple" : code ? @"BloomSign · Verificación de Apple" : @"BloomSign";
+        NSString *message = nil;
+        if ([kind isEqualToString:@"repair"]) message = @"Apple requiere reparar tu cuenta. Completa la verificación en los ajustes de Apple y vuelve a intentar.";
+        else if ([kind isEqualToString:@"resign"]) message = @"La firma de BloomBox necesita revisión. Usa el actualizador original antes de continuar.";
+        else if (!creds && !code && !choice) { reply(nil); return; }
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+        self.authAlert = alert;
+        self.authReply = reply;
+        __weak typeof(self) weakSelf = self;
+        if (creds || code) {
+            [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+                field.placeholder = creds ? @"Apple ID" : @"Código de 6 dígitos / 6-digit code";
+                field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+                field.autocorrectionType = UITextAutocorrectionTypeNo;
+                field.keyboardType = creds ? UIKeyboardTypeEmailAddress : UIKeyboardTypeNumberPad;
+                field.textContentType = creds ? UITextContentTypeUsername : UITextContentTypeOneTimeCode;
+            }];
+            if (creds) [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+                field.placeholder = @"Contraseña / Password";
+                field.secureTextEntry = YES;
+                field.textContentType = UITextContentTypePassword;
+            }];
+            [alert addAction:[UIAlertAction actionWithTitle:@"Continuar / Continue" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                BloomSignNativeHost *session = weakSelf;
+                NSArray *fields = session.authAlert.textFields;
+                NSString *first = [fields.firstObject text] ?: @"";
+                NSString *second = creds ? ([fields.lastObject text] ?: @"") : @"";
+                [session finishAuthPrompt:creds ? @[first, second] : @[first]];
+            }]];
+        } else if (choice) {
+            for (NSUInteger index = 0; index < labels.count; index++) {
+                [alert addAction:[UIAlertAction actionWithTitle:labels[index] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                    [weakSelf finishAuthPrompt:@[[NSString stringWithFormat:@"%lu", (unsigned long)index]]];
+                }]];
+            }
+        }
+        [alert addAction:[UIAlertAction actionWithTitle:@"Cancelar / Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+            [weakSelf finishAuthPrompt:nil];
+        }]];
+        [presenter presentViewController:alert animated:YES completion:nil];
+    });
+}
+
 - (void)end:(NSString *)error {
     if (self.done) return;
     self.done = YES;
+    [self.authAlert dismissViewControllerAnimated:NO completion:nil];
+    [self finishAuthPrompt:nil];
     [self.connection invalidate];
     [self.listener invalidate];
     // This is the dedicated extension instance opened by this operation.

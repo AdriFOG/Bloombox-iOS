@@ -11,6 +11,31 @@ import CryptoKit
 final class BloomSignEngineV1: NSObject {
     private static var busy = false
 
+    @objc(login:progress:prompt:completion:)
+    static func login(_ operation: String, progress: @escaping @Sendable (Double) -> Void,
+                      prompt: @escaping BloomSignAuthPrompt,
+                      completion: @escaping @Sendable (String?) -> Void) {
+        guard operation == "account-login", !busy else { completion("busy"); return }
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                try await DatabaseManager.shared.start()
+                guard !AuthManager.shared.isAuthenticated else { completion("already-linked"); return }
+                let handler = BloomSignAuthHandler(prompt: prompt)
+                let context = StandaloneOperationContext(steps: .signIn, dbBackgroundContext: DatabaseManager.shared.persistentContainer.newBackgroundContext())
+                let signIn = try SignInOperation(context: context, signInHandler: handler, anisetteServerHandler: handler)
+                progress(0.15)
+                let result = try await signIn.execute()
+                guard AuthManager.shared.isAuthenticated, result.certificate != nil,
+                      UserDefaults.standard.isDeviceRegistered else { completion("setup-incomplete"); return }
+                _ = try await DeveloperPortalProxy.shared.fetchAppIDs()
+                progress(1)
+                completion(nil)
+            } catch { completion("login-not-confirmed") }
+        }
+    }
+
     @objc(execute:progress:completion:)
     static func execute(_ operation: String, progress: @escaping @Sendable (Double) -> Void,
                         completion: @escaping @Sendable (String?) -> Void) {
