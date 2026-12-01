@@ -96,6 +96,8 @@ private struct BloomBoxIPAOpenSheet: View {
     @State private var nativeFinished = false
     @State private var nativeFailed = false
     @State private var nativeAnswerFailed = false
+    @State private var customBundleID = ""
+    @State private var appendTeamID = true
     private var nativeAvailable: Bool { BloomSignSourceAdapter.available }
     private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
 
@@ -180,18 +182,22 @@ private struct BloomBoxIPAOpenSheet: View {
                             ProgressView(value: nativeProgress)
                             Text(tr("Instalando con BloomSign…", "Installing with BloomSign…")).font(.subheadline)
                             if let prompt = nativePrompt {
-                                Text(prompt.kind == "permissions" ? tr("Revisar permisos", "Review permissions") : tr("Conservar extensiones", "Keep extensions")).font(.headline)
+                                Text(BloomBoxL10n.isEnglish ? prompt.titleEN : prompt.titleES).font(.headline)
                                 ForEach(Array(prompt.details.enumerated()), id: \.offset) { row in
                                     Text(row.element).font(.caption.monospaced()).textSelection(.enabled)
                                 }
-                                if prompt.kind == "permissions" {
-                                    Button(tr("Aprobar permisos", "Approve permissions")) { answer(prompt, "approve") }
-                                        .buttonStyle(.borderedProminent)
-                                } else {
-                                    Button(tr("Conservar con perfil principal", "Keep with main profile")) { answer(prompt, "keep-main") }
-                                    Button(tr("Conservar con App IDs separados", "Keep with separate App IDs")) { answer(prompt, "keep-separate") }
+                                if prompt.kind == "bundle-id" {
+                                    Text(tr("Cambiar el identificador puede crear una instalación separada y consumir App IDs. Apple seguirá validando la firma.", "Changing the identifier can create a separate installation and consume App IDs. Apple still validates signing.")).font(.caption)
+                                    TextField(tr("Identificador personalizado", "Custom identifier"), text: $customBundleID)
+                                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                    Toggle(tr("Añadir sufijo del equipo", "Append team suffix"), isOn: $appendTeamID)
+                                    let choice = (appendTeamID ? "custom-team:" : "custom-exact:") + customBundleID
+                                    Button(tr("Usar identificador personalizado", "Use custom identifier")) { answer(prompt, choice) }
+                                        .disabled(!prompt.accepts(choice))
                                 }
-                                Button(tr("Cancelar instalación", "Cancel installation"), role: .destructive) { answer(prompt, "cancel") }
+                                ForEach(prompt.choices, id: \.self) { choice in
+                                    Button(BloomSignInstallPrompt.choiceLabel(choice, english: BloomBoxL10n.isEnglish), role: choice == "cancel" ? .destructive : nil) { answer(prompt, choice) }
+                                }
                                 if nativeAnswerFailed { Text(tr("No se pudo enviar la respuesta.", "Could not send answer.")).font(.caption).foregroundStyle(.orange) }
                             }
                         }.padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
@@ -310,6 +316,10 @@ private struct BloomBoxIPAOpenSheet: View {
             let polling = Task { @MainActor in
                 while !Task.isCancelled {
                     if let prompt = BloomSignSourceAdapter.installPrompt(id: id), prompt.id != answeredPrompt {
+                        if nativePrompt?.id != prompt.id {
+                            customBundleID = prompt.kind == "bundle-id" ? (prompt.details.first ?? "") : ""
+                            appendTeamID = true
+                        }
                         nativePrompt = prompt
                     }
                     do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }

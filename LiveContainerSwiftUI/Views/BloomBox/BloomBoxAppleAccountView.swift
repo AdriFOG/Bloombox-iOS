@@ -280,7 +280,7 @@ struct BloomSignNativeAppsView: View {
             Section {
                 if busy { ProgressView(value: progress) }
                 if let prompt {
-                    Text(prompt.kind == "permissions" ? (english ? "Review permissions" : "Revisar permisos") : (english ? "Keep extensions" : "Conservar extensiones")).font(.headline)
+                    Text(english ? prompt.titleEN : prompt.titleES).font(.headline)
                     ForEach(Array(prompt.details.enumerated()), id: \.offset) { row in Text(row.element).font(.caption.monospaced()) }
                     ForEach(prompt.choices, id: \.self) { choice in
                         Button(choiceLabel(choice), role: choice == "cancel" ? .destructive : nil) { reply(prompt, choice) }
@@ -312,12 +312,7 @@ struct BloomSignNativeAppsView: View {
     }
 
     private func choiceLabel(_ choice: String) -> String {
-        switch choice {
-        case "approve": return english ? "Approve permissions" : "Aprobar permisos"
-        case "keep-main": return english ? "Keep with main profile" : "Conservar con perfil principal"
-        case "keep-separate": return english ? "Keep separate IDs" : "Conservar con IDs separados"
-        default: return english ? "Cancel" : "Cancelar"
-        }
+        BloomSignInstallPrompt.choiceLabel(choice, english: english)
     }
     @MainActor private func reply(_ value: BloomSignInstallPrompt, _ choice: String) {
         do { try BloomSignSourceAdapter.answer(value, choice: choice); answered = value.id; prompt = nil }
@@ -515,6 +510,8 @@ struct BloomSignNativePreferencesView: View {
         case .cellularRefresh: return tr("Renovar con datos móviles", "Refresh on cellular")
         case .keepScreenAwake: return tr("Mantener pantalla activa", "Keep screen awake")
         case .autoLaunch: return tr("Abrir app después de instalar", "Open app after install")
+        case .customizeAppID: return tr("Elegir identificador al instalar", "Choose identifier during install")
+        case .customizeProfile: return tr("Elegir perfil al instalar", "Choose profile during install")
         case .localVPN: return tr("Usar VPN local", "Use local VPN")
         case .localAnisette: return tr("Anisette en el dispositivo", "On-device Anisette")
         case .disableAnisetteRotation: return tr("Desactivar rotación de Anisette", "Disable Anisette rotation")

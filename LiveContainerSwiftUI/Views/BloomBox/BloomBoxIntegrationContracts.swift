@@ -228,6 +228,8 @@ enum BloomSignPreference: String, CaseIterable, Identifiable, Sendable {
     case cellularRefresh = "isCellularRefreshEnabled"
     case keepScreenAwake = "isIdleTimeoutDisableEnabled"
     case autoLaunch = "isAutoLaunchAppAfterInstallEnabled"
+    case customizeAppID = "customizeAppId"
+    case customizeProfile = "customizeProvisioningProfile"
     case localVPN = "useLocalVPN"
     case localAnisette = "useOnDeviceAnisette"
     case disableAnisetteRotation = "disableAnisetteRotation"
@@ -236,7 +238,7 @@ enum BloomSignPreference: String, CaseIterable, Identifiable, Sendable {
     var defaultValue: Bool {
         switch self {
         case .backgroundRefresh, .keepScreenAwake, .localVPN, .localAnisette: return true
-        case .cellularRefresh, .autoLaunch, .disableAnisetteRotation: return false
+        case .cellularRefresh, .autoLaunch, .disableAnisetteRotation, .customizeAppID, .customizeProfile: return false
         }
     }
     var commandName: String { "BloomSign-pref-v1-" + rawValue + ".plist" }
@@ -327,7 +329,60 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
         switch kind {
         case "permissions": return ["approve", "cancel"]
         case "extensions": return ["keep-main", "keep-separate", "cancel"]
+        case "bundle-id": return ["original-team", "original-exact", "cancel"]
+        case "app-group": return ["group-correct", "group-original", "cancel"]
+        case "profile-auto": return ["profile-default", "cancel"]
+        case "profile-assigned": return ["profile-default", "profile-use-assigned", "cancel"]
+        case "icon": return ["original-icon", "cancel"]
         default: return []
+        }
+    }
+    func accepts(_ choice: String) -> Bool {
+        if choices.contains(choice) { return true }
+        guard kind == "bundle-id" else { return false }
+        for prefix in ["custom-team:", "custom-exact:"] where choice.hasPrefix(prefix) {
+            let bundle = String(choice.dropFirst(prefix.count))
+            return BloomSignAppAction.permits(bundle) && bundle.utf8.count <= 200 && bundle.contains(".") &&
+                bundle.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { !$0.isEmpty } &&
+                bundle.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 46 }
+        }
+        return false
+    }
+    var titleES: String {
+        switch kind {
+        case "permissions": return "Revisar permisos"
+        case "extensions": return "Conservar extensiones"
+        case "bundle-id": return "Identificador de la app"
+        case "app-group": return "Grupo de aplicaciones: revisar discrepancia"
+        case "profile-auto", "profile-assigned": return "Perfil de firma"
+        case "icon": return "Icono de la app"
+        default: return "Confirmar"
+        }
+    }
+    var titleEN: String {
+        switch kind {
+        case "permissions": return "Review permissions"
+        case "extensions": return "Keep extensions"
+        case "bundle-id": return "App identifier"
+        case "app-group": return "Review app group discrepancy"
+        case "profile-auto", "profile-assigned": return "Signing profile"
+        case "icon": return "App icon"
+        default: return "Confirm"
+        }
+    }
+    static func choiceLabel(_ choice: String, english: Bool) -> String {
+        switch choice {
+        case "approve": return english ? "Approve permissions" : "Aprobar permisos"
+        case "keep-main": return english ? "Keep with main profile" : "Conservar con perfil principal"
+        case "keep-separate": return english ? "Keep separate App IDs" : "Conservar con App IDs separados"
+        case "original-team": return english ? "Original identifier + team suffix" : "Identificador original + sufijo de equipo"
+        case "original-exact": return english ? "Keep original identifier" : "Conservar identificador original"
+        case "group-correct": return english ? "Apply corrected group" : "Aplicar grupo corregido"
+        case "group-original": return english ? "Keep original group" : "Conservar grupo original"
+        case "profile-default": return english ? "Automatic profile" : "Perfil automático"
+        case "profile-use-assigned": return english ? "Use assigned profile" : "Usar perfil asignado"
+        case "original-icon": return english ? "Keep original icon" : "Conservar icono original"
+        default: return english ? "Cancel" : "Cancelar"
         }
     }
     static func decode(_ bytes: Data, request: UUID) -> Self? {

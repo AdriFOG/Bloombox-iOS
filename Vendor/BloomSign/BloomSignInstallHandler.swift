@@ -137,7 +137,8 @@ final class BloomSignInstallHandler: PipelineExecutionHandler, PreflightChecksHa
                let data = try? Data(contentsOf: answerURL), data.count <= 4096,
                let answer = try? JSONDecoder().decode(Answer.self, from: data),
                answer.id == prompt.id, answer.requestID == id {
-                guard allowed.contains(answer.choice) else { throw OperationError.cancelled }
+                let custom = kind == "bundle-id" && Self.customBundle(answer.choice) != nil
+                guard allowed.contains(answer.choice) || custom else { throw OperationError.cancelled }
                 return answer.choice
             }
             try await Task.sleep(nanoseconds: 400_000_000)
@@ -164,13 +165,48 @@ final class BloomSignInstallHandler: PipelineExecutionHandler, PreflightChecksHa
     func suspendToHomeScreen() async {}
     func isAppInForeground() async -> Bool { await MainActor.run { UIApplication.shared.applicationState == .active } }
 
-    // Advanced customization remains in the explicit recovery installer. Fail closed.
-    @MainActor func resolveBundleIDOverride(initialBundleID: String) async throws -> (customID: String, appendTeamID: Bool)? { throw OperationError.cancelled }
+    // Bundle identifier input is strictly bounded and cannot select protected signer identities.
+    private static func customBundle(_ choice: String) -> (String, Bool)? {
+        let prefix: String
+        if choice.hasPrefix("custom-team:") { prefix = "custom-team:" }
+        else if choice.hasPrefix("custom-exact:") { prefix = "custom-exact:" }
+        else { return nil }
+        let bundle = String(choice.dropFirst(prefix.count))
+        guard bundle.utf8.count <= 200, bundle.contains("."),
+              bundle.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty }),
+              bundle.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 46 }),
+              !bundle.isAltStoreAppID,
+              !["com.sidestore", "com.rileytestut.altstore", "com.kdt.livecontainer", "com.bloombox", "org.bloombox"].contains(where: { bundle.lowercased().hasPrefix($0) }) else { return nil }
+        return (bundle, prefix == "custom-team:")
+    }
+    @MainActor func resolveBundleIDOverride(initialBundleID: String) async throws -> (customID: String, appendTeamID: Bool)? {
+        let team = try await AuthManager.shared.getAuthenticatedTeam()
+        let suffix = "." + team.identifier
+        let original = initialBundleID.hasSuffix(suffix) ? String(initialBundleID.dropLast(suffix.count)) : initialBundleID
+        let choice = try await ask(kind: "bundle-id", details: [original], allowed: ["original-team", "original-exact"])
+        if let (bundle, append) = Self.customBundle(choice) { return (bundle, append) }
+        guard Self.customBundle("custom-exact:" + original) != nil else { throw OperationError.cancelled }
+        return (original, choice == "original-team")
+    }
+    // Unsupported arbitrary plist and entitlement editing still fails closed.
     @MainActor func resolveInfoPlistCustomization(targets: [InfoPlistTarget], initialBundleID: String, appendTeamID: Bool, installedAppIdentities: [String: String], teamID: String) async throws -> (modifiedPlists: [String: [String: any Sendable]], appendTeamID: Bool)? { throw OperationError.cancelled }
     @MainActor func resolveInfoPlistCustomization(initialPlist: [String: any Sendable], initialBundleID: String, appendTeamID: Bool, installedAppIdentities: [String: String], teamID: String) async throws -> (modifiedPlist: [String: any Sendable], appendTeamID: Bool)? { throw OperationError.cancelled }
     @MainActor func resolveEntitlementsCustomization(targets: [EntitlementsTarget], teamType: ALTTeamType) async throws -> [String: [String: any Sendable]]? { throw OperationError.cancelled }
     @MainActor func resolveEntitlementsCustomization(initialEntitlements: [String: any Sendable], bundleID: String, teamType: ALTTeamType) async throws -> [String: any Sendable]? { throw OperationError.cancelled }
-    @MainActor func resolveAppGroupMismatch(originalGroup: String, correctedGroup: String) async throws -> AppGroupResolution { throw OperationError.cancelled }
-    @MainActor func resolveAppIconCustomization(appName: String) async throws -> URL? { throw OperationError.cancelled }
-    @MainActor func resolveProvisioningProfileCustomization(appName: String, bundleID: String) async throws -> ProfileCustomizationChoice? { throw OperationError.cancelled }
+    @MainActor func resolveAppGroupMismatch(originalGroup: String, correctedGroup: String) async throws -> AppGroupResolution {
+        let choice = try await ask(kind: "app-group", details: [originalGroup, correctedGroup], allowed: ["group-correct", "group-original"])
+        return choice == "group-correct" ? .correctAndProceed(correctedGroup) : .keepOriginal(originalGroup)
+    }
+    @MainActor func resolveAppIconCustomization(appName: String) async throws -> URL? {
+        _ = try await ask(kind: "icon", details: [appName], allowed: ["original-icon"])
+        return nil
+    }
+    @MainActor func resolveProvisioningProfileCustomization(appName: String, bundleID: String) async throws -> ProfileCustomizationChoice? {
+        let profile = ProfileManager.shared.getAssignedProfile(for: bundleID)
+        let ready = profile.map { ProfileManager.shared.isProfileReadyToSign($0) } ?? false
+        let choice = try await ask(kind: ready ? "profile-assigned" : "profile-auto", details: [appName, bundleID] + (ready ? [profile?.name ?? ""] : []), allowed: ready ? ["profile-default", "profile-use-assigned"] : ["profile-default"])
+        if choice == "profile-use-assigned", let profile, ProfileManager.shared.isProfileReadyToSign(profile) { return .profile(profile) }
+        guard choice == "profile-default" else { throw OperationError.cancelled }
+        return .defaultProfile
+    }
 }

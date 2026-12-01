@@ -638,7 +638,7 @@ static void BBApplyNativePreferences(void) {
     if (!root) return;
     NSArray<NSString *> *keys = @[@"isBackgroundRefreshEnabled", @"isCellularRefreshEnabled",
         @"isIdleTimeoutDisableEnabled", @"isAutoLaunchAppAfterInstallEnabled",
-        @"useLocalVPN", @"useOnDeviceAnisette", @"disableAnisetteRotation"];
+        @"useLocalVPN", @"useOnDeviceAnisette", @"disableAnisetteRotation", @"customizeAppId", @"customizeProvisioningProfile"];
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
     for (NSString *key in keys) {
         NSURL *request = [root URLByAppendingPathComponent:[NSString stringWithFormat:@"BloomSign-pref-v1-%@.plist", key]];

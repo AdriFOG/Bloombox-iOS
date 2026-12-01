@@ -125,7 +125,7 @@ let restoredRenewal = try JSONDecoder().decode(BloomSignRenewalReceipt.self, fro
 precondition(restoredRenewal == renewal)
 print("PASS: renewal baseline, stale, partial, verified, missing and expired status.")
 
-precondition(BloomSignPreference.allCases.count == 7)
+precondition(BloomSignPreference.allCases.count == 9)
 precondition(BloomSignPreference(rawValue: "isAppLimitDisabled") == nil)
 precondition(BloomSignPreference(rawValue: "isInstallConfirmationEnabled") == nil)
 let prefRequest = BloomSignPreferenceCommand(value: false)
@@ -191,3 +191,12 @@ let badProfileAsset = BloomSignManagementReply(id: managementID, certificates: [
 let badProfileAssetBytes = try JSONEncoder().encode(badProfileAsset)
 precondition(BloomSignManagementReply.decode(badProfileAssetBytes, expected: managementID) == nil)
 print("PASS: typed profile inventory and signing asset reply bounds.")
+
+let bundlePrompt = BloomSignInstallPrompt(requestID: installID, id: UUID(), kind: "bundle-id", details: ["org.example.app"])
+precondition(bundlePrompt.accepts("custom-team:org.example.app"))
+precondition(bundlePrompt.accepts("custom-exact:org.example.app"))
+precondition(!bundlePrompt.accepts("custom-team:com.SideStore.SideStore"))
+precondition(!bundlePrompt.accepts("custom-team:org.example..app"))
+precondition(!bundlePrompt.accepts("custom-team:org.example.app/"))
+precondition(!nativePrompt.accepts("custom-team:org.example.app"))
+print("PASS: bounded native signing identity selection.")

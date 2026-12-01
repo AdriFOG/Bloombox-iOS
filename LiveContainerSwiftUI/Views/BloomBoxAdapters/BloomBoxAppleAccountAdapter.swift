@@ -253,7 +253,7 @@ enum BloomSignSourceAdapter {
     }
 
     static func answer(_ prompt: BloomSignInstallPrompt, choice: String) throws {
-        guard installPrompt(id: prompt.requestID) == prompt, prompt.choices.contains(choice) else {
+        guard installPrompt(id: prompt.requestID) == prompt, prompt.accepts(choice) else {
             throw CocoaError(.fileWriteUnknown)
         }
         struct Answer: Codable { let requestID: UUID; let id: UUID; let choice: String }

@@ -352,7 +352,7 @@ struct LCSettingsView: View {
                     Label(BloomBoxL10n.isEnglish ? "Sources" : "Repositorios", systemImage: "square.grid.2x2")
                 }
                 NavigationLink {
-                    BloomSignNativePreferencesView(keys: [.autoLaunch], heading: BloomBoxL10n.isEnglish ? "Installation" : "Instalación")
+                    BloomSignNativePreferencesView(keys: [.autoLaunch, .customizeAppID, .customizeProfile], heading: BloomBoxL10n.isEnglish ? "Installation" : "Instalación")
                 } label: {
                     Label(BloomBoxL10n.isEnglish ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
                 }
