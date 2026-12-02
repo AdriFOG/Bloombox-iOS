@@ -306,6 +306,8 @@ import BackgroundTasks
         try BloomBoxUpdateStorage.destination(asset, in: BloomBoxUpdateStorage.directory())
     }
     nonisolated private static func validate(_ url: URL, asset: BloomBoxUpdateRelease.Asset, installedID: String, extensions: Set<String>) throws {
+        let interval = BloomPerformance.begin("UpdateVerify")
+        defer { BloomPerformance.end("UpdateVerify", interval) }
         let fm = FileManager.default
         func invalid(_ reason: String) -> NSError { NSError(domain: "BloomBoxUpdater", code: 2, userInfo: [NSLocalizedDescriptionKey: "IPA: " + reason]) }
         guard (try fm.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value == asset.size else { throw invalid("tamaño / size") }

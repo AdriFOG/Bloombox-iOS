@@ -81,6 +81,8 @@ enum LiveContainerHomeAdapter {
     }
 
     static func installedAndroidApps(host: LCAppModel, profileID: String) -> [InstalledAndroidApp] {
+        let interval = BloomPerformance.begin("AndroidInventory")
+        defer { BloomPerformance.end("AndroidInventory", interval) }
 
         let folder: String?
         if profileID == BloomBoxUserProfile.primaryID {

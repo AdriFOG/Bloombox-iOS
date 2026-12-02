@@ -73,11 +73,12 @@ enum BloomBoxUpdatePolicy {
             guard let installedDate, let published = release.published_at else { return false }
             return published > installedDate
         }
-        guard installedTag.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$"#, options: .regularExpression) != nil else { return false }
+        guard installedTag.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$"#, options: .regularExpression) != nil else { return false }
         let installed = installedTag.dropFirst().split(whereSeparator: { $0 == "." || $0 == "-" }).map { Int($0) ?? 0 }
         let oldBase = Array(installed.prefix(3))
         let newBase = Array(release.versionParts.prefix(3))
         if oldBase != newBase { return oldBase.lexicographicallyPrecedes(newBase) }
+        if installedTag.contains("-alpha.") { return true }
         guard installedTag.contains("-beta.") else { return false }
         return channel == .stable || installed.lexicographicallyPrecedes(release.versionParts)
     }

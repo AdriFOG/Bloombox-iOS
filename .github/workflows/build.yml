@@ -26,6 +26,7 @@ on:
       - fix/installer-pairing-import
       - feature/native-sidestore-integration
       - feature/bloomsign-integration
+      - feature/4.2-bloomperformance
   pull_request:
     branches:
       - main
@@ -68,7 +69,7 @@ jobs:
           fi
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
-    if: github.ref == 'refs/heads/feature/bloomsign-integration'
+    if: github.ref == 'refs/heads/feature/bloomsign-integration' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.head_ref == 'feature/4.2-bloomperformance'
     runs-on: macos-latest
     permissions:
       contents: read
@@ -608,6 +609,9 @@ jobs:
         with:
           name: BloomSign-source-engine
           path: source-engine
+      - name: Require native engine for performance builds
+        if: github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.head_ref == 'feature/4.2-bloomperformance'
+        run: test "${{ needs.bloomsign_source.result }}" = success
       - name: Create IPA
         run: |
           set -e

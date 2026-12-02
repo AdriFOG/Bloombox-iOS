@@ -1640,6 +1640,8 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func finishHomeDrag(_ key: String, at location: CGPoint) {
+        let interval = BloomPerformance.begin("NovaDrop")
+        defer { BloomPerformance.end("NovaDrop", interval) }
         guard valid(key), let destination = target(at: location) else { return }
         animate {
             if destination.dock {

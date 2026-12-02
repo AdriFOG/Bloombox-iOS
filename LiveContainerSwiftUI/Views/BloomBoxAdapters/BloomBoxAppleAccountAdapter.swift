@@ -65,6 +65,8 @@ enum BloomBoxAppleAccount {
 @MainActor
 struct BloomSignEmbeddedStatusAdapter: BloomSignStatusProvider {
     func snapshot() -> BloomSignSnapshot {
+        let interval = BloomPerformance.begin("SignerSnapshot")
+        defer { BloomPerformance.end("SignerSnapshot", interval) }
         let account: BloomSignAccountStatus
         switch BloomBoxAppleAccount.state() {
         case .unavailable: account = .unavailable
