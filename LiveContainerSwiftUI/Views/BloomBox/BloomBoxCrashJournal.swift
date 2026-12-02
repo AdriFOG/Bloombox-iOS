@@ -257,7 +257,7 @@ final class BloomBoxMetricKitSink: NSObject, MXMetricManagerSubscriber {
     }
 
     func didReceive(_ payloads: [MXMetricPayload]) {
-        // Metrics are not crash reports. Avoid writing a daily large payload.
+        BloomPerformance.recordMetrics(payloads)
     }
 }
 

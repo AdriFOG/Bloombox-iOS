@@ -120,9 +120,8 @@ struct BloomBoxHomeScreen: View {
     // Recorded only for successful new guest installs. Existing icons stay unchanged.
     @AppStorage("BloomBoxPendingGiftKeysV1", store: LiveContainerPreferencesAdapter.defaults)
     private var giftKeysJSON = "[]"
-    private var unopenedGiftKeys: Set<String> {
-        Set((try? JSONDecoder().decode([String].self, from: Data(giftKeysJSON.utf8))) ?? [])
-    }
+    @StateObject private var giftSnapshot = BloomIDSnapshot()
+    private var unopenedGiftKeys: Set<String> { giftSnapshot.read(giftKeysJSON) }
     private func refreshNewInstallGift(_ notification: Notification) {
         // The model and the notification can be published in the same SwiftUI
         // update pass. Never drop the event just because appMap is still stale.
@@ -419,7 +418,7 @@ struct BloomBoxHomeScreen: View {
                             if let app = appMap[key] { return !LiveContainerHomeAdapter.isEmbeddedSigner(app) }
                             return huskGames.contains { $0.key == key }
                         },
-                        hasGift: { unopenedGiftKeys.contains($0) },
+                        giftKeys: unopenedGiftKeys.intersection(novaKeys),
                         canJIT: { key in
                             launchWithJIT != nil && (appMap[key].map { !LiveContainerHomeAdapter.isEmbeddedSigner($0) } ?? false)
                         },

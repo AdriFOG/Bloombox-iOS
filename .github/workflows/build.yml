@@ -245,8 +245,15 @@ jobs:
         run: python3 Tests/news-brand-icons/test_icons.py
       - name: Test BloomBox Home app-policy persistence and localized search
         run: |
-          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeAppPolicy.swift Tests/home-app-policy/main.swift -o "$RUNNER_TEMP/bloombox-home-app-policy-tests"
-          "$RUNNER_TEMP/bloombox-home-app-policy-tests"
+          swiftc -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeAppPolicy.swift Tests/home-app-policy/main.swift -o "$RUNNER_TEMP/bloombox-home-app-policy-tests"
+          set -o pipefail
+          "$RUNNER_TEMP/bloombox-home-app-policy-tests" | tee "$RUNNER_TEMP/order.txt"
+          ls -d /Applications/Xcode*.app >> "$RUNNER_TEMP/order.txt"
+      - name: Preserve synthetic performance checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomPerformance-checks
+          path: ${{ runner.temp }}/order.txt
       - name: Guard extracted Home app-menu boundary and saved-state keys
         run: python3 Tests/home-menu-tests/test_bridge.py
       - name: Guard Home guest and preferences adapter boundary

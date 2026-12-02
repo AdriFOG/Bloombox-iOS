@@ -141,13 +141,14 @@ struct BloomBoxWidgetInteraction<MenuContent: View>: ViewModifier {
 
 // Living Widgets 1.0: independent, low-cost motion with no timers when offscreen.
 struct BloomBoxLivingMotion: ViewModifier {
+    @Environment(\.scenePhase) private var performancePhase
     let mode: String
     let speed: Double
     let travel: Double
     let enabled: Bool
 
     func body(content: Content) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !enabled || mode == "none")) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: performancePhase == .background || !enabled || mode == "none")) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let frequency = 0.15 + max(0, min(100, speed)) / 100.0 * 0.75
             let phase = t * frequency * .pi * 2

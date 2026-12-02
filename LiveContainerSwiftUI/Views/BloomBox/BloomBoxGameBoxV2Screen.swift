@@ -219,14 +219,10 @@ struct BloomBoxGameBoxV2Screen: View {
     private var artworkIntroTimeoutID: String {
         String(artworkIntroVisible) + ":" + String(safeGraphics)
     }
-    private var favorites: Set<String> {
-        Set(BloomBoxHomeAppPolicy.favorites(from: favoritesJSON))
-    }
-    private var hiddenIDs: Set<String> {
-        guard let data = hiddenAppsJSON.data(using: .utf8),
-              let saved = try? JSONDecoder().decode([String].self, from: data) else { return [] }
-        return Set(saved)
-    }
+    @StateObject private var favoriteSnapshot = BloomIDSnapshot()
+    @StateObject private var hiddenSnapshot = BloomIDSnapshot()
+    private var favorites: Set<String> { favoriteSnapshot.read(favoritesJSON) }
+    private var hiddenIDs: Set<String> { hiddenSnapshot.read(hiddenAppsJSON) }
     private func setHidden(_ app: BloomBoxGameBoxEntry, hidden: Bool) {
         var values = hiddenIDs
         if hidden { values.insert(app.id) } else { values.remove(app.id) }
@@ -239,22 +235,12 @@ struct BloomBoxGameBoxV2Screen: View {
     private func title(_ app: BloomBoxGameBoxEntry) -> String { app.name }
 
     private var visibleApps: [BloomBoxGameBoxEntry] {
-        let indexed = Array(entries.enumerated()).filter {
-            showHiddenApps || !hiddenIDs.contains(key($0.element))
-        }
-        return indexed.sorted { lhs, rhs in
-            let favoriteL = favorites.contains(key(lhs.element))
-            let favoriteR = favorites.contains(key(rhs.element))
-            if favoriteL != favoriteR { return favoriteL }
-            if alphabetical {
-                let compare = title(lhs.element).localizedStandardCompare(title(rhs.element))
-                if compare != .orderedSame { return compare == .orderedAscending }
-            }
-            return lhs.offset < rhs.offset
-        }.map(\.element)
+        BloomBoxHomeAppPolicy.gameOrder(entries, hidden: showHiddenApps ? [] : hiddenIDs,
+            favorites: favorites, alphabetical: alphabetical, key: key, title: title)
     }
     private var selectedApp: BloomBoxGameBoxEntry? {
-        visibleApps.first(where: { key($0) == focusedKey }) ?? visibleApps.first
+        let apps = visibleApps
+        return apps.first(where: { key($0) == focusedKey }) ?? apps.first
     }
     private var focusedAccent: Color {
         if isSwitchTheme {
@@ -3428,5 +3414,19 @@ private struct BloomBoxGameBoxThemePreview: View {
             .clipShape(RoundedRectangle(cornerRadius: 9))
         }
         .accessibilityHidden(true)
+    }
+}
+
+// Owned by the mounted view. No published state, process-wide history or retained models.
+// Always read the live AppStorage string so changes from other screens invalidate the value.
+@MainActor final class BloomIDSnapshot: ObservableObject {
+    private var source: String?
+    private var ids = Set<String>()
+    func read(_ json: String) -> Set<String> {
+        if source != json {
+            ids = Set(BloomBoxHomeAppPolicy.favorites(from: json))
+            source = json
+        }
+        return ids
     }
 }

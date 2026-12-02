@@ -737,7 +737,21 @@ struct BloomBoxTweakStore: View {
             guard url.lastPathComponent == match.entry.assetName else {
                 throw "Selecciona el archivo original \(match.entry.assetName)."
             }
-            let data = try Data(contentsOf: url)
+            // A selected file may reside on a slow provider. Stop one byte past
+            // the existing validation ceiling, even if the provider misreports size.
+            let data = try await Task.detached(priority: .userInitiated) {
+                let input = try FileHandle(forReadingFrom: url)
+                defer { try? input.close() }
+                var result = Data()
+                let ceiling = 10_000_001
+                while result.count < ceiling {
+                    let count = min(262_144, ceiling - result.count)
+                    guard let block = try input.read(upToCount: count), !block.isEmpty else { break }
+                    result.append(block)
+                }
+                return result
+            }.value
+            try Task.checkCancellation()
             await install(match: match, localData: data)
         } catch { errorText = error.localizedDescription }
     }

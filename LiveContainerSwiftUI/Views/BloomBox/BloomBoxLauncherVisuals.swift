@@ -37,13 +37,14 @@ struct LiveBoardHomeIcon: View {
     }
 }
 struct LiveBoardEditWobble: ViewModifier {
+    @Environment(\.scenePhase) private var performancePhase
     let active: Bool
     var phase: Double = 0
     var speed: Double = 22
     var amplitude: Double = 1.5
     @ViewBuilder func body(content: Content) -> some View {
         if active {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { time in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: performancePhase == .background)) { time in
                 content.rotationEffect(.degrees(sin(time.date.timeIntervalSinceReferenceDate * speed + phase) * amplitude))
             }
         } else {

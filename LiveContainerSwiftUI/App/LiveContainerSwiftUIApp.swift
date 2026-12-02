@@ -42,14 +42,12 @@ enum BloomPerformance {
                 let data = try JSONSerialization.data(withJSONObject: values, options: .sortedKeys)
                 try data.write(to: dir.appendingPathComponent("BloomPerformance-start.json"), options: .atomic)
             } catch { os_log("Startup summary unavailable", log: log, type: .error) }
-            DispatchQueue.main.async { MXMetricManager.shared.add(BloomMetricSink.shared) }
         }
     }
-}
-
-private final class BloomMetricSink: NSObject, MXMetricManagerSubscriber {
-    static let shared = BloomMetricSink()
-    func didReceive(_ payloads: [MXMetricPayload]) {
+    static func recordMetrics(_ payloads: [MXMetricPayload]) {
+        guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              FileManager.default.fileExists(atPath: dir.appendingPathComponent("BloomPerformance.enabled").path)
+        else { return }
         for p in payloads {
             let cpu = p.cpuMetrics?.cumulativeCPUTime.converted(to: .seconds).value ?? -1
             let ram = p.memoryMetrics?.peakMemoryUsage.converted(to: .bytes).value ?? -1
@@ -179,7 +177,11 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         DataManager.shared.model.appDataFolderNames = tempAppDataFolderNames
         DataManager.shared.model.tweakFolderNames = tempTweakFolderNames
         if let tempURLSchemes {
-            UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
+            let store: UserDefaults = UserDefaults.lcShared()
+            let saved = store.stringArray(forKey: "LCGuestURLSchemes")
+            if saved?.count != tempURLSchemes.count || Set(saved ?? []) != tempURLSchemes {
+                store.set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
+            }
         }
     }
     

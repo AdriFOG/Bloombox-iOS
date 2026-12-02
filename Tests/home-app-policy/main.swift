@@ -60,3 +60,48 @@ check(BloomBoxHomeAppPolicy.assignedCategories(from: removed)["k1"] == nil,
 check(BloomBoxHomeAppPolicy.assigningCategory("Games", to: "", in: "{}") == "{}",
       "Empty keys must not be stored")
 print("BloomBox Home app search, favorites and categories tests passed.")
+
+// Compare the actual production function with the original comparator, including ties.
+func gameRegression(_ size: Int, _ show: Bool, _ alpha: Bool, _ empty: Bool) {
+    let items = Array((0..<size).reversed())
+    func key(_ i: Int) -> String { String(i % 73) }
+    func name(_ i: Int) -> String { ["Árbol 10", "Árbol 2", "同", "Árbol 2", "A"][i % 5] }
+    let fav = empty ? "[]" : #"["1","7","5","12","13","27","7"]"#
+    let hide = empty ? "[]" : #"["1","5","6","77"]"#
+    var reads = 0
+    func load(_ json: String) -> Set<String> {
+        reads += 1
+        return Set(BloomBoxHomeAppPolicy.favorites(from: json))
+    }
+    let start = ProcessInfo.processInfo.systemUptime
+    let previous = items.enumerated().filter { show || !load(hide).contains(key($0.element)) }
+        .sorted { lhs, rhs in
+            let left = load(fav).contains(key(lhs.element))
+            let right = load(fav).contains(key(rhs.element))
+            if left != right { return left }
+            if alpha {
+                let c = name(lhs.element).localizedStandardCompare(name(rhs.element))
+                if c != .orderedSame { return c == .orderedAscending }
+            }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    let middle = ProcessInfo.processInfo.systemUptime
+    let oldReads = reads
+    reads = 0
+    let current = BloomBoxHomeAppPolicy.gameOrder(items, hidden: show ? [] : load(hide),
+                        favorites: load(fav), alphabetical: alpha, key: key, title: name)
+    let end = ProcessInfo.processInfo.systemUptime
+    precondition(previous == current && reads <= 2)
+    if size == 120 && !show && !empty {
+        print("GAMEORDER alphaSort=\(alpha) oldDecodes=\(oldReads) newDecodes=\(reads) beforeMs=\((middle-start)*1000) afterMs=\((end-middle)*1000)")
+    }
+}
+for size in [0, 1, 12, 120] {
+    for show in [false,true] {
+        for alpha in [false,true] {
+            for empty in [false,true] { gameRegression(size, show, alpha, empty) }
+        }
+    }
+}
+precondition(BloomBoxHomeAppPolicy.favorites(from: "{") == [])
+print("PASS: 32 GameBox ordering cases, malformed preferences")

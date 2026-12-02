@@ -553,7 +553,8 @@ struct BloomBoxNovaV2View: View {
     private func name(_ key: String) -> String { names[key] ?? key }
     let icon: (String, CGFloat) -> AnyView
     let isGuest: (String) -> Bool
-    let hasGift: (String) -> Bool
+    let giftKeys: Set<String>
+    private func hasGift(_ key: String) -> Bool { giftKeys.contains(key) }
     let canJIT: (String) -> Bool
     let jitEnabled: (String) -> Bool
     let setJIT: (String, Bool) -> Void
@@ -661,10 +662,8 @@ struct BloomBoxNovaV2View: View {
         wallpaperURL.deletingLastPathComponent()
             .appendingPathComponent(wallpaperURL.deletingPathExtension().lastPathComponent + ".workspace.json")
     }
-    private var distinctKeys: [String] {
-        var seen = Set<String>()
-        return keys.filter { seen.insert($0).inserted }
-    }
+    // Home supplies sorted unique keys and exactly one name per key.
+    private var distinctKeys: [String] { keys }
     private var visibleKeys: [String] {
         query.isEmpty ? orderedKeys : orderedKeys.filter { name($0).localizedCaseInsensitiveContains(query) }
     }
@@ -696,7 +695,6 @@ struct BloomBoxNovaV2View: View {
         let headerActionsEnabled: Bool
     }
 
-    private var giftKeys: Set<String> { Set(keys.filter(hasGift)) }
 
     private func stableHome(travel: CGFloat, showHomeSearchBar: Bool) -> some View {
         BloomBoxNovaStableContent(signature: HomeSignature(
@@ -725,7 +723,7 @@ struct BloomBoxNovaV2View: View {
             .appendingPathComponent(safe + ".jpg")
     }
     private func displayName(_ key: String) -> String { workspace.folders[key]?.name ?? name(key) }
-    private func valid(_ key: String) -> Bool { distinctKeys.contains(key) || workspace.folders[key] != nil }
+    private func valid(_ key: String) -> Bool { names[key] != nil || workspace.folders[key] != nil }
     private func animate(_ action: () -> Void) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.20), action)
     }
@@ -1283,7 +1281,7 @@ struct BloomBoxNovaV2View: View {
     }
 
     private var shortcutApp: String? {
-        guard let key = bar.trailingApp, distinctKeys.contains(key) else { return nil }
+        guard let key = bar.trailingApp, names[key] != nil else { return nil }
         return key
     }
 
@@ -1491,11 +1489,11 @@ struct BloomBoxNovaV2View: View {
 
     private var recentDrawerKeys: [String] {
         guard drawerStyle.showRecent, query.isEmpty else { return [] }
-        return Array(drawerStyle.recent.filter { distinctKeys.contains($0) }.prefix(drawerStyle.columns))
+        return Array(drawerStyle.recent.filter { names[$0] != nil }.prefix(drawerStyle.columns))
     }
 
     private func recordDrawerLaunch(_ key: String) {
-        guard distinctKeys.contains(key) else { return }
+        guard names[key] != nil else { return }
         updateDrawer {
             $0.recent.removeAll { $0 == key }
             $0.recent.insert(key, at: 0)

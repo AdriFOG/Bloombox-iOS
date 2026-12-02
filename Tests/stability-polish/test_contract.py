@@ -21,7 +21,7 @@ assert "types: [.ipa, .tipa," in host
 assert 'BloomBoxGameBoxV2HiddenApps' in gamebox
 assert 'showHiddenApps.toggle()' in gamebox
 assert 'setHidden(app, hidden: !hiddenIDs.contains(key(app)))' in gamebox
-assert 'showHiddenApps || !hiddenIDs.contains' in gamebox
+assert 'hidden: showHiddenApps ? [] : hiddenIDs' in gamebox
 assert 'gameBoxInstalledAPKs' in host
 inventory = (ui / "BloomBoxAdapters/LiveContainerHomeAdapter.swift").read_text()
 assert 'LiveContainerHomeAdapter.installedAndroidApps(host:' in host
