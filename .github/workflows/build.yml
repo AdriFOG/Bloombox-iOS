@@ -70,7 +70,7 @@ jobs:
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
     if: github.ref == 'refs/heads/feature/bloomsign-integration' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.head_ref == 'feature/4.2-bloomperformance'
-    runs-on: macos-latest
+    runs-on: ${{ github.ref == 'refs/heads/feature/4.2-bloomperformance' && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
     steps:
@@ -137,7 +137,7 @@ jobs:
     needs: [nightly_preflight, bloomsign_source]
     if: always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
     name: Build using xcodebuild command
-    runs-on: macos-latest
+    runs-on: ${{ github.ref == 'refs/heads/feature/4.2-bloomperformance' && 'macos-26-intel' || 'macos-latest' }}
     env:
       scheme: LiveContainer
       archive_path: archive
