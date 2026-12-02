@@ -89,6 +89,12 @@ final class BloomSignEngineV1: NSObject {
                 } else if operation.hasPrefix("pairing:"),
                           let id = UUID(uuidString: String(operation.dropFirst("pairing:".count))) {
                     try importRemotePairing(id: id)
+                } else if operation.hasPrefix("account-profile:"),
+                          let id = UUID(uuidString: String(operation.dropFirst("account-profile:".count))) {
+                    try await accountProfile(id: id, verify: false)
+                } else if operation.hasPrefix("account-profile-check:"),
+                          let id = UUID(uuidString: String(operation.dropFirst("account-profile-check:".count))) {
+                    try await accountProfile(id: id, verify: true)
                 } else if operation == "account-check" {
                     guard AuthManager.shared.isAuthenticated else { completion("account"); return }
                     _ = try await DeveloperPortalProxy.shared.fetchAppIDs()
@@ -139,6 +145,61 @@ final class BloomSignEngineV1: NSObject {
                 }
             } catch { continuation.resume(throwing: error) }
         }
+    }
+
+    // Read only the active account/team. The full email stays inside the signer.
+    private static func accountProfile(id: UUID, verify: Bool) async throws {
+        guard AuthManager.shared.isAuthenticated,
+              let currentEmail = AuthManager.shared.currentAppleID else { throw OperationError.notAuthenticated }
+        let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+        let account = try await context.perform {
+            guard let account = DatabaseManager.shared.activeAccount(in: context),
+                  account.appleID.caseInsensitiveCompare(currentEmail) == .orderedSame else {
+                throw OperationError.notAuthenticated
+            }
+            let team = DatabaseManager.shared.activeTeam(in: context)
+            let ownTeam = team.flatMap { $0.account?.identifier == account.identifier ? $0 : nil }
+            let type: String
+            switch ownTeam?.type {
+            case .free?: type = "free"
+            case .individual?: type = "individual"
+            case .organization?: type = "organization"
+            default: type = "unknown"
+            }
+            return (String(account.localizedName.prefix(256)),
+                    ownTeam.map { String($0.name.prefix(256)) },
+                    ownTeam.map { String($0.identifier.prefix(256)) }, type)
+        }
+        let parts = currentEmail.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty,
+              parts[1].count <= 310 else { throw CocoaError(.fileReadCorruptFile) }
+        let prefix = parts[0].count > 3 ? String(parts[0].prefix(2)) : ""
+        var payload: [String: Any] = [
+            "id": id.uuidString,
+            "name": account.0,
+            "maskedEmail": prefix + "•••@" + String(parts[1]),
+            "teamType": account.3,
+            "localCertificates": CertificateManager.shared.getAllLocalCertificates().count
+        ]
+        if let name = account.1 { payload["teamName"] = name }
+        if let teamID = account.2 { payload["teamID"] = teamID }
+        if verify {
+            // Successful authenticated portal request is required before claiming verification.
+            let ids = try await DeveloperPortalProxy.shared.fetchAppIDs()
+            payload["appIDCount"] = ids.count
+            payload["validatedAt"] = Date().timeIntervalSinceReferenceDate
+            if let devices = try? await DeveloperPortalProxy.shared.fetchDevices(types: .all) {
+                payload["devices"] = devices.map { String($0.name.prefix(128)) }
+                    .filter { !$0.isEmpty }.sorted().prefix(500).map { $0 }
+            }
+            if let certificates = try? await DeveloperPortalProxy.shared.fetchCertificates() {
+                payload["remoteCertificates"] = certificates.count
+            }
+        }
+        let bytes = try JSONSerialization.data(withJSONObject: payload)
+        guard bytes.count <= 131_072 else { throw CocoaError(.fileWriteOutOfSpace) }
+        try bytes.write(to: sourceRoot().appendingPathComponent("BloomSign-account-profile-" + id.uuidString + ".json"),
+                        options: [.atomic, .completeFileProtection])
     }
 
     private static func inventory(id: UUID) async throws {

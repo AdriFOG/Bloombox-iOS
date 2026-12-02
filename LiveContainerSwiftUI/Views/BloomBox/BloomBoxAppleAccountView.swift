@@ -6,6 +6,7 @@ struct BloomBoxAppleAccountView: View {
     let isPreview: Bool
     let onBack: (() -> Void)?
     let onNext: (() -> Void)?
+    var profile: BloomBoxUserProfile? = nil
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("BloomBoxPreferredLanguage", store: LiveContainerPreferencesAdapter.defaults) private var language = "system"
@@ -15,6 +16,9 @@ struct BloomBoxAppleAccountView: View {
     @State private var failure: String?
     @State private var accountVerified = false
     @State private var signOutConfirm = false
+    @State private var accountInfo: BloomSignAccountProfile?
+    @State private var otherAccountInfo = false
+    @State private var showDevices = false
     private var es: Bool { language == "es" || (language == "system" && (Locale.preferredLanguages.first ?? "en").hasPrefix("es")) }
     private func t(_ spanish: String, _ english: String) -> String { es ? spanish : english }
     private var tint: Color { BloomBoxWizardPalette.color(accentHex) }
@@ -45,6 +49,9 @@ struct BloomBoxAppleAccountView: View {
             BloomBoxWizardAmbientSymbols(isDark: scheme == .dark, accentHex: accentHex)
                 .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
             ScrollView {
+                if onNext == nil && !isPreview {
+                    accountDashboard.padding(18)
+                } else {
                 VStack(spacing: 20) {
                     if onNext != nil {
                         HStack {
@@ -117,15 +124,238 @@ struct BloomBoxAppleAccountView: View {
                     }
                     if let onBack { Button(t("Atrás", "Back"), action: onBack).disabled(busy) }
                 }.padding(25)
+                }
             }
         }
-        .onAppear { reload() }
-        .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
+        .onAppear { refreshAccountScreen() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { refreshAccountScreen() }
+        }
+        .alert(t("Otra cuenta Apple", "Another Apple account"), isPresented: $otherAccountInfo) {
+            Button(t("Entendido", "OK"), role: .cancel) {}
+        } message: {
+            Text(t("El motor solo admite una sesión activa. Para usar otra cuenta debes cerrar sesión e iniciar con la nueva. Las apps existentes pueden necesitar su cuenta de firma original. No se cambiará nada automáticamente.", "The engine supports one active session. To use another account, sign out and sign in with the new one. Existing apps may need their original signing account. Nothing is changed automatically."))
+        }
         .alert(t("¿Cerrar sesión?", "Sign out?"), isPresented: $signOutConfirm) {
             Button(t("Cerrar sesión", "Sign out"), role: .destructive) { accountAction(signOut: true) }
             Button(t("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
             Text(t("Se eliminará la sesión guardada del motor. Se conservarán los certificados; necesitarás volver a iniciar sesión para firmar.", "The engine's saved session will be removed. Certificates are kept; sign in again to sign apps."))
+        }
+    }
+
+    // Settings dashboard: same ambient background and profile identity as BloomBox.
+    private var accountDashboard: some View {
+        VStack(spacing: 15) {
+            VStack(spacing: 6) {
+                Label(t("Cuenta Apple", "Apple Account"), systemImage: "apple.logo")
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                Text(t("Tu cuenta, dispositivos y firma de apps.", "Your account, devices and app signing."))
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }.padding(.vertical, 8)
+            accountCard {
+                HStack(alignment: .center, spacing: 13) {
+                    BloomBoxProfileAvatar(profile: profile ?? .initial, size: 76)
+                    VStack(alignment: .leading, spacing: 6) {
+                        if accountInfo != nil || state == .saved {
+                            Label(t("Cuenta principal", "Primary account"), systemImage: "star.fill")
+                                .font(.caption.weight(.semibold)).foregroundStyle(tint)
+                        }
+                        Text(accountInfo?.name.isEmpty == false ? (accountInfo?.name ?? "") : (profile?.name ?? t("Cuenta Apple", "Apple Account")))
+                            .font(.title2.bold()).lineLimit(2)
+                        if let info = accountInfo {
+                            Text(info.maskedEmail).font(.subheadline).foregroundStyle(.secondary)
+                                .lineLimit(1).minimumScaleFactor(0.65)
+                        } else {
+                            Text(state == .notLinked ? t("Sin cuenta vinculada", "No linked account") : t("Datos Apple no disponibles", "Apple details unavailable"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Label(accountVerified ? t("Sesión validada", "Session verified") : headline,
+                              systemImage: accountVerified ? "checkmark.circle.fill" : "info.circle")
+                            .font(.caption.weight(.semibold)).foregroundStyle(accountVerified ? Color.green : tint)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+
+            HStack(alignment: .top, spacing: 8) {
+                accountButton(state == .notLinked ? t("Añadir cuenta", "Add account") : t("Otra cuenta", "Another account"), "person.badge.plus", color: tint) {
+                    if state == .notLinked || state == .incomplete && accountInfo == nil { nativeLogin() }
+                    else { otherAccountInfo = true }
+                }.disabled(busy || !BloomSignSourceAdapter.available)
+                accountButton(t("Validar sesión", "Verify session"), "checkmark.shield", color: tint) {
+                    accountAction(signOut: false)
+                }.disabled(busy || !BloomSignSourceAdapter.available || state == .notLinked || state == .unavailable)
+                accountButton(t("Cerrar sesión", "Sign out"), "rectangle.portrait.and.arrow.right", color: .red) {
+                    signOutConfirm = true
+                }.disabled(busy || !BloomSignSourceAdapter.available || state == .notLinked || state == .unavailable)
+            }
+            if busy { ProgressView(t("Consultando BloomSign…", "Checking BloomSign…")).font(.footnote) }
+            if let failure { Label(failure, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }
+
+            accountCard {
+                Label(t("Información de la cuenta", "Account information"), systemImage: "info.circle.fill")
+                    .font(.headline).foregroundStyle(tint)
+                accountRow(t("Tipo de cuenta", "Account type"), teamTypeText, "person.crop.circle.badge.checkmark")
+                Divider()
+                accountRow(t("Equipo de desarrollo", "Developer team"), accountInfo?.teamName ?? "—", "person.2")
+                Divider()
+                accountRow("Team ID", accountInfo?.teamID ?? "—", "number")
+                Divider()
+                accountRow(t("App IDs registrados", "Registered App IDs"), accountInfo?.appIDCount.map { String($0) } ?? "—", "square.stack")
+                Divider()
+                accountRow(t("Última validación", "Last verification"), accountInfo?.validatedAt?.formatted(date: .abbreviated, time: .shortened) ?? t("Sin validar", "Not verified"), "clock")
+            }
+
+            accountCard {
+                Label(t("Dispositivos de desarrollo", "Development devices"), systemImage: "iphone")
+                    .font(.headline).foregroundStyle(tint)
+                if let devices = accountInfo?.devices {
+                    if devices.isEmpty {
+                        Text(t("Sin dispositivos registrados.", "No registered devices.")).font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(devices.prefix(showDevices ? 500 : 3).enumerated()), id: \.offset) { row in
+                            Label(row.element, systemImage: "iphone.gen3")
+                                .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 5)
+                        }
+                        if devices.count > 3 {
+                            Button(showDevices ? t("Ver menos", "Show less") : t("Ver todos", "Show all") + " (\(devices.count))") { showDevices.toggle() }
+                                .font(.footnote.weight(.semibold))
+                        }
+                    }
+                } else {
+                    Text(t("Valida la sesión para consultar los dispositivos registrados en el equipo de desarrollo.", "Verify your session to query registered developer-team devices."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Text(t("No es la lista de dispositivos vinculados a iCloud.", "This is not the iCloud device list.")).font(.caption2).foregroundStyle(.secondary)
+            }
+
+            accountCard {
+                HStack {
+                    Label("BloomSign", systemImage: "shield.lefthalf.filled").font(.headline).foregroundStyle(tint)
+                    Spacer()
+                    Text(BloomSignSourceAdapter.available ? t("Incluido", "Bundled") : t("No disponible", "Unavailable"))
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                HStack(alignment: .top, spacing: 6) {
+                    accountMetric(t("Apps activas", "Active apps"), signerSnapshot?.publishedApps.map { String($0.count) } ?? "—", "app.badge")
+                    Divider()
+                    accountMetric(t("Certificados locales", "Local certificates"), accountInfo.map { String($0.localCertificates) } ?? "—", "checkmark.seal")
+                    Divider()
+                    accountMetric(t("Vence primero", "Next expiration"), signerSnapshot?.publishedApps?.nearestExpiration?.formatted(date: .abbreviated, time: .omitted) ?? "—", "calendar")
+                }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 7)
+                if let count = accountInfo?.remoteCertificates {
+                    accountRow(t("Certificados del equipo", "Team certificates"), String(count), "checkmark.seal")
+                }
+                Text(t("Apps y fechas del registro general del motor; no son una comprobación en tiempo real.", "Apps and dates from the engine's overall snapshot, not a live verification."))
+                    .font(.caption2).foregroundStyle(.secondary)
+                Divider()
+                NavigationLink {
+                    Form {
+                        Section {
+                            NavigationLink {
+                                BloomSignManagementView(certificates: true)
+                            } label: { Label(t("Certificados locales", "Local certificates"), systemImage: "key") }
+                            NavigationLink {
+                                BloomSignManagementView(certificates: false)
+                            } label: { Label(t("Servidor Anisette", "Anisette server"), systemImage: "server.rack") }
+                            NavigationLink {
+                                BloomSignNativePreferencesView(keys: [.localVPN], heading: t("Conexión de firma", "Signing connection"), showPairing: true)
+                            } label: { Label(t("Pairing y conexión", "Pairing and connection"), systemImage: "link") }
+                        }
+                    }.navigationTitle(t("Ajustes de firma", "Signing settings"))
+                } label: {
+                    HStack {
+                        Label(t("Ajustes de firma", "Signing settings"), systemImage: "gearshape")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }.font(.subheadline.weight(.medium))
+                }.buttonStyle(.plain).disabled(busy)
+            }
+
+            accountCard {
+                Label(t("Otras cuentas", "Other accounts"), systemImage: "person.2.fill")
+                    .font(.headline).foregroundStyle(tint)
+                Text(t("Una sesión activa por ahora. Las cuentas independientes necesitan soporte adicional del motor.", "One active session for now. Independent accounts require additional engine support."))
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button { if state == .notLinked { nativeLogin() } else { otherAccountInfo = true } } label: {
+                    Label(t("Añadir otra cuenta", "Add another account"), systemImage: "plus.circle")
+                        .font(.subheadline.weight(.medium))
+                }.disabled(busy || !BloomSignSourceAdapter.available)
+            }
+            Button(t("Volver a consultar los datos", "Reload account details")) {
+                refreshAccountScreen()
+            }.font(.footnote).disabled(busy)
+        }
+        .tint(tint)
+        .accessibilityIdentifier("bloombox.account.dashboard")
+    }
+
+    private var teamTypeText: String {
+        switch accountInfo?.teamType {
+        case "free": return t("Desarrollo gratuito", "Free developer")
+        case "individual": return t("Developer individual", "Individual developer")
+        case "organization": return t("Organización", "Organization")
+        default: return "—"
+        }
+    }
+
+    private func accountCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12, content: content)
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 23, style: .continuous)
+                    .fill(LinearGradient(colors: [tint.opacity(0.10), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .allowsHitTesting(false)
+            }
+            .overlay { RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(tint.opacity(0.22), lineWidth: 1).allowsHitTesting(false) }
+    }
+
+    private func accountButton(_ label: String, _ icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.title3.weight(.semibold))
+                Text(label).font(.caption.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+            }.frame(maxWidth: .infinity, minHeight: 54)
+                .padding(.vertical, 4)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 15))
+                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(color.opacity(0.38), lineWidth: 1) }
+                .foregroundStyle(color)
+        }.buttonStyle(.plain)
+    }
+
+    private func accountRow(_ title: String, _ value: String, _ icon: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(tint).frame(width: 23)
+            Text(title).font(.subheadline)
+            Spacer(minLength: 8)
+            Text(value).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing).textSelection(.disabled)
+        }
+    }
+
+    private func accountMetric(_ title: String, _ value: String, _ icon: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon).foregroundStyle(tint)
+            Text(title).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(value).font(.subheadline.bold()).multilineTextAlignment(.center).minimumScaleFactor(0.7)
+        }.frame(maxWidth: .infinity)
+    }
+
+    @MainActor private func refreshAccountScreen() {
+        reload()
+        guard onNext == nil, !isPreview, !busy else { return }
+        accountVerified = false
+        accountInfo = nil
+        guard BloomSignSourceAdapter.available, state != .notLinked, state != .unavailable else { return }
+        busy = true
+        failure = nil
+        Task { @MainActor in
+            defer { busy = false; reload() }
+            do { accountInfo = try await BloomSignSourceAdapter.accountProfile(verify: false) }
+            catch { failure = t("No se pudieron consultar los datos de la cuenta. Valida la sesión o revisa la conexión.", "Account details unavailable. Verify the session or check the connection.") }
         }
     }
 
@@ -136,8 +366,13 @@ struct BloomBoxAppleAccountView: View {
         accountVerified = false
         Task { @MainActor in
             defer { busy = false; reload() }
-            do { try await BloomSignSourceAdapter.login(); accountVerified = true }
-            catch { failure = t("No se confirmó la configuración completa. Revisa la sesión y el estado de firma; recuperación disponible.", "Full setup was not confirmed. Check session and signing status; recovery is available.") }
+            do {
+                try await BloomSignSourceAdapter.login()
+                if onNext == nil {
+                    accountInfo = try? await BloomSignSourceAdapter.accountProfile(verify: false)
+                    accountVerified = false
+                } else { accountVerified = true }
+            } catch { failure = t("No se confirmó la configuración completa. Revisa la sesión y el estado de firma; recuperación disponible.", "Full setup was not confirmed. Check session and signing status; recovery is available.") }
         }
     }
 
@@ -149,8 +384,14 @@ struct BloomBoxAppleAccountView: View {
         Task { @MainActor in
             defer { busy = false; reload() }
             do {
-                if signOut { try await BloomSignSourceAdapter.signOut() }
-                else { try await BloomSignSourceAdapter.checkAccount(); accountVerified = true }
+                if signOut {
+                    accountInfo = nil
+                    try await BloomSignSourceAdapter.signOut()
+                } else if onNext == nil {
+                    accountInfo = nil
+                    accountInfo = try await BloomSignSourceAdapter.accountProfile(verify: true)
+                    accountVerified = accountInfo?.validatedAt != nil
+                } else { try await BloomSignSourceAdapter.checkAccount(); accountVerified = true }
             } catch { failure = t("No se confirmó la operación. Revisa la conexión y la cuenta.", "Operation not confirmed. Check connection and account.") }
         }
     }

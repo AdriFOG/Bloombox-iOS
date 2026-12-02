@@ -36,7 +36,7 @@ static BloomSignNativeHost *active = nil;
         BOOL permitted = [operation isEqualToString:@"refresh"] || [operation isEqualToString:@"refresh-status"] || [operation isEqualToString:@"configure"] ||
             [operation isEqualToString:@"account-check"] || [operation isEqualToString:@"account-signout"] ||
             [operation isEqualToString:@"account-login"];
-        for (NSString *prefix in @[@"inventory:", @"sources:", @"source-add:", @"source-remove:", @"pairing:", @"install:", @"manage:", @"certificate-file:"]) {
+        for (NSString *prefix in @[@"account-profile:", @"account-profile-check:", @"inventory:", @"sources:", @"source-add:", @"source-remove:", @"pairing:", @"install:", @"manage:", @"certificate-file:"]) {
             if ([operation hasPrefix:prefix] && [[NSUUID alloc] initWithUUIDString:[operation substringFromIndex:prefix.length]]) {
                 permitted = YES;
                 break;

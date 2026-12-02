@@ -48,7 +48,8 @@ print("PASS: circular spotlight, hands-on guide and return handling")
 
 lab = (bloom / "BloomBoxLab.swift").read_text()
 app = (root / "LiveContainerSwiftUI/App/LiveContainerSwiftUIApp.swift").read_text()
-assert "labTaps >= 7" in settings
+assert "labTaps >= 5" in settings
+assert "labTaps >= 7" not in settings
 assert 'confirmation != "RESET"' in lab
 assert "BloomBoxLabReset.prepareForHostStart()" in app
 assert app.index("BloomBoxLabReset.prepareForHostStart()") < app.index("let fm = FileManager()")

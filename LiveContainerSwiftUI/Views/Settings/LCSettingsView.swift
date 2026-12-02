@@ -235,7 +235,7 @@ struct LCSettingsView: View {
                     if accountAvailable {
                         NavigationLink {
                             BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex,
-                                isPreview: false, onBack: nil, onNext: nil)
+                                isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
                         } label: { profileRow }
                         .buttonStyle(.plain)
                     } else {
@@ -402,7 +402,7 @@ struct LCSettingsView: View {
                 if accountAvailable {
                     Section("BloomSign") {
                         NavigationLink {
-                            BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex, isPreview: false, onBack: nil, onNext: nil)
+                            BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex, isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
                         } label: {
                             Label(BloomBoxL10n.isEnglish ? "Apple account and signing status" : "Cuenta Apple y estado de firma", systemImage: "person.crop.circle")
                         }

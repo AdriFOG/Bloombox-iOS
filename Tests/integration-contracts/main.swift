@@ -230,3 +230,19 @@ precondition(BloomSignExpiryHealth.classify(snapshotNow.addingTimeInterval(86400
 precondition(BloomSignExpiryHealth.classify(snapshotNow.addingTimeInterval(86401), now: snapshotNow) == .soon)
 precondition(BloomSignExpiryHealth.classify(snapshotNow.addingTimeInterval(259201), now: snapshotNow) == .healthy)
 print("PASS: per-app renewal evidence and expiry severity boundaries.")
+
+
+let profileID = UUID()
+let accountProfile = BloomSignAccountProfile(id: profileID, name: "Test Account", maskedEmail: "te•••@example.org",
+    teamName: "Development", teamID: "TESTTEAM", teamType: "free", localCertificates: 1,
+    remoteCertificates: 2, appIDCount: 3, devices: ["Test iPhone"], validatedAt: snapshotNow)
+let profileBytes = try JSONEncoder().encode(accountProfile)
+precondition(BloomSignAccountProfile.decode(profileBytes, expected: profileID, now: snapshotNow) == accountProfile)
+precondition(BloomSignAccountProfile.decode(profileBytes, expected: UUID(), now: snapshotNow) == nil)
+precondition(BloomSignAccountProfile.decode(profileBytes, expected: profileID, now: snapshotNow.addingTimeInterval(3601)) == nil)
+let unmasked = BloomSignAccountProfile(id: profileID, name: "Test Account", maskedEmail: "test@example.org",
+    teamName: nil, teamID: nil, teamType: nil, localCertificates: 0,
+    remoteCertificates: nil, appIDCount: nil, devices: nil, validatedAt: nil)
+let unmaskedBytes = try JSONEncoder().encode(unmasked)
+precondition(BloomSignAccountProfile.decode(unmaskedBytes, expected: profileID, now: snapshotNow) == nil)
+print("PASS: masked account profile, request correlation and validation freshness.")

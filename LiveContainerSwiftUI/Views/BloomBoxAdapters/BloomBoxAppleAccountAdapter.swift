@@ -310,6 +310,29 @@ enum BloomSignSourceAdapter {
         try await run("account-check", progress: { _ in })
     }
 
+    static func accountProfile(verify: Bool) async throws -> BloomSignAccountProfile {
+        let id = UUID()
+        let file = try installAccountProfileFile(id: id)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await run((verify ? "account-profile-check:" : "account-profile:") + id.uuidString, progress: { _ in })
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink == false,
+              let size = info.fileSize, size > 0, size <= 131_072 else { throw CocoaError(.fileReadCorruptFile) }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        guard let bytes = try handle.read(upToCount: 131_073),
+              let profile = BloomSignAccountProfile.decode(bytes, expected: id) else { throw CocoaError(.fileReadCorruptFile) }
+        return profile
+    }
+
+    private static func installAccountProfileFile(id: UUID) throws -> URL {
+        guard let group = LCSharedUtils.appGroupID(),
+              let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        return root.appendingPathComponent("BloomSign-account-profile-" + id.uuidString + ".json")
+    }
+
     static func signOut() async throws {
         try await run("account-signout", progress: { _ in })
     }

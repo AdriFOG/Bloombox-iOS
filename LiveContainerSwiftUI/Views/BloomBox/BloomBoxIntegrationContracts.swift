@@ -469,3 +469,39 @@ struct BloomSignManagementReply: Codable, Equatable, Sendable {
         return reply
     }
 }
+
+
+// Account display data only. The original engine never exports credentials or full email.
+struct BloomSignAccountProfile: Codable, Equatable, Sendable {
+    let id: UUID
+    let name: String
+    let maskedEmail: String
+    let teamName: String?
+    let teamID: String?
+    let teamType: String?
+    let localCertificates: Int
+    let remoteCertificates: Int?
+    let appIDCount: Int?
+    let devices: [String]?
+    let validatedAt: Date?
+
+    static func decode(_ data: Data, expected: UUID, now: Date = Date()) -> Self? {
+        guard !data.isEmpty, data.count <= 131_072,
+              let value = try? JSONDecoder().decode(Self.self, from: data),
+              value.id == expected, value.name.count <= 256,
+              value.maskedEmail.count <= 320,
+              value.localCertificates >= 0, value.localCertificates <= 10_000,
+              [value.remoteCertificates, value.appIDCount].compactMap({ $0 }).allSatisfy({ (0...10_000).contains($0) }),
+              [value.teamName, value.teamID].compactMap({ $0 }).allSatisfy({ $0.count <= 256 }),
+              value.teamType.map({ ["free", "individual", "organization", "unknown"].contains($0) }) ?? true,
+              value.devices.map({ $0.count <= 500 && $0.allSatisfy({ !$0.isEmpty && $0.count <= 128 }) }) ?? true else { return nil }
+        let parts = value.maskedEmail.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[1].isEmpty, parts[0].hasSuffix("•••"),
+              parts[0].dropLast(3).count <= 2 else { return nil }
+        if let date = value.validatedAt {
+            guard date <= now.addingTimeInterval(300), date >= now.addingTimeInterval(-3600),
+                  value.appIDCount != nil else { return nil }
+        } else if value.devices != nil || value.appIDCount != nil || value.remoteCertificates != nil { return nil }
+        return value
+    }
+}
