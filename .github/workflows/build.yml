@@ -619,6 +619,36 @@ jobs:
       - name: Require native engine for performance builds
         if: github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.head_ref == 'feature/4.2-bloomperformance'
         run: test "${{ needs.bloomsign_source.result }}" = success
+      - name: Check out pinned dylibify source for Intel packaging
+        if: runner.arch == 'X64'
+        uses: actions/checkout@v6
+        with:
+          repository: LiveContainer/dylibify
+          ref: 5daf713df9fb07724510490c88aa8e00061be14a
+          path: dylibify-source
+          persist-credentials: false
+      - name: Build Intel-native dylibify
+        if: runner.arch == 'X64'
+        run: |
+          set -euo pipefail
+          test "$(git -C dylibify-source rev-parse HEAD)" = 5daf713df9fb07724510490c88aa8e00061be14a
+          # Match the local Intel build: initialize the Objective-C error and load-command buffer.
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("dylibify-source/main.m")
+          text = source.read_text()
+          replacements = {
+              "NSError *error;": "NSError *error = nil;",
+              "malloc(sizeof(struct dylib_command) + [@(target) lastPathComponent].length + 18)": "calloc(1, size)",
+          }
+          for old, new in replacements.items():
+              assert text.count(old) == 1, old
+              text = text.replace(old, new)
+          source.write_text(text)
+          PY
+          xcrun --sdk macosx clang -arch x86_64 -O2 -fobjc-arc -framework Foundation dylibify-source/main.m -o "$RUNNER_TEMP/dylibify"
+          xcrun lipo -verify_arch x86_64 "$RUNNER_TEMP/dylibify"
+          install -m 0755 "$RUNNER_TEMP/dylibify" dylibify
       - name: Create IPA
         run: |
           set -e
@@ -628,6 +658,10 @@ jobs:
             cp source-engine/SideStore.ipa tmp/SideStore.ipa
           fi
           sh .github/build_github.sh
+          test -s Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore || {
+            echo '::error::Packaging did not produce the embedded SideStore executable.'
+            exit 1
+          }
 
       - name: Preserve BloomBox branding in freshly compiled IPA
         run: |
