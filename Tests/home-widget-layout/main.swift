@@ -69,3 +69,22 @@ check(BloomBoxWidgetPlacement.freePosition(
     in: availablePages
 ) == nil, "Signal when a fresh page is genuinely necessary")
 print("BloomBox widget relocation uses visible free pages and avoids page bloat")
+
+// Every visible clock component must agree at every second, including rollover.
+for style in ["minimal", "flip", "analog", "pixel", "unknown"] {
+    for bar in [true, false] {
+        for tiny in [true, false] {
+            let step = BloomClockSchedule.interval(style: style, animatedBar: bar, tiny: tiny)
+            let expected: Double = style == "analog" ? 1 : (style == "pixel" && bar && !tiny ? 5 : 60)
+            precondition(step == expected)
+            for second in 86300...86500 {
+                let date = Date(timeIntervalSinceReferenceDate: Double(second) + 0.25)
+                let sample = Int(BloomClockSchedule.start(date, every: step).timeIntervalSinceReferenceDate)
+                precondition(sample / 60 == second / 60)
+                if style == "analog" { precondition(sample == second) }
+                if style == "pixel" && bar && !tiny { precondition(sample / 5 == second / 5) }
+            }
+        }
+    }
+}
+print("PASS: 4020 clock display cases")

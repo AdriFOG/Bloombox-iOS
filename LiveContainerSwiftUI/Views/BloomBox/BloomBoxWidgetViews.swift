@@ -198,7 +198,8 @@ private struct BloomBoxClockFace: View {
     private var tiny: Bool { widget.columns == 1 || widget.rows == 1 }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        let step = BloomClockSchedule.interval(style: style, animatedBar: widget.pixelAnimatedBar ?? false, tiny: tiny)
+        TimelineView(.periodic(from: BloomClockSchedule.start(.now, every: step), by: step)) { context in
             let components = Calendar.current.dateComponents([.hour, .minute, .second], from: context.date)
             let hour = components.hour ?? 0
             let minute = components.minute ?? 0

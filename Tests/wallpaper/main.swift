@@ -50,3 +50,15 @@ let unsupported = temp.appendingPathComponent("invalid.txt")
 try Data("garbage".utf8).write(to: unsupported)
 do { _ = try BloomBoxMotionMedia.importFile(unsupported); fatalError("Accepted invalid format") } catch {}
 print("BloomBox motion migration and strict filename checks passed")
+
+// Cancel between frames. Keep normal timings and permit a fresh decode.
+var probes = 0
+do {
+    _ = try BloomBoxMotionMedia.gifFrames(gif, cancelled: {
+        probes += 1
+        return probes == 3
+    })
+    fatalError("Replaced GIF continued decoding")
+} catch is CancellationError { precondition(probes == 3) }
+let resumed = try BloomBoxMotionMedia.gifFrames(gif)
+precondition(resumed.0.count == frames.0.count && resumed.1 == frames.1 && resumed.2 == frames.2)

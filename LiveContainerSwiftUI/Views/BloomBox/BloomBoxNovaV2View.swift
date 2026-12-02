@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import SwiftUI
 import UIKit
+import os.signpost
 import UIKit.UIGestureRecognizerSubclass
 import UniformTypeIdentifiers
 
@@ -318,16 +319,22 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
 // All Nova surfaces are deliberately opaque, with plain controls. System
 // pickers, guest settings and installer actions are owned by their existing hosts.
 @MainActor private final class BloomBoxNovaPointer: ObservableObject {
-    struct Position: Equatable {
-        let location: CGPoint
-        let highlight: CGRect?
+    @Published private(set) var position: CGPoint?
+    // Geometry is consumed on drop. Do not publish a whole grid on every frame.
+    var frames: [BloomBoxNovaDropTarget: CGRect] = [:]
+    var saved: (key: String, workspace: BloomBoxNovaWorkspace)?
+    private var trace: OSSignpostID?
+
+    func move(to point: CGPoint) {
+        if position == nil { trace = BloomPerformance.begin("NovaDrag") }
+        if position != point { position = point }
     }
-    @Published private(set) var position: Position?
-    func move(to point: CGPoint, highlight: CGRect?) {
-        let next = Position(location: point, highlight: highlight)
-        if position != next { position = next }
+    func reset() {
+        guard position != nil else { return }
+        BloomPerformance.end("NovaDrag", trace)
+        trace = nil
+        position = nil
     }
-    func reset() { position = nil }
 }
 
 // Only this small view observes touch coordinates. The desktop and drawer
@@ -339,7 +346,8 @@ private struct BloomBoxNovaDragOverlay: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let position = pointer.position {
-                image.position(x: position.location.x - origin.x, y: position.location.y - origin.y)
+                image.position(x: 0, y: 0)
+                    .offset(x: position.x - origin.x, y: position.y - origin.y)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -622,7 +630,8 @@ struct BloomBoxNovaV2View: View {
     @State private var widgetSelection: String?
     @State private var selectionAnchor: CGRect?
     @State private var pointer = BloomBoxNovaPointer()
-    @State private var dropFrames: [BloomBoxNovaDropTarget: CGRect] = [:]
+    @State private var menuGeometryRevision = 0
+    private var dropFrames: [BloomBoxNovaDropTarget: CGRect] { pointer.frames }
     @State private var suppressDrawerForIcon = false
     @State private var editing = false
     @State private var widgetsExpanded = false
@@ -868,9 +877,15 @@ struct BloomBoxNovaV2View: View {
             if let folder, workspace.folders[folder] == nil { self.folder = nil }
         }
         .onPreferenceChange(BloomBoxNovaDropFrames.self) { frames in
-            if dropFrames != frames { dropFrames = frames }
+            pointer.frames = frames
+            // Accessibility can open a menu without an explicit touch anchor.
+            if selected != nil && selectionAnchor == nil { menuGeometryRevision &+= 1 }
         }
-        .onChange(of: workspace) { _ in if loaded { save() } }
+        .onChange(of: workspace) { _ in
+            // An explicit drop already committed this value. Retry failed writes.
+            if let saved = pointer.saved, saved.key == storageKey, saved.workspace == workspace { return }
+            if loaded { save() }
+        }
         .onChange(of: scenePhase) { phase in
             if phase == .background {
                 if loaded { save() }
@@ -969,13 +984,17 @@ struct BloomBoxNovaV2View: View {
 
     private func save() {
         guard loaded, !persistenceFailed else { return }
+        let interval = BloomPerformance.begin("NovaSave")
+        defer { BloomPerformance.end("NovaSave", interval) }
         do {
             let data = try JSONEncoder().encode(workspace)
             try FileManager.default.createDirectory(at: workspaceURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
             try data.write(to: workspaceURL, options: .atomic)
             defaults.set(data, forKey: storageKey)
+            pointer.saved = (storageKey, workspace)
         } catch {
+            pointer.saved = nil
             if let data = try? JSONEncoder().encode(workspace) { defaults.set(data, forKey: storageKey) }
             NSLog("BloomBox Nova workspace save failed: %@", error.localizedDescription)
         }
@@ -1676,7 +1695,7 @@ struct BloomBoxNovaV2View: View {
                     selectionAnchor = nil
                     homeDrag = HomeDrag(key: key, size: size, moving: true)
                 }
-                pointer.move(to: point, highlight: nil)
+                pointer.move(to: point)
             },
             finish: { point, _ in
                 if homeDrag?.key == key { finishHomeDrag(key, at: point) }
@@ -1823,6 +1842,7 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func contextPanel(_ key: String, width: CGFloat, height: CGFloat, origin: CGPoint) -> some View {
+        let _ = menuGeometryRevision
         let stored = selectionAnchor ?? dropFrames.first { destination, _ in
             if destination.dock { return destination.page == page && workspace.dock.indices.contains(destination.slot) && workspace.dock[destination.slot] == key }
             return destination.page == page && workspace.pages.indices.contains(page) &&
@@ -1975,7 +1995,7 @@ struct BloomBoxNovaV2View: View {
                         if widgetDrag == nil {
                             widgetDrag = WidgetDrag(widget: widget, page: pageIndex, width: width, height: height)
                         }
-                        pointer.move(to: point, highlight: nil)
+                        pointer.move(to: point)
                     },
                     finish: { _, delta in
                         if widgetDrag?.widget.id == widget.id {

@@ -97,7 +97,8 @@ enum BloomBoxMotionMedia {
         }
     }
 
-    static func gifFrames(_ url: URL) throws -> ([CGImage], [NSNumber], Double) {
+    static func gifFrames(_ url: URL, cancelled: () -> Bool = { false }) throws -> ([CGImage], [NSNumber], Double) {
+        if cancelled() { throw CancellationError() }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let type = CGImageSourceGetType(source) as String?,
               type == UTType.gif.identifier else { throw failure("El GIF no es válido.") }
@@ -116,7 +117,10 @@ enum BloomBoxMotionMedia {
         var frames: [CGImage] = []
         var offsets: [Double] = []
         var elapsed = 0.0
+        frames.reserveCapacity(count)
+        offsets.reserveCapacity(count)
         for index in 0..<count {
+            if cancelled() { throw CancellationError() }
             guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else {
                 throw failure("No se pudo leer un cuadro del GIF.")
             }

@@ -28,7 +28,6 @@ struct BloomBoxHomeScreen: View {
     private var gameBoxShortcutX = 0.87
     @AppStorage(BloomBoxLaunchPreferences.shortcutYKey, store: LiveContainerPreferencesAdapter.defaults)
     private var gameBoxShortcutY = 0.20
-    @State private var gameBoxShortcutDrag: CGSize = .zero
     @EnvironmentObject private var sharedModel: SharedModel
     @ObservedObject private var appCustomization = LiveBoardAppCustomization.shared
     @State private var appearanceApp: LiveBoardAppearanceSelection?
@@ -330,9 +329,11 @@ struct BloomBoxHomeScreen: View {
 
     private var newsGameNames: [String: String] {
         var result: [String: String] = [:]
-        for app in currentGuests {
+        let guests = currentGuests
+        let models = LiveContainerHomeAdapter.modelsByKey(guests)
+        for app in guests {
             let key = LiveContainerHomeAdapter.key(app)
-            result[key] = title(key)
+            result[key] = title(key, appsByKey: models)
         }
         return result
     }
@@ -354,19 +355,10 @@ struct BloomBoxHomeScreen: View {
         }
         .buttonStyle(.plain)
         .bloomBoxTourAnchor("gamebox")
-        .position(x: startX + gameBoxShortcutDrag.width,
-                  y: startY + gameBoxShortcutDrag.height)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 8)
-                .onChanged { gameBoxShortcutDrag = $0.translation }
-                .onEnded { move in
-                    gameBoxShortcutX = min(0.89, max(0.11,
-                        (startX + move.translation.width) / max(1, width)))
-                    gameBoxShortcutY = min(0.78, max(0.16,
-                        (startY + move.translation.height) / max(1, height)))
-                    gameBoxShortcutDrag = .zero
-                }
-        )
+        .modifier(BloomShortcutMovement(x: startX, y: startY) { delta in
+            gameBoxShortcutX = min(0.89, max(0.11, (startX + delta.width) / max(1, width)))
+            gameBoxShortcutY = min(0.78, max(0.16, (startY + delta.height) / max(1, height)))
+        })
         .contextMenu {
             Button(englishUI ? "Hide GameBox button" : "Ocultar botón GameBox",
                    systemImage: "eye.slash") { showGameBoxShortcut = false }
@@ -3024,6 +3016,8 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func homeIconGrid(_ index: Int, width: CGFloat, height: CGFloat) -> some View {
+        let occupied = occupiedCells(on: index)
+        let models = appMap
         let cellWidth = (width - 28) / 4
         let pitch = min(editing ? 92 : 99, max(72, (height - (editing ? 69 : 39)) / 6))
         return VStack(spacing: 0) {
@@ -3033,8 +3027,8 @@ struct BloomBoxHomeScreen: View {
                         let slot = row * 4 + column
                         let key = layout.pages[index][slot]
                         ZStack(alignment: .top) {
-                            if let key, !occupiedCells(on: index).contains(slot) {
-                                homeItem(key, showLabel: !largeIcons)
+                            if let key, !occupied.contains(slot) {
+                                homeItem(key, showLabel: !largeIcons, models: models)
                                     .modifier(aliveEntrance(for: index,
                                         delay: Double(column) * 0.145 + Double(row) * 0.026,
                                         key: key))
@@ -3077,10 +3071,10 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    private func homeItem(_ key: String, showLabel: Bool) -> some View {
+    private func homeItem(_ key: String, showLabel: Bool, models: [String: LCAppModel]) -> some View {
         Group {
             if let folder = layout.folders.first(where: { $0.id == key }) {
-                folderIcon(folder, showLabel: showLabel)
+                folderIcon(folder, showLabel: showLabel, models: models)
             } else if [Self.sideStoreKey, Self.installKey, Self.tweakStoreKey, Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey].contains(key) {
                 shortcutIcon(key, showLabel: showLabel)
             } else if let game = huskGames.first(where: { $0.key == key }) {
@@ -3099,14 +3093,14 @@ struct BloomBoxHomeScreen: View {
                     }.buttonStyle(LiveBoardHomePressStyle(reduceMotion: reduceMotion))
                     .contextMenu { huskMenu(game) }
                 }
-            } else if let app = appMap[key] {
+            } else if let app = models[key] {
                 if unopenedGiftKeys.contains(key) && !editing {
-                    BloomBoxHomeGiftIcon(name: title(key), size: largeIcons ? 76 : 64,
+                    BloomBoxHomeGiftIcon(name: title(key, appsByKey: models), size: largeIcons ? 76 : 64,
                                          showLabel: showLabel, reduceMotion: reduceMotion) {
                         revealGift(key)
                     }
                 } else {
-                    LiveBoardHomeIcon(app: app, title: title(key), size: largeIcons ? 76 : 64,
+                    LiveBoardHomeIcon(app: app, title: title(key, appsByKey: models), size: largeIcons ? 76 : 64,
                                       showLabel: showLabel, dark: darkIcons, editing: editing,
                                       reduceMotion: reduceMotion, action: {
                         if editing { return }
@@ -3117,7 +3111,7 @@ struct BloomBoxHomeScreen: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            if editing && (appMap[key] != nil || layout.folders.contains(where: { $0.id == key })) {
+            if editing && (models[key] != nil || layout.folders.contains(where: { $0.id == key })) {
                 Button { pendingRemovalKey = key } label: {
                     Image(systemName: "minus")
                         .font(.system(size: 13, weight: .bold))
@@ -3129,7 +3123,7 @@ struct BloomBoxHomeScreen: View {
                 .offset(x: -7, y: -8)
                 .zIndex(2)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.7).combined(with: .opacity))
-                .accessibilityLabel(BloomBoxL10n.isEnglish ? "Remove options for \(BloomBoxL10n.t(title(key)))" : "Opciones para quitar \(title(key))")
+                .accessibilityLabel(BloomBoxL10n.isEnglish ? "Remove options for \(BloomBoxL10n.t(title(key, appsByKey: models)))" : "Opciones para quitar \(title(key, appsByKey: models))")
             }
         }
         .onDrag { NSItemProvider(object: key as NSString) }
@@ -3355,6 +3349,7 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func dock(width: CGFloat, homePageIndex: Int) -> some View {
+        let models = appMap
         let panelWidth = max(240, width - 24)
         let panelHeight: CGFloat = largeIcons ? 112 : 102
         let cellWidth = (panelWidth - 16) / 4
@@ -3362,7 +3357,7 @@ struct BloomBoxHomeScreen: View {
             ForEach(0..<4, id: \.self) { slot in
                 ZStack {
                     if layout.dock.indices.contains(slot) {
-                        homeItem(layout.dock[slot], showLabel: false)
+                        homeItem(layout.dock[slot], showLabel: false, models: models)
                             .modifier(aliveEntrance(for: homePageIndex,
                                  delay: 0.69 + Double(slot) * 0.16, key: layout.dock[slot]))
                     } else {
@@ -3449,7 +3444,7 @@ struct BloomBoxHomeScreen: View {
         .accessibilityIdentifier("home.pages")
     }
 
-    @ViewBuilder private func folderIcon(_ folder: BloomBoxHomeLayout.Folder, showLabel: Bool) -> some View {
+    @ViewBuilder private func folderIcon(_ folder: BloomBoxHomeLayout.Folder, showLabel: Bool, models: [String: LCAppModel]) -> some View {
         let size: CGFloat = largeIcons ? 76 : 64
         let folderTile = Button {
             guard !editing else { return }
@@ -3464,7 +3459,7 @@ struct BloomBoxHomeScreen: View {
                         Group {
                             if slot < folder.apps.count {
                                 let key = folder.apps[slot]
-                                if let app = appMap[key] {
+                                if let app = models[key] {
                                     LiveBoardIconImage(app: app, dark: darkIcons)
                                 } else if huskGames.contains(where: { $0.key == key }) {
                                     miniatureIcon(key, size: 16)
@@ -3535,12 +3530,13 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func folderOverlay(_ folder: BloomBoxHomeLayout.Folder, width: CGFloat) -> some View {
-        BloomBoxFolderPanel(
+        let models = appMap
+        return BloomBoxFolderPanel(
             folder: folder,
             width: width,
             reduceMotion: reduceMotion,
             page: $folderPage,
-            icon: { key in homeItem(key, showLabel: !largeIcons) },
+            icon: { key in homeItem(key, showLabel: !largeIcons, models: models) },
             rename: {
                 renameKey = folder.id
                 renameValue = folder.name
@@ -4129,5 +4125,20 @@ private struct BloomBoxAndroidRobotShape: Shape {
         p.addRoundedRect(in: CGRect(x: w * 0.58, y: h * 0.78, width: w * 0.13, height: h * 0.18),
                          cornerSize: CGSize(width: w * 0.06, height: h * 0.06))
         return p
+    }
+}
+
+// Keep per-touch invalidation local. GestureState also resets on interruption.
+private struct BloomShortcutMovement: ViewModifier {
+    let x: CGFloat
+    let y: CGFloat
+    let commit: (CGSize) -> Void
+    @GestureState private var translation: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        content.position(x: x + translation.width, y: y + translation.height)
+            .simultaneousGesture(DragGesture(minimumDistance: 8)
+                .updating($translation) { value, state, _ in state = value.translation }
+                .onEnded { commit($0.translation) })
     }
 }

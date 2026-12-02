@@ -55,6 +55,7 @@ private final class BloomBoxMotionSurface: UIView {
     private var looper: AVPlayerLooper?
     private var framesAnimation: CAKeyframeAnimation?
     private var currentURL: URL?
+    private var decoding: Progress?
     private var generation = UUID()
     private var shouldPlay = false
 
@@ -75,6 +76,7 @@ private final class BloomBoxMotionSurface: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard movieLayer.frame != bounds || gifLayer.frame != bounds else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         movieLayer.frame = bounds
@@ -85,9 +87,12 @@ private final class BloomBoxMotionSurface: UIView {
     func configure(url: URL, fit: Bool, playing: Bool, transparentGIF: Bool) {
         let isGIF = url.pathExtension.lowercased() == "gif"
         shouldPlay = playing
-        backgroundColor = isGIF && transparentGIF ? .clear : .black
-        movieLayer.videoGravity = fit ? .resizeAspect : .resizeAspectFill
-        gifLayer.contentsGravity = fit ? .resizeAspect : .resizeAspectFill
+        let color: UIColor = isGIF && transparentGIF ? .clear : .black
+        if backgroundColor != color { backgroundColor = color }
+        let gravity: AVLayerVideoGravity = fit ? .resizeAspect : .resizeAspectFill
+        if movieLayer.videoGravity != gravity { movieLayer.videoGravity = gravity }
+        let contents: CALayerContentsGravity = fit ? .resizeAspect : .resizeAspectFill
+        if gifLayer.contentsGravity != contents { gifLayer.contentsGravity = contents }
 
         if currentURL != url {
             releasePlayback()
@@ -109,11 +114,17 @@ private final class BloomBoxMotionSurface: UIView {
 
     private func prepareGIF(_ url: URL) {
         let expectedGeneration = generation
+        let job = Progress.discreteProgress(totalUnitCount: 1)
+        decoding = job
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let frames = try? BloomBoxMotionMedia.gifFrames(url)
+            let interval = BloomPerformance.begin("GIFDecode")
+            let frames = try? BloomBoxMotionMedia.gifFrames(url, cancelled: { job.isCancelled })
+            BloomPerformance.end("GIFDecode", interval)
+            guard !job.isCancelled else { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == expectedGeneration,
                       self.currentURL == url, let frames else { return }
+                self.decoding = nil
                 self.gifLayer.contents = frames.0.first
                 let animation = CAKeyframeAnimation(keyPath: "contents")
                 animation.values = frames.0
@@ -128,17 +139,22 @@ private final class BloomBoxMotionSurface: UIView {
     }
 
     private func updatePlayback() {
-        if shouldPlay { player?.play() } else { player?.pause() }
+        if let player {
+            if shouldPlay && player.timeControlStatus == .paused { player.play() }
+            if !shouldPlay && player.timeControlStatus != .paused { player.pause() }
+        }
         if shouldPlay, let framesAnimation {
             if gifLayer.animation(forKey: "BloomBoxGIF") == nil {
                 gifLayer.add(framesAnimation, forKey: "BloomBoxGIF")
             }
-        } else {
+        } else if gifLayer.animation(forKey: "BloomBoxGIF") != nil {
             gifLayer.removeAnimation(forKey: "BloomBoxGIF")
         }
     }
 
     func releasePlayback() {
+        decoding?.cancel()
+        decoding = nil
         generation = UUID()
         player?.pause()
         looper?.disableLooping()
@@ -152,5 +168,5 @@ private final class BloomBoxMotionSurface: UIView {
         currentURL = nil
     }
 
-    deinit { player?.pause() }
+    deinit { decoding?.cancel(); player?.pause() }
 }
