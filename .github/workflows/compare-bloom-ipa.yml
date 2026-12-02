@@ -1,0 +1,66 @@
+name: Compare BloomPerformance IPAs
+on:
+  pull_request:
+    branches: [feature/4.2-bloomperformance]
+    paths: [.github/workflows/compare-bloom-ipa.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the three native packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for item in base:46833363765 a1:46835043143 a2:46838316219; do
+            gh run download "${item#*:}" -R "$GITHUB_REPOSITORY" -n BloomBox-SideStore-unsigned.ipa -D "${item%:*}"
+          done
+          gh run download 46838316219 -R "$GITHUB_REPOSITORY" -n BloomPerformance-checks -D checks
+          cat checks/order.txt
+      - name: Verify and compare unpacked content
+        run: |
+          python3 - <<'PY'
+          import zipfile,plistlib,pathlib,hashlib,json,collections,os
+          paths=None
+          for k,tag,commit in [('base','v4.1.0-beta.14','75550bd7798f0fcff7b3f56845eaf6d8510595f0'),('a1','v4.2.0-alpha.1','e7b3546e673a774bd674078338e16f08a3d46250'),('a2','v4.2.0-alpha.2','88422cad4d311a6a2e2f7cbea3b280a9e7467524')]:
+              f=next(pathlib.Path(k).glob('*.ipa'))
+              root='Payload/LiveContainer.app/'
+              with zipfile.ZipFile(f) as z:
+                  assert z.testzip() is None
+                  i=plistlib.loads(z.read(root+'Info.plist'))
+                  assert i['BloomBoxReleaseTag']==tag and i['BloomBoxBuildCommit']==commit and i['MinimumOSVersion']=='15.0'
+                  engine=root+'Frameworks/SideStoreApp.framework/'
+                  assert plistlib.loads(z.read(engine+'Info.plist'))['BloomSignSourceAPIVersion']==1
+                  assert b'BloomSignEngineV1' in z.read(engine+'SideStore')
+                  for d in [root,root+'PlugIns/LiveProcess.appex/']:
+                      data=z.read(d+plistlib.loads(z.read(d+'Info.plist'))['CFBundleExecutable'])
+                      p=data.rfind(bytes.fromhex('fade7171'))
+                      assert p>=0
+                      ent=data[p+8:p+int.from_bytes(data[p+4:p+8],'big')]
+                      assert plistlib.loads(ent)['com.apple.developer.kernel.increased-memory-limit'] is True
+                  files=[n for n in z.infolist() if not n.is_dir()]
+                  names={n.filename:n.external_attr>>16 for n in files}
+                  assert len(files)==len(names)
+                  if paths is not None: assert names==paths
+                  paths=names
+                  groups=collections.Counter()
+                  for n in files:
+                      parts=n.filename.removeprefix(root).split('/')
+                      groups['/'.join(parts[:2]) if parts[0] in ('Frameworks','PlugIns') else parts[0]]+=n.compress_size
+                  r=dict(key=k,ipa=f.stat().st_size,raw=sum(n.file_size for n in files),count=len(files),hash=hashlib.sha256(f.read_bytes()).hexdigest(),top=groups.most_common(6))
+                  print('PACKAGE '+json.dumps(r))
+              if k!='base':f.rename('BloomBox-4.2-Alpha'+k[-1]+'.ipa')
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          path: BloomBox-4.2-Alpha1.ipa
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: BloomBox-4.2-Alpha2.ipa
+          archive: false
+          if-no-files-found: error
