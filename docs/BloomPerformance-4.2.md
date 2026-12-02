@@ -2,6 +2,48 @@
 
 La 4.1 Beta 14 es la referencia. Adri confirmó instalación, renovación y persistencia en iPhone. Esa confirmación corresponde a la 4.1. Las alphas necesitan la misma prueba. Usar siempre la variante con BloomSign nativo. Comparar contra la IPA de main mezclaría dos motores distintos.
 
+## Resultados verificados
+
+Las dos alphas compilaron en orden, sin fusionar ni publicar una versión. Se compararon las IPAs sin firmar, con BloomSign nativo y el mismo conjunto de 297 archivos y permisos. El mínimo declarado del host sigue en iOS 15.
+
+| Versión | IPA en bytes | Sin comprimir | Commit |
+|---|---:|---:|---|
+| 4.1 Beta 14 nativa | 70,655,787 | 112,753,582 | 75550bd |
+| 4.2 Alpha 1 | 70,663,313 | 112,773,115 | e7b3546 |
+| 4.2 Alpha 2 | 70,610,396 | 112,809,515 | 88422ca |
+
+La Alpha 1 añade 7,526 bytes. Incorpora diagnóstico y compatibilidad del actualizador con la versión instalada. El tamaño también varía entre compilaciones. La Alpha 2 pesa 52,917 bytes menos que la Alpha 1 y 45,391 menos que la referencia. Sus archivos descomprimidos suman 36,400 bytes más que en la Alpha 1. La compresión reduce la descarga. No demuestra una reducción de RAM o del espacio instalado.
+
+### GameBox con 120 entradas en Mac
+
+| Orden | Decodificaciones antes | Después | Antes / después |
+|---|---:|---:|---:|
+| Original | 1,144 | 2 | 4.96 / 0.12 ms |
+| Alfabético | 3,086 | 2 | 14.24 / 1.11 ms |
+
+Una ejecución por caso en Swift optimizado, con preferencias sin reutilizar. Se comparó el algoritmo anterior con la función de producción. Pasaron 32 combinaciones con 0, 1, 12 y 120 entradas, empates, nombres localizados, claves repetidas, favoritos y ocultos. Los tiempos son orientativos. No incluyen SwiftUI ni miden FPS en iPhone.
+
+### Controles de regresión
+
+Pasaron 24 pruebas locales por versión y los controles del servidor de compilación para el actualizador, RAM+, JIT, pairing, respaldos, inventario, extensiones e idioma inglés. Se verificaron integridad del ZIP, versión, commit, huella SHA-256, API 1 y motor nativo. El host y LiveProcess solicitan RAM+. La concesión tras firmar y el funcionamiento y aspecto de las alphas en un iPhone siguen pendientes.
+
+La IPA de main de la Beta 14 pesa 58,294,208 bytes y carece del motor nativo. Antes de publicar desde main hay que corregir la selección del motor. El servidor de compilación no enumeró una instalación identificada como Xcode 27.
+
+## Cambios implementados
+
+- GameBox reutiliza favoritos y ocultos mientras el JSON no cambie. Sin orden alfabético, agrupa favoritos en una pasada estable. Sin filtros ni favoritos devuelve la lista original. El foco y su alternativa comparten el resultado.
+- El escritorio iOS reutiliza el conjunto de regalos. Nova recibe su intersección con el inventario y la comparte entre escritorio y cajón. Usa las claves únicas de Home y el índice de nombres para comprobar pertenencia.
+- RAM+ copia y calcula SHA-256 fuera del hilo principal en bloques de 1 MiB. Mantiene la exclusión de reinstalaciones, el acceso temporal y las comprobaciones de identidad y extensiones. Solo consulta la activación cada dos segundos cuando está pendiente y la escena está activa.
+- La tienda lee archivos locales fuera del hilo principal hasta 10,000,001 bytes. Así rechaza los que superan el límite original de 10 MB. La descarga remota y las verificaciones se conservan.
+- El arranque omite escrituras de esquemas de URL iguales. El perfil activo usa una sola lectura si falta el ID. Se evita reescribir asignaciones idénticas de contenedores.
+- El actualizador lee versión, commit y fecha una sola vez bajo demanda. Reutiliza avisos hasta que cambia el catálogo, la omisión o los canales opcionales. Una alpha instalada reconoce betas y estables posteriores sin aceptar descargas alpha. Noticias prepara los accesos ocultos una vez por filtro.
+- Cinco efectos se pausan en segundo plano. Abarcan edición, movimiento de widgets, bienvenida, partículas de RAM+ y créditos. Se mantienen los intervalos visibles. Alpha 2 reutiliza el suscriptor MetricKit del registro de cierres.
+- El servidor aplica mayor compresión Deflate a entradas grandes ya comprimidas y a la tabla inglesa si se añade. Se conservan recursos y dependencias. La rama exige el motor nativo y verifica su API en el paquete.
+
+### Componentes de mayor peso
+
+En la Alpha 2, el bloque SideStore ocupa 27,454,903 bytes comprimidos. Le siguen el runtime con 14,894,596, el framework SwiftUI con 6,347,010, Assets.car con 6,194,046 y los temas con 5,597,778. En la Beta 14 no se encontraron archivos idénticos de más de 20 KB comprimidos. Los dos binarios de OpenSSL y las extensiones similares tienen contenido distinto.
+
 ## Qué se examinó
 
 Búsqueda transversal de operaciones síncronas, retenciones, tareas, temporizadores, reconstrucciones de vistas y cachés. Lectura de las rutas críticas del host SwiftUI, UIKit, extensiones, firma, procesos alojados y empaquetado. Los hallazgos describen trabajo visible en el código. La gravedad indica prioridad de investigación. No se ejecutó Instruments aquí y no hay fugas, bloqueos, consumo ni ganancias de FPS demostrados en iPhone.
@@ -51,3 +93,11 @@ Antes de Alpha 3, probar instalación y renovación, cancelación de RAM+, JIT, 
 - [SwiftUI en WWDC26](https://developer.apple.com/videos/play/wwdc2026/269/)
 - [State y ContentBuilder](https://developer.apple.com/documentation/technotes/tn3211-resolving-swiftui-source-incompatibilities-for-state-and-contentbuilder)
 - [MetricKit](https://developer.apple.com/documentation/metrickit)
+
+## Compilaciones y SHA-256
+
+- [Beta 14 nativa](https://github.com/AdriFOG/Bloombox-iOS/actions/runs/46833363765) · `d931b16fd32f2843f3c1bce8ae3771a61c6203c160ee9a09ca4a878b88fda488`
+- [Alpha 1](https://github.com/AdriFOG/Bloombox-iOS/actions/runs/46835043143) · `6081246576f7caca155d902c4b1198a127088e58719a267131c074cd3ceaecc3`
+- [Alpha 2](https://github.com/AdriFOG/Bloombox-iOS/actions/runs/46838316219) · `4f7d2155ecab4f83b916e4d9fae54f3091b48f172c171f53938da9c9c4b40e7f`
+
+[Comparación independiente de paquetes](https://github.com/AdriFOG/Bloombox-iOS/actions/runs/46843200377)
