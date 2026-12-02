@@ -36,3 +36,11 @@ for key in ("renewalKey", "installKey", "alertsKey", "cleanupKey"):
 assert "app-refresh-host" in adapter and "target == Bundle.main.bundleIdentifier" in adapter
 assert "BloomBoxAutomaticPolicy.cleanupKey" in tabs
 assert "LCAppSettingsView(model: husk)" in settings
+
+# Both new views must share the availability-guarded modifier; retain iOS 15 support.
+assert ".modifier(BloomSignCompatibleListBackground(hide: dashboard))" in account
+assert ".modifier(BloomSignCompatibleListBackground(hide: showAutomation))" in account
+assert account.count(".scrollContentBackground(") == 1
+background = account.split("private struct BloomSignCompatibleListBackground:", 1)[1]
+assert "if #available(iOS 16.0, *)" in background
+assert background.index("if #available(iOS 16.0, *)") < background.index(".scrollContentBackground(")

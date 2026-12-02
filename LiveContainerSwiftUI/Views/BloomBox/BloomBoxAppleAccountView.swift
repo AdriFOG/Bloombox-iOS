@@ -599,7 +599,7 @@ struct BloomSignNativeAppsView: View {
                 if let guestContent { guestContent }
             }
         }
-        .scrollContentBackground(dashboard ? .hidden : .automatic)
+        .modifier(BloomSignCompatibleListBackground(hide: dashboard))
         .tint(BloomBoxWizardPalette.color(accentHex))
         .navigationTitle(dashboard ? (english ? "Applications" : "Aplicaciones") : (english ? "Native apps" : "Apps nativas"))
         .navigationBarTitleDisplayMode(.inline)
@@ -1097,7 +1097,7 @@ struct BloomSignNativePreferencesView: View {
                 if applied { Text(tr("Operación completada. Revisa el estado de cada ajuste.", "Operation finished. Check each setting status.")).font(.caption).foregroundStyle(.secondary) }
             }
         }
-        .scrollContentBackground(showAutomation ? .hidden : .automatic)
+        .modifier(BloomSignCompatibleListBackground(hide: showAutomation))
         .background {
             if showAutomation {
                 ZStack {
@@ -1477,6 +1477,19 @@ struct BloomSignSigningAssetsView: View {
             defer { busy = false }
             do { try await operation(); done = true }
             catch { operationFailed = true }
+        }
+    }
+}
+
+
+/// Preserve the original list background on iOS 15 without raising the deployment target.
+private struct BloomSignCompatibleListBackground: ViewModifier {
+    let hide: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content.scrollContentBackground(hide ? .hidden : .automatic)
+        } else {
+            content
         }
     }
 }
