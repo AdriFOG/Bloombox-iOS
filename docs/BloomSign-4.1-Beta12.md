@@ -5,3 +5,8 @@ Follow-up hardening: automatic renewal resolves the installed record by exact re
 The legacy duplicate application menu was removed. The iOS list shows the free-tier capacity only if the original engine confirms the team type; paid/unknown teams display actual registered count. The eight onboarding pages have consistent progress indicators. Regression checks follow the shared APK inventory implementation instead of the removed duplicate scanner.
 
 Compilation fix: guard the iOS 16 list-background API in a shared modifier for both Applications and installation preferences. Older iOS versions retain their native list background; no changes to the minimum OS, signing engine, or automation behavior.
+
+
+### Glass pass (Beta 12.1 design revision; internal version beta.13)
+
+Use the News-style ultra-thin system material on signed applications, renewal controls, installation preferences and installed guest app/APK rows. A subtle profile tint is applied to native list row backgrounds. Native grouping, separators, buttons, navigation, signing logic and iOS 15 compatibility remain unchanged. Reduce Transparency retains an opaque system grouped background. The internal version is beta.13 to preserve the existing updater's single-integer beta tag grammar. Device visual verification remains required.

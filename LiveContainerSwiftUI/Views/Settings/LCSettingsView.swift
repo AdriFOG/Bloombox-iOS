@@ -343,6 +343,7 @@ struct LCSettingsView: View {
                 .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
             if guests.isEmpty {
                 Text(BloomBoxL10n.isEnglish ? "No apps installed" : "No hay apps instaladas").foregroundStyle(.secondary)
+                    .listRowBackground(BloomSignGlassListRowBackground(accentHex: settingsProfile.accentHex))
             }
             ForEach(guests, id: \.self) { app in
                 NavigationLink {
@@ -362,6 +363,7 @@ struct LCSettingsView: View {
                         }
                     }
                 }
+                .listRowBackground(BloomSignGlassListRowBackground(accentHex: settingsProfile.accentHex))
             }
             if let husk = guests.first(where: { $0.bundleIdentifier == "com.husk.app" }) {
                 ForEach(LiveContainerHomeAdapter.installedAndroidApps(host: husk, profileID: settingsProfile.id), id: \.key) { apk in
@@ -380,6 +382,7 @@ struct LCSettingsView: View {
                             }
                         }
                     }
+                    .listRowBackground(BloomSignGlassListRowBackground(accentHex: settingsProfile.accentHex))
                 }
             }
         }

@@ -44,3 +44,12 @@ assert account.count(".scrollContentBackground(") == 1
 background = account.split("private struct BloomSignCompatibleListBackground:", 1)[1]
 assert "if #available(iOS 16.0, *)" in background
 assert background.index("if #available(iOS 16.0, *)") < background.index(".scrollContentBackground(")
+
+# Glass pass is limited to the applications dashboard, its preferences and guest rows.
+assert "struct BloomSignGlassListRowBackground: View" in account
+assert ".fill(.ultraThinMaterial)" in account.split("struct BloomSignGlassListRowBackground: View", 1)[1]
+assert "accessibilityReduceTransparency" in account.split("struct BloomSignGlassListRowBackground: View", 1)[1]
+assert account.count(".listRowBackground(dashboard ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)") == 5
+assert account.count(".listRowBackground(showAutomation ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)") == 5
+guest_rows = block("private var installedBloomBoxApps:", "@ViewBuilder private var updateSettings:")
+assert guest_rows.count(".listRowBackground(BloomSignGlassListRowBackground(accentHex: settingsProfile.accentHex))") == 3
