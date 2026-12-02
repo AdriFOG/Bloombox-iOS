@@ -508,10 +508,9 @@ struct BloomSignNativeAppsView: View {
         }
     }
 
-    var body: some View {
-        List {
+    @ViewBuilder private var appSections: some View {
             if !dashboard {
-            Section {
+            bloomSignPanel(glass: dashboard, accentHex: accentHex) {
                 if let data = snapshot?.publishedApps {
                     HStack {
                         Text(english ? "Recorded active apps" : "Apps activas registradas")
@@ -531,15 +530,16 @@ struct BloomSignNativeAppsView: View {
                     Text(english ? "App data unavailable" : "Registro de apps no disponible")
                         .foregroundStyle(.secondary)
                 }
-            } footer: {
+            } header: { EmptyView() } footer: {
                 Text(english ? "Published signing data, not a live iOS inventory or verified free slots." : "Datos publicados por el motor; no son un inventario en tiempo real ni espacios libres verificados.")
             }
             }
             if let data = snapshot?.publishedApps {
-                Section {
-                    ForEach(data.apps.filter { $0.isActive }) { app in
+                bloomSignPanel(glass: dashboard, accentHex: accentHex) {
+                    let active = data.apps.filter { $0.isActive }
+                    ForEach(active) { app in
+                        if dashboard && app.id != active.first?.id { Divider() }
                         appRow(app)
-                            .listRowBackground(dashboard ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)
                     }
                 } header: {
                     HStack {
@@ -549,21 +549,21 @@ struct BloomSignNativeAppsView: View {
                     }.font(.subheadline.weight(.semibold))
                 }
                 if data.includesInactiveApps && data.apps.contains(where: { !$0.isActive }) {
-                    Section(english ? "Inactive" : "Inactivas") {
-                        ForEach(data.apps.filter { !$0.isActive }) { app in
+                    bloomSignPanel(glass: dashboard, accentHex: accentHex) {
+                        let inactive = data.apps.filter { !$0.isActive }
+                        ForEach(inactive) { app in
+                            if dashboard && app.id != inactive.first?.id { Divider() }
                             appRow(app)
-                                .listRowBackground(dashboard ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)
                         }
-                    }
+                    } header: { Text(english ? "Inactive" : "Inactivas") }
                 }
             }
             if dashboard && snapshot?.publishedApps == nil {
-                Section(english ? "On iOS" : "En iOS") {
+                bloomSignPanel(glass: dashboard, accentHex: accentHex) {
                     Text(english ? "No signing record yet. Update the list." : "Aún no hay registro de firma. Actualiza la lista.").foregroundStyle(.secondary)
-                        .listRowBackground(dashboard ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)
-                }
+                } header: { Text(english ? "On iOS" : "En iOS") }
             }
-            Section {
+            bloomSignPanel(glass: dashboard, accentHex: accentHex) {
                 Group {
                 if dashboard {
                     Button { confirmAll = true } label: {
@@ -589,28 +589,42 @@ struct BloomSignNativeAppsView: View {
                 if let individualResult { Text(individualResult).font(.caption).foregroundStyle(done ? Color.green : Color.orange) }
                 else if done { Text(english ? "Engine confirmed operation." : "El motor confirmó la operación.").foregroundStyle(.green) }
                 if failed { Text(english ? "Operation not confirmed. Check app state before retrying." : "Operación no confirmada. Revisa el estado de la app antes de reintentar.").foregroundStyle(.orange) }
+                if dashboard { Divider() }
                 Button(english ? "Update app list" : "Actualizar lista") { updateInventory() }
                     .disabled(busy || !BloomSignSourceAdapter.available)
                 if !BloomSignSourceAdapter.available {
                     Text(english ? "Source engine unavailable." : "Motor desde fuente no disponible.").foregroundStyle(.secondary)
                 }
                 }
-                .listRowBackground(dashboard ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)
             }
             if dashboard {
-                Section {
+                bloomSignPanel(glass: dashboard, accentHex: accentHex) {
                     NavigationLink {
                         BloomSignNativePreferencesView(keys: [.autoLaunch, .backgroundRefresh, .cellularRefresh],
                             heading: english ? "Installation preferences" : "Preferencias de instalación", showAutomation: true, accentHex: accentHex)
                     } label: {
-                        Label(english ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
-                    }
-                    .listRowBackground(dashboard ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)
+                        HStack {
+                            Label(english ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }.foregroundStyle(.primary).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
                 if let guestContent { guestContent }
             }
+    }
+
+    var body: some View {
+        Group {
+            if dashboard {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 20) { appSections }
+                        .padding(16)
+                }
+            } else {
+                List { appSections }
+            }
         }
-        .modifier(BloomSignCompatibleListBackground(hide: dashboard))
         .tint(BloomBoxWizardPalette.color(accentHex))
         .navigationTitle(dashboard ? (english ? "Applications" : "Aplicaciones") : (english ? "Native apps" : "Apps nativas"))
         .navigationBarTitleDisplayMode(.inline)
@@ -1031,10 +1045,9 @@ struct BloomSignNativePreferencesView: View {
         case .disableAnisetteRotation: return tr("Desactivar rotación de Anisette", "Disable Anisette rotation")
         }
     }
-    var body: some View {
-        Form {
+    @ViewBuilder private var preferenceSections: some View {
             if showAutomation {
-                Section {
+                bloomSignPanel(glass: showAutomation, accentHex: accentHex) {
                     Group {
                     Toggle(isOn: $automaticRenewal) {
                         Label(tr("Renovación automática de BloomBox", "Automatic BloomBox renewal"), systemImage: "arrow.clockwise")
@@ -1053,16 +1066,27 @@ struct BloomSignNativePreferencesView: View {
                         }
                     }
                     }
-                    .listRowBackground(showAutomation ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)
+                }
+                if #available(iOS 16.2, *) {
+                    bloomSignPanel(glass: true, accentHex: accentHex) {
+                        NavigationLink {
+                            ManzanaExpiryReminderSettings()
+                        } label: {
+                            HStack {
+                                Label(tr("Caducidad · Isla Dinámica (8 horas)", "Expiry · Dynamic Island (8 hours)"), systemImage: "clock.badge.exclamationmark")
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            }.foregroundStyle(.primary).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
                 }
             }
             if !available {
-                Section {
+                bloomSignPanel(glass: showAutomation, accentHex: accentHex) {
                     Text(tr("No se puede acceder al grupo compartido del motor de firma.", "Signing engine shared group is unavailable.")).foregroundStyle(.secondary)
-                        .listRowBackground(showAutomation ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)
                 }
             }
-            Section {
+            bloomSignPanel(glass: showAutomation, accentHex: accentHex) {
                 ForEach(keys) { key in
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle(label(key), isOn: Binding(
@@ -1083,13 +1107,12 @@ struct BloomSignNativePreferencesView: View {
                             Text(tr("Valor registrado", "Recorded value")).font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    .listRowBackground(showAutomation ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)
                 }
-            } footer: {
+            } header: { EmptyView() } footer: {
                 Text(tr("Los cambios se guardan en BloomBox. Pulsa Aplicar para iniciar el motor sin mostrar su interfaz y confirmar los ajustes.", "Changes are saved in BloomBox. Tap Apply to start the engine without showing its UI and confirm settings."))
             }
             if showPairing {
-                Section(tr("Emparejamiento remoto", "Remote pairing")) {
+                bloomSignPanel(glass: showAutomation, accentHex: accentHex) {
                     Label(pairingHost ? tr("BloomBox: archivo válido", "BloomBox: valid file") : tr("BloomBox: sin archivo remoto válido", "BloomBox: no valid remote file"), systemImage: pairingHost ? "checkmark.circle" : "questionmark.circle")
                     Label(pairingSigner ? tr("Firma: archivo válido", "Signer: valid file") : tr("Firma: sin archivo remoto válido", "Signer: no valid remote file"), systemImage: pairingSigner ? "checkmark.circle" : "questionmark.circle")
                     if pairingHost && pairingSigner {
@@ -1100,13 +1123,12 @@ struct BloomSignNativePreferencesView: View {
                     Button(tr("Importar pairing para firma", "Import signer pairing")) { choosePairing = true }
                         .disabled(applying || !BloomSignSourceAdapter.available)
                     Text(tr("La importación reemplaza solo el pairing remoto de firma. No modifica el pairing de JIT ni confirma la conexión al dispositivo.", "Import replaces only the remote signer pairing. It does not alter JIT pairing or prove device connectivity.")).font(.caption).foregroundStyle(.secondary)
-                }
+                } header: { Text(tr("Emparejamiento remoto", "Remote pairing")) }
             }
             if failed {
                 Text(tr("No se pudo guardar el cambio.", "Could not save the change.")).foregroundStyle(.orange)
-                    .listRowBackground(showAutomation ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)
             }
-            Section {
+            bloomSignPanel(glass: showAutomation, accentHex: accentHex) {
                 Group {
                 Button(tr("Aplicar ajustes ahora", "Apply settings now")) { performApply() }
                     .disabled(applying || !available || !BloomSignSourceAdapter.available)
@@ -1114,10 +1136,20 @@ struct BloomSignNativePreferencesView: View {
                 if applying { ProgressView() }
                 if applied { Text(tr("Operación completada. Revisa el estado de cada ajuste.", "Operation finished. Check each setting status.")).font(.caption).foregroundStyle(.secondary) }
                 }
-                .listRowBackground(showAutomation ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)
+            }
+    }
+
+    var body: some View {
+        Group {
+            if showAutomation {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 20) { preferenceSections }
+                        .padding(16)
+                }
+            } else {
+                Form { preferenceSections }
             }
         }
-        .modifier(BloomSignCompatibleListBackground(hide: showAutomation))
         .background {
             if showAutomation {
                 ZStack {
@@ -1502,32 +1534,50 @@ struct BloomSignSigningAssetsView: View {
 }
 
 
-/// Preserve the original list background on iOS 15 without raising the deployment target.
-private struct BloomSignCompatibleListBackground: ViewModifier {
-    let hide: Bool
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 16.0, *) {
-            content.scrollContentBackground(hide ? .hidden : .automatic)
-        } else {
-            content
-        }
+/// News-style material applied once to the entire section.
+struct BloomSignGlassCard<Content: View>: View {
+    let accentHex: String
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let content: Content
+    init(accentHex: String, @ViewBuilder content: () -> Content) {
+        self.accentHex = accentHex
+        self.content = content()
+    }
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
+        VStack(alignment: .leading, spacing: 12) { content }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if reduceTransparency {
+                    shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+                } else {
+                    shape.fill(.ultraThinMaterial)
+                        .overlay(shape.fill(BloomBoxWizardPalette.color(accentHex).opacity(0.045)))
+                }
+            }
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.7).allowsHitTesting(false))
     }
 }
 
-
-/// Match the News cards' ultra-thin material while retaining native grouped-list
-/// corners, separators, hit targets, and accessibility appearance.
-struct BloomSignGlassListRowBackground: View {
-    let accentHex: String
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        if reduceTransparency {
-            Color(uiColor: .secondarySystemGroupedBackground)
-        } else {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(BloomBoxWizardPalette.color(accentHex).opacity(0.045))
+@ViewBuilder
+private func bloomSignPanel<C: View, H: View, F: View>(glass: Bool, accentHex: String,
+    @ViewBuilder content: () -> C, @ViewBuilder header: () -> H, @ViewBuilder footer: () -> F) -> some View {
+    if glass {
+        VStack(alignment: .leading, spacing: 8) {
+            header().font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            BloomSignGlassCard(accentHex: accentHex, content: content)
+            footer().font(.caption).foregroundStyle(.secondary)
         }
+    } else {
+        Section(content: content, header: header, footer: footer)
     }
+}
+private func bloomSignPanel<C: View, H: View>(glass: Bool, accentHex: String,
+    @ViewBuilder content: () -> C, @ViewBuilder header: () -> H) -> some View {
+    bloomSignPanel(glass: glass, accentHex: accentHex, content: content, header: header, footer: { EmptyView() })
+}
+private func bloomSignPanel<C: View>(glass: Bool, accentHex: String,
+    @ViewBuilder content: () -> C) -> some View {
+    bloomSignPanel(glass: glass, accentHex: accentHex, content: content, header: { EmptyView() }, footer: { EmptyView() })
 }

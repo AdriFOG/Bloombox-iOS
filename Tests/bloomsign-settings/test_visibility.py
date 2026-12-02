@@ -37,19 +37,19 @@ assert "app-refresh-host" in adapter and "target == Bundle.main.bundleIdentifier
 assert "BloomBoxAutomaticPolicy.cleanupKey" in tabs
 assert "LCAppSettingsView(model: husk)" in settings
 
-# Both new views must share the availability-guarded modifier; retain iOS 15 support.
-assert ".modifier(BloomSignCompatibleListBackground(hide: dashboard))" in account
-assert ".modifier(BloomSignCompatibleListBackground(hide: showAutomation))" in account
-assert account.count(".scrollContentBackground(") == 1
-background = account.split("private struct BloomSignCompatibleListBackground:", 1)[1]
-assert "if #available(iOS 16.0, *)" in background
-assert background.index("if #available(iOS 16.0, *)") < background.index(".scrollContentBackground(")
-
-# Glass pass is limited to the applications dashboard, its preferences and guest rows.
-assert "struct BloomSignGlassListRowBackground: View" in account
-assert ".fill(.ultraThinMaterial)" in account.split("struct BloomSignGlassListRowBackground: View", 1)[1]
-assert "accessibilityReduceTransparency" in account.split("struct BloomSignGlassListRowBackground: View", 1)[1]
-assert account.count(".listRowBackground(dashboard ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)") == 5
-assert account.count(".listRowBackground(showAutomation ? BloomSignGlassListRowBackground(accentHex: accentHex) : nil)") == 5
-guest_rows = block("private var installedBloomBoxApps:", "@ViewBuilder private var updateSettings:")
-assert guest_rows.count(".listRowBackground(BloomSignGlassListRowBackground(accentHex: settingsProfile.accentHex))") == 3
+# Normal dashboards use complete cards; advanced Lab retains native lists.
+assert "LazyVStack(alignment: .leading, spacing: 20) { appSections }" in account
+assert "LazyVStack(alignment: .leading, spacing: 20) { preferenceSections }" in account
+assert "List { appSections }" in account and "Form { preferenceSections }" in account
+assert "struct BloomSignGlassCard<Content: View>" in account
+assert "shape.fill(.ultraThinMaterial)" in account and "accessibilityReduceTransparency" in account
+assert "BloomSignGlassListRowBackground" not in account
+assert "BloomSignGlassCard(accentHex: settingsProfile.accentHex)" in settings
+assert "case .updates: return AnyView(BloomBoxUpdateView(ownsBackdrop: false))" in settings
+assert "private var updateSettings:" not in settings
+assert "ManzanaExpiryReminderSettings()" in account and "ManzanaExpiryReminderSettings()" not in settings
+assert "if #available(iOS 16.2, *)" in account.split("private var preferenceSections:", 1)[1]
+updater = (root / "BloomBox/BloomBoxUpdater.swift").read_text()
+assert "Button { clearNotifications() }" in updater
+assert "removeAllDeliveredNotifications()" in updater and "removeAllPendingNotificationRequests()" in updater
+assert "func clearNotifications()" not in settings

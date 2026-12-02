@@ -7,7 +7,6 @@
 
 import Foundation
 import SwiftUI
-import UserNotifications
 
 enum JITEnablerType : Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
@@ -337,15 +336,17 @@ struct LCSettingsView: View {
     }
 
     private var installedBloomBoxApps: some View {
-        Section(BloomBoxL10n.isEnglish ? "In BloomBox" : "En BloomBox") {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(BloomBoxL10n.isEnglish ? "In BloomBox" : "En BloomBox").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            BloomSignGlassCard(accentHex: settingsProfile.accentHex) {
             let guests = LiveContainerHomeAdapter.eligibleGuests(LiveContainerHomeAdapter.moduleGuests(sharedModel.apps, sharedModel: sharedModel))
                 .filter { !$0.uiIsLocked || sharedModel.isHiddenAppUnlocked }
                 .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
             if guests.isEmpty {
                 Text(BloomBoxL10n.isEnglish ? "No apps installed" : "No hay apps instaladas").foregroundStyle(.secondary)
-                    .listRowBackground(BloomSignGlassListRowBackground(accentHex: settingsProfile.accentHex))
             }
             ForEach(guests, id: \.self) { app in
+                if app != guests.first { Divider() }
                 NavigationLink {
                     LCAppSettingsView(model: app)
                 } label: {
@@ -361,12 +362,14 @@ struct LCSettingsView: View {
                             Text(LiveBoardAppCustomization.shared.name(app)).font(.body.weight(.medium))
                             Text(app.bundleIdentifier).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
-                    }
-                }
-                .listRowBackground(BloomSignGlassListRowBackground(accentHex: settingsProfile.accentHex))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    }.foregroundStyle(.primary).contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }
             if let husk = guests.first(where: { $0.bundleIdentifier == "com.husk.app" }) {
                 ForEach(LiveContainerHomeAdapter.installedAndroidApps(host: husk, profileID: settingsProfile.id), id: \.key) { apk in
+                    Divider()
                     NavigationLink {
                         LCAppSettingsView(model: husk)
                     } label: {
@@ -380,39 +383,16 @@ struct LCSettingsView: View {
                                 Text(BloomBoxL10n.isEnglish ? "Android · Husk settings" : "Android · Ajustes de Husk")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
-                        }
-                    }
-                    .listRowBackground(BloomSignGlassListRowBackground(accentHex: settingsProfile.accentHex))
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }.foregroundStyle(.primary).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
+            }
             }
         }
     }
 
-    @ViewBuilder private var updateSettings: some View {
-                Section {
-                    NavigationLink {
-                        BloomBoxUpdateView()
-                    } label: {
-                        Label(BloomBoxL10n.isEnglish ? "Updates" : "Actualizaciones", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                }
-                if #available(iOS 16.2, *) {
-                    Section("BloomBox · SideStore") {
-                        NavigationLink {
-                            ManzanaExpiryReminderSettings()
-                        } label: {
-                            Label("Caducidad · Isla Dinámica (8 horas)", systemImage: "clock.badge.exclamationmark")
-                        }
-                    }
-                }
-                Section {
-                    Button {
-                        clearNotifications()
-                    } label: {
-                        Text("lc.settings.clearNotifications".loc)
-                    }
-                }
-    }
     @ViewBuilder private var securitySettings: some View {
                 if accountAvailable {
                     Section("BloomSign") {
@@ -799,7 +779,7 @@ struct LCSettingsView: View {
         switch settingsCategory {
         case .appearance: return AnyView(Form { appearanceSettings })
         case .applications: return AnyView(BloomSignNativeAppsView(dashboard: true, guestContent: AnyView(installedBloomBoxApps), accentHex: settingsProfile.accentHex))
-        case .updates: return AnyView(Form { updateSettings })
+        case .updates: return AnyView(BloomBoxUpdateView(ownsBackdrop: false))
         case .security: return AnyView(Form { securitySettings })
         case .advanced: return AnyView(Form { advancedSettings })
         case .diagnostics: return AnyView(Form { diagnosticSettings })
@@ -933,17 +913,6 @@ struct LCSettingsView: View {
     
     func openTwitter() {
         UIApplication.shared.open(URL(string: "https://twitter.com/khanhduytran0")!)
-    }
-
-    func clearNotifications() {
-        let notificationCenter = UNUserNotificationCenter.current()
-        notificationCenter.removeAllDeliveredNotifications()
-        notificationCenter.removeAllPendingNotificationRequests()
-        if #available(iOS 16.0, *) {
-            notificationCenter.setBadgeCount(0)
-        } else {
-            UIApplication.shared.applicationIconBadgeNumber = 0
-        }
     }
 
     func export() {

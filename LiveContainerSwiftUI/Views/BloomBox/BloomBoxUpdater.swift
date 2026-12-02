@@ -536,7 +536,11 @@ struct BloomBoxUpdateView: View {
     @State private var selected: BloomBoxUpdateRelease?
     @State private var sharedIPA: URL?
     let focusedTag: String?
-    init(focusedTag: String? = nil) { self.focusedTag = focusedTag }
+    let ownsBackdrop: Bool
+    init(focusedTag: String? = nil, ownsBackdrop: Bool = true) {
+        self.focusedTag = focusedTag
+        self.ownsBackdrop = ownsBackdrop
+    }
     private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
     var body: some View {
         ScrollView {
@@ -572,6 +576,10 @@ struct BloomBoxUpdateView: View {
                         .disabled(updater.busy)
                     Text(tr("Los avisos de versiones estables siempre aparecen en Novedades. Las notificaciones de iOS dependen de tus permisos.", "Stable release alerts always appear in News. iOS notifications depend on your permissions."))
                         .font(.footnote).foregroundStyle(.secondary)
+                    Divider()
+                    Button { clearNotifications() } label: {
+                        Label("lc.settings.clearNotifications".loc, systemImage: "bell.slash")
+                    }
                 }.padding(16).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
                 Button { Task { await updater.requestNotifications(); await updater.check(force: true) } } label: {
                     Label(tr("Buscar actualizaciones", "Check for updates"), systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
@@ -598,7 +606,9 @@ struct BloomBoxUpdateView: View {
                 Text(tr("Instala encima de BloomBox con la misma cuenta y conserva las extensiones. Haz un respaldo antes de cambiar de versión. SideStore puede pedir confirmación. Si es externo, puede descargar de nuevo la IPA.", "Install over BloomBox using the same account and preserve extensions. Back up before changing versions. SideStore may require confirmation. An external SideStore may download the IPA again.")).font(.footnote).foregroundStyle(.secondary)
             }.padding(16)
         }
-        .background(BloomBoxUpdateBackdrop().ignoresSafeArea())
+        .background {
+            if ownsBackdrop { BloomBoxUpdateBackdrop().ignoresSafeArea() }
+        }
         .sheet(isPresented: Binding(get: { sharedIPA != nil }, set: { if !$0 { sharedIPA = nil } })) {
             if let sharedIPA { BloomBoxUpdateShare(url: sharedIPA) }
         }
@@ -615,6 +625,17 @@ struct BloomBoxUpdateView: View {
             }
         } message: { Text((selected?.id ?? "") + "\n" + tr("No desinstales BloomBox. Conserva las extensiones y respalda tus datos.", "Do not uninstall BloomBox. Preserve extensions and back up your data.")) }
     }
+    private func clearNotifications() {
+        let notificationCenter = UNUserNotificationCenter.current()
+        notificationCenter.removeAllDeliveredNotifications()
+        notificationCenter.removeAllPendingNotificationRequests()
+        if #available(iOS 16.0, *) {
+            notificationCenter.setBadgeCount(0)
+        } else {
+            UIApplication.shared.applicationIconBadgeNumber = 0
+        }
+    }
+
     private var highlightedRelease: BloomBoxUpdateRelease? {
         if let focusedTag, let release = updater.announcements.first(where: { $0.id == focusedTag }) { return release }
         return updater.latest

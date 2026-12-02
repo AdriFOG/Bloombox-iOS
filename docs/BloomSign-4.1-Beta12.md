@@ -10,3 +10,8 @@ Compilation fix: guard the iOS 16 list-background API in a shared modifier for b
 ### Glass pass (Beta 12.1 design revision; internal version beta.13)
 
 Use the News-style ultra-thin system material on signed applications, renewal controls, installation preferences and installed guest app/APK rows. A subtle profile tint is applied to native list row backgrounds. Native grouping, separators, buttons, navigation, signing logic and iOS 15 compatibility remain unchanged. Reduce Transparency retains an opaque system grouped background. The internal version is beta.13 to preserve the existing updater's single-integer beta tag grammar. Device visual verification remains required.
+
+
+### Beta 14 — Final visual pass
+
+Settings → Updates renders the existing updater directly. Its alerts card retains the notification-clearing command. Expiry Live Activity settings move to Applications → Installation preferences (iOS 16.2+). Normal applications and preferences use full ultra-thin material cards in scroll views; Lab retains native lists/forms. The direct updater route avoids animating its backdrop twice. Signing behavior unchanged. Device visual validation required.
