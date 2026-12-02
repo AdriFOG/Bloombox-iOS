@@ -492,6 +492,7 @@ struct BloomSignNativeAppsView: View {
     @State private var confirmAll = false
     @State private var batchReceipt: BloomSignRenewalReceipt?
     @State private var batchStarted = false
+    @State private var individualResult: String?
     @State private var iconCache: [String: UIImage] = [:]
     @ObservedObject private var autoRenewal = BloomBoxAutoRenewal.shared
     private var english: Bool { BloomBoxL10n.isEnglish }
@@ -581,7 +582,8 @@ struct BloomSignNativeAppsView: View {
                         Button(choiceLabel(choice), role: choice == "cancel" ? .destructive : nil) { reply(prompt, choice) }
                     }
                 }
-                if done { Text(english ? "Engine confirmed operation." : "El motor confirmó la operación.").foregroundStyle(.green) }
+                if let individualResult { Text(individualResult).font(.caption).foregroundStyle(done ? Color.green : Color.orange) }
+                else if done { Text(english ? "Engine confirmed operation." : "El motor confirmó la operación.").foregroundStyle(.green) }
                 if failed { Text(english ? "Operation not confirmed. Check app state before retrying." : "Operación no confirmada. Revisa el estado de la app antes de reintentar.").foregroundStyle(.orange) }
                 Button(english ? "Update app list" : "Actualizar lista") { updateInventory() }
                     .disabled(busy || !BloomSignSourceAdapter.available)
@@ -624,14 +626,15 @@ struct BloomSignNativeAppsView: View {
 
     @MainActor private func reload() {
         snapshot = BloomSignEmbeddedStatusAdapter().snapshot()
-        iconCache = Dictionary(uniqueKeysWithValues: (snapshot?.publishedApps?.apps ?? []).compactMap { app in
+        iconCache = Dictionary(uniqueKeysWithValues: (snapshot?.publishedApps?.apps ?? []).prefix(150).compactMap { app in
             BloomSignEmbeddedStatusAdapter.publishedIcon(app.id).map { (app.id, $0) }
         })
     }
 
     @MainActor private func renewAll() {
         guard !busy, !autoRenewal.running else { return }
-        busy = true; failed = false; done = false; progress = 0
+        busy = true; failed = false; done = false; progress = 0; individualResult = nil
+        actionApp = nil
         batchReceipt = snapshot?.publishedApps.flatMap { BloomSignRenewalReceipt(snapshot: $0) }
         batchStarted = true
         Task { @MainActor in
@@ -641,15 +644,17 @@ struct BloomSignNativeAppsView: View {
                     Task { @MainActor in progress = min(0.99, max(0, value)) }
                 }
                 progress = 1
+                await BloomBoxUpdater.shared.syncSigningAlerts()
             } catch { failed = true }
         }
     }
 
     @MainActor private func updateInventory() {
-        guard !busy else { return }
+        guard !busy, !autoRenewal.running else { return }
         busy = true
         failed = false
         done = false
+        individualResult = nil
         progress = 0
         Task { @MainActor in
             defer { busy = false; reload() }
@@ -670,6 +675,8 @@ struct BloomSignNativeAppsView: View {
         busy = true
         failed = false
         done = false
+        individualResult = nil
+        batchStarted = false
         progress = 0
         answered = nil
         let id = UUID()
@@ -686,7 +693,14 @@ struct BloomSignNativeAppsView: View {
                 _ = try await BloomSignSourceAdapter.manage(id: id, action: selected.rawValue, target: app.id) { value in
                     Task { @MainActor in progress = value }
                 }
-                done = true
+                if selected == .refresh {
+                    let refreshed = BloomSignEmbeddedStatusAdapter.readPublishedApps()?.apps.first(where: { $0.id == app.id })
+                    done = refreshed.map { $0.expiration > app.expiration } == true
+                    individualResult = done
+                        ? (english ? "New expiration verified" : "Nueva fecha de caducidad comprobada")
+                        : (english ? "New expiration not confirmed" : "No se confirmó una fecha nueva")
+                    await BloomBoxUpdater.shared.syncSigningAlerts()
+                } else { done = true }
             } catch { failed = true }
         }
     }
@@ -705,7 +719,7 @@ struct BloomSignNativeAppsView: View {
                 Text(app.name).font(.body.weight(.medium))
                 if !dashboard { Text(app.id).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                 if app.isActive {
-                    let days = max(0, Int(ceil(app.expiration.timeIntervalSinceNow / 86400)))
+                    let days = Int(min(36500, max(0, ceil(app.expiration.timeIntervalSinceNow / 86400))))
                     let health = BloomSignExpiryHealth.classify(app.expiration)
                     Text(health == .expired ? (english ? "Expired" : "Vencida") :
                         String(days) + (english ? " days remaining" : " días restantes"))
@@ -715,7 +729,9 @@ struct BloomSignNativeAppsView: View {
                 }
             }
             Spacer()
-            if dashboard && app.isActive && BloomSignAppAction.permits(app.id, action: .refresh) && BloomSignSourceAdapter.available {
+            if dashboard && busy && actionApp?.id == app.id {
+                ProgressView().frame(width: 38, height: 38)
+            } else if dashboard && app.isActive && BloomSignAppAction.permits(app.id, action: .refresh) && BloomSignSourceAdapter.available {
                 Button {
                     action = .refresh; actionApp = app; executeAction()
                 } label: {
@@ -968,6 +984,8 @@ struct BloomSignNativePreferencesView: View {
     var showPairing = false
     var showAutomation = false
     @AppStorage(BloomBoxAutomaticPolicy.renewalKey) private var automaticRenewal = true
+    @AppStorage(BloomBoxAutomaticPolicy.cleanupKey) private var automaticCleanup = true
+    @AppStorage(BloomBoxAutomaticPolicy.alertsKey) private var importantNotifications = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var states: [BloomSignPreference: BloomSignPreferenceStatus] = [:]
     @State private var available = false
@@ -1006,6 +1024,17 @@ struct BloomSignNativePreferencesView: View {
                     }
                     Text(tr("Comprueba la firma al abrir BloomBox con la VPN de firma disponible.", "Checks the signature when BloomBox opens with the signing VPN available."))
                         .font(.caption).foregroundStyle(.secondary)
+                    Toggle(isOn: $automaticCleanup) {
+                        Label(tr("Limpieza automática", "Automatic cleanup"), systemImage: "trash")
+                    }
+                    Toggle(isOn: $importantNotifications) {
+                        Label(tr("Notificaciones importantes", "Important notifications"), systemImage: "bell")
+                    }.onChange(of: importantNotifications) { value in
+                        Task {
+                            if value { await BloomBoxUpdater.shared.requestNotifications() }
+                            await BloomBoxUpdater.shared.syncSigningAlerts()
+                        }
+                    }
                 }
             }
             if !available {

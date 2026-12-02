@@ -610,54 +610,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     // Use the same existing Husk TranslationLayer/profile container as Home.
     // APKs are never imported twice and their saved data is left untouched.
-    private struct GameBoxInstalledAPK {
-        let key: String
-        let title: String
-        let icon: UIImage?
-    }
-
-    private var gameBoxInstalledAPKs: [GameBoxInstalledAPK] {
+    private var gameBoxInstalledAPKs: [LiveContainerHomeAdapter.InstalledAndroidApp] {
         guard let host = sharedModel.apps.first(where: {
             $0.bundleIdentifier == "com.husk.app" &&
             (!$0.appInfo.isLocked || sharedModel.isHiddenAppUnlocked)
         }) else { return [] }
-
-        let folder: String?
-        if activeLauncherProfileID == BloomBoxUserProfile.primaryID {
-            folder = host.uiDefaultDataFolder ?? host.appInfo.dataUUID ?? host.uiContainers.first?.folderName
-        } else {
-            let guestKey = (host.uiIsShared ? "shared/" : "private/") +
-                (host.appInfo.relativeBundlePath ?? "") + "/" + host.bundleIdentifier
-            folder = BloomBoxProfileStore.mapping(for: activeLauncherProfileID, appKey: guestKey)
-                ?? host.uiContainers.first(where: {
-                    $0.name.hasPrefix("[BloomBox:\(activeLauncherProfileID)]") &&
-                    $0.appIdentifier == host.bundleIdentifier
-                })?.folderName
-        }
-        guard let folder,
-              let container = host.uiContainers.first(where: { $0.folderName == folder }) else {
-            return []
-        }
-
-        let root = container.containerURL.appendingPathComponent("Documents/TranslationLayer")
-        let fm = FileManager.default
-        let directories = (try? fm.contentsOfDirectory(
-            at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
-            options: [.skipsHiddenFiles])) ?? []
-        return directories.compactMap { directory -> GameBoxInstalledAPK? in
-            guard let metadata = try? directory.resourceValues(forKeys: [
-                .isDirectoryKey, .isSymbolicLinkKey
-            ]), metadata.isDirectory == true, metadata.isSymbolicLink != true,
-            let names = try? fm.contentsOfDirectory(atPath: directory.path),
-            names.contains(where: { $0.lowercased().hasSuffix(".apk") }) else { return nil }
-            let id = directory.lastPathComponent
-            let label = (try? String(contentsOf: directory.appendingPathComponent("label.txt"),
-                                     encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return GameBoxInstalledAPK(
-                key: "husk/" + container.folderName + "/" + id,
-                title: label.flatMap { $0.isEmpty ? nil : $0 } ?? id,
-                icon: UIImage(contentsOfFile: directory.appendingPathComponent("icon.png").path))
-        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return LiveContainerHomeAdapter.installedAndroidApps(host: host, profileID: activeLauncherProfileID)
     }
 
     // GameBox only owns presentation. Every action reuses the live host launch,

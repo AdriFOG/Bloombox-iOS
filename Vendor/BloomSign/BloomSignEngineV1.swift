@@ -364,7 +364,7 @@ final class BloomSignEngineV1: NSObject {
         switch req.action {
         case "list":
             break
-        case "app-refresh", "app-activate", "app-deactivate", "app-backup", "app-restore", "app-delete":
+        case "app-refresh", "app-refresh-host", "app-activate", "app-deactivate", "app-backup", "app-restore", "app-delete":
             guard AuthManager.shared.isAuthenticated, let target = req.target else { throw OperationError.notAuthenticated }
             try await AppManager.shared.bloomSignManageApp(id: id, target: target, action: req.action, progress: progress)
             let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()

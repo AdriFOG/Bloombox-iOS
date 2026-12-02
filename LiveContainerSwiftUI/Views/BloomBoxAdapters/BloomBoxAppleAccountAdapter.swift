@@ -361,7 +361,8 @@ enum BloomSignSourceAdapter {
     }
 
     static func manage(id: UUID = UUID(), action: String = "list", target: String? = nil, progress: @escaping (Double) -> Void = { _ in }) async throws -> BloomSignManagementReply {
-        guard ["list", "certificate-activate", "certificate-create", "certificate-delete", "certificate-list-remote", "certificate-revoke", "profile-import", "profile-delete", "profile-assign", "profile-unassign", "anisette-sync", "anisette-select"].contains(action) ||
+        let exactHost = action == "app-refresh-host" && target != nil && target == Bundle.main.bundleIdentifier
+        guard exactHost || ["list", "certificate-activate", "certificate-create", "certificate-delete", "certificate-list-remote", "certificate-revoke", "profile-import", "profile-delete", "profile-assign", "profile-unassign", "anisette-sync", "anisette-select"].contains(action) ||
               (BloomSignAppAction(rawValue: action).map { item in target.map { BloomSignAppAction.permits($0, action: item) } == true } == true) else {
             throw CocoaError(.featureUnsupported)
         }
@@ -532,7 +533,8 @@ final class BloomBoxAutoRenewal: ObservableObject {
         var cursor: UnsafeMutablePointer<ifaddrs>? = first
         while let entry = cursor {
             let item = entry.pointee
-            let name = String(cString: item.ifa_name)
+            guard let interfaceName = item.ifa_name else { cursor = item.ifa_next; continue }
+            let name = String(cString: interfaceName)
             if name.hasPrefix("utun"), item.ifa_flags & UInt32(IFF_UP) != 0,
                let addr = item.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) { return true }
             cursor = item.ifa_next
@@ -546,9 +548,9 @@ final class BloomBoxAutoRenewal: ObservableObject {
               BloomSignSourceAdapter.available, !BloomSignSourceAdapter.operationInProgress,
               Self.tunnelPresent, BloomSignPreferencesAdapter.pairingStatus().signer,
               BloomSignPreferencesAdapter.status(.localVPN).value,
+              let bundle = Bundle.main.bundleIdentifier,
               let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
-              let host = BloomBoxAutomaticPolicy.host(in: snapshot, currentBundle: Bundle.main.bundleIdentifier),
-              BloomBoxAutomaticPolicy.needsRenewal(host.expiration),
+              snapshot.apps.contains(where: { $0.isActive && BloomBoxAutomaticPolicy.needsRenewal($0.expiration) }),
               Date().timeIntervalSince(defaults.object(forKey: attemptKey) as? Date ?? .distantPast) >= 3600 else { return }
         running = true
         let english = BloomBoxL10n.isEnglish
@@ -565,10 +567,15 @@ final class BloomBoxAutoRenewal: ObservableObject {
         }
         defer { running = false; promptGuard.cancel() }
         do {
-            _ = try await BloomSignSourceAdapter.manage(id: id, action: BloomSignAppAction.refresh.rawValue, target: host.id)
-            let updated = BloomSignEmbeddedStatusAdapter.readPublishedApps()?.apps.first(where: { $0.id == host.id })
-            message = updated.map { $0.expiration > host.expiration } == true
-                ? (english ? "BloomBox renewed" : "BloomBox renovado")
+            _ = try await BloomSignSourceAdapter.manage(id: id, action: "app-refresh-host", target: bundle)
+            // The engine resolved exactly one active record by its signed bundle ID.
+            // No claim of an extended expiry without a new published record.
+            let before = Dictionary(uniqueKeysWithValues: snapshot.apps.map { ($0.id, $0.expiration) })
+            let updated = BloomSignEmbeddedStatusAdapter.readPublishedApps()
+            let extended = updated?.apps.contains(where: { app in
+                app.isActive && before[app.id].map { app.expiration > $0 } == true
+            }) == true
+            message = extended ? (english ? "BloomBox renewed" : "BloomBox renovado")
                 : (english ? "Renewal not yet verified" : "Renovación aún no comprobada")
         } catch {
             message = english ? "Automatic renewal not confirmed; check the signing VPN" : "Renovación automática no confirmada; revisa la VPN de firma"

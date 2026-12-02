@@ -8,6 +8,7 @@ struct BloomBoxWizardFlowView: View {
     let isPreview: Bool
     let onFinish: () -> Void
 
+    @Environment(\.colorScheme) private var scheme
     @State private var page = 0
     @State private var name = ""
     @State private var accentHex = BloomBoxProfileStore.active.accentHex
@@ -111,7 +112,8 @@ struct BloomBoxWizardFlowView: View {
         let en = BloomBoxL10n.isEnglish
         let tint = BloomBoxWizardPalette.color(accentHex)
         return ZStack {
-            BloomBoxWizardAmbientSymbols(isDark: true, accentHex: accentHex).ignoresSafeArea().allowsHitTesting(false)
+            RadialGradient(colors: [tint.opacity(0.15), .clear], center: .topLeading, startRadius: 0, endRadius: 480).ignoresSafeArea()
+            BloomBoxWizardAmbientSymbols(isDark: scheme == .dark, accentHex: accentHex).ignoresSafeArea().allowsHitTesting(false)
             ScrollView {
                 VStack(spacing: 18) {
                     Image(systemName: "sparkles").font(.system(size: 52)).foregroundStyle(tint)

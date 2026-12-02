@@ -200,9 +200,10 @@ import BackgroundTasks
     }
     func foregroundAutomation() async {
         await check()
+        await syncSigningAlerts()
         guard autoInstallStable, autoDownload, !busy, !installRequested,
               UIApplication.shared.applicationState == .active,
-              BloomSignSourceAdapter.available, !BloomSignSourceAdapter.operationInProgress,
+              BloomSignSourceAdapter.available, UserDefaults.sideStoreExist(), !BloomSignSourceAdapter.operationInProgress,
               BloomBoxAutoRenewal.tunnelPresent, (!wifiOnly || onWiFi),
               let release = announcements.first(where: { $0.channel == .stable }),
               isReady(release) else { return }
@@ -211,6 +212,30 @@ import BackgroundTasks
         defaults.set(Date(), forKey: key)
         // Existing verified handoff retains the host replacement confirmation.
         await install(release)
+    }
+
+    func syncSigningAlerts() async {
+        let center = UNUserNotificationCenter.current()
+        let identifiers = ["BloomBoxSigningExpiry24h", "BloomBoxSigningExpiry1h"]
+        guard BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.alertsKey) else {
+            center.removePendingNotificationRequests(withIdentifiers: identifiers)
+            return
+        }
+        let permission = await center.notificationSettings()
+        guard permission.authorizationStatus == .authorized || permission.authorizationStatus == .provisional,
+              let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps() else { return }
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        guard let earliest = snapshot.apps.filter({ $0.isActive && $0.expiration > Date() }).min(by: { $0.expiration < $1.expiration }) else { return }
+        for (index, offset) in [86400.0, 3600.0].enumerated() {
+            let fire = earliest.expiration.addingTimeInterval(-offset)
+            guard fire > Date() else { continue }
+            let content = UNMutableNotificationContent()
+            content.title = tr("Firma de BloomBox", "BloomBox signing")
+            content.body = earliest.name + " · " + (index == 0 ? tr("Caduca en 24 horas", "Expires in 24 hours") : tr("Caduca en una hora", "Expires in one hour"))
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, fire.timeIntervalSinceNow), repeats: false)
+            try? await center.add(UNNotificationRequest(identifier: identifiers[index], content: content, trigger: trigger))
+        }
     }
 
     private static let refreshID = "com.kdt.livecontainer.bgtask.bloombox-update"

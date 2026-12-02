@@ -363,6 +363,25 @@ struct LCSettingsView: View {
                     }
                 }
             }
+            if let husk = guests.first(where: { $0.bundleIdentifier == "com.husk.app" }) {
+                ForEach(LiveContainerHomeAdapter.installedAndroidApps(host: husk, profileID: settingsProfile.id), id: \.key) { apk in
+                    NavigationLink {
+                        LCAppSettingsView(model: husk)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Group {
+                                if let icon = apk.icon { Image(uiImage: icon).resizable().scaledToFit() }
+                                else { Image(systemName: "app.fill").foregroundStyle(.tint) }
+                            }.frame(width: 43, height: 43).clipShape(RoundedRectangle(cornerRadius: 10))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(apk.title).font(.body.weight(.medium))
+                                Text(BloomBoxL10n.isEnglish ? "Android · Husk settings" : "Android · Ajustes de Husk")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

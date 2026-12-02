@@ -74,6 +74,52 @@ enum LiveContainerHomeAdapter {
         BuiltInSideStoreAppInfo.shared.iconIsDarkIcon(dark)
     }
 
+    struct InstalledAndroidApp {
+        let key: String
+        let title: String
+        let icon: UIImage?
+    }
+
+    static func installedAndroidApps(host: LCAppModel, profileID: String) -> [InstalledAndroidApp] {
+
+        let folder: String?
+        if profileID == BloomBoxUserProfile.primaryID {
+            folder = host.uiDefaultDataFolder ?? host.appInfo.dataUUID ?? host.uiContainers.first?.folderName
+        } else {
+            let guestKey = (host.uiIsShared ? "shared/" : "private/") +
+                (host.appInfo.relativeBundlePath ?? "") + "/" + host.bundleIdentifier
+            folder = BloomBoxProfileStore.mapping(for: profileID, appKey: guestKey)
+                ?? host.uiContainers.first(where: {
+                    $0.name.hasPrefix("[BloomBox:\(profileID)]") &&
+                    $0.appIdentifier == host.bundleIdentifier
+                })?.folderName
+        }
+        guard let folder,
+              let container = host.uiContainers.first(where: { $0.folderName == folder }) else {
+            return []
+        }
+
+        let root = container.containerURL.appendingPathComponent("Documents/TranslationLayer")
+        let fm = FileManager.default
+        let directories = (try? fm.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles])) ?? []
+        return directories.compactMap { directory -> InstalledAndroidApp? in
+            guard let metadata = try? directory.resourceValues(forKeys: [
+                .isDirectoryKey, .isSymbolicLinkKey
+            ]), metadata.isDirectory == true, metadata.isSymbolicLink != true,
+            let names = try? fm.contentsOfDirectory(atPath: directory.path),
+            names.contains(where: { $0.lowercased().hasSuffix(".apk") }) else { return nil }
+            let id = directory.lastPathComponent
+            let label = (try? String(contentsOf: directory.appendingPathComponent("label.txt"),
+                                     encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return InstalledAndroidApp(
+                key: "husk/" + container.folderName + "/" + id,
+                title: label.flatMap { $0.isEmpty ? nil : $0 } ?? id,
+                icon: UIImage(contentsOfFile: directory.appendingPathComponent("icon.png").path))
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
     static func moduleGuests(_ apps: [LCAppModel], sharedModel: SharedModel) -> [LCAppModel] {
         let showHidden = !LiveContainerPreferencesAdapter.defaults.bool(forKey: "LCStrictHiding")
             || sharedModel.isHiddenAppUnlocked

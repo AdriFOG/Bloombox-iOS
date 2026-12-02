@@ -386,9 +386,6 @@ struct BloomBoxLauncherRootView: View {
         guard !automationRunning, !showFirstRunWizard, wizardCompleted else { return }
         automationRunning = true
         defer { automationRunning = false }
-        if BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.cleanupKey) {
-            _ = await Task.detached(priority: .utility) { BloomBoxTemporaryStorage.cleanupIfNeeded() }.value
-        }
         await autoRenewal.check()
         guard scenePhase == .active else { return }
         await updater.foregroundAutomation()

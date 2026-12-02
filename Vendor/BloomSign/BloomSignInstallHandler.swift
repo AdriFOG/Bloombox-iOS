@@ -20,25 +20,32 @@ private final class BloomSignInstallOnce: @unchecked Sendable {
 extension AppManager {
     @MainActor
     func bloomSignManageApp(id: UUID, target: String, action: String, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let automaticHost = action == "app-refresh-host"
         let lower = target.lowercased()
         let protected = target.isAltStoreAppID || lower.hasPrefix("com.kdt.livecontainer") ||
             lower.hasPrefix("com.bloombox") || lower.hasPrefix("org.bloombox") ||
             lower == Bundle.main.bundleIdentifier?.lowercased()
         let hostRefresh = action == "app-refresh" &&
             ["com.kdt.livecontainer", "com.bloombox", "org.bloombox", "com.sidestore", "com.rileytestut.altstore"].contains(lower)
-        guard !protected || hostRefresh else { throw OperationError.cancelled }
+        guard automaticHost || !protected || hostRefresh else { throw OperationError.cancelled }
         let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
         let app = try await context.perform {
             let request = InstalledApp.fetchRequest()
-            request.predicate = NSPredicate(format: "bundleIdentifier == %@", target)
+            request.predicate = automaticHost
+                ? NSPredicate(format: "resignedBundleIdentifier == %@ AND isActive == YES", target)
+                : NSPredicate(format: "bundleIdentifier == %@", target)
             request.fetchLimit = 2
             let matches = try context.fetch(request)
             guard matches.count == 1, let app = matches.first else { throw OperationError.cancelled }
+            if automaticHost {
+                let remaining = app.expirationDate.timeIntervalSinceNow
+                guard remaining > 0, remaining <= 3 * 86400 else { throw OperationError.cancelled }
+            }
             return app
         }
         let operation: AppOperation
         switch action {
-        case "app-refresh": operation = .refresh(app)
+        case "app-refresh", "app-refresh-host": operation = .refresh(app)
         case "app-activate": operation = .activate(app)
         case "app-deactivate": operation = .deactivate(app)
         case "app-backup": operation = .backup(app)

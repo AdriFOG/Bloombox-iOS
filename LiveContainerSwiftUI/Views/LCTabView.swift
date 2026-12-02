@@ -83,13 +83,17 @@ struct LCTabView: View {
             checkGetTaskAllow()
             checkPrivateContainerBookmark()
             Task.detached(priority: .utility) {
-                BloomBoxTemporaryStorage.cleanupIfNeeded()
+                if BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.cleanupKey) {
+                    BloomBoxTemporaryStorage.cleanupIfNeeded()
+                }
             }
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 Task.detached(priority: .utility) {
+                    if BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.cleanupKey) {
                     BloomBoxTemporaryStorage.cleanupIfNeeded()
+                }
                 }
             }
         }
@@ -99,7 +103,9 @@ struct LCTabView: View {
         .onReceive(Timer.publish(every: 600, on: .main, in: .common).autoconnect()) { _ in
             guard scenePhase == .active else { return }
             Task.detached(priority: .utility) {
-                BloomBoxTemporaryStorage.cleanupIfNeeded()
+                if BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.cleanupKey) {
+                    BloomBoxTemporaryStorage.cleanupIfNeeded()
+                }
             }
         }
         .onReceive(pub) { out in
