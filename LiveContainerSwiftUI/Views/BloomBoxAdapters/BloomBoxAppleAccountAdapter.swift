@@ -550,7 +550,8 @@ final class BloomBoxAutoRenewal: ObservableObject {
               BloomSignPreferencesAdapter.status(.localVPN).value,
               let bundle = Bundle.main.bundleIdentifier,
               let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
-              snapshot.apps.contains(where: { $0.isActive && BloomBoxAutomaticPolicy.needsRenewal($0.expiration) }),
+              let likelyHost = BloomBoxAutomaticPolicy.host(in: snapshot, currentBundle: bundle),
+              BloomBoxAutomaticPolicy.needsRenewal(likelyHost.expiration),
               Date().timeIntervalSince(defaults.object(forKey: attemptKey) as? Date ?? .distantPast) >= 3600 else { return }
         running = true
         let english = BloomBoxL10n.isEnglish
@@ -570,11 +571,8 @@ final class BloomBoxAutoRenewal: ObservableObject {
             _ = try await BloomSignSourceAdapter.manage(id: id, action: "app-refresh-host", target: bundle)
             // The engine resolved exactly one active record by its signed bundle ID.
             // No claim of an extended expiry without a new published record.
-            let before = Dictionary(uniqueKeysWithValues: snapshot.apps.map { ($0.id, $0.expiration) })
-            let updated = BloomSignEmbeddedStatusAdapter.readPublishedApps()
-            let extended = updated?.apps.contains(where: { app in
-                app.isActive && before[app.id].map { app.expiration > $0 } == true
-            }) == true
+            let updated = BloomSignEmbeddedStatusAdapter.readPublishedApps()?.apps.first(where: { $0.id == likelyHost.id })
+            let extended = updated.map { $0.isActive && $0.expiration > likelyHost.expiration } == true
             message = extended ? (english ? "BloomBox renewed" : "BloomBox renovado")
                 : (english ? "Renewal not yet verified" : "Renovación aún no comprobada")
         } catch {

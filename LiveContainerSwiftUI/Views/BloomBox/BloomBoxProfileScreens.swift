@@ -116,6 +116,7 @@ struct BloomBoxWizardFlowView: View {
             BloomBoxWizardAmbientSymbols(isDark: scheme == .dark, accentHex: accentHex).ignoresSafeArea().allowsHitTesting(false)
             ScrollView {
                 VStack(spacing: 18) {
+                    HStack { Spacer(); Text("07 / 08").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                     Image(systemName: "sparkles").font(.system(size: 52)).foregroundStyle(tint)
                     Text(en ? "Let BloomBox work for you" : "Haz que BloomBox trabaje por ti")
                         .font(.system(size: 29, weight: .bold, design: .rounded)).multilineTextAlignment(.center)
@@ -231,7 +232,7 @@ struct BloomBoxProfileEditorView: View {
                             Label("BloomBox", systemImage: "sparkle")
                                 .font(.system(size: 14, weight: .bold, design: .rounded))
                             Spacer()
-                            Text("02 / 06")
+                            Text("02 / 08")
                                 .font(.system(size: 12, weight: .medium, design: .rounded)
                                         .monospacedDigit())
                         }
@@ -706,10 +707,12 @@ struct BloomBoxWizardLauncherChoiceView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 21) {
-                    Label(english ? "YOUR EXPERIENCE" : "TU EXPERIENCIA",
-                          systemImage: "gamecontroller.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(tint)
+                    HStack {
+                        Label(english ? "YOUR EXPERIENCE" : "TU EXPERIENCIA", systemImage: "gamecontroller.fill")
+                            .font(.caption.weight(.bold)).foregroundStyle(tint)
+                        Spacer()
+                        Text("08 / 08").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
                     Text(english ? "How do you want to use BloomBox?" :
                          "¿Cómo quieres usar BloomBox?")
                         .font(.system(size: 30, weight: .bold, design: .rounded))

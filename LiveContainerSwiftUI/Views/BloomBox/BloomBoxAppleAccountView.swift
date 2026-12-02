@@ -57,7 +57,7 @@ struct BloomBoxAppleAccountView: View {
                         HStack {
                             Label("BloomBox", systemImage: "sparkle").font(.headline)
                             Spacer()
-                            Text("03 / 06").font(.caption.monospacedDigit())
+                            Text("03 / 08").font(.caption.monospacedDigit())
                         }.foregroundStyle(.secondary)
                     }
                     Image(systemName: "person.crop.circle.badge.checkmark")
@@ -493,6 +493,7 @@ struct BloomSignNativeAppsView: View {
     @State private var batchReceipt: BloomSignRenewalReceipt?
     @State private var batchStarted = false
     @State private var individualResult: String?
+    @State private var teamType: String?
     @State private var iconCache: [String: UIImage] = [:]
     @ObservedObject private var autoRenewal = BloomBoxAutoRenewal.shared
     private var english: Bool { BloomBoxL10n.isEnglish }
@@ -541,13 +542,8 @@ struct BloomSignNativeAppsView: View {
                     HStack {
                         Text(dashboard ? (english ? "On iOS" : "En iOS") : (english ? "Active" : "Activas"))
                         Spacer()
-                        Text(String(data.count) + (english ? " active" : " activas"))
+                        Text(teamType == "free" ? String(data.count) + " / 3" : String(data.count) + (english ? " active" : " activas"))
                     }.font(.subheadline.weight(.semibold))
-                }
-                if !dashboard {
-                Section(english ? "Active app details" : "Detalles de apps activas") {
-                    Text(english ? "Recorded signing dates" : "Fechas de firma registradas").foregroundStyle(.secondary)
-                }
                 }
                 if data.includesInactiveApps && data.apps.contains(where: { !$0.isActive }) {
                     Section(english ? "Inactive" : "Inactivas") {
@@ -595,7 +591,7 @@ struct BloomSignNativeAppsView: View {
                 Section {
                     NavigationLink {
                         BloomSignNativePreferencesView(keys: [.autoLaunch, .backgroundRefresh, .cellularRefresh],
-                            heading: english ? "Installation preferences" : "Preferencias de instalación", showAutomation: true)
+                            heading: english ? "Installation preferences" : "Preferencias de instalación", showAutomation: true, accentHex: accentHex)
                     } label: {
                         Label(english ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
                     }
@@ -621,11 +617,18 @@ struct BloomSignNativeAppsView: View {
             Text(english ? "Keep the signing VPN connected. BloomBox may restart." : "Mantén conectada la VPN de firma. BloomBox puede reiniciarse.")
         }
         .onAppear { reload() }
+        .task {
+            guard dashboard, BloomSignSourceAdapter.available, !autoRenewal.running, !BloomSignSourceAdapter.operationInProgress,
+                  snapshot?.account == .saved else { return }
+            teamType = (try? await BloomSignSourceAdapter.accountProfile(verify: false))?.teamType
+        }
         .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
+        .onChange(of: autoRenewal.running) { value in if !value { reload() } }
     }
 
     @MainActor private func reload() {
         snapshot = BloomSignEmbeddedStatusAdapter().snapshot()
+        if snapshot?.account != .saved { teamType = nil }
         iconCache = Dictionary(uniqueKeysWithValues: (snapshot?.publishedApps?.apps ?? []).prefix(150).compactMap { app in
             BloomSignEmbeddedStatusAdapter.publishedIcon(app.id).map { (app.id, $0) }
         })
@@ -983,6 +986,8 @@ struct BloomSignNativePreferencesView: View {
     let heading: String
     var showPairing = false
     var showAutomation = false
+    var accentHex = "8A6CF4"
+    @Environment(\.colorScheme) private var scheme
     @AppStorage(BloomBoxAutomaticPolicy.renewalKey) private var automaticRenewal = true
     @AppStorage(BloomBoxAutomaticPolicy.cleanupKey) private var automaticCleanup = true
     @AppStorage(BloomBoxAutomaticPolicy.alertsKey) private var importantNotifications = true
@@ -1092,6 +1097,16 @@ struct BloomSignNativePreferencesView: View {
                 if applied { Text(tr("Operación completada. Revisa el estado de cada ajuste.", "Operation finished. Check each setting status.")).font(.caption).foregroundStyle(.secondary) }
             }
         }
+        .scrollContentBackground(showAutomation ? .hidden : .automatic)
+        .background {
+            if showAutomation {
+                ZStack {
+                    RadialGradient(colors: [BloomBoxWizardPalette.color(accentHex).opacity(0.15), .clear], center: .topLeading, startRadius: 0, endRadius: 500)
+                    BloomBoxWizardAmbientSymbols(isDark: scheme == .dark, accentHex: accentHex)
+                }.ignoresSafeArea().allowsHitTesting(false)
+            }
+        }
+        .tint(BloomBoxWizardPalette.color(accentHex))
         .fileImporter(isPresented: $choosePairing, allowedContentTypes: [.propertyList, .xml, .data]) { result in
             switch result {
             case .success(let url): performApply(pairing: true, url: url)

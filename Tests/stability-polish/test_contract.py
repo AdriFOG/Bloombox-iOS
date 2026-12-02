@@ -23,8 +23,10 @@ assert 'showHiddenApps.toggle()' in gamebox
 assert 'setHidden(app, hidden: !hiddenIDs.contains(key(app)))' in gamebox
 assert 'showHiddenApps || !hiddenIDs.contains' in gamebox
 assert 'gameBoxInstalledAPKs' in host
-assert 'Documents/TranslationLayer' in host
-assert 'names.contains(where: { $0.lowercased().hasSuffix(".apk") })' in host
+inventory = (ui / "BloomBoxAdapters/LiveContainerHomeAdapter.swift").read_text()
+assert 'LiveContainerHomeAdapter.installedAndroidApps(host:' in host
+assert 'Documents/TranslationLayer' in inventory
+assert 'names.contains(where: { $0.lowercased().hasSuffix(".apk") })' in inventory
 assert 'BloomBoxPendingHuskLaunchKey' in host and 'BloomBoxPendingHuskLaunchKey' in home
 assert 'launchLibraryKey(pendingKey)' in home, "Android GameBox launch must pass through Home/Husk"
 

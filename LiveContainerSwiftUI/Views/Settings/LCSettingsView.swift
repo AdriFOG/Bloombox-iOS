@@ -385,27 +385,6 @@ struct LCSettingsView: View {
         }
     }
 
-    @ViewBuilder private var applicationSettings: some View {
-        if accountAvailable {
-            Section {
-                NavigationLink {
-                    BloomSignNativeAppsView()
-                } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Native apps" : "Apps nativas", systemImage: "iphone")
-                }
-                NavigationLink {
-                    BloomSignNativePreferencesView(keys: [.autoLaunch], heading: BloomBoxL10n.isEnglish ? "Installation" : "Instalación")
-                } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
-                }
-            } header: {
-                Text("BloomSign")
-            } footer: {
-                Text(BloomBoxL10n.isEnglish ? "Manage installed iOS apps and basic installation preferences." : "Administra las apps de iOS instaladas y las preferencias básicas de instalación.")
-            }
-        }
-    }
-
     @ViewBuilder private var updateSettings: some View {
                 Section {
                     NavigationLink {
