@@ -246,3 +246,12 @@ let unmasked = BloomSignAccountProfile(id: profileID, name: "Test Account", mask
 let unmaskedBytes = try JSONEncoder().encode(unmasked)
 precondition(BloomSignAccountProfile.decode(unmaskedBytes, expected: profileID, now: snapshotNow) == nil)
 print("PASS: masked account profile, request correlation and validation freshness.")
+
+
+precondition(BloomSignAppAction.permits("com.kdt.livecontainer", action: .refresh))
+precondition(!BloomSignAppAction.permits("com.kdt.livecontainer", action: .delete))
+precondition(!BloomSignAppAction.permits("com.kdt.livecontainer.evil", action: .refresh))
+precondition(BloomBoxAutomaticPolicy.needsRenewal(snapshotNow.addingTimeInterval(86400), now: snapshotNow))
+precondition(!BloomBoxAutomaticPolicy.needsRenewal(snapshotNow.addingTimeInterval(4 * 86400), now: snapshotNow))
+precondition(!BloomBoxAutomaticPolicy.needsRenewal(snapshotNow, now: snapshotNow))
+print("PASS: auto-renewal window and host mutation protection.")

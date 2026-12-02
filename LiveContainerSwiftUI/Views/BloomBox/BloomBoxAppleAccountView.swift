@@ -469,7 +469,15 @@ struct BloomBoxAppleAccountView: View {
 /// Read-only native library; the signing engine remains the owner of mutations.
 struct BloomSignNativeAppsView: View {
     let showAdvancedActions: Bool
-    init(showAdvancedActions: Bool = false) { self.showAdvancedActions = showAdvancedActions }
+    let dashboard: Bool
+    let guestContent: AnyView?
+    let accentHex: String
+    init(showAdvancedActions: Bool = false, dashboard: Bool = false, guestContent: AnyView? = nil, accentHex: String = "8A6CF4") {
+        self.showAdvancedActions = showAdvancedActions
+        self.dashboard = dashboard
+        self.guestContent = guestContent
+        self.accentHex = accentHex
+    }
     @Environment(\.scenePhase) private var scenePhase
     @State private var snapshot: BloomSignSnapshot?
     @State private var busy = false
@@ -481,6 +489,11 @@ struct BloomSignNativeAppsView: View {
     @State private var answered: UUID?
     @State private var progress = 0.0
     @State private var done = false
+    @State private var confirmAll = false
+    @State private var batchReceipt: BloomSignRenewalReceipt?
+    @State private var batchStarted = false
+    @State private var iconCache: [String: UIImage] = [:]
+    @ObservedObject private var autoRenewal = BloomBoxAutoRenewal.shared
     private var english: Bool { BloomBoxL10n.isEnglish }
     private func label(_ action: BloomSignAppAction) -> String {
         switch action {
@@ -495,6 +508,7 @@ struct BloomSignNativeAppsView: View {
 
     var body: some View {
         List {
+            if !dashboard {
             Section {
                 if let data = snapshot?.publishedApps {
                     HStack {
@@ -518,18 +532,48 @@ struct BloomSignNativeAppsView: View {
             } footer: {
                 Text(english ? "Published signing data, not a live iOS inventory or verified free slots." : "Datos publicados por el motor; no son un inventario en tiempo real ni espacios libres verificados.")
             }
+            }
             if let data = snapshot?.publishedApps {
-                Section(english ? "Active" : "Activas") {
+                Section {
                     ForEach(data.apps.filter { $0.isActive }) { app in appRow(app) }
+                } header: {
+                    HStack {
+                        Text(dashboard ? (english ? "On iOS" : "En iOS") : (english ? "Active" : "Activas"))
+                        Spacer()
+                        Text(String(data.count) + (english ? " active" : " activas"))
+                    }.font(.subheadline.weight(.semibold))
                 }
-                if data.includesInactiveApps {
+                if !dashboard {
+                Section(english ? "Active app details" : "Detalles de apps activas") {
+                    Text(english ? "Recorded signing dates" : "Fechas de firma registradas").foregroundStyle(.secondary)
+                }
+                }
+                if data.includesInactiveApps && data.apps.contains(where: { !$0.isActive }) {
                     Section(english ? "Inactive" : "Inactivas") {
                         ForEach(data.apps.filter { !$0.isActive }) { app in appRow(app) }
                     }
                 }
             }
+            if dashboard && snapshot?.publishedApps == nil {
+                Section(english ? "On iOS" : "En iOS") {
+                    Text(english ? "No signing record yet. Update the list." : "Aún no hay registro de firma. Actualiza la lista.").foregroundStyle(.secondary)
+                }
+            }
             Section {
+                if dashboard {
+                    Button { confirmAll = true } label: {
+                        Label(english ? "Refresh all applications" : "Renovar todas las aplicaciones", systemImage: "arrow.clockwise")
+                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 9)
+                    }.buttonStyle(.borderedProminent)
+                        .disabled(busy || autoRenewal.running || !BloomSignSourceAdapter.available || (snapshot?.publishedApps?.count ?? 0) == 0)
+                }
                 if busy { ProgressView(value: progress) }
+                if let batchReceipt, batchStarted && !busy {
+                    let result = batchReceipt.result(snapshot: snapshot?.publishedApps)
+                    Text(result == .verified ? (english ? "All new dates verified" : "Todas las fechas nuevas comprobadas") :
+                         (english ? "Check the renewed dates" : "Revisa las fechas renovadas"))
+                        .font(.caption).foregroundStyle(result == .verified ? Color.green : Color.orange)
+                }
                 if let prompt {
                     Text(english ? prompt.titleEN : prompt.titleES).font(.headline)
                     ForEach(Array(prompt.details.enumerated()), id: \.offset) { row in Text(row.element).font(.caption.monospaced()) }
@@ -545,8 +589,21 @@ struct BloomSignNativeAppsView: View {
                     Text(english ? "Source engine unavailable." : "Motor desde fuente no disponible.").foregroundStyle(.secondary)
                 }
             }
+            if dashboard {
+                Section {
+                    NavigationLink {
+                        BloomSignNativePreferencesView(keys: [.autoLaunch, .backgroundRefresh, .cellularRefresh],
+                            heading: english ? "Installation preferences" : "Preferencias de instalación", showAutomation: true)
+                    } label: {
+                        Label(english ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
+                    }
+                }
+                if let guestContent { guestContent }
+            }
         }
-        .navigationTitle(english ? "Native apps" : "Apps nativas")
+        .scrollContentBackground(dashboard ? .hidden : .automatic)
+        .tint(BloomBoxWizardPalette.color(accentHex))
+        .navigationTitle(dashboard ? (english ? "Applications" : "Aplicaciones") : (english ? "Native apps" : "Apps nativas"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(busy)
         .alert(label(action) + " · " + (actionApp?.name ?? ""), isPresented: $confirmAction) {
@@ -555,12 +612,37 @@ struct BloomSignNativeAppsView: View {
         } message: {
             Text(english ? "The engine will perform this operation. Deactivation, restore and deletion may change installed app data. Confirm only if you intend this." : "El motor ejecutará esta operación. Desactivar, restaurar o eliminar puede cambiar los datos de la app instalada. Confirma solo si deseas hacerlo.")
         }
+        .alert(english ? "Refresh all?" : "¿Renovar todas?", isPresented: $confirmAll) {
+            Button(english ? "Refresh" : "Renovar") { renewAll() }
+            Button(english ? "Cancel" : "Cancelar", role: .cancel) {}
+        } message: {
+            Text(english ? "Keep the signing VPN connected. BloomBox may restart." : "Mantén conectada la VPN de firma. BloomBox puede reiniciarse.")
+        }
         .onAppear { reload() }
         .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
     }
 
     @MainActor private func reload() {
         snapshot = BloomSignEmbeddedStatusAdapter().snapshot()
+        iconCache = Dictionary(uniqueKeysWithValues: (snapshot?.publishedApps?.apps ?? []).compactMap { app in
+            BloomSignEmbeddedStatusAdapter.publishedIcon(app.id).map { (app.id, $0) }
+        })
+    }
+
+    @MainActor private func renewAll() {
+        guard !busy, !autoRenewal.running else { return }
+        busy = true; failed = false; done = false; progress = 0
+        batchReceipt = snapshot?.publishedApps.flatMap { BloomSignRenewalReceipt(snapshot: $0) }
+        batchStarted = true
+        Task { @MainActor in
+            defer { busy = false; reload() }
+            do {
+                try await BloomSignRenewalAdapter.renewDirectly { value in
+                    Task { @MainActor in progress = min(0.99, max(0, value)) }
+                }
+                progress = 1
+            } catch { failed = true }
+        }
     }
 
     @MainActor private func updateInventory() {
@@ -584,7 +666,7 @@ struct BloomSignNativeAppsView: View {
         catch { failed = true }
     }
     @MainActor private func executeAction() {
-        guard !busy, let app = actionApp else { return }
+        guard !busy, !autoRenewal.running, let app = actionApp else { return }
         busy = true
         failed = false
         done = false
@@ -611,19 +693,39 @@ struct BloomSignNativeAppsView: View {
 
     private func appRow(_ app: BloomSignPublishedApp) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "app.fill").font(.title2).foregroundStyle(.tint)
-                .accessibilityHidden(true)
+            Group {
+                if let icon = iconCache[app.id] {
+                    Image(uiImage: icon).resizable().scaledToFit()
+                } else {
+                    Image(systemName: "app.fill").font(.title2).foregroundStyle(.tint)
+                }
+            }.frame(width: 46, height: 46).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 11))
+                .clipShape(RoundedRectangle(cornerRadius: 11)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(app.name).font(.body.weight(.medium))
-                Text(app.id).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if !dashboard { Text(app.id).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                 if app.isActive {
-                    Text(english ? "Recorded expiration" : "Vencimiento registrado")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text(app.expiration, style: .date).font(.caption)
+                    let days = max(0, Int(ceil(app.expiration.timeIntervalSinceNow / 86400)))
+                    let health = BloomSignExpiryHealth.classify(app.expiration)
+                    Text(health == .expired ? (english ? "Expired" : "Vencida") :
+                        String(days) + (english ? " days remaining" : " días restantes"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(health == .expired ? Color.red : (health == .healthy ? Color.green : Color.orange))
+                    Text(app.expiration, style: .date).font(.caption2).foregroundStyle(.secondary)
                 }
             }
             Spacer()
-            if BloomSignAppAction.permits(app.id), BloomSignSourceAdapter.available {
+            if dashboard && app.isActive && BloomSignAppAction.permits(app.id, action: .refresh) && BloomSignSourceAdapter.available {
+                Button {
+                    action = .refresh; actionApp = app; executeAction()
+                } label: {
+                    Image(systemName: "arrow.clockwise").font(.headline)
+                        .frame(width: 38, height: 38)
+                        .background(.thinMaterial, in: Circle())
+                }.buttonStyle(.borderless).disabled(busy || autoRenewal.running)
+                    .accessibilityLabel(english ? "Refresh " + app.name : "Renovar " + app.name)
+            }
+            if BloomSignAppAction.permits(app.id), BloomSignSourceAdapter.available && !dashboard {
                 Menu {
                     ForEach(BloomSignAppAction.allCases.filter { item in
                         let supported = app.isActive ? item != .activate : (item == .activate || item == .delete)
@@ -864,6 +966,8 @@ struct BloomSignNativePreferencesView: View {
     let keys: [BloomSignPreference]
     let heading: String
     var showPairing = false
+    var showAutomation = false
+    @AppStorage(BloomBoxAutomaticPolicy.renewalKey) private var automaticRenewal = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var states: [BloomSignPreference: BloomSignPreferenceStatus] = [:]
     @State private var available = false
@@ -895,6 +999,15 @@ struct BloomSignNativePreferencesView: View {
     }
     var body: some View {
         Form {
+            if showAutomation {
+                Section {
+                    Toggle(isOn: $automaticRenewal) {
+                        Label(tr("Renovación automática de BloomBox", "Automatic BloomBox renewal"), systemImage: "arrow.clockwise")
+                    }
+                    Text(tr("Comprueba la firma al abrir BloomBox con la VPN de firma disponible.", "Checks the signature when BloomBox opens with the signing VPN available."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             if !available {
                 Section {
                     Text(tr("No se puede acceder al grupo compartido del motor de firma.", "Signing engine shared group is unavailable.")).foregroundStyle(.secondary)

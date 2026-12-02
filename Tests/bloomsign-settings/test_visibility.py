@@ -13,7 +13,7 @@ advanced = block("private var bloomSignLabSettings:", "private var diagnosticSet
 for name in ("BloomSignSourcesView()", "BloomSignSigningAssetsView()", "BloomSignDeveloperInventoryView()", ".customizeProfile", ".disableAnisetteRotation", ".keepScreenAwake", "bloomSignRoute(.manage"):
     assert name not in main, name
     assert name in advanced, name
-for name in ("BloomSignNativeAppsView()", "BloomSignRenewalView()", "BloomSignManagementView(certificates: true)", "showPairing: true", "BloomSignManagementView(certificates: false)"):
+for name in ("BloomSignNativeAppsView()", "BloomSignManagementView(certificates: true)", "showPairing: true", "BloomSignManagementView(certificates: false)"):
     assert name in main, name
 assert "showAdvancedActions: true" in advanced
 assert "showAdvancedActions: Bool = false" in account
@@ -22,3 +22,7 @@ assert "if labTaps >= 5" in settings and "if labTaps >= 7" not in settings
 assert "BloomBoxLabView(signingTools:" in settings
 assert "if let signingTools" in lab and "bloombox.lab.bloomsign" in lab
 print("BloomSign essentials and Lab-only advanced routes: OK")
+
+assert "BloomSignNativeAppsView(dashboard: true" in settings
+assert "LCAppSettingsView(model: app)" in settings
+assert "Renovar todas las aplicaciones" in account

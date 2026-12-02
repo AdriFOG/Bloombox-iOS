@@ -1,4 +1,7 @@
 import Foundation
+import SwiftUI
+import Darwin
+import UIKit
 import Security
 
 /// Check existence only, never retrieve credential values or query passwords.
@@ -78,6 +81,21 @@ struct BloomSignEmbeddedStatusAdapter: BloomSignStatusProvider {
         let version = Bundle(url: framework)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         return BloomSignSnapshot(engineVersion: version, account: account,
                                  publishedApps: Self.readPublishedApps())
+    }
+
+    static func publishedIcon(_ identifier: String) -> UIImage? {
+        guard !identifier.isEmpty, identifier.utf8.count <= 512,
+              identifier.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ".-_")).contains($0) }),
+              let group = LCSharedUtils.appGroupID(),
+              let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+        let directory = root.appendingPathComponent("WidgetIcons", isDirectory: true)
+        guard let dirInfo = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              dirInfo.isDirectory == true, dirInfo.isSymbolicLink == false else { return nil }
+        let file = directory.appendingPathComponent(identifier + ".png")
+        guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false,
+              let size = info.fileSize, size > 0, size <= 1_048_576 else { return nil }
+        return UIImage(contentsOfFile: file.path)
     }
 
     static func readPublishedApps() -> BloomSignPublishedApps? {
@@ -234,8 +252,13 @@ enum BloomSignSourceAdapter {
         return (Bundle(url: framework)?.object(forInfoDictionaryKey: "BloomSignSourceAPIVersion") as? NSNumber)?.intValue == 1
     }
 
+    private(set) static var operationInProgress = false
+
     private static func run(_ operation: String, progress: @escaping (Double) -> Void) async throws {
         guard available else { throw CocoaError(.featureUnsupported) }
+        guard !operationInProgress else { throw NSError(domain: "BloomSignSource", code: 1, userInfo: [NSLocalizedDescriptionKey: "busy"]) }
+        operationInProgress = true
+        defer { operationInProgress = false }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             LCUtils.runBloomSignOperation(operation, progress: progress) { error in
                 if let error {
@@ -339,7 +362,7 @@ enum BloomSignSourceAdapter {
 
     static func manage(id: UUID = UUID(), action: String = "list", target: String? = nil, progress: @escaping (Double) -> Void = { _ in }) async throws -> BloomSignManagementReply {
         guard ["list", "certificate-activate", "certificate-create", "certificate-delete", "certificate-list-remote", "certificate-revoke", "profile-import", "profile-delete", "profile-assign", "profile-unassign", "anisette-sync", "anisette-select"].contains(action) ||
-              (BloomSignAppAction(rawValue: action) != nil && target.map(BloomSignAppAction.permits) == true) else {
+              (BloomSignAppAction(rawValue: action).map { item in target.map { BloomSignAppAction.permits($0, action: item) } == true } == true) else {
             throw CocoaError(.featureUnsupported)
         }
         guard let group = LCSharedUtils.appGroupID(),
@@ -488,5 +511,72 @@ enum BloomSignSourceAdapter {
             throw CocoaError(.fileReadCorruptFile)
         }
         return result
+    }
+}
+
+
+/// Foreground only. A tunnel is a hint, not proof of a working LocalDevVPN connection.
+/// The original signing pipeline still performs its own connection/preflight checks.
+@MainActor
+final class BloomBoxAutoRenewal: ObservableObject {
+    static let shared = BloomBoxAutoRenewal()
+    @Published private(set) var message: String?
+    @Published private(set) var running = false
+    private let attemptKey = "BloomBoxAutoRenewLastAttempt"
+    private let defaults = UserDefaults.standard
+
+    static var tunnelPresent: Bool {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return false }
+        defer { freeifaddrs(first) }
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let entry = cursor {
+            let item = entry.pointee
+            let name = String(cString: item.ifa_name)
+            if name.hasPrefix("utun"), item.ifa_flags & UInt32(IFF_UP) != 0,
+               let addr = item.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) { return true }
+            cursor = item.ifa_next
+        }
+        return false
+    }
+
+    func check() async {
+        guard !running, BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.renewalKey),
+              UIApplication.shared.applicationState == .active,
+              BloomSignSourceAdapter.available, !BloomSignSourceAdapter.operationInProgress,
+              Self.tunnelPresent, BloomSignPreferencesAdapter.pairingStatus().signer,
+              BloomSignPreferencesAdapter.status(.localVPN).value,
+              let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
+              let host = BloomBoxAutomaticPolicy.host(in: snapshot, currentBundle: Bundle.main.bundleIdentifier),
+              BloomBoxAutomaticPolicy.needsRenewal(host.expiration),
+              Date().timeIntervalSince(defaults.object(forKey: attemptKey) as? Date ?? .distantPast) >= 3600 else { return }
+        running = true
+        let english = BloomBoxL10n.isEnglish
+        message = english ? "Renewing BloomBox…" : "Renovando BloomBox…"
+        defaults.set(Date(), forKey: attemptKey)
+        let id = UUID()
+        let promptGuard = Task { @MainActor in
+            while !Task.isCancelled {
+                if let prompt = BloomSignSourceAdapter.installPrompt(id: id), prompt.accepts("cancel") {
+                    try? BloomSignSourceAdapter.answer(prompt, choice: "cancel")
+                }
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+            }
+        }
+        defer { running = false; promptGuard.cancel() }
+        do {
+            _ = try await BloomSignSourceAdapter.manage(id: id, action: BloomSignAppAction.refresh.rawValue, target: host.id)
+            let updated = BloomSignEmbeddedStatusAdapter.readPublishedApps()?.apps.first(where: { $0.id == host.id })
+            message = updated.map { $0.expiration > host.expiration } == true
+                ? (english ? "BloomBox renewed" : "BloomBox renovado")
+                : (english ? "Renewal not yet verified" : "Renovación aún no comprobada")
+        } catch {
+            message = english ? "Automatic renewal not confirmed; check the signing VPN" : "Renovación automática no confirmada; revisa la VPN de firma"
+        }
+        let result = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if !running && message == result { message = nil }
+        }
     }
 }

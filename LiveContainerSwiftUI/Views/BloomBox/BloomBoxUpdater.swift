@@ -112,6 +112,7 @@ import BackgroundTasks
             if !notifyNightly { clearNotification(.nightly) }
         }
     }
+    @Published var autoInstallStable = true { didSet { defaults.set(autoInstallStable, forKey: BloomBoxAutomaticPolicy.installKey) } }
     @Published var autoDownload = true { didSet { defaults.set(autoDownload, forKey: "BloomBoxUpdateAutoDownload") } }
     @Published var wifiOnly = true { didSet { defaults.set(wifiOnly, forKey: "BloomBoxUpdateWiFi") } }
     @Published var skippedTag = "" { didSet { defaults.set(skippedTag, forKey: "BloomBoxUpdateSkipped") } }
@@ -151,6 +152,7 @@ import BackgroundTasks
         // Experimental notifications require explicit opt-in, independent of browsing channel.
         notifyBeta = defaults.bool(forKey: "BloomBoxUpdateNotifyBeta")
         notifyNightly = defaults.bool(forKey: "BloomBoxUpdateNotifyNightly")
+        autoInstallStable = BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.installKey)
         autoDownload = defaults.object(forKey: "BloomBoxUpdateAutoDownload") as? Bool ?? true
         wifiOnly = defaults.object(forKey: "BloomBoxUpdateWiFi") as? Bool ?? true
         skippedTag = defaults.string(forKey: "BloomBoxUpdateSkipped") ?? ""
@@ -196,6 +198,21 @@ import BackgroundTasks
             await notify(release)
         }
     }
+    func foregroundAutomation() async {
+        await check()
+        guard autoInstallStable, autoDownload, !busy, !installRequested,
+              UIApplication.shared.applicationState == .active,
+              BloomSignSourceAdapter.available, !BloomSignSourceAdapter.operationInProgress,
+              BloomBoxAutoRenewal.tunnelPresent, (!wifiOnly || onWiFi),
+              let release = announcements.first(where: { $0.channel == .stable }),
+              isReady(release) else { return }
+        let key = "BloomBoxAutoInstallAttempt." + release.id
+        guard Date().timeIntervalSince(defaults.object(forKey: key) as? Date ?? .distantPast) >= 86400 else { return }
+        defaults.set(Date(), forKey: key)
+        // Existing verified handoff retains the host replacement confirmation.
+        await install(release)
+    }
+
     private static let refreshID = "com.kdt.livecontainer.bgtask.bloombox-update"
     private static var refreshRegistered = false
 
@@ -228,7 +245,8 @@ import BackgroundTasks
         center.removeDeliveredNotifications(withIdentifiers: [id])
     }
     private func notify(_ release: BloomBoxUpdateRelease) async {
-        guard let channel = release.channel,
+        guard BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.alertsKey),
+              let channel = release.channel,
               channel == .stable || (channel == .beta ? notifyBeta : notifyNightly) else { return }
         let key = "BloomBoxUpdateNotified." + channel.rawValue
         guard defaults.string(forKey: key) != release.id else { return }
@@ -510,6 +528,8 @@ struct BloomBoxUpdateView: View {
                     }.pickerStyle(.segmented).disabled(updater.busy)
                     Text(updater.channel == .stable ? tr("Versiones finales", "Final releases") : updater.channel == .beta ? tr("Versiones de prueba", "Preview releases") : tr("Compilaciones experimentales", "Experimental builds")).font(.footnote).foregroundStyle(.secondary)
                     Toggle(tr("Descarga automática", "Automatic downloads"), isOn: $updater.autoDownload)
+                    Toggle(tr("Instalación automática de estables", "Automatic stable installation"), isOn: $updater.autoInstallStable)
+                        .disabled(!updater.autoDownload)
                     Toggle(tr("Solo Wi-Fi", "Wi-Fi only"), isOn: $updater.wifiOnly)
                 }.padding(16).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
                 VStack(alignment: .leading, spacing: 12) {

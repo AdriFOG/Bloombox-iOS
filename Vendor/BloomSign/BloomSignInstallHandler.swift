@@ -21,11 +21,12 @@ extension AppManager {
     @MainActor
     func bloomSignManageApp(id: UUID, target: String, action: String, progress: @escaping @Sendable (Double) -> Void) async throws {
         let lower = target.lowercased()
-        guard !target.isAltStoreAppID, !lower.hasPrefix("com.kdt.livecontainer"),
-              !lower.hasPrefix("com.bloombox"), !lower.hasPrefix("org.bloombox"),
-              lower != Bundle.main.bundleIdentifier?.lowercased() else {
-            throw OperationError.cancelled
-        }
+        let protected = target.isAltStoreAppID || lower.hasPrefix("com.kdt.livecontainer") ||
+            lower.hasPrefix("com.bloombox") || lower.hasPrefix("org.bloombox") ||
+            lower == Bundle.main.bundleIdentifier?.lowercased()
+        let hostRefresh = action == "app-refresh" &&
+            ["com.kdt.livecontainer", "com.bloombox", "org.bloombox", "com.sidestore", "com.rileytestut.altstore"].contains(lower)
+        guard !protected || hostRefresh else { throw OperationError.cancelled }
         let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
         let app = try await context.perform {
             let request = InstalledApp.fetchRequest()

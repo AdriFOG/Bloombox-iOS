@@ -16,6 +16,12 @@ struct BloomBoxWizardFlowView: View {
     @State private var selectedLauncher = "ios"
     @State private var autoGameBox = false
     @State private var restoredCheckpoint = false
+    @State private var renewal = true
+    @State private var automaticUpdates = true
+    @State private var wifi = true
+    @State private var importantAlerts = true
+    @State private var safeCleanup = true
+    @State private var experimental = false
 
     var body: some View {
         Group {
@@ -55,10 +61,12 @@ struct BloomBoxWizardFlowView: View {
                     onBack: { forward(to: 4) },
                     onFinish: { forward(to: 6) }
                 )
+            case 6:
+                automationPage
             default:
                 BloomBoxWizardLauncherChoiceView(
                     selection: $selectedLauncher, autoGameBox: $autoGameBox, accentHex: accentHex,
-                    onBack: { forward(to: 5) },
+                    onBack: { forward(to: 6) },
                     onFinish: {
                         if !isPreview {
                             // Save the theme and profile before the launcher mode.
@@ -74,6 +82,20 @@ struct BloomBoxWizardFlowView: View {
                             defaults.set(
                                 BloomBoxLaunchPreferences.runtimeMode(for: selectedLauncher),
                                 forKey: BloomBoxLaunchPreferences.sessionKey)
+                            let standard = UserDefaults.standard
+                            standard.set(renewal, forKey: BloomBoxAutomaticPolicy.renewalKey)
+                            standard.set(automaticUpdates, forKey: BloomBoxAutomaticPolicy.installKey)
+                            standard.set(importantAlerts, forKey: BloomBoxAutomaticPolicy.alertsKey)
+                            standard.set(safeCleanup, forKey: BloomBoxAutomaticPolicy.cleanupKey)
+                            let updater = BloomBoxUpdater.shared
+                            updater.autoInstallStable = automaticUpdates
+                            updater.autoDownload = automaticUpdates
+                            updater.wifiOnly = wifi
+                            updater.notifyBeta = experimental
+                            updater.notifyNightly = experimental
+                            if importantAlerts {
+                                Task { await updater.requestNotifications() }
+                            }
                             defaults.removeObject(forKey: BloomBoxAccountPolicy.resumeKey)
                         }
                         onFinish()
@@ -83,6 +105,52 @@ struct BloomBoxWizardFlowView: View {
         }
         .animation(.easeInOut(duration: 0.28), value: page)
         .onAppear { restoreAccountCheckpoint() }
+    }
+
+    private var automationPage: some View {
+        let en = BloomBoxL10n.isEnglish
+        let tint = BloomBoxWizardPalette.color(accentHex)
+        return ZStack {
+            BloomBoxWizardAmbientSymbols(isDark: true, accentHex: accentHex).ignoresSafeArea().allowsHitTesting(false)
+            ScrollView {
+                VStack(spacing: 18) {
+                    Image(systemName: "sparkles").font(.system(size: 52)).foregroundStyle(tint)
+                    Text(en ? "Let BloomBox work for you" : "Haz que BloomBox trabaje por ti")
+                        .font(.system(size: 29, weight: .bold, design: .rounded)).multilineTextAlignment(.center)
+                    Text(en ? "Set it up once and enjoy your apps." : "Configúralo una vez y disfruta de tus aplicaciones.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    VStack(spacing: 16) {
+                        automationToggle(en ? "Automatic renewal" : "Renovación automática", en ? "Refresh BloomBox when its signature needs renewal." : "Renueva BloomBox con la VPN de firma activa.", "arrow.clockwise", $renewal)
+                        Divider()
+                        automationToggle(en ? "Automatic updates" : "Actualizaciones automáticas", en ? "Download stable updates and request installation." : "Descarga versiones estables y solicita su instalación.", "arrow.down.circle", $automaticUpdates)
+                        Divider()
+                        automationToggle(en ? "Wi-Fi only" : "Solo mediante Wi-Fi", en ? "Avoid using mobile data for updates." : "Evita usar datos móviles para actualizar.", "wifi", $wifi)
+                        Divider()
+                        automationToggle(en ? "Important notifications" : "Notificaciones importantes", en ? "Signing and update alerts, with iOS permission." : "Avisos de firma y actualizaciones, con permiso de iOS.", "bell", $importantAlerts)
+                        Divider()
+                        automationToggle(en ? "Automatic cleanup" : "Limpieza automática", en ? "Remove old BloomBox-owned temporary files." : "Elimina temporales antiguos de BloomBox sin tocar apps.", "trash", $safeCleanup)
+                        Divider()
+                        automationToggle(en ? "Experimental versions" : "Versiones experimentales", en ? "Receive Beta and Nightly alerts." : "Recibe avisos de Beta y Nightly.", "flask", $experimental)
+                    }.padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+                    Button { forward(to: 7) } label: {
+                        Text(en ? "Continue" : "Continuar").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 9)
+                    }.buttonStyle(.borderedProminent).tint(tint)
+                    Button(en ? "Back" : "Atrás") { forward(to: 5) }.font(.footnote)
+                }.padding(22)
+            }
+        }
+    }
+
+    private func automationToggle(_ title: String, _ detail: String, _ icon: String, _ value: Binding<Bool>) -> some View {
+        Toggle(isOn: value) {
+            HStack(spacing: 11) {
+                Image(systemName: icon).font(.title3).foregroundStyle(BloomBoxWizardPalette.color(accentHex)).frame(width: 26)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }.tint(BloomBoxWizardPalette.color(accentHex))
     }
 
     @MainActor private func completeProfile() {

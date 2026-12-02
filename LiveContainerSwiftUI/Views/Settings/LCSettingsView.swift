@@ -247,11 +247,9 @@ struct LCSettingsView: View {
                     VStack(spacing: 0) {
                         categoryRow(.appearance, "paintpalette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")
                         settingsDivider
-                        if accountAvailable {
-                            categoryRow(.applications, "square.stack", "Apps nativas y preferencias de instalación", "Native apps and installation preferences")
-                            settingsDivider
-                        }
-                        categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta, Nightly y renovación", "Stable, Beta, Nightly and renewal")
+                        categoryRow(.applications, "square.stack", "Apps instaladas, firma y renovación", "Installed apps, signing and renewal")
+                        settingsDivider
+                        categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta y Nightly", "Stable, Beta and Nightly")
                         settingsDivider
                         categoryRow(.security, "checkmark.shield", "Certificados y permisos", "Certificates and permissions")
                         settingsDivider
@@ -338,6 +336,36 @@ struct LCSettingsView: View {
         .accessibilityIdentifier("bloombox.bloomsign.route." + mode.rawValue)
     }
 
+    private var installedBloomBoxApps: some View {
+        Section(BloomBoxL10n.isEnglish ? "In BloomBox" : "En BloomBox") {
+            let guests = LiveContainerHomeAdapter.eligibleGuests(LiveContainerHomeAdapter.moduleGuests(sharedModel.apps, sharedModel: sharedModel))
+                .filter { !$0.uiIsLocked || sharedModel.isHiddenAppUnlocked }
+                .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+            if guests.isEmpty {
+                Text(BloomBoxL10n.isEnglish ? "No apps installed" : "No hay apps instaladas").foregroundStyle(.secondary)
+            }
+            ForEach(guests, id: \.self) { app in
+                NavigationLink {
+                    LCAppSettingsView(model: app)
+                } label: {
+                    HStack(spacing: 12) {
+                        Group {
+                            if let image = LiveBoardIconStore.image(app, dark: darkModeIcon) {
+                                Image(uiImage: image).resizable().scaledToFit()
+                            } else {
+                                Image(systemName: "app.fill").foregroundStyle(.tint)
+                            }
+                        }.frame(width: 43, height: 43).clipShape(RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(LiveBoardAppCustomization.shared.name(app)).font(.body.weight(.medium))
+                            Text(app.bundleIdentifier).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var applicationSettings: some View {
         if accountAvailable {
             Section {
@@ -365,20 +393,6 @@ struct LCSettingsView: View {
                         BloomBoxUpdateView()
                     } label: {
                         Label(BloomBoxL10n.isEnglish ? "Updates" : "Actualizaciones", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                }
-                if accountAvailable {
-                    Section("BloomSign") {
-                        NavigationLink {
-                            BloomSignRenewalView()
-                        } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Signature renewal" : "Renovación de firmas", systemImage: "arrow.clockwise")
-                        }
-                        NavigationLink {
-                            BloomSignNativePreferencesView(keys: [.backgroundRefresh, .cellularRefresh], heading: BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación")
-                        } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación", systemImage: "slider.horizontal.3")
-                        }
                     }
                 }
                 if #available(iOS 16.2, *) {
@@ -783,7 +797,7 @@ struct LCSettingsView: View {
     private var categoryForm: AnyView {
         switch settingsCategory {
         case .appearance: return AnyView(Form { appearanceSettings })
-        case .applications: return AnyView(Form { applicationSettings })
+        case .applications: return AnyView(BloomSignNativeAppsView(dashboard: true, guestContent: AnyView(installedBloomBoxApps), accentHex: settingsProfile.accentHex))
         case .updates: return AnyView(Form { updateSettings })
         case .security: return AnyView(Form { securitySettings })
         case .advanced: return AnyView(Form { advancedSettings })

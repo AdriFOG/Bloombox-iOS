@@ -13,6 +13,8 @@ struct BloomBoxLauncherRootView: View {
     @EnvironmentObject private var sharedModel: SharedModel
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var updater = BloomBoxUpdater.shared
+    @ObservedObject private var autoRenewal = BloomBoxAutoRenewal.shared
+    @State private var automationRunning = false
     @State private var introProfile: BloomBoxUserProfile?
     @State private var introSequence = 0
     @State private var lastIntroAt = Date.distantPast
@@ -230,7 +232,14 @@ struct BloomBoxLauncherRootView: View {
             }
         }
         .overlay(alignment: .top) {
-            if wizardCompleted && updater.bannerVisible && !tourVisible && !showFirstRunWizard && !showDestination {
+            if wizardCompleted && !showFirstRunWizard, let message = autoRenewal.message {
+                HStack(spacing: 8) {
+                    if autoRenewal.running { ProgressView() }
+                    else { Image(systemName: "info.circle") }
+                    Text(message).font(.caption.weight(.semibold))
+                }.padding(12).background(.regularMaterial, in: Capsule()).padding(.top, 8)
+                    .allowsHitTesting(false)
+            } else if wizardCompleted && updater.bannerVisible && !tourVisible && !showFirstRunWizard && !showDestination {
                 BloomBoxUpdateBanner().padding(12)
             }
         }
@@ -243,7 +252,7 @@ struct BloomBoxLauncherRootView: View {
             }.navigationViewStyle(.stack)
         }
         .task(id: wizardCompleted) {
-            if wizardCompleted { await updater.check() }
+            if wizardCompleted && scenePhase == .active { await foregroundAutomation() }
         }
         .onReceive(Timer.publish(every: 1800, on: .main, in: .common).autoconnect()) { _ in
             if wizardCompleted && scenePhase == .active { Task { await updater.check() } }
@@ -324,7 +333,7 @@ struct BloomBoxLauncherRootView: View {
                 // Covers cold launches where onAppear ran before activation.
                 // The process guard prevents repeats after minimizing.
                 showProfileIntro()
-                if wizardCompleted { Task { await updater.check() } }
+                if wizardCompleted { Task { await foregroundAutomation() } }
             } else if phase == .background {
                 BloomBoxUpdater.scheduleBackgroundRefresh()
                 introProfile = nil
@@ -371,6 +380,18 @@ struct BloomBoxLauncherRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in
             routeConnectedControllerIfAllowed()
         }
+    }
+
+    @MainActor private func foregroundAutomation() async {
+        guard !automationRunning, !showFirstRunWizard, wizardCompleted else { return }
+        automationRunning = true
+        defer { automationRunning = false }
+        if BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.cleanupKey) {
+            _ = await Task.detached(priority: .utility) { BloomBoxTemporaryStorage.cleanupIfNeeded() }.value
+        }
+        await autoRenewal.check()
+        guard scenePhase == .active else { return }
+        await updater.foregroundAutomation()
     }
 
     private var requiresBasicGuide: Bool { basicGuideState == 1 }

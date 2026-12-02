@@ -438,6 +438,15 @@ enum BloomSignAppAction: String, CaseIterable, Identifiable, Sendable {
     case backup = "app-backup", restore = "app-restore", delete = "app-delete"
     var id: String { rawValue }
     var destructive: Bool { self == .deactivate || self == .restore || self == .delete }
+    static func isHost(_ bundle: String) -> Bool {
+        let lower = bundle.lowercased()
+        return ["com.kdt.livecontainer", "com.bloombox", "org.bloombox", "com.sidestore", "com.rileytestut.altstore"].contains(lower)
+    }
+
+    static func permits(_ bundle: String, action: Self) -> Bool {
+        permits(bundle) || (action == .refresh && isHost(bundle))
+    }
+
     static func permits(_ bundle: String) -> Bool {
         let lower = bundle.lowercased()
         return !lower.isEmpty && lower.utf8.count <= 512 &&
@@ -503,5 +512,27 @@ struct BloomSignAccountProfile: Codable, Equatable, Sendable {
                   value.appIDCount != nil else { return nil }
         } else if value.devices != nil || value.appIDCount != nil || value.remoteCertificates != nil { return nil }
         return value
+    }
+}
+
+
+enum BloomBoxAutomaticPolicy {
+    static let renewalKey = "BloomBoxAutoRenewHost"
+    static let installKey = "BloomBoxAutoInstallStable"
+    static let cleanupKey = "BloomBoxAutoSafeCleanup"
+    static let alertsKey = "BloomBoxImportantNotifications"
+    static func enabled(_ key: String, defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
+    }
+    static func host(in snapshot: BloomSignPublishedApps, currentBundle: String?) -> BloomSignPublishedApp? {
+        let active = snapshot.apps.filter { $0.isActive }
+        if let currentBundle, let exact = active.first(where: { $0.id == currentBundle }),
+           BloomSignAppAction.permits(exact.id, action: .refresh) { return exact }
+        // Never choose between multiple possible host records or identify an app by display name.
+        let candidates = active.filter { BloomSignAppAction.isHost($0.id) }
+        return candidates.count == 1 ? candidates.first : nil
+    }
+    static func needsRenewal(_ expiry: Date, now: Date = Date()) -> Bool {
+        expiry > now && expiry.timeIntervalSince(now) <= 3 * 24 * 3600
     }
 }
