@@ -15,4 +15,4 @@ p.write_text(s.replace(old, "calloc(1, size)"))
 PY
 xcrun --sdk macosx clang -arch x86_64 -O2 -fobjc-arc -framework Foundation "$BUILD_ROOT/dylibify.m" -o "$BUILD_ROOT/dylibify-intel"
 file "$BUILD_ROOT/dylibify-intel"
-xcrun lipo -verify_arch x86_64 "$BUILD_ROOT/dylibify-intel"
+xcrun lipo "$BUILD_ROOT/dylibify-intel" -verify_arch x86_64
