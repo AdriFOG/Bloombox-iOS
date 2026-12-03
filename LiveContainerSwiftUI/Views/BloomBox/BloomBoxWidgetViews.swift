@@ -480,3 +480,109 @@ struct BloomBoxMediaPhotosPicker: UIViewControllerRepresentable {
     }
 }
 
+
+
+/// A validated, bounded candidate. Nothing is installed until the user accepts
+/// the preview; discarded motion files are removed from our own storage.
+struct BloomBoxWallpaperCandidate: Identifiable, Sendable {
+    enum Payload: Sendable { case photo(Data); case motion(String) }
+    let id = UUID()
+    let payload: Payload
+
+    static func fromData(_ data: Data) throws -> Self {
+        guard !data.isEmpty, data.count <= 200 * 1024 * 1024,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let identifier = CGImageSourceGetType(source) as String?,
+              let type = UTType(identifier), type.conforms(to: .image) else {
+            throw BloomBoxMotionMedia.failure("Selecciona una foto o GIF válido.")
+        }
+        if type == .gif {
+            let temporary = FileManager.default.temporaryDirectory
+                .appendingPathComponent("bloom-wallpaper-" + UUID().uuidString + ".gif")
+            defer { try? FileManager.default.removeItem(at: temporary) }
+            try data.write(to: temporary, options: .atomic)
+            return Self(payload: .motion(try BloomBoxMotionMedia.importFile(temporary)))
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2400
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let jpeg = UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.9) else {
+            throw BloomBoxMotionMedia.failure("No se pudo leer la imagen.")
+        }
+        return Self(payload: .photo(jpeg))
+    }
+
+    static func fromFile(_ url: URL) throws -> Self {
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+        let ext = url.pathExtension.lowercased()
+        if ["gif", "mp4", "mov", "m4v"].contains(ext) {
+            return Self(payload: .motion(try BloomBoxMotionMedia.importFile(url)))
+        }
+        var candidate: Self?
+        var coordinationError: NSError?
+        var readError: Error?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readable in
+            do {
+                let size = try readable.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size > 0 && size <= 200 * 1024 * 1024 else {
+                    throw BloomBoxMotionMedia.failure("El archivo debe tener máximo 200 MB.")
+                }
+                candidate = try fromData(Data(contentsOf: readable, options: .mappedIfSafe))
+            } catch { readError = error }
+        }
+        if let coordinationError { candidate?.discard(); throw coordinationError }
+        if let readError { candidate?.discard(); throw readError }
+        guard let candidate else { throw BloomBoxMotionMedia.failure("No se pudo leer el fondo.") }
+        return candidate
+    }
+
+    func discard() {
+        if case .motion(let name) = payload { BloomBoxMotionMedia.remove(name) }
+    }
+}
+
+struct BloomBoxWallpaperPreview: View {
+    let candidate: BloomBoxWallpaperCandidate
+    let english: Bool
+    let apply: () -> Void
+    let cancel: () -> Void
+    @State private var photo: UIImage?
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text(english ? "Wallpaper preview" : "Vista previa del fondo").font(.headline)
+            GeometryReader { geometry in
+                ZStack {
+                    Color.black
+                    switch candidate.payload {
+                    case .photo:
+                        if let photo { Image(uiImage: photo).resizable().scaledToFill() }
+                    case .motion(let name):
+                        if let url = BloomBoxMotionMedia.url(name) {
+                            BloomBoxAnimatedWallpaper(url: url, fit: false, paused: false)
+                        }
+                    }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+            }
+            HStack {
+                Button(english ? "Cancel" : "Cancelar", role: .cancel, action: cancel)
+                    .buttonStyle(.bordered)
+                Spacer()
+                Button(english ? "Apply" : "Aplicar", action: apply)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .onAppear {
+            if case .photo(let data) = candidate.payload { photo = UIImage(data: data) }
+        }
+        .interactiveDismissDisabled()
+    }
+}
