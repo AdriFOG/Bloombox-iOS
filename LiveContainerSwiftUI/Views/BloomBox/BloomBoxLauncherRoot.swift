@@ -234,15 +234,15 @@ struct BloomBoxLauncherRootView: View {
             }
         }) {
             VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { showDestination = false }
-                        .padding(.horizontal, 20).padding(.vertical, 12)
+                if sharedModel.selectedTab != .settings {
+                    HStack {
+                        Spacer()
+                        Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { showDestination = false }
+                            .padding(.horizontal, 20).padding(.vertical, 12)
+                    }
                 }
-                .background(Color.clear)
                 destinationContent
             }
-            .background(BloomBoxProfileThemeBackdrop().ignoresSafeArea())
         }
         .overlay(alignment: .top) {
             if wizardCompleted && !showFirstRunWizard, let message = autoRenewal.message {
@@ -638,7 +638,7 @@ struct BloomBoxLauncherRootView: View {
             LCSettingsView(openPersonalization: { destination in
                 settingsNextDestination = destination
                 sharedModel.selectedTab = .apps
-            }, canOpenThemes: mode == "ios")
+            }, canOpenThemes: mode == "ios", onClose: { showDestination = false })
         case .sources: LCSourcesView()
         case .tweaks: LCTweaksView()
         }
