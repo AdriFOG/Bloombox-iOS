@@ -507,6 +507,7 @@ struct BloomBoxHomeScreen: View {
                             .padding(.bottom, 4)
                         }
                         .frame(width: geometry.size.width, height: geometry.size.height)
+                        .environment(\.liveBoardPageVisible, page == index + 1 && !pageManager && openFolder == nil && !searching)
                         .tag(index + 1)
                     }
                     appLibrary(width: geometry.size.width)

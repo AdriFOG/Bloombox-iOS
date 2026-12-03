@@ -90,6 +90,20 @@ struct BloomBoxGameBoxV2Screen: View {
     @State private var importingPlayniteFile = false
     @State private var playniteInstallInProgress = false
     @State private var playniteNotice: String?
+    private var carouselVisible: Bool {
+        nativeScenePhase == .active && !glassMenuOpen && !nativeSettings &&
+            !nativeGameOptions && !choosingTheme && !showProfileSwitcher &&
+            !showDiagnostics && !showExpiryReminders && !nativeNews && !nativeAlbum &&
+            !quickMenu && !showNikaidoPanel && !artworkIntroVisible
+    }
+
+    private var artworkPrefetchKey: String? {
+        guard carouselVisible, !isCarouselDragging, !safeGraphics, !launchPending else { return nil }
+        return focusedKey
+    }
+
+    private var animateSwitchFocus: Bool { carouselVisible && isSwitchTheme && !reduceMotion }
+
     @State private var switchFocusPulse = false
     @ObservedObject private var wallpaperRules = BloomBoxRemoteWallpaperRules.shared
     @AppStorage("BloomBoxGameBoxAutoBackgrounds", store: LiveContainerPreferencesAdapter.defaults)
@@ -536,9 +550,11 @@ struct BloomBoxGameBoxV2Screen: View {
             UIDevice.current.isBatteryMonitoringEnabled = true
             refreshBattery()
             if !nativeSwitch { beginArtworkIntroIfNeeded() }
-            if isSwitchTheme && !reduceMotion { switchFocusPulse = true }
+            switchFocusPulse = animateSwitchFocus
         }
+        .onChange(of: animateSwitchFocus) { switchFocusPulse = $0 }
         .onDisappear {
+            switchFocusPulse = false
             BloomBoxCrashJournal.shared.leaveGameBox()
             artworkIntroVisible = false
             artworkIntroDidRun = false
@@ -553,11 +569,12 @@ struct BloomBoxGameBoxV2Screen: View {
             guard !Task.isCancelled else { return }
             wallpaperCatalogReady = true
         }
-        .task(id: focusedKey, priority: .utility) {
+        .task(id: artworkPrefetchKey, priority: .utility) {
+            guard let focus = artworkPrefetchKey else { return }
             try? await Task.sleep(nanoseconds: 180_000_000)
             guard !Task.isCancelled, !safeGraphics, !launchPending else { return }
             let items = visibleApps
-            let index = items.firstIndex { $0.id == focusedKey } ?? 0
+            guard let index = items.firstIndex(where: { $0.id == focus }) else { return }
             var requests: [BloomMemory.Request] = []
             for neighbor in [index + 1, index - 1] where items.indices.contains(neighbor) {
                 let item = key(items[neighbor])
@@ -626,7 +643,6 @@ struct BloomBoxGameBoxV2Screen: View {
             .navigationViewStyle(.stack)
         }
         .onChange(of: selectedThemeID) { _ in
-            switchFocusPulse = isSwitchTheme && !reduceMotion
             nativeFooterFocus = nil
             nativeHeaderFocus = nil
             if nativeSwitch { dismissArtworkIntro() }
@@ -2582,7 +2598,7 @@ struct BloomBoxGameBoxV2Screen: View {
                                          : ((BloomBoxGameBoxTheme(rawValue: selectedThemeID)?.customPalette == true) ? focusedAccent : .white.opacity(0.98)))
                                       : .white.opacity(0.12),
                                       lineWidth: selected ? (isSwitchTheme ? 5 : 3) : 1)
-                        .animation(isSwitchTheme && !reduceMotion
+                        .animation(selected && animateSwitchFocus
                             ? .easeInOut(duration: playniteSwitch.style?.focusAnimationSeconds ?? 0.55)
                                 .repeatForever(autoreverses: true)
                             : nil, value: switchFocusPulse)

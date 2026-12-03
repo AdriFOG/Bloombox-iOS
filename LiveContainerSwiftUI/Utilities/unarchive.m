@@ -12,6 +12,7 @@ copy_data(struct archive *ar, struct archive *aw, NSProgress *progress)
   la_int64_t offset;
 
   for (;;) {
+    if (progress.cancelled) return ARCHIVE_FATAL;
     r = archive_read_data_block(ar, &buff, &size, &offset);
     if (r == ARCHIVE_EOF)
       return (ARCHIVE_OK);
@@ -51,7 +52,7 @@ int extract(NSString* fileToExtract, NSString* extractionPath, NSProgress* progr
     while ((r = archive_read_next_header(a, &entry)) != ARCHIVE_EOF) {
         if (r < ARCHIVE_OK)
             fprintf(stderr, "%s\n", archive_error_string(a));
-        if (r < ARCHIVE_WARN) {
+        if (r < ARCHIVE_WARN || progress.cancelled) {
             archive_read_close(a);
             archive_read_free(a);
             return 1;
@@ -74,8 +75,7 @@ int extract(NSString* fileToExtract, NSString* extractionPath, NSProgress* progr
     archive_write_disk_set_standard_lookup(ext);
 
     while ((r = archive_read_next_header(a, &entry)) != ARCHIVE_EOF) {
-        if (r == ARCHIVE_EOF)
-            break;
+        if (progress.cancelled) break;
         if (r < ARCHIVE_OK)
             fprintf(stderr, "%s\n", archive_error_string(a));
         if (r < ARCHIVE_WARN)
@@ -87,13 +87,15 @@ int extract(NSString* fileToExtract, NSString* extractionPath, NSProgress* progr
         archive_entry_set_pathname(entry, fullOutputPath.fileSystemRepresentation);
         
         r = archive_write_header(ext, entry);
-        if (r < ARCHIVE_OK)
+        if (r < ARCHIVE_OK) {
             fprintf(stderr, "%s\n", archive_error_string(ext));
-        else if (archive_entry_size(entry) > 0) {
+            break;
+        }
+        if (archive_entry_size(entry) > 0) {
             r = copy_data(a, ext, progress);
             if (r < ARCHIVE_OK)
                 fprintf(stderr, "%s\n", archive_error_string(ext));
-            if (r < ARCHIVE_WARN)
+            if (r < ARCHIVE_OK)
                 break;
         }
         r = archive_write_finish_entry(ext);
@@ -104,8 +106,8 @@ int extract(NSString* fileToExtract, NSString* extractionPath, NSProgress* progr
     }
     archive_read_close(a);
     archive_read_free(a);
-    archive_write_close(ext);
+    int closeStatus = archive_write_close(ext);
     archive_write_free(ext);
     
-    return 0;
+    return (r == ARCHIVE_EOF && closeStatus >= ARCHIVE_OK && !progress.cancelled) ? 0 : 1;
 }

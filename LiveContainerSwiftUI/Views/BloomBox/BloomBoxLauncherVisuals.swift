@@ -36,15 +36,27 @@ struct LiveBoardHomeIcon: View {
 
     }
 }
+private struct LiveBoardPageVisibleKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var liveBoardPageVisible: Bool {
+        get { self[LiveBoardPageVisibleKey.self] }
+        set { self[LiveBoardPageVisibleKey.self] = newValue }
+    }
+}
+
 struct LiveBoardEditWobble: ViewModifier {
     @Environment(\.scenePhase) private var performancePhase
+    @Environment(\.liveBoardPageVisible) private var pageVisible
     let active: Bool
     var phase: Double = 0
     var speed: Double = 22
     var amplitude: Double = 1.5
     @ViewBuilder func body(content: Content) -> some View {
         if active {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: performancePhase == .background)) { time in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: performancePhase != .active || !pageVisible)) { time in
                 content.rotationEffect(.degrees(sin(time.date.timeIntervalSinceReferenceDate * speed + phase) * amplitude))
             }
         } else {

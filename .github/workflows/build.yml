@@ -154,6 +154,8 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+      - name: Test IPA extraction, cancellation and write failures
+        run: python3 Tests/bloom-scheduler/test_extraction.py
       - name: Test update channel filtering and asset validation
         run: |
           swiftc LiveContainerSwiftUI/Utilities/BloomBoxRAMRelease.swift LiveContainerSwiftUI/Utilities/BloomBoxUpdateRelease.swift Tests/updater/main.swift -o "$RUNNER_TEMP/bloombox-updater-tests"
