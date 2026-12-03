@@ -654,6 +654,7 @@ struct BloomBoxNovaV2View: View {
     @State private var widgetMediaError = false
     @State private var noteEditor = false
     @AppStorage("ManzanaNote", store: LiveContainerPreferencesAdapter.defaults) private var widgetNote = ""
+    @AppStorage("BloomBoxContextMenuNovaV1", store: LiveContainerPreferencesAdapter.defaults) private var contextMenuOrder = ""
     @State private var settings = false
     @State private var searchSettings = false
     @State private var drawerSettings = false
@@ -1935,49 +1936,11 @@ struct BloomBoxNovaV2View: View {
                             bubbleRow(t("Dissolve folder", "Deshacer carpeta"), "folder.badge.minus") {
                                 workspace.dissolve(key, page: page); selected = nil
                             }
+                            novaMenuItem("dock", key: key)
+                            novaMenuItem("page", key: key)
                         } else {
-                            bubbleRow(t("Open", "Abrir"), "play.fill") { selected = nil; activate(key) }
-                            if workspace.contains(key) {
-                                bubbleRow(t("Remove from Home Screen", "Quitar del escritorio"), "minus.circle", destructive: true) {
-                                    workspace.remove(key); selected = nil
-                                }
-                            } else {
-                                bubbleRow(t("Add to Home", "Añadir al escritorio"), "house") {
-                                    workspace.add(key, preferred: page); selected = nil; settleDrawer(open: false)
-                                }
-                            }
-                            bubbleRow(t("Add to folder", "Añadir a carpeta"), "folder.badge.plus") { selected = nil; folderSource = key }
-                            if canJIT(key) {
-                                bubbleRow(jitEnabled(key) ? t("Disable JIT", "Deshabilitar JIT") : t("Enable JIT", "Habilitar JIT"), "bolt.fill") {
-                                    setJIT(key, !jitEnabled(key)); selected = nil
-                                }
-                                bubbleRow(t("Launch with JIT", "Abrir con JIT"), "bolt") {
-                                    selected = nil; recordDrawerLaunch(key); settleDrawer(open: false); folder = nil; launchJIT(key)
-                                }
-                                bubbleRow(t("Rename", "Renombrar"), "pencil") { selected = nil; rename(key) }
-                                bubbleRow(t("Change icon", "Cambiar icono"), "photo") { selected = nil; changeIcon(key) }
-                                bubbleRow(favorite(key) ? t("Unfavorite", "Quitar favorito") : t("Favorite", "Favorito"), "star") { selected = nil; toggleFavorite(key) }
-                                bubbleRow(networkBlocked(key) ? t("Allow Internet", "Permitir Internet") : t("Block Internet", "Bloquear Internet"), "wifi") { selected = nil; toggleNetwork(key) }
-                                bubbleRow(audioEnabled(key) ? t("Disable simultaneous audio", "Desactivar audio simultáneo") : t("Allow simultaneous audio", "Permitir audio simultáneo"), "speaker.wave.2") { selected = nil; toggleAudio(key) }
-                                bubbleRow(t("Add tweak", "Añadir tweak"), "square.and.arrow.down.on.square") { selected = nil; addTweak(key) }
-                                bubbleRow(t("App settings", "Ajustes de app"), "gearshape") { selected = nil; manage(key) }
-                            }
-                            if isAndroid(key) {
-                                bubbleRow(t("Portrait", "Vertical"), "iphone") { selected = nil; orientation(key, "portrait") }
-                                bubbleRow(t("Landscape", "Horizontal"), "iphone.landscape") { selected = nil; orientation(key, "landscape") }
-                                bubbleRow(t("Ask every launch", "Preguntar al abrir"), "arrow.triangle.2.circlepath") { selected = nil; orientation(key, "hybrid") }
-                            }
-                            if isGuest(key) {
-                                bubbleRow(t("Uninstall", "Desinstalar"), "trash", destructive: true) { selected = nil; uninstall(key) }
-                            }
-                        }
-                        bubbleRow(t("Pin to dock", "Fijar en Dock"), "rectangle.bottomthird.inset.filled") {
-                            workspace.placeInDock(key, slot: workspace.dock.firstIndex(of: nil) ?? (BloomBoxNovaWorkspace.dockCapacity - 1), page: page)
-                            selected = nil; settleDrawer(open: false)
-                        }
-                        ForEach(workspace.pages.indices, id: \.self) { index in
-                            bubbleRow(t("Move to page", "Mover a página") + " \(index + 1)", "rectangle.on.rectangle") {
-                                workspace.add(key, preferred: index); page = index; selected = nil; settleDrawer(open: false)
+                            ForEach(BloomBoxContextMenuPreferences.read(contextMenuOrder, nova: true).visible, id: \.self) { item in
+                                novaMenuItem(item, key: key)
                             }
                         }
                     }
@@ -1996,6 +1959,71 @@ struct BloomBoxNovaV2View: View {
             }
         }
         .accessibilityIdentifier("bloombox.nova.contextBubble")
+    }
+
+    @ViewBuilder private func novaMenuItem(_ item: String, key: String) -> some View {
+        switch item {
+        case "launch":
+            bubbleRow(t("Open", "Abrir"), "play.fill") { selected = nil; activate(key) }
+        case "home":
+            if workspace.contains(key) {
+                bubbleRow(t("Remove from Home Screen", "Quitar del escritorio"), "minus.circle", destructive: true) {
+                    workspace.remove(key); selected = nil
+                }
+            } else {
+                bubbleRow(t("Add to Home", "Añadir al escritorio"), "house") {
+                    workspace.add(key, preferred: page); selected = nil; settleDrawer(open: false)
+                }
+            }
+        case "folder":
+            bubbleRow(t("Add to folder", "Añadir a carpeta"), "folder.badge.plus") { selected = nil; folderSource = key }
+        case "jit":
+            if canJIT(key) {
+                bubbleRow(jitEnabled(key) ? t("Disable JIT", "Deshabilitar JIT") : t("Enable JIT", "Habilitar JIT"), "bolt.fill") {
+                    setJIT(key, !jitEnabled(key)); selected = nil
+                }
+            }
+        case "launchJIT":
+            if canJIT(key) {
+                bubbleRow(t("Launch with JIT", "Abrir con JIT"), "bolt") {
+                    selected = nil; recordDrawerLaunch(key); settleDrawer(open: false); folder = nil; launchJIT(key)
+                }
+            }
+        case "rename":
+            if canJIT(key) { bubbleRow(t("Rename", "Renombrar"), "pencil") { selected = nil; rename(key) } }
+        case "icon":
+            if canJIT(key) { bubbleRow(t("Change icon", "Cambiar icono"), "photo") { selected = nil; changeIcon(key) } }
+        case "favorite":
+            if canJIT(key) { bubbleRow(favorite(key) ? t("Unfavorite", "Quitar favorito") : t("Favorite", "Favorito"), "star") { selected = nil; toggleFavorite(key) } }
+        case "network":
+            if canJIT(key) { bubbleRow(networkBlocked(key) ? t("Allow Internet", "Permitir Internet") : t("Block Internet", "Bloquear Internet"), "wifi") { selected = nil; toggleNetwork(key) } }
+        case "audio":
+            if canJIT(key) { bubbleRow(audioEnabled(key) ? t("Disable simultaneous audio", "Desactivar audio simultáneo") : t("Allow simultaneous audio", "Permitir audio simultáneo"), "speaker.wave.2") { selected = nil; toggleAudio(key) } }
+        case "tweak":
+            if canJIT(key) { bubbleRow(t("Add tweak", "Añadir tweak"), "square.and.arrow.down.on.square") { selected = nil; addTweak(key) } }
+        case "settings":
+            if canJIT(key) { bubbleRow(t("App settings", "Ajustes de app"), "gearshape") { selected = nil; manage(key) } }
+        case "orientation":
+            if isAndroid(key) {
+                bubbleRow(t("Portrait", "Vertical"), "iphone") { selected = nil; orientation(key, "portrait") }
+                bubbleRow(t("Landscape", "Horizontal"), "iphone.landscape") { selected = nil; orientation(key, "landscape") }
+                bubbleRow(t("Ask every launch", "Preguntar al abrir"), "arrow.triangle.2.circlepath") { selected = nil; orientation(key, "hybrid") }
+            }
+        case "uninstall":
+            if isGuest(key) { bubbleRow(t("Uninstall", "Desinstalar"), "trash", destructive: true) { selected = nil; uninstall(key) } }
+        case "dock":
+            bubbleRow(t("Pin to dock", "Fijar en Dock"), "rectangle.bottomthird.inset.filled") {
+                workspace.placeInDock(key, slot: workspace.dock.firstIndex(of: nil) ?? (BloomBoxNovaWorkspace.dockCapacity - 1), page: page)
+                selected = nil; settleDrawer(open: false)
+            }
+        case "page":
+            ForEach(workspace.pages.indices, id: \.self) { index in
+                bubbleRow(t("Move to page", "Mover a página") + " \(index + 1)", "rectangle.on.rectangle") {
+                    workspace.add(key, preferred: index); page = index; selected = nil; settleDrawer(open: false)
+                }
+            }
+        default: EmptyView()
+        }
     }
 
     private func folderPicker(_ first: String) -> some View {
