@@ -178,6 +178,7 @@ struct BloomBoxHomeScreen: View {
     @AppStorage("ManzanaLibraryRecents", store: LiveContainerPreferencesAdapter.defaults) private var libraryRecentsJSON = "[]"
     @FocusState private var librarySearchFocused: Bool
     @State private var expandedLibraryCategory: LibrarySection?
+    @AppStorage("BloomBoxContextMenuIOSV1", store: LiveContainerPreferencesAdapter.defaults) private var contextMenuOrder = ""
     @State private var customizing = false
     @State private var iconCustomization = false
     @State private var choosingWallpaper = false
@@ -3235,7 +3236,8 @@ struct BloomBoxHomeScreen: View {
             categories: BloomBoxHomeAppPolicy.categoryNames(from: homeCategories),
             mediaTag: BloomBoxMediaTagStore.selection(
                 for: app.bundleIdentifier,
-                defaults: LiveContainerPreferencesAdapter.defaults)
+                defaults: LiveContainerPreferencesAdapter.defaults),
+            menuOrder: BloomBoxContextMenuPreferences.read(contextMenuOrder, nova: false).visible
         )
         let actions = BloomBoxHomeContextMenu.Actions(
             launch: { requestLaunch(app) },
