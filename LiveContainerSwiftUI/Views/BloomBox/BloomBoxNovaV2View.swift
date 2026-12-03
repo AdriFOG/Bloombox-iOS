@@ -63,6 +63,7 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
     var labels = true
     var iconShape = 0
     var wallpaper = 0
+    var motionWallpaperName: String?
     // Optional for compatibility with workspaces saved before the search bar.
     var searchBar: SearchBar?
     var drawerAppearance: DrawerAppearance?
@@ -473,6 +474,7 @@ private struct BloomBoxNovaTouchSurface: UIViewRepresentable {
     var permitsDrag = true
     var dragAfterHold = false
     var holdDuration: TimeInterval = 3
+    var holdOnRelease = false
     let tap: () -> Void
     let hold: (CGRect) -> Void
     let armed: (Bool) -> Void
@@ -511,13 +513,15 @@ private struct BloomBoxNovaTouchSurface: UIViewRepresentable {
     final class Coordinator: NSObject {
         var parent: BloomBoxNovaTouchSurface
         private var moving = false
+        private var holding = false
         init(_ parent: BloomBoxNovaTouchSurface) { self.parent = parent }
         @objc func contact(_ recognizer: BloomBoxNovaContact) {
             switch recognizer.event {
             case .tap: parent.tap()
             case .hold:
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                parent.hold(recognizer.anchor)
+                if parent.holdOnRelease { holding = true; parent.armed(true) }
+                else { parent.hold(recognizer.anchor) }
             case .drag:
                 if !moving { moving = true; parent.armed(true) }
                 parent.move(recognizer.point, recognizer.delta)
@@ -525,12 +529,17 @@ private struct BloomBoxNovaTouchSurface: UIViewRepresentable {
                 parent.finish(recognizer.point, recognizer.delta)
                 releaseDrag()
             case .cancel:
-                if moving { parent.cancel(); releaseDrag() }
-            case .none: break
+                if moving || holding { parent.cancel(); releaseDrag() }
+            case .none:
+                if holding && recognizer.state == .ended {
+                    parent.hold(recognizer.anchor)
+                    releaseDrag()
+                }
             }
         }
         private func releaseDrag() {
             moving = false
+            holding = false
             let release = parent.armed
             DispatchQueue.main.async { release(false) }
         }
@@ -597,7 +606,7 @@ struct BloomBoxNovaV2View: View {
     @AppStorage("LiveBoardReduceMotion", store: LiveContainerPreferencesAdapter.defaults) private var customReduceMotion = false
     @AppStorage("BloomBoxAliveEnabled", store: LiveContainerPreferencesAdapter.defaults) private var aliveEnabled = true
     private var reduceMotion: Bool { systemReduceMotion || customReduceMotion }
-    @State private var entranceRevealed = true
+    @State private var entranceRevealed = false
     @State private var entrancePlayed = false
     @State private var pageDirection = 1
     @Environment(\.scenePhase) private var scenePhase
@@ -666,6 +675,10 @@ struct BloomBoxNovaV2View: View {
     @State private var folder: String?
     @State private var folderSource: String?
     @State private var importWallpaper = false
+    @State private var wallpaperSource = false
+    @State private var importWallpaperPhotos = false
+    @State private var wallpaperPreview: BloomBoxWallpaperCandidate?
+    @State private var wallpaperLoading = false
     @State private var photo: UIImage?
     @State private var wallpaperError = false
     @FocusState private var searching: Bool
@@ -881,14 +894,14 @@ struct BloomBoxNovaV2View: View {
             guard !loaded else { return }
             restoreWorkspace()
             workspace.reconcile(distinctKeys)
-            photo = UIImage(contentsOfFile: wallpaperURL.path)
+            if workspace.motionWallpaperName == nil { photo = UIImage(contentsOfFile: wallpaperURL.path) }
             loaded = true
             save()
             if !entrancePlayed && aliveEnabled && !reduceMotion {
                 entrancePlayed = true
                 entranceRevealed = false
-                DispatchQueue.main.async { entranceRevealed = true }
-            }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { entranceRevealed = true }
+            } else { entranceRevealed = true }
         }
         .onChange(of: distinctKeys) { new in
             guard loaded else { return }
@@ -954,23 +967,34 @@ struct BloomBoxNovaV2View: View {
                 DispatchQueue.main.async { if drawer { searching = true } }
             }
         }
-        .fileImporter(isPresented: $importWallpaper, allowedContentTypes: [.image]) { result in
-            do {
-                let url = try result.get()
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                let data = try Data(contentsOf: url, options: .mappedIfSafe)
-                guard data.count <= 15_000_000, let image = UIImage(data: data),
-                      let jpeg = image.jpegData(compressionQuality: 0.86) else {
-                    wallpaperError = true
-                    return
-                }
-                try FileManager.default.createDirectory(at: wallpaperURL.deletingLastPathComponent(),
-                                                        withIntermediateDirectories: true)
-                try jpeg.write(to: wallpaperURL, options: .atomic)
-                photo = image
-                workspace.wallpaper = 3
-            } catch { wallpaperError = true }
+        .confirmationDialog(t("Choose wallpaper", "Elegir fondo de pantalla"), isPresented: $wallpaperSource, titleVisibility: .visible) {
+            Button(t("Photos", "Fotos")) { importWallpaperPhotos = true }
+            Button(t("Files", "Archivos")) { importWallpaper = true }
+            Button(t("Cancel", "Cancelar"), role: .cancel) {}
+        }
+        .sheet(isPresented: $importWallpaperPhotos) {
+            BloomBoxMediaPhotosPicker { data, picked in
+                importWallpaperPhotos = false
+                guard let data else { if picked { wallpaperError = true }; return }
+                prepareWallpaper(afterPhotoPicker: true) { try BloomBoxWallpaperCandidate.fromData(data) }
+            }
+        }
+        .fileImporter(isPresented: $importWallpaper, allowedContentTypes: [.image, .movie]) { result in
+            switch result {
+            case .success(let url):
+                prepareWallpaper { try BloomBoxWallpaperCandidate.fromFile(url) }
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError { wallpaperError = true }
+            }
+        }
+        .sheet(item: $wallpaperPreview) { candidate in
+            BloomBoxWallpaperPreview(candidate: candidate, english: english, apply: {
+                applyWallpaper(candidate)
+                wallpaperPreview = nil
+            }, cancel: {
+                candidate.discard()
+                wallpaperPreview = nil
+            })
         }
         .fileImporter(isPresented: $widgetMediaImport, allowedContentTypes: [.image]) { result in
             defer { widgetMediaID = nil }
@@ -987,6 +1011,47 @@ struct BloomBoxNovaV2View: View {
             Button("OK", role: .cancel) {}
         }
         .accessibilityIdentifier("bloombox.nova.v2")
+    }
+
+    private func prepareWallpaper(afterPhotoPicker: Bool = false,
+                                  load: @escaping @Sendable () throws -> BloomBoxWallpaperCandidate) {
+        guard !wallpaperLoading else { return }
+        wallpaperLoading = true
+        Task { @MainActor in
+            defer { wallpaperLoading = false }
+            do {
+                let candidate = try await Task.detached(priority: .userInitiated, operation: load).value
+                if afterPhotoPicker { try? await Task.sleep(nanoseconds: 350_000_000) }
+                wallpaperPreview = candidate
+            } catch { wallpaperError = true }
+        }
+    }
+
+    private func applyWallpaper(_ candidate: BloomBoxWallpaperCandidate) {
+        let previous = workspace.motionWallpaperName
+        do {
+            switch candidate.payload {
+            case .photo(let data):
+                guard let image = UIImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
+                try FileManager.default.createDirectory(at: wallpaperURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: wallpaperURL, options: .atomic)
+                photo = image
+                workspace.motionWallpaperName = nil
+            case .motion(let name):
+                photo = nil
+                workspace.motionWallpaperName = name
+            }
+            workspace.wallpaper = 3
+            save()
+            // Keep old media if persistence failed; never invalidate the saved wallpaper.
+            if pointer.saved?.workspace == workspace, let previous,
+               previous != workspace.motionWallpaperName {
+                BloomBoxMotionMedia.remove(previous)
+            }
+        } catch {
+            candidate.discard()
+            wallpaperError = true
+        }
     }
 
     private func restoreWorkspace() {
@@ -1042,7 +1107,11 @@ struct BloomBoxNovaV2View: View {
             case 1: Color(red: 0.07, green: 0.20, blue: 0.16)
             case 2: Color(red: 0.12, green: 0.15, blue: 0.30)
             case 3:
-                if let photo {
+                if let name = workspace.motionWallpaperName, let url = BloomBoxMotionMedia.url(name) {
+                    BloomBoxAnimatedWallpaper(url: url, fit: false,
+                        paused: drawer || page < 0 || settings || editing || wallpaperPreview != nil || reduceMotion)
+                        .id(name)
+                } else if let photo {
                     GeometryReader { geometry in
                         Image(uiImage: photo).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -1087,8 +1156,8 @@ struct BloomBoxNovaV2View: View {
 
     private func entrance<Content: View>(_ content: Content, column: Int) -> some View {
         content
-            .opacity(entranceRevealed ? 1 : 0)
-            .offset(y: entranceRevealed ? 0 : 16)
+            .opacity(entranceRevealed || reduceMotion || !aliveEnabled ? 1 : 0)
+            .offset(y: entranceRevealed || reduceMotion || !aliveEnabled ? 0 : 16)
             .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.78)
                 .delay(Double(column) * 0.065), value: entranceRevealed)
     }
@@ -1722,7 +1791,7 @@ struct BloomBoxNovaV2View: View {
         animate {
             if destination.dock {
                 workspace.placeInDock(key, slot: destination.slot, page: page)
-            } else {
+            } else if !workspace.occupiedByWidgets(destination.page).contains(destination.slot) {
                 workspace.place(key, page: destination.page, slot: destination.slot)
             }
         }
@@ -2069,7 +2138,7 @@ struct BloomBoxNovaV2View: View {
         widgetArtwork(widget, width: width, height: height, active: page == pageIndex && !drawer)
             .opacity(widgetDrag?.widget.id == widget.id ? 0 : 1)
             .overlay {
-                BloomBoxNovaTouchSurface(permitsDrag: true, holdDuration: 0.6,
+                BloomBoxNovaTouchSurface(permitsDrag: true, dragAfterHold: true, holdDuration: 0.6, holdOnRelease: true,
                     tap: {
                         if editing { widgetSelection = widget.id }
                         else if widget.kind == "notes" { noteEditor = true }
@@ -2301,7 +2370,9 @@ struct BloomBoxNovaV2View: View {
             }
             Text(t("Wallpaper", "Fondo de pantalla")).font(.headline).foregroundStyle(accent).padding(.top, 8)
             actionRow(t("Solid color", "Color sólido"), "paintpalette") { workspace.wallpaper = (workspace.wallpaper + 1) % 3 }
-            actionRow(t("Choose image", "Elegir imagen"), "photo") { importWallpaper = true }
+            actionRow(t("Choose wallpaper", "Elegir fondo de pantalla"), "photo") { wallpaperSource = true }
+                .disabled(wallpaperLoading)
+            if wallpaperLoading { ProgressView(t("Preparing wallpaper…", "Preparando fondo…")) }
             Text(t("BloomBox", "BloomBox")).font(.headline).foregroundStyle(accent).padding(.top, 8)
             actionRow(t("Install app", "Instalar app"), "plus") { settings = false; openInstall() }
             actionRow(t("Manage apps", "Administrar apps"), "square.grid.2x2") { settings = false; openManagement() }
