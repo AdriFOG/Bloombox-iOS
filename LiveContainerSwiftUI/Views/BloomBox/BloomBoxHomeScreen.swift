@@ -182,6 +182,8 @@ struct BloomBoxHomeScreen: View {
     @State private var customizing = false
     @State private var iconCustomization = false
     @State private var choosingWallpaper = false
+    @State private var choosingWallpaperSource = false
+    @State private var wallpaperPreview: BloomBoxWallpaperCandidate?
     @State private var choosingMotionWallpaper = false
     @State private var choosingMotionWallpaperPhotos = false
     @State private var importingMotionWallpaper = false
@@ -1267,42 +1269,45 @@ struct BloomBoxHomeScreen: View {
                 choosingMotionWallpaperPhotos = false
                 guard let result else { return }
                 switch result {
-                case .success(let name): installMotionWallpaper(name)
+                case .success(let name):
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        wallpaperPreview = BloomBoxWallpaperCandidate(payload: .motion(name))
+                    }
                 case .failure(let error): wallpaperError = error.localizedDescription
                 }
             }
         }
-        .fileImporter(isPresented: $choosingMotionWallpaper, allowedContentTypes: [.movie, .gif]) { result in
+        .confirmationDialog(englishUI ? "Choose wallpaper" : "Elegir fondo de pantalla", isPresented: $choosingWallpaperSource, titleVisibility: .visible) {
+            Button(englishUI ? "Photos" : "Fotos") { choosingWallpaper = true }
+            Button(englishUI ? "Files" : "Archivos") { choosingMotionWallpaper = true }
+            Button(englishUI ? "Cancel" : "Cancelar", role: .cancel) {}
+        }
+        .fileImporter(isPresented: $choosingMotionWallpaper, allowedContentTypes: [.image, .movie]) { result in
             switch result {
             case .success(let url):
-                importingMotionWallpaper = true
-                Task {
-                    do {
-                        let name = try await Task.detached(priority: .userInitiated) { try BloomBoxMotionMedia.importFile(url) }.value
-                        installMotionWallpaper(name)
-                    } catch { wallpaperError = error.localizedDescription }
-                    importingMotionWallpaper = false
-                }
-            case .failure(let error): wallpaperError = error.localizedDescription
+                prepareWallpaper { try BloomBoxWallpaperCandidate.fromFile(url) }
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError { wallpaperError = error.localizedDescription }
             }
         }
         .sheet(isPresented: $choosingWallpaper) {
-            LiveBoardWallpaperPicker { image in
+            BloomBoxMediaPhotosPicker { data, picked in
                 choosingWallpaper = false
-                guard let image else { return }
-                do {
-                    let size = image.size
-                    let factor = min(1, 2400 / max(size.width, size.height))
-                    let format = UIGraphicsImageRendererFormat(); format.scale = 1
-                    let resized = UIGraphicsImageRenderer(size: CGSize(width: size.width * factor, height: size.height * factor), format: format).image { _ in
-                        image.draw(in: CGRect(x: 0, y: 0, width: size.width * factor, height: size.height * factor))
-                    }
-                    guard let data = resized.jpegData(compressionQuality: 0.9) else { throw CocoaError(.fileWriteUnknown) }
-                    try FileManager.default.createDirectory(at: wallpaperURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try data.write(to: wallpaperURL, options: .atomic)
-                    wallpaper = resized; wallpaperStyle = "photo"
-                } catch { wallpaperError = error.localizedDescription }
+                guard let data else {
+                    if picked { wallpaperError = englishUI ? "Unable to load image." : "No se pudo cargar la imagen." }
+                    return
+                }
+                prepareWallpaper(afterPhotoPicker: true) { try BloomBoxWallpaperCandidate.fromData(data) }
             }
+        }
+        .sheet(item: $wallpaperPreview) { candidate in
+            BloomBoxWallpaperPreview(candidate: candidate, english: englishUI, apply: {
+                applyWallpaper(candidate)
+                wallpaperPreview = nil
+            }, cancel: {
+                candidate.discard()
+                wallpaperPreview = nil
+            })
         }
         .sheet(item: $appearanceApp) { app in LiveBoardAppAppearance(app: app.app) }
         .modifier(BloomBoxHomeNameDialogs(
@@ -1348,6 +1353,38 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
+    private func prepareWallpaper(afterPhotoPicker: Bool = false,
+                                  load: @escaping @Sendable () throws -> BloomBoxWallpaperCandidate) {
+        guard !importingMotionWallpaper else { return }
+        importingMotionWallpaper = true
+        Task { @MainActor in
+            defer { importingMotionWallpaper = false }
+            do {
+                let candidate = try await Task.detached(priority: .userInitiated, operation: load).value
+                if afterPhotoPicker { try? await Task.sleep(nanoseconds: 350_000_000) }
+                wallpaperPreview = candidate
+            } catch { wallpaperError = error.localizedDescription }
+        }
+    }
+
+    private func applyWallpaper(_ candidate: BloomBoxWallpaperCandidate) {
+        do {
+            switch candidate.payload {
+            case .photo(let data):
+                guard let image = UIImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
+                try FileManager.default.createDirectory(at: wallpaperURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: wallpaperURL, options: .atomic)
+                wallpaper = image
+                wallpaperStyle = "photo"
+            case .motion(let name):
+                installMotionWallpaper(name)
+            }
+        } catch {
+            candidate.discard()
+            wallpaperError = error.localizedDescription
+        }
+    }
+
     private func installMotionWallpaper(_ name: String) {
         let old = motionWallpaper
         motionWallpaper = name
@@ -1363,7 +1400,7 @@ struct BloomBoxHomeScreen: View {
                 Color.black
                 if wallpaperStyle == "motion", let url = BloomBoxMotionMedia.url(motionWallpaper) {
                     BloomBoxAnimatedWallpaper(url: url, fit: wallpaperFit,
-                        paused: pauseWallpaper || reduceMotion || paused)
+                        paused: pauseWallpaper || reduceMotion || paused || customizing || wallpaperPreview != nil)
                         .id(motionWallpaper)
                         .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                 } else if wallpaperStyle == "photo", let wallpaper {
@@ -3728,16 +3765,18 @@ struct BloomBoxHomeScreen: View {
         NavigationView {
             Form {
                 Section("Wallpaper") {
-                    Button("Elegir video o GIF (Fotos)") {
+                    Button(englishUI ? "Choose wallpaper" : "Elegir fondo de pantalla") {
+                        customizing = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { choosingWallpaperSource = true }
+                    }
+                    .disabled(importingMotionWallpaper)
+                    Button(englishUI ? "Choose video (Photos)" : "Elegir video (Fotos)") {
                         customizing = false
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { choosingMotionWallpaperPhotos = true }
                     }
                     .disabled(importingMotionWallpaper)
-                    Button("Importar video o GIF (Archivos)") { customizing = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { choosingMotionWallpaper = true } }
-                        .disabled(importingMotionWallpaper)
                     if importingMotionWallpaper { ProgressView("Preparando fondo…") }
                     if !motionWallpaper.isEmpty { Toggle("Pausar fondo animado", isOn: $pauseWallpaper) }
-                    Button("Choose Photo") { customizing = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { choosingWallpaper = true } }
                     Picker("Background", selection: $wallpaperStyle) {
                         Text("Negro (sin fondo preinstalado)").tag("black")
                         if wallpaper != nil { Text("Your photo").tag("photo") }
