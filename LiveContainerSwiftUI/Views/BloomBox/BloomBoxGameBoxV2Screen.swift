@@ -230,6 +230,7 @@ struct BloomBoxGameBoxV2Screen: View {
     @State private var artworkTargetKind: BloomBoxArtworkLibrary.Kind = .cover
     @State private var importingArtwork = false
     @State private var launchPending = false
+    @State private var nswLaunch: BloomBoxNSWLaunch?
     @State private var artworkError: String?
 
     private var reduceMotion: Bool { systemReduceMotion || localReduceMotion || constrained }
@@ -572,6 +573,7 @@ struct BloomBoxGameBoxV2Screen: View {
         }
         .onChange(of: animateSwitchFocus) { switchFocusPulse = $0 }
         .onDisappear {
+            cancelNSWLaunch()
             nswAudio.clear()
             switchFocusPulse = false
             BloomBoxCrashJournal.shared.leaveGameBox()
@@ -662,14 +664,33 @@ struct BloomBoxGameBoxV2Screen: View {
             .navigationViewStyle(.stack)
         }
         .onChange(of: nativeScenePhase) { phase in
-            if phase != .active { nswAudio.clear() }
+            if phase != .active {
+                cancelNSWLaunch()
+                nswAudio.clear()
+            }
+        }
+        .task(id: nswLaunch?.id) {
+            guard let pending = nswLaunch else { return }
+            do { try await Task.sleep(nanoseconds: 483_333_333) } catch { return }
+            guard !Task.isCancelled, nswHome, nativeScenePhase == .active,
+                  nswLaunch?.id == pending.id else { return }
+            guard entries.contains(where: { key($0) == pending.appKey }) else {
+                cancelNSWLaunch()
+                playNSW(.error)
+                return
+            }
+            nswLaunch = nil
+            performGameLaunch(key: pending.appKey, forceJIT: pending.forceJIT)
         }
         .onChange(of: navigationSounds) { enabled in
             if !enabled { nswAudio.clear() }
         }
         .onChange(of: selectedThemeID) { _ in
             if nswHome { playNSW(.home) }
-            else { nswAudio.clear() }
+            else {
+                cancelNSWLaunch()
+                nswAudio.clear()
+            }
             nativeFooterFocus = nil
             nativeHeaderFocus = nil
             if nativeSwitch { dismissArtworkIntro() }
@@ -854,7 +875,11 @@ struct BloomBoxGameBoxV2Screen: View {
         }
         .overlayPreferenceValue(BloomBoxNSWTileAnchor.self) { anchor in
             GeometryReader { geo in
-                if nativeGameRowFocused && !launchPending {
+                if let pending = nswLaunch {
+                    let rect: CGRect? = anchor.map { geo[$0] }
+                    BloomBoxNSWLaunchEffect(launch: pending, tileRect: rect,
+                                            light: nativeSwitchLight)
+                } else if nativeGameRowFocused && !launchPending {
                     if let anchor {
                         let rect = geo[anchor]
                         let name = nativeFocusTitle
@@ -896,6 +921,7 @@ struct BloomBoxGameBoxV2Screen: View {
         .foregroundStyle(switchInk)
         .frame(width: width, height: height)
         .clipped()
+        .allowsHitTesting(!launchPending)
         .accessibilityIdentifier("bloombox.gamebox.nswHome")
     }
 
@@ -1420,7 +1446,7 @@ struct BloomBoxGameBoxV2Screen: View {
     private func nativeSettingsBack() {
         if nativeSettingsDetailFocus { nativeSettingsDetailFocus = false }
         else { nativeSettings = false }
-        selectionHaptic()
+        selectionHaptic(.back)
     }
 
     private func nativeSettingsActivate() {
@@ -1431,7 +1457,7 @@ struct BloomBoxGameBoxV2Screen: View {
             let rows = nativeSettingsRows(nativeSettingsCategory)
             if rows.indices.contains(nativeSettingsRow) { rows[nativeSettingsRow].action?() }
         }
-        selectionHaptic()
+        selectionHaptic(.confirm)
     }
 
     private func nativeSettingsNavigate(_ direction: Int) {
@@ -1970,6 +1996,7 @@ struct BloomBoxGameBoxV2Screen: View {
         let rows = nativeOptionRows(app)
         guard rows.indices.contains(index) else { return }
         nativeGameOptions = false
+        playNSW(.confirm)
         rows[index].2()
     }
 
@@ -3358,11 +3385,28 @@ struct BloomBoxGameBoxV2Screen: View {
         launchPending = true
         playNSW(.launch)
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        if nswHome && !reduceMotion && !safeGraphics && nativeScenePhase == .active {
+            // The original DrawHome reaches black at frame 29. Keep exactly
+            // one cached picture and defer the *existing* host launch callback.
+            nswLaunch = BloomBoxNSWLaunch(appKey: key(app), forceJIT: forceJIT,
+                                          image: cover(app) ?? app.icon)
+            return
+        }
+        performGameLaunch(key: key(app), forceJIT: forceJIT)
+    }
+
+    private func cancelNSWLaunch() {
+        guard nswLaunch != nil else { return }
+        nswLaunch = nil
+        launchPending = false
+    }
+
+    private func performGameLaunch(key appKey: String, forceJIT: Bool) {
         BloomBoxCrashJournal.shared.record(
             forceJIT ? "gamebox.guest.jit_launch.requested" : "gamebox.guest.launch.requested")
         BloomBoxCrashJournal.shared.leaveGameBox()
-        if forceJIT { launchWithJIT(key(app)) }
-        else { launch(key(app)) }
+        if forceJIT { launchWithJIT(appKey) }
+        else { launch(appKey) }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_800_000_000)
             launchPending = false
@@ -3718,6 +3762,80 @@ private struct BloomBoxGameBoxThemePreview: View {
 // Synthesizer and note tables: src/main.cpp (Synth, InitSounds).
 // The adapted portions remain under GPLv3; combined with BloomBox under GPLv3
 // section 13 / AGPLv3 section 13. No Nintendo firmware or assets are included.
+// DrawHome launch ghost: original measured 60 Hz frame tables.
+private struct BloomBoxNSWLaunch: Identifiable {
+    let id = UUID()
+    let appKey: String
+    let forceJIT: Bool
+    let image: UIImage?
+    let start = Date()
+}
+
+private struct BloomBoxNSWLaunchEffect: View {
+    let launch: BloomBoxNSWLaunch
+    let tileRect: CGRect?
+    let light: Bool
+    private static let ghostScale: [Double] = [
+        1.00, 1.21, 1.31, 1.38, 1.43, 1.45, 1.47, 1.48, 1.49, 1.50,
+        1.51, 1.52, 1.52, 1.53, 1.53, 1.54, 1.55, 1.55, 1.55, 1.56,
+        1.56, 1.56, 1.56, 1.56, 1.57, 1.57, 1.57, 1.57, 1.57, 1.57
+    ]
+    private static let ghostAlpha: [Double] = [
+        0.000, 0.228, 0.236, 0.236, 0.230, 0.224, 0.218, 0.210, 0.205, 0.192,
+        0.180, 0.170, 0.161, 0.146, 0.132, 0.119, 0.106, 0.098, 0.082, 0.072,
+        0.061, 0.047, 0.040, 0.031, 0.022, 0.015, 0.009, 0.005, 0.000, 0.000
+    ]
+    private func sample(_ values: [Double], frame: Double) -> Double {
+        let t = max(0, min(Double(values.count - 1), frame))
+        let i = Int(t)
+        let j = min(i + 1, values.count - 1)
+        return values[i] + (values[j] - values[i]) * (t - Double(i))
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+            let frame = max(0, context.date.timeIntervalSince(launch.start) * 60)
+            let scale = sample(Self.ghostScale, frame: frame)
+            let alpha = sample(Self.ghostAlpha, frame: frame)
+            let outside = (light ? 0.30 + 1.2 * alpha : 1.6) * alpha
+            let inside = (1.42 - 0.75 * alpha) * alpha
+            let fade = frame > 17 ? 1 - pow(max(0, 1 - (frame - 17) / 12), 1 / 2.2) : 0
+            ZStack {
+                if let rect = tileRect, let image = launch.image, alpha > 0 {
+                    let side = max(1, rect.width / (1 + 12.0 / 256.0))
+                    let expanded = side * CGFloat(scale)
+                    Image(uiImage: image)
+                        .resizable().scaledToFill()
+                        .frame(width: expanded, height: expanded)
+                        .clipped()
+                        // Feathered copy: a single GPU mask rather than six
+                        // duplicate decoded textures / drawing passes.
+                        .mask {
+                            Rectangle().fill(.white)
+                                .padding(expanded * 0.0725)
+                                .blur(radius: expanded * 0.0725)
+                        }
+                        .opacity(outside)
+                        .position(x: rect.midX, y: rect.midY)
+                    if inside > outside {
+                        Image(uiImage: image)
+                            .resizable().scaledToFill()
+                            .frame(width: expanded, height: expanded)
+                            .clipped()
+                            .frame(width: side, height: side)
+                            .clipped()
+                            .opacity((inside - outside) / max(0.001, 1 - outside))
+                            .position(x: rect.midX, y: rect.midY)
+                    }
+                }
+                Color.black.opacity(fade)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct BloomBoxNSWTileAnchor: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
@@ -3809,7 +3927,7 @@ private struct BloomBoxNSWFocusRing: View {
 
 private final class BloomBoxNSWAudio: ObservableObject {
     enum Cue: Hashable { case move, confirm, back, bump, launch, error, home }
-    private typealias Note = (freq: Double, start: Double, length: Double, volume: Double)
+    private typealias Note = (freq: Float, start: Float, length: Float, volume: Float)
     private var players: [Cue: AVAudioPlayer] = [:]
     private var lastCue: Cue?
     private var lastAt: TimeInterval = 0
@@ -3853,15 +3971,15 @@ private final class BloomBoxNSWAudio: ObservableObject {
 
     private static func wav(_ notes: [Note]) -> Data {
         let rate = 44_100
-        let count = Int((notes.map { $0.start + $0.length }.max() ?? 0) * Double(rate))
-        var mix = [Double](repeating: 0, count: count)
+        let count = Int((notes.map { $0.start + $0.length }.max() ?? 0) * Float(rate))
+        var mix = [Float](repeating: 0, count: count)
         for note in notes {
-            let start = Int(note.start * Double(rate))
-            let length = Int(note.length * Double(rate))
+            let start = Int(note.start * Float(rate))
+            let length = Int(note.length * Float(rate))
             for i in 0..<max(0, min(length, count - start)) {
-                let t = Double(i) / Double(rate)
-                let env = min(1, t / 0.004) * exp(-t * 5 / note.length)
-                mix[start + i] += sin(2 * .pi * note.freq * t) * env * note.volume
+                let t = Float(i) / Float(rate)
+                let env = min(1, t / 0.004) * expf(-t * 5 / note.length)
+                mix[start + i] += sinf(6.2831853 * note.freq * t) * env * note.volume
             }
         }
         var bytes = Data()
