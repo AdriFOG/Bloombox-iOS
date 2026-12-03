@@ -1930,20 +1930,25 @@ struct BloomBoxHomeScreen: View {
     }
 
     @ViewBuilder private func huskMenu(_ game: HuskGame) -> some View {
-        Menu(englishUI ? "Orientation" : "Orientación", systemImage: "rotate.right") {
-            ForEach(["portrait", "landscape", "hybrid"], id: \.self) { mode in
-                Button { UserDefaults.standard.set(mode, forKey: orientationKey(game)) } label: {
-                    if UserDefaults.standard.string(forKey: orientationKey(game)) == mode {
-                        Label(orientationTitle(mode), systemImage: "checkmark")
-                    } else { Text(orientationTitle(mode)) }
+        ForEach(BloomBoxContextMenuPreferences.read(contextMenuOrder, nova: false).visible, id: \.self) { item in
+            switch item {
+            case "orientation":
+                Menu(englishUI ? "Orientation" : "Orientación", systemImage: "rotate.right") {
+                    ForEach(["portrait", "landscape", "hybrid"], id: \.self) { mode in
+                        Button { UserDefaults.standard.set(mode, forKey: orientationKey(game)) } label: {
+                            if UserDefaults.standard.string(forKey: orientationKey(game)) == mode {
+                                Label(orientationTitle(mode), systemImage: "checkmark")
+                            } else { Text(orientationTitle(mode)) }
+                        }
+                    }
                 }
+            case "uninstall":
+                Button(englishUI ? "Uninstall app" : "Desinstalar app", systemImage: "trash", role: .destructive) {
+                    pendingHuskUninstall = game
+                }
+            default:
+                placementMenuItem(item, key: game.key)
             }
-        }
-        placementMenu(game.key)
-        Divider()
-        Button(englishUI ? "Uninstall app" : "Desinstalar app",
-               systemImage: "trash", role: .destructive) {
-            pendingHuskUninstall = game
         }
     }
 
@@ -3211,23 +3216,34 @@ struct BloomBoxHomeScreen: View {
     }
 
     @ViewBuilder private func placementMenu(_ key: String) -> some View {
-            Button("Editar pantalla de inicio", systemImage: "square.grid.3x3") { enterEditMode() }
+        ForEach(BloomBoxContextMenuPreferences.read(contextMenuOrder, nova: false).visible, id: \.self) { item in
+            placementMenuItem(item, key: key)
+        }
+    }
+
+    @ViewBuilder private func placementMenuItem(_ item: String, key: String) -> some View {
+        switch item {
+        case "edit":
+            Button(englishUI ? "Edit Home Screen" : "Editar pantalla de inicio", systemImage: "square.grid.3x3") { enterEditMode() }
+        case "dock":
             if layout.dock.contains(key) {
-                Button("Mover al escritorio", systemImage: "rectangle.bottomthird.inset.filled") {
+                Button(englishUI ? "Remove from Dock" : "Mover al escritorio", systemImage: "rectangle.bottomthird.inset.filled") {
                     layout.place(key, on: max(0, page - 1)); reconcile()
                 }
             } else if layout.dock.count < 4 {
-                Button("Añadir al Dock", systemImage: "rectangle.bottomthird.inset.filled") {
+                Button(englishUI ? "Add to Dock" : "Añadir al Dock", systemImage: "rectangle.bottomthird.inset.filled") {
                     layout.putInDock(key); reconcile()
                 }
             }
-            Menu("Mover a página", systemImage: "rectangle.on.rectangle") {
+        case "page":
+            Menu(englishUI ? "Move to page" : "Mover a página", systemImage: "rectangle.on.rectangle") {
                 ForEach(layout.pages.indices, id: \.self) { index in
                     Button(englishUI ? "Page \(index + 1)" : "Página \(index + 1)") {
                         layout.place(key, on: index); page = index + 1; reconcile()
                     }
                 }
             }
+        case "folder":
             Menu(englishUI ? "Folder" : "Carpeta", systemImage: "folder") {
                 Button(englishUI ? "New Folder" : "Nueva carpeta", systemImage: "folder.badge.plus") {
                     newFolderApp = key
@@ -3246,6 +3262,8 @@ struct BloomBoxHomeScreen: View {
                     }
                 }
             }
+        default: EmptyView()
+        }
     }
 
     private func appMenu(_ key: String, app: LCAppModel) -> some View {
@@ -3747,7 +3765,7 @@ struct BloomBoxHomeScreen: View {
         )
     }
     @ViewBuilder private func searchMenu(_ key: String, app: LCAppModel) -> some View {
-        if layout.hidden.contains(key) {
+        if layout.hidden.contains(key) && BloomBoxContextMenuPreferences.read(contextMenuOrder, nova: false).visible.contains("home") {
             Button("Add to Home Screen", systemImage: "plus") { layout.place(key, on: max(0, page - 1)); reconcile() }
         }
         appMenu(key, app: app)
