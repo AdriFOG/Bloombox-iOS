@@ -38,3 +38,9 @@ fixes at runtime. The base64 string is the complete corresponding script source.
 
 - Google Play and Apple App Store logo PNG assets are sourced from [Homarr Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) (`png/google-play.png` and `png/app-store.png`; Apache-2.0 for the collection). They are bundled in `Resources/BloomBoxGooglePlayMark.png` and `Resources/BloomBoxAppleAppStoreMark.png` and used to identify BloomBox's internal store shortcuts.
 - Google Play and App Store are trademarks of Google LLC and Apple Inc. Their artwork does not imply affiliation or endorsement. SideStore uses the icon already bundled with its embedded framework.
+
+## NSW-Home GameBox theme
+
+- Upstream: [NSW-Home](https://github.com/daniel-madrid-07/NSW-Home), by daniel-madrid-07 and contributors, GNU GPL version 3. See the retained [GPLv3 license](ThemeSources/NSW-Home/LICENSE).
+- Ported from the owner-supplied NSW-Home source archive (`src/ui.cpp`: `Th`, `TileRadius`, `TileGap`, HOME menu layout; `src/main.cpp`: `Synth`, `InitSounds`). Modified for iOS on 2026-12-03, in `LiveContainerSwiftUI/Views/BloomBox/BloomBoxGameBoxV2Screen.swift`. The adapted portions remain GPLv3; the combination with BloomBox is governed by GPLv3 section 13 and AGPLv3 section 13.
+- No upstream firmware extraction, executable, game artwork, proprietary console audio, or PC emulator host is distributed in this theme. The menu effects are synthesized from NSW-Home's own fallback note tables. No affiliation with Nintendo is claimed.
