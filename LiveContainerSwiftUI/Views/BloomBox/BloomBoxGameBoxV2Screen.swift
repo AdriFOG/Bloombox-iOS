@@ -9,6 +9,7 @@ import PhotosUI
 import ImageIO
 import UniformTypeIdentifiers
 import AudioToolbox
+import AVFoundation
 import GameController
 import Network
 
@@ -118,7 +119,14 @@ struct BloomBoxGameBoxV2Screen: View {
     @AppStorage("BloomBoxGameBoxFavoriteThemesV1", store: LiveContainerPreferencesAdapter.defaults)
     private var favoriteThemes = ""
     @AppStorage("BloomBoxGameBoxNativeSwitchLight", store: LiveContainerPreferencesAdapter.defaults)
-    private var nativeSwitchLight = false
+    private var classicSwitchLight = false
+    @AppStorage("BloomBoxGameBoxNSWHomeLight", store: LiveContainerPreferencesAdapter.defaults)
+    private var nswHomeLight = false
+    @StateObject private var nswAudio = BloomBoxNSWAudio()
+    private var nativeSwitchLight: Bool {
+        get { nswHome ? nswHomeLight : classicSwitchLight }
+        nonmutating set { if nswHome { nswHomeLight = newValue } else { classicSwitchLight = newValue } }
+    }
     @State private var nativeGameOptions = false
     @State private var nativeSettings = false
     @State private var glassSettings = false
@@ -155,12 +163,20 @@ struct BloomBoxGameBoxV2Screen: View {
         nativeFooterFocus == nil && nativeHeaderFocus == nil
     }
     @Environment(\.scenePhase) private var nativeScenePhase
-    private var nativeSwitch: Bool { selectedThemeID == "switch-home" }
-    private var switchInk: Color { nativeSwitchLight ? Color(white: 0.17) : Color(white: 0.95) }
-    private var switchPaper: Color { nativeSwitchLight ? Color(white: 0.92) : Color(white: 0.16) }
+    private var nswHome: Bool { selectedThemeID == "nsw-home" }
+    private var nativeSwitch: Bool { selectedThemeID == "switch-home" || nswHome }
+    private var switchInk: Color {
+        if nswHome { return BloomBoxNSWStyle.ink(light: nativeSwitchLight) }
+        return nativeSwitchLight ? Color(white: 0.17) : Color(white: 0.95)
+    }
+    private var switchPaper: Color {
+        if nswHome { return BloomBoxNSWStyle.paper(light: nativeSwitchLight) }
+        return nativeSwitchLight ? Color(white: 0.92) : Color(white: 0.16)
+    }
     private var switchCyan: Color {
-        nativeSwitchLight ? Color(red: 0, green: 0.53, blue: 0.62)
-                          : Color(red: 0.35, green: 0.90, blue: 0.91)
+        if nswHome { return BloomBoxNSWStyle.accent(light: nativeSwitchLight) }
+        return nativeSwitchLight ? Color(red: 0, green: 0.53, blue: 0.62)
+                                : Color(red: 0.35, green: 0.90, blue: 0.91)
     }
     private var isSwitchTheme: Bool {
         selectedThemeID == "switch-ish" && playniteSwitch.installed
@@ -554,6 +570,7 @@ struct BloomBoxGameBoxV2Screen: View {
         }
         .onChange(of: animateSwitchFocus) { switchFocusPulse = $0 }
         .onDisappear {
+            nswAudio.clear()
             switchFocusPulse = false
             BloomBoxCrashJournal.shared.leaveGameBox()
             artworkIntroVisible = false
@@ -642,7 +659,14 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .navigationViewStyle(.stack)
         }
+        .onChange(of: nativeScenePhase) { phase in
+            if phase != .active { nswAudio.clear() }
+        }
+        .onChange(of: navigationSounds) { enabled in
+            if !enabled { nswAudio.clear() }
+        }
         .onChange(of: selectedThemeID) { _ in
+            if !nswHome { nswAudio.clear() }
             nativeFooterFocus = nil
             nativeHeaderFocus = nil
             if nativeSwitch { dismissArtworkIntro() }
@@ -793,9 +817,9 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private func nativeSwitchHome(width: CGFloat, height: CGFloat) -> some View {
         let short = height < 420
-        let inset = min(38, max(14, width * 0.045))
+        let inset = nswHome ? min(76, max(16, width * 0.079)) : min(38, max(14, width * 0.045))
         let sizeFactor: CGFloat = nativeIconSize == 0 ? 0.80 : nativeIconSize == 2 ? 1.13 : 1
-        let tile = max(58, min(height * 0.41 * sizeFactor, min(width * 0.205 * sizeFactor, 236)))
+        let tile = max(58, min(height * (nswHome ? 0.37 : 0.41) * sizeFactor, min(width * 0.205 * sizeFactor, 236)))
         let circle = min(short ? 46.0 : 60.0, max(30, height * 0.13))
         return VStack(spacing: 0) {
             nativeSwitchHeader(short: short)
@@ -814,8 +838,10 @@ struct BloomBoxGameBoxV2Screen: View {
             Spacer(minLength: 4)
             nativeSwitchToolbar(diameter: circle)
             Spacer(minLength: 4)
-            Rectangle().fill(switchInk.opacity(0.52)).frame(height: 1)
-                .padding(.horizontal, inset)
+            if !nswHome {
+                Rectangle().fill(switchInk.opacity(0.52)).frame(height: 1)
+                    .padding(.horizontal, inset)
+            }
             nativeSwitchHints(short: short)
                 .padding(.horizontal, inset)
                 .frame(height: short ? 32 : 42)
@@ -906,7 +932,7 @@ struct BloomBoxGameBoxV2Screen: View {
     private func nativeSwitchCarousel(tile: CGFloat, inset: CGFloat) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 6) {
+                LazyHStack(spacing: nswHome ? max(3, tile * 0.0573 - 8) : 6) {
                     ForEach(visibleApps, id: \.id) { app in
                         nativeSwitchTile(app, size: tile)
                             .id(app.id)
@@ -914,17 +940,30 @@ struct BloomBoxGameBoxV2Screen: View {
                     Button {
                         openManagement()
                     } label: {
-                        VStack(spacing: 8) {
-                            Image(systemName: "square.grid.3x3.fill").font(.system(size: tile * 0.31))
-                            Text(nativeString("All software", "Todos los programas"))
-                                .font(.system(size: 12, weight: .medium))
-                                .multilineTextAlignment(.center)
+                        if nswHome {
+                            Image(systemName: "square.grid.3x3.fill")
+                                .font(.system(size: tile * 0.23, weight: .medium))
+                                .frame(width: tile * 0.613, height: tile * 0.613)
+                                .background(BloomBoxNSWStyle.button(light: nativeSwitchLight), in: Circle())
+                                .padding(4)
+                                .overlay {
+                                    Circle().strokeBorder(switchCyan, lineWidth: 2.5)
+                                        .opacity(nativeGameRowFocused && nativeAllSoftwareFocus ? 1 : 0)
+                                }
+                                .frame(width: tile, height: tile)
+                        } else {
+                            VStack(spacing: 8) {
+                                Image(systemName: "square.grid.3x3.fill").font(.system(size: tile * 0.31))
+                                Text(nativeString("All software", "Todos los programas"))
+                                    .font(.system(size: 12, weight: .medium))
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(width: tile, height: tile)
+                            .background(switchInk.opacity(0.07))
+                            .overlay(Rectangle().strokeBorder(switchInk.opacity(0.24), lineWidth: 1))
+                            .padding(5)
+                            .overlay(Rectangle().strokeBorder(nativeGameRowFocused && nativeAllSoftwareFocus ? switchCyan : .clear, lineWidth: 3))
                         }
-                        .frame(width: tile, height: tile)
-                        .background(switchInk.opacity(0.07))
-                        .overlay(Rectangle().strokeBorder(switchInk.opacity(0.24), lineWidth: 1))
-                        .padding(5)
-                        .overlay(Rectangle().strokeBorder(nativeGameRowFocused && nativeAllSoftwareFocus ? switchCyan : .clear, lineWidth: 3))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(nativeString("All software", "Todos los programas"))
@@ -935,7 +974,7 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .onChange(of: nativeScrollTarget) { next in
                 guard let next, nativeGameRowFocused else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                withAnimation(reduceMotion ? nil : (nswHome ? .timingCurve(0.17, 0.67, 0.30, 1, duration: 0.20) : .easeOut(duration: 0.18))) {
                     proxy.scrollTo(next)
                 }
             }
@@ -974,9 +1013,17 @@ struct BloomBoxGameBoxV2Screen: View {
             }
         }
         .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: nswHome ? size * 0.047 : 0))
         .padding(4)
         .overlay {
-            Rectangle().strokeBorder(selected ? switchCyan : .clear, lineWidth: 3)
+            if nswHome {
+                RoundedRectangle(cornerRadius: size * 0.047 + 4)
+                    .strokeBorder(BloomBoxNSWStyle.focusGradient(light: nativeSwitchLight), lineWidth: 2.5)
+                    .opacity(selected ? 1 : 0)
+                    .animation(reduceMotion ? nil : .linear(duration: 2.0 / 60.0), value: selected)
+            } else {
+                Rectangle().strokeBorder(selected ? switchCyan : .clear, lineWidth: 3)
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture {
@@ -1032,23 +1079,23 @@ struct BloomBoxGameBoxV2Screen: View {
     private func nativeSwitchToolbar(diameter: CGFloat) -> some View {
         let icons = ["newspaper.fill", "bag.fill", "photo.on.rectangle.angled",
                      "gamecontroller.fill", "gearshape.fill", "house.fill"]
-        let accents: [Color] = [.red, .orange, .blue, switchInk, switchInk, switchInk]
+        let accents: [Color] = nswHome ? [Color(red: 0.17, green: 0.65, blue: 0.38), .red, .blue, switchInk.opacity(0.8), switchInk.opacity(0.8), switchInk.opacity(0.8)] : [.red, .orange, .blue, switchInk, switchInk, switchInk]
         let anchors = ["gamebox:news", "gamebox:store", "gamebox:album",
                        "gamebox:controller", "gamebox:menu", "gamebox:desktop"]
-        return HStack(spacing: diameter * 0.35) {
+        return HStack(spacing: diameter * (nswHome ? 0.18 : 0.35)) {
             ForEach(0..<icons.count, id: \.self) { i in
                 Button {
                     nativeHeaderFocus = nil
                     nativeFooterFocus = i
-                    selectionHaptic()
+                    selectionHaptic(.confirm)
                     nativeFooterAction(i)
                 } label: {
                     Image(systemName: icons[i])
                         .font(.system(size: diameter * 0.43, weight: .medium))
                         .foregroundStyle(accents[i])
                         .frame(width: diameter, height: diameter)
-                        .background(switchInk.opacity(nativeSwitchLight ? 0.10 : 0.12), in: Circle())
-                        .overlay(Circle().strokeBorder(nativeFooterFocus == i ? switchCyan : switchInk.opacity(0.12),
+                        .background(nswHome ? Color.clear : switchInk.opacity(nativeSwitchLight ? 0.10 : 0.12), in: Circle())
+                        .overlay(Circle().strokeBorder(nativeFooterFocus == i ? switchCyan : (nswHome ? .clear : switchInk.opacity(0.12)),
                                                        lineWidth: nativeFooterFocus == i ? 3 : 1))
                 }
                 .buttonStyle(.plain)
@@ -1056,6 +1103,9 @@ struct BloomBoxGameBoxV2Screen: View {
                 .bloomBoxTourAnchor(anchors[i])
             }
         }
+        .padding(.horizontal, nswHome ? diameter * 0.25 : 0)
+        .padding(.vertical, nswHome ? diameter * 0.08 : 0)
+        .background(nswHome ? BloomBoxNSWStyle.panel(light: nativeSwitchLight) : .clear, in: Capsule())
     }
 
     private func nativeSwitchHints(short: Bool) -> some View {
@@ -1707,18 +1757,23 @@ struct BloomBoxGameBoxV2Screen: View {
     }
 
     private func nativeBack() {
-        if nativeGameOptions { nativeGameOptions = false }
-        else if !nativeGameRowFocused {
+        if nativeGameOptions {
+            playNSW(.back)
+            nativeGameOptions = false
+        } else if !nativeGameRowFocused {
             nativeFooterFocus = nil
             nativeHeaderFocus = nil
-            selectionHaptic()
-        } else { backToHome() }
+            selectionHaptic(.back)
+        } else {
+            playNSW(.back)
+            backToHome()
+        }
     }
 
     private func nativeConfirm() {
-        if let i = nativeHeaderFocus { nativeHeaderAction(i) }
-        else if let i = nativeFooterFocus { nativeFooterAction(i) }
-        else if nativeAllSoftwareFocus || selectedApp == nil { openManagement() }
+        if let i = nativeHeaderFocus { playNSW(.confirm); nativeHeaderAction(i) }
+        else if let i = nativeFooterFocus { playNSW(.confirm); nativeFooterAction(i) }
+        else if nativeAllSoftwareFocus || selectedApp == nil { playNSW(.confirm); openManagement() }
         else if let app = selectedApp { requestLaunch(app, forceJIT: false) }
     }
 
@@ -1980,7 +2035,10 @@ struct BloomBoxGameBoxV2Screen: View {
         let apps = visibleApps
         let current = nativeAllSoftwareFocus ? apps.count : (apps.firstIndex(where: { $0.id == selectedApp?.id }) ?? 0)
         let index = min(apps.count, max(0, current + delta))
-        guard index != current || (apps.isEmpty && !nativeAllSoftwareFocus) else { return }
+        guard index != current || (apps.isEmpty && !nativeAllSoftwareFocus) else {
+            playNSW(.bump)
+            return
+        }
         if index == apps.count {
             nativeAllSoftwareFocus = true
             nativeScrollTarget = nativeAllSoftwareID
@@ -2088,6 +2146,7 @@ struct BloomBoxGameBoxV2Screen: View {
 
     // All themes reuse existing persisted IDs and the original game launch path.
     private var activeGameBoxTheme: BloomBoxGameBoxTheme {
+        if nswHome { return nativeSwitchLight ? .nswLight : .nswDark }
         if nativeSwitch { return nativeSwitchLight ? .switchLight : .classic }
         if isSwitchTheme { return .imported }
         return BloomBoxGameBoxTheme(rawValue: selectedThemeID) ?? .glass
@@ -2142,11 +2201,14 @@ struct BloomBoxGameBoxV2Screen: View {
         guard galleryThemes.contains(themeSelection) else { return }
         switch themeSelection {
         case .classic:
-            nativeSwitchLight = false
+            classicSwitchLight = false
             selectedThemeID = "switch-home"
         case .switchLight:
-            nativeSwitchLight = true
+            classicSwitchLight = true
             selectedThemeID = "switch-home"
+        case .nswDark, .nswLight:
+            nswHomeLight = themeSelection == .nswLight
+            selectedThemeID = "nsw-home"
         case .imported:
             guard playniteSwitch.installed else { return }
             selectedThemeID = "switch-ish"
@@ -2959,7 +3021,7 @@ struct BloomBoxGameBoxV2Screen: View {
         BloomBoxCrashJournal.shared.record("gamebox.selection.changed")
         // Short, system-managed selection click. It respects device sound
         // settings and does not install a looping audio engine.
-        if isSwitchTheme || navigationSounds { AudioServicesPlaySystemSound(1104) }
+        if !nswHome && (isSwitchTheme || navigationSounds) { AudioServicesPlaySystemSound(1104) }
         selectionHaptic()
     }
 
@@ -3127,6 +3189,7 @@ struct BloomBoxGameBoxV2Screen: View {
         // or the guest cannot start; no second launch occurs during the delay.
         guard !launchPending else { return }
         launchPending = true
+        playNSW(.launch)
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         BloomBoxCrashJournal.shared.record(
             forceJIT ? "gamebox.guest.jit_launch.requested" : "gamebox.guest.launch.requested")
@@ -3208,7 +3271,13 @@ struct BloomBoxGameBoxV2Screen: View {
         photoPickerPresented = true
     }
 
-    private func selectionHaptic() {
+    private func playNSW(_ cue: BloomBoxNSWAudio.Cue) {
+        guard nswHome, navigationSounds, nativeScenePhase == .active else { return }
+        nswAudio.play(cue)
+    }
+
+    private func selectionHaptic(_ cue: BloomBoxNSWAudio.Cue = .move) {
+        playNSW(cue)
         guard !reduceMotion, isSwitchTheme || navigationHaptics else { return }
         UISelectionFeedbackGenerator().selectionChanged()
     }
@@ -3296,7 +3365,7 @@ private struct BloomBoxGlassSettingsBackdrop: View {
 // Theme previews are lightweight SwiftUI artwork using the real installed app icons.
 // The same palette/backdrop is shared with the live launcher for custom styles.
 private enum BloomBoxGameBoxTheme: String, CaseIterable, Identifiable {
-    case classic, glass, switchColor = "switch-color", minimal, arcade, night, switchLight = "switch-light", imported = "switch-ish"
+    case classic, glass, switchColor = "switch-color", minimal, arcade, night, switchLight = "switch-light", nswDark = "nsw-home", nswLight = "nsw-home-light", imported = "switch-ish"
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -3307,14 +3376,19 @@ private enum BloomBoxGameBoxTheme: String, CaseIterable, Identifiable {
         case .arcade: return "Arcade"
         case .night: return BloomBoxL10n.isEnglish ? "Night" : "Noche"
         case .switchLight: return "Switch HOME · " + (BloomBoxL10n.isEnglish ? "Light" : "Claro")
+        case .nswDark: return "NSW-Home · " + (BloomBoxL10n.isEnglish ? "Dark" : "Oscuro")
+        case .nswLight: return "NSW-Home · " + (BloomBoxL10n.isEnglish ? "Light" : "Claro")
         case .imported: return "Switch-ish · Playnite"
         }
     }
     var customPalette: Bool { self == .switchColor || self == .minimal || self == .arcade || self == .night }
-    var squareIcons: Bool { self == .classic || self == .switchLight }
+    var nsw: Bool { self == .nswDark || self == .nswLight }
+    var light: Bool { self == .switchLight || self == .nswLight }
+    var squareIcons: Bool { self == .classic || self == .switchLight || nsw }
     var tint: Color {
         switch self {
         case .classic, .switchLight, .imported: return .cyan
+        case .nswDark, .nswLight: return BloomBoxNSWStyle.accent(light: light)
         case .glass: return Color(red: 0.77, green: 0.49, blue: 0.98)
         case .switchColor: return Color(red: 0.12, green: 0.76, blue: 0.98)
         case .minimal: return Color(red: 0.73, green: 0.80, blue: 0.89)
@@ -3325,6 +3399,7 @@ private enum BloomBoxGameBoxTheme: String, CaseIterable, Identifiable {
     var colors: [Color] {
         switch self {
         case .classic, .imported: return [Color(white: 0.16), Color(white: 0.16)]
+        case .nswDark, .nswLight: return [BloomBoxNSWStyle.paper(light: light), BloomBoxNSWStyle.paper(light: light)]
         case .switchLight: return [Color(white: 0.92), Color(white: 0.85)]
         case .glass: return [.black, Color(red: 0.25, green: 0.13, blue: 0.39), .black]
         case .switchColor: return [Color(red: 0.01, green: 0.33, blue: 0.64), Color(red: 0.04, green: 0.05, blue: 0.13), Color(red: 0.65, green: 0.05, blue: 0.17)]
@@ -3342,6 +3417,7 @@ private enum BloomBoxGameBoxTheme: String, CaseIterable, Identifiable {
         case .arcade: return english ? "Retro neon grid and pink highlights." : "Cuadrícula retro neón y detalles rosas."
         case .night: return english ? "Deep blue tones and a quiet starry sky." : "Tonos azules profundos y un cielo estrellado."
         case .switchLight: return english ? "Classic console layout in light mode." : "El escritorio clásico en modo claro."
+        case .nswDark, .nswLight: return english ? "Native adaptation of Daniel Madrid’s NSW-Home, with second-generation console styling and synthesized menu sounds." : "Adaptación nativa de NSW-Home de Daniel Madrid, con diseño de consola de segunda generación y sonidos sintetizados."
         case .imported: return english ? "Installed Playnite theme. Original artwork by David Griggs." : "Tema de Playnite instalado. Arte original de David Griggs."
         }
     }
@@ -3387,7 +3463,7 @@ private struct BloomBoxGameBoxThemePreview: View {
     let theme: BloomBoxGameBoxTheme
     let entries: [BloomBoxGameBoxEntry]
     let profile: BloomBoxUserProfile
-    private var ink: Color { theme == .switchLight ? .black : .white }
+    private var ink: Color { theme.light ? .black : .white }
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
@@ -3402,13 +3478,13 @@ private struct BloomBoxGameBoxThemePreview: View {
                     Image(systemName: "battery.75")
                 }.font(.system(size: max(6, h * 0.08))).foregroundStyle(ink)
                 if theme.squareIcons {
-                    Text(entries.first?.name ?? "GameBox").font(.system(size: max(6, h * 0.09), weight: .semibold)).foregroundStyle(theme == .switchLight ? .black : theme.tint).lineLimit(1)
+                    Text(entries.first?.name ?? "GameBox").font(.system(size: max(6, h * 0.09), weight: .semibold)).foregroundStyle(theme.light && !theme.nsw ? .black : theme.tint).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: w * 0.025) {
                     ForEach(0..<4) { index in
                         ZStack {
-                            RoundedRectangle(cornerRadius: theme.squareIcons ? 1 : side * 0.2)
+                            RoundedRectangle(cornerRadius: theme.nsw ? side * 0.047 : (theme.squareIcons ? 1 : side * 0.2))
                                 .fill(theme.tint.opacity(0.20 + Double(index) * 0.12))
                             if entries.indices.contains(index), let image = entries[index].icon {
                                 Image(uiImage: image).resizable().scaledToFit()
@@ -3418,8 +3494,8 @@ private struct BloomBoxGameBoxThemePreview: View {
                             }
                         }
                         .frame(width: side, height: side)
-                        .clipShape(RoundedRectangle(cornerRadius: theme.squareIcons ? 1 : side * 0.2))
-                        .overlay(RoundedRectangle(cornerRadius: theme.squareIcons ? 1 : side * 0.2)
+                        .clipShape(RoundedRectangle(cornerRadius: theme.nsw ? side * 0.047 : (theme.squareIcons ? 1 : side * 0.2)))
+                        .overlay(RoundedRectangle(cornerRadius: theme.nsw ? side * 0.047 : (theme.squareIcons ? 1 : side * 0.2))
                             .strokeBorder(index == 0 ? theme.tint : ink.opacity(0.16), lineWidth: index == 0 ? 1.6 : 0.5))
                     }
                 }
@@ -3430,7 +3506,10 @@ private struct BloomBoxGameBoxThemePreview: View {
                         ForEach(["newspaper", "bag", "photo", "gamecontroller", "gearshape"], id: \.self) { icon in
                             Image(systemName: icon).font(.system(size: max(6, h * 0.09)))
                         }
-                    }.foregroundStyle(ink).frame(maxWidth: .infinity)
+                    }.foregroundStyle(ink)
+                        .padding(h * (theme.nsw ? 0.045 : 0))
+                        .background(theme.nsw ? BloomBoxNSWStyle.panel(light: theme.light) : .clear, in: Capsule())
+                        .frame(maxWidth: .infinity)
                 } else {
                     HStack(spacing: 5) {
                         Image(systemName: "play.fill").foregroundStyle(theme.tint)
@@ -3463,5 +3542,108 @@ private struct BloomBoxGameBoxThemePreview: View {
             source = json
         }
         return ids
+    }
+}
+
+// NSW-Home adaptation, modified 2026-12-03 for BloomBox.
+// Upstream: https://github.com/daniel-madrid-07/NSW-Home (GPL-3.0).
+// Palette and corner/spacing ratios: src/ui.cpp (Th, TileRadius, TileGap).
+// Synthesizer and note tables: src/main.cpp (Synth, InitSounds).
+// The adapted portions remain under GPLv3; combined with BloomBox under GPLv3
+// section 13 / AGPLv3 section 13. No Nintendo firmware or assets are included.
+private enum BloomBoxNSWStyle {
+    private static func rgb(_ value: UInt32) -> Color {
+        Color(red: Double((value >> 16) & 255) / 255,
+              green: Double((value >> 8) & 255) / 255,
+              blue: Double(value & 255) / 255)
+    }
+    static func paper(light: Bool) -> Color { rgb(light ? 0xDCD9DD : 0x1F1F1F) }
+    static func ink(light: Bool) -> Color { rgb(light ? 0x161616 : 0xD2CFD3) }
+    static func accent(light: Bool) -> Color { rgb(light ? 0x0C5FCA : 0x28BCEF) }
+    static func panel(light: Bool) -> Color { rgb(light ? 0xE6E2E6 : 0x2E2E2E) }
+    static func button(light: Bool) -> Color { rgb(light ? 0xEFECF0 : 0x424242) }
+    static func focusGradient(light: Bool) -> AngularGradient {
+        AngularGradient(colors: [accent(light: light), rgb(0x8A9CFF), rgb(0xE7A6D7),
+                                 rgb(0x2159F0), rgb(0xA5DCEF), accent(light: light)],
+                        center: .center, startAngle: .degrees(-135), endAngle: .degrees(225))
+    }
+}
+
+private final class BloomBoxNSWAudio: ObservableObject {
+    enum Cue: Hashable { case move, confirm, back, bump, launch, error, home }
+    private typealias Note = (freq: Double, start: Double, length: Double, volume: Double)
+    private var players: [Cue: AVAudioPlayer] = [:]
+    private var lastCue: Cue?
+    private var lastAt: TimeInterval = 0
+
+    func play(_ cue: Cue) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard cue != lastCue || now - lastAt >= 0.035 else { return }
+        lastCue = cue
+        lastAt = now
+        let player: AVAudioPlayer
+        if let existing = players[cue] { player = existing }
+        else {
+            guard let created = try? AVAudioPlayer(data: Self.wav(Self.notes(cue))) else { return }
+            players[cue] = created
+            player = created
+        }
+        // No audio session category override or persistent audio engine.
+        player.currentTime = 0
+        player.play()
+    }
+
+    func clear() {
+        for player in players.values { player.stop() }
+        players.removeAll()
+        lastCue = nil
+        lastAt = 0
+    }
+
+    private static func notes(_ cue: Cue) -> [Note] {
+        switch cue {
+        case .move: return [(1400, 0, 0.045, 0.22)]
+        case .confirm: return [(880, 0, 0.07, 0.25), (1320, 0.05, 0.12, 0.25)]
+        case .back: return [(700, 0, 0.06, 0.22), (470, 0.045, 0.11, 0.22)]
+        case .bump: return [(170, 0, 0.11, 0.4)]
+        case .launch: return [(660, 0, 0.12, 0.2), (880, 0.07, 0.12, 0.2),
+                              (1320, 0.14, 0.16, 0.22), (1760, 0.21, 0.5, 0.2)]
+        case .error: return [(330, 0, 0.12, 0.3), (262, 0.11, 0.22, 0.3)]
+        case .home: return [(1050, 0, 0.08, 0.22), (700, 0.06, 0.16, 0.22)]
+        }
+    }
+
+    private static func wav(_ notes: [Note]) -> Data {
+        let rate = 44_100
+        let count = Int((notes.map { $0.start + $0.length }.max() ?? 0) * Double(rate))
+        var mix = [Double](repeating: 0, count: count)
+        for note in notes {
+            let start = Int(note.start * Double(rate))
+            let length = Int(note.length * Double(rate))
+            for i in 0..<max(0, min(length, count - start)) {
+                let t = Double(i) / Double(rate)
+                let env = min(1, t / 0.004) * exp(-t * 5 / note.length)
+                mix[start + i] += sin(2 * .pi * note.freq * t) * env * note.volume
+            }
+        }
+        var bytes = Data()
+        bytes.reserveCapacity(44 + count * 2)
+        func ascii(_ s: String) { bytes.append(contentsOf: s.utf8) }
+        func append16(_ v: UInt16) {
+            bytes.append(UInt8(truncatingIfNeeded: v))
+            bytes.append(UInt8(truncatingIfNeeded: v >> 8))
+        }
+        func append32(_ v: UInt32) {
+            append16(UInt16(truncatingIfNeeded: v))
+            append16(UInt16(truncatingIfNeeded: v >> 16))
+        }
+        ascii("RIFF"); append32(UInt32(36 + count * 2))
+        ascii("WAVEfmt "); append32(16); append16(1); append16(1)
+        append32(UInt32(rate)); append32(UInt32(rate * 2)); append16(2); append16(16)
+        ascii("data"); append32(UInt32(count * 2))
+        for sample in mix {
+            append16(UInt16(bitPattern: Int16(max(-1, min(1, sample)) * 32000)))
+        }
+        return bytes
     }
 }
