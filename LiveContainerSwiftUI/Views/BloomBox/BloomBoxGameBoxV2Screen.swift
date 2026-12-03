@@ -666,7 +666,8 @@ struct BloomBoxGameBoxV2Screen: View {
             if !enabled { nswAudio.clear() }
         }
         .onChange(of: selectedThemeID) { _ in
-            if !nswHome { nswAudio.clear() }
+            if nswHome { playNSW(.home) }
+            else { nswAudio.clear() }
             nativeFooterFocus = nil
             nativeHeaderFocus = nil
             if nativeSwitch { dismissArtworkIntro() }
@@ -947,8 +948,9 @@ struct BloomBoxGameBoxV2Screen: View {
                                 .background(BloomBoxNSWStyle.button(light: nativeSwitchLight), in: Circle())
                                 .padding(4)
                                 .overlay {
-                                    Circle().strokeBorder(switchCyan, lineWidth: 2.5)
-                                        .opacity(nativeGameRowFocused && nativeAllSoftwareFocus ? 1 : 0)
+                                    BloomBoxNSWFocusRing(radius: tile,
+                                                        selected: nativeGameRowFocused && nativeAllSoftwareFocus,
+                                                        paused: !carouselVisible || reduceMotion || safeGraphics)
                                 }
                                 .frame(width: tile, height: tile)
                         } else {
@@ -1017,10 +1019,9 @@ struct BloomBoxGameBoxV2Screen: View {
         .padding(4)
         .overlay {
             if nswHome {
-                RoundedRectangle(cornerRadius: size * 0.047 + 4)
-                    .strokeBorder(BloomBoxNSWStyle.focusGradient(light: nativeSwitchLight), lineWidth: 2.5)
-                    .opacity(selected ? 1 : 0)
-                    .animation(reduceMotion ? nil : .linear(duration: 2.0 / 60.0), value: selected)
+                BloomBoxNSWFocusRing(radius: size * 0.047 + 4,
+                                     selected: selected,
+                                     paused: !carouselVisible || reduceMotion || safeGraphics)
             } else {
                 Rectangle().strokeBorder(selected ? switchCyan : .clear, lineWidth: 3)
             }
@@ -3562,10 +3563,65 @@ private enum BloomBoxNSWStyle {
     static func accent(light: Bool) -> Color { rgb(light ? 0x0C5FCA : 0x28BCEF) }
     static func panel(light: Bool) -> Color { rgb(light ? 0xE6E2E6 : 0x2E2E2E) }
     static func button(light: Bool) -> Color { rgb(light ? 0xEFECF0 : 0x424242) }
-    static func focusGradient(light: Bool) -> AngularGradient {
-        AngularGradient(colors: [accent(light: light), rgb(0x8A9CFF), rgb(0xE7A6D7),
-                                 rgb(0x2159F0), rgb(0xA5DCEF), accent(light: light)],
-                        center: .center, startAngle: .degrees(-135), endAngle: .degrees(225))
+    // NSW-Home src/ui.cpp: kRingDeep, kRingPale, CursorHue and StrokeCursor.
+    // Build the 17 interpolated palettes once instead of allocating colors
+    // for each frame. Only the focused tile receives timeline updates.
+    private static let deep: [UInt32] = [
+        0xE4A3BA, 0xD19AC1, 0xB28DCB, 0x867BD6, 0x2663E0, 0x1460DF, 0x1460E0, 0x1461E0,
+        0x467CE8, 0x6EA0EE, 0x8BBEEE, 0xA3DAEF, 0xB6EAF0, 0xBDEDF0, 0xACE3F2, 0x97CBF1,
+        0x7EA5F1, 0x6B7FF0, 0x6563ED, 0x7061EE, 0x7361EE, 0x6C61EE, 0x6964EA, 0x8C76E0,
+        0xB48ACD, 0xD79ABC, 0xE7A3B7, 0xECA8B4, 0xEDAAB3, 0xEBA8B5
+    ]
+    private static let pale: [UInt32] = [
+        0xF3C9E7, 0xF4BFF0, 0xDCB0F5, 0xA89AF6, 0x317DF3, 0x177BF3, 0x177BF3, 0x167AF2,
+        0x579AF0, 0x88C5EF, 0xAAE7EF, 0xC5EFF0, 0xDDEDEF, 0xE5EDF0, 0xCFEFF0, 0xB7EFF1,
+        0x9BCAF1, 0x859FF1, 0x7D7DF0, 0x8C7AEF, 0x927BF0, 0x887BF0, 0x857FEF, 0xB196F2,
+        0xE2AFF4, 0xF4C3ED, 0xF2CDE4, 0xF2D2E0, 0xF2D3DF, 0xF2D0E1
+    ]
+    private static let ringPalettes: [Gradient] = (0...16).map { level in
+        let t = Double(level) / 16
+        func channel(_ a: UInt32, _ b: UInt32, _ shift: UInt32) -> Double {
+            let x = Double((a >> shift) & 255)
+            let y = Double((b >> shift) & 255)
+            return (x + (y - x) * t) / 255
+        }
+        let colors = zip(pale, deep).map { pair in
+            Color(red: channel(pair.0, pair.1, 16),
+                  green: channel(pair.0, pair.1, 8),
+                  blue: channel(pair.0, pair.1, 0))
+        }
+        return Gradient(colors: colors + [colors[0]])
+    }
+    static func focusGradient(phase: Double) -> AngularGradient {
+        let depth = 0.5 - 0.5 * cos(4 * (phase - 38.4) * .pi / 180)
+        let index = min(16, max(0, Int((depth * 16).rounded())))
+        return AngularGradient(gradient: ringPalettes[index], center: .center,
+                               startAngle: .degrees(phase), endAngle: .degrees(phase + 360))
+    }
+}
+
+private struct BloomBoxNSWFocusRing: View {
+    let radius: CGFloat
+    let selected: Bool
+    let paused: Bool
+
+    var body: some View {
+        Group {
+            if selected && !paused {
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+                    let phase = (context.date.timeIntervalSinceReferenceDate * 54)
+                        .truncatingRemainder(dividingBy: 360)
+                    RoundedRectangle(cornerRadius: radius)
+                        .strokeBorder(BloomBoxNSWStyle.focusGradient(phase: phase), lineWidth: 2.5)
+                }
+            } else {
+                RoundedRectangle(cornerRadius: radius)
+                    .strokeBorder(BloomBoxNSWStyle.focusGradient(phase: 138), lineWidth: 2.5)
+                    .opacity(selected ? 1 : 0)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
