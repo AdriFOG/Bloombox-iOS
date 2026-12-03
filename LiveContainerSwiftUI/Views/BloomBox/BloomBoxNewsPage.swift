@@ -179,7 +179,8 @@ private struct BloomBoxNewsQuickAccess: View {
         Set((try? JSONDecoder().decode([String].self, from: Data(hiddenJSON.utf8))) ?? [])
     }
     private var visible: [BloomBoxNewsShortcut] {
-        ordered.filter { !hidden.contains($0.rawValue) }
+        let excluded = hidden
+        return ordered.filter { !excluded.contains($0.rawValue) }
     }
     private func persistOrder(_ items: [BloomBoxNewsShortcut]) {
         guard let data = try? JSONEncoder().encode(items.map(\.rawValue)),

@@ -145,23 +145,25 @@ final class BloomBoxRAMPlus: ObservableObject {
     }
 
 
-    private func prepareIPA(_ source: URL, digest: String?) throws -> URL {
+    private func prepareIPA(_ source: URL, digest: String?) async throws -> URL {
         let fm = FileManager.default
         let dir = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BloomBoxRAMPlus", isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let temporary = dir.appendingPathComponent(UUID().uuidString + ".ipa")
-        try fm.copyItem(at: source, to: temporary)
         defer { try? fm.removeItem(at: temporary) }
-        let handle = try FileHandle(forReadingFrom: temporary)
-        defer { try? handle.close() }
-        var hash = SHA256()
-        while true {
-            let data = handle.readData(ofLength: 1024 * 1024)
-            if data.isEmpty { break }
-            hash.update(data: data)
-        }
-        let sha = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        // Caller retains its security scope and reinstallBusy until the worker finishes.
+        let sha = try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.copyItem(at: source, to: temporary)
+            let handle = try FileHandle(forReadingFrom: temporary)
+            defer { try? handle.close() }
+            var hash = SHA256()
+            while let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty {
+                hash.update(data: data)
+            }
+            return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        }.value
+        try Task.checkCancellation()
         if let digest, sha.lowercased() != digest.lowercased() {
             throw NSError(domain: "BloomBoxRAM", code: 1, userInfo: [NSLocalizedDescriptionKey: "El SHA-256 descargado no coincide con el publicado."])
         }
@@ -252,7 +254,7 @@ final class BloomBoxRAMPlus: ObservableObject {
             saveReinstall("preparing", "Verificando SHA-256, identidad y extensiones de BloomBox \(asset.tag)…")
             // The published v1.3.0 IPA has no stable BloomBoxBuildCommit.
             // The official release-asset SHA-256 is the integrity check.
-            let local = try prepareIPA(download, digest: asset.digest)
+            let local = try await prepareIPA(download, digest: asset.digest)
             var saved = defaults.dictionary(forKey: reinstallKey) ?? [:]
             saved["releaseTag"] = asset.tag
             defaults.set(saved, forKey: reinstallKey)
@@ -291,7 +293,7 @@ final class BloomBoxRAMPlus: ObservableObject {
                 throw NSError(domain: "BloomBoxRAM", code: 4, userInfo: [NSLocalizedDescriptionKey: "Elige un archivo .ipa."])
             }
             saveReinstall("checking", "Comprobando la IPA seleccionada…")
-            let checked = try prepareIPA(source, digest: nil)
+            let checked = try await prepareIPA(source, digest: nil)
             saveReinstall("manualReady", "IPA compatible. El origen del archivo no está autenticado: compártelo con SideStore, instala encima sin borrar la app y conserva las extensiones.", path: checked)
         } catch { saveReinstall("chooseIPA", error.localizedDescription) }
     }
@@ -328,7 +330,6 @@ struct BloomBoxRAMPlusView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("BloomBoxRAMPlusExperimentalControls", store: LCUtils.appGroupUserDefault)
     private var experimentalControlsEnabled = false
-    private let statusTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
         ScrollView {
@@ -558,7 +559,14 @@ struct BloomBoxRAMPlusView: View {
                 ram.refresh()
             }
         }
-        .onReceive(statusTimer) { _ in if scenePhase == .active && ram.activationPending { ram.refresh() } }
+        .task(id: scenePhase == .active && ram.activationPending) {
+            guard scenePhase == .active else { return }
+            while ram.activationPending && !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                guard !Task.isCancelled && ram.activationPending else { return }
+                ram.refresh()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxRAMExternalInstallLog"))) { notification in
             guard let message = notification.userInfo?["message"] as? String else { return }
             externalInstallLogs.append(message)
@@ -755,11 +763,12 @@ struct BloomBoxRAMPlusView: View {
 /// Lightweight particles around the action tiles. The screen background itself
 /// uses BloomBoxWizardAmbientSymbols from onboarding.
 private struct BloomBoxRAMButtonParticles: View {
+    @Environment(\.scenePhase) private var performancePhase
     let tint: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: reduceMotion || performancePhase == .background)) { timeline in
             Canvas(opaque: false) { context, size in
                 let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
                 for index in 0..<15 {

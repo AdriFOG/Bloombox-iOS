@@ -26,6 +26,7 @@ on:
       - fix/installer-pairing-import
       - feature/native-sidestore-integration
       - feature/bloomsign-integration
+      - feature/4.2-bloomperformance
   pull_request:
     branches:
       - main
@@ -68,8 +69,8 @@ jobs:
           fi
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
-    if: github.ref == 'refs/heads/feature/bloomsign-integration'
-    runs-on: macos-latest
+    if: github.ref == 'refs/heads/feature/bloomsign-integration' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.head_ref == 'feature/4.2-bloomperformance'
+    runs-on: ${{ github.ref == 'refs/heads/feature/4.2-bloomperformance' && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
     steps:
@@ -136,7 +137,7 @@ jobs:
     needs: [nightly_preflight, bloomsign_source]
     if: always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
     name: Build using xcodebuild command
-    runs-on: macos-latest
+    runs-on: ${{ github.ref == 'refs/heads/feature/4.2-bloomperformance' && 'macos-26-intel' || 'macos-latest' }}
     env:
       scheme: LiveContainer
       archive_path: archive
@@ -153,6 +154,8 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+      - name: Test IPA extraction, cancellation and write failures
+        run: python3 Tests/bloom-scheduler/test_extraction.py
       - name: Test update channel filtering and asset validation
         run: |
           swiftc LiveContainerSwiftUI/Utilities/BloomBoxRAMRelease.swift LiveContainerSwiftUI/Utilities/BloomBoxUpdateRelease.swift Tests/updater/main.swift -o "$RUNNER_TEMP/bloombox-updater-tests"
@@ -244,8 +247,15 @@ jobs:
         run: python3 Tests/news-brand-icons/test_icons.py
       - name: Test BloomBox Home app-policy persistence and localized search
         run: |
-          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeAppPolicy.swift Tests/home-app-policy/main.swift -o "$RUNNER_TEMP/bloombox-home-app-policy-tests"
-          "$RUNNER_TEMP/bloombox-home-app-policy-tests"
+          swiftc -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeAppPolicy.swift Tests/home-app-policy/main.swift -o "$RUNNER_TEMP/bloombox-home-app-policy-tests"
+          set -o pipefail
+          "$RUNNER_TEMP/bloombox-home-app-policy-tests" | tee "$RUNNER_TEMP/order.txt"
+          ls -d /Applications/Xcode*.app >> "$RUNNER_TEMP/order.txt"
+      - name: Preserve synthetic performance checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomPerformance-checks
+          path: ${{ runner.temp }}/order.txt
       - name: Guard extracted Home app-menu boundary and saved-state keys
         run: python3 Tests/home-menu-tests/test_bridge.py
       - name: Guard Home guest and preferences adapter boundary
@@ -608,6 +618,24 @@ jobs:
         with:
           name: BloomSign-source-engine
           path: source-engine
+      - name: Require native engine for performance builds
+        if: github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.head_ref == 'feature/4.2-bloomperformance'
+        run: test "${{ needs.bloomsign_source.result }}" = success
+      - name: Check out pinned dylibify source for Intel packaging
+        if: runner.arch == 'X64'
+        uses: actions/checkout@v6
+        with:
+          repository: LiveContainer/dylibify
+          ref: 5daf713df9fb07724510490c88aa8e00061be14a
+          path: dylibify-source
+          persist-credentials: false
+      - name: Build Intel-native dylibify
+        if: runner.arch == 'X64'
+        run: |
+          set -euo pipefail
+          test "$(git -C dylibify-source rev-parse HEAD)" = 5daf713df9fb07724510490c88aa8e00061be14a
+          bash Scripts/build-intel-dylibify.sh dylibify-source "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/dylibify-intel" dylibify
       - name: Create IPA
         run: |
           set -e
@@ -617,6 +645,10 @@ jobs:
             cp source-engine/SideStore.ipa tmp/SideStore.ipa
           fi
           sh .github/build_github.sh
+          test -s Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore || {
+            echo '::error::Packaging did not produce the embedded SideStore executable.'
+            exit 1
+          }
 
       - name: Preserve BloomBox branding in freshly compiled IPA
         run: |

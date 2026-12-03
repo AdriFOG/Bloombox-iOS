@@ -2,7 +2,7 @@
 # Never download a mutable SideStore nightly or build tool without checksum validation.
 test -s dylibify || { echo 'Missing pinned dylibify; run Scripts/fetch-bundled-dependencies.py' >&2; exit 1; }
 chmod +x dylibify
-brew install ldid
+command -v ldid >/dev/null || brew install ldid
 
 # move lc to working folder
 mv "$archive_path.xcarchive/Products/Applications" Payload
@@ -72,8 +72,8 @@ mv ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/PlugIns/AltWidg
 mv ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/AltWidgetExtension ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension
 
 # Sign
-rm -r .zsign_cache
-find payloadlc/Payload -type d -name "_CodeSignature" -exec rm -r {} +
+if [ -d .zsign_cache ]; then rm -r .zsign_cache; fi
+if [ -d payloadlc/Payload ]; then find payloadlc/Payload -type d -name "_CodeSignature" -exec rm -r {} +; fi
 
 ldid -S.github/sidelc/LiveWidgetExtension_adhoc.xml ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension
 

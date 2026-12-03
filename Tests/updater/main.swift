@@ -134,3 +134,8 @@ precondition(cleanupLog.contains { $0.contains("cleanup.remove.success") && $0.c
 precondition(cleanupLog.contains { $0.contains("cleanup.remove.success") && $0.contains("reason=expired_handoff") })
 precondition(!cleanupLog.contains { $0.contains("file=" + active.lastPathComponent) })
 print("PASS: installation staging never prunes; idle cleanup preserves active IPA across URL representations and logs owned deletions")
+
+precondition(release("v4.2.0-alpha.2", true).officialAsset == nil)
+for (tag, pre, expected) in [("v4.1.0", false, false), ("v4.2.0-beta.1", true, true), ("v4.2.0", false, true)] {
+    precondition(BloomBoxUpdatePolicy.isNewer(release(tag, pre), installedTag: "v4.2.0-alpha.2", installedCommit: "", installedDate: nil) == expected)
+}

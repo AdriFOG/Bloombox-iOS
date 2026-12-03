@@ -16,6 +16,30 @@ enum BloomBoxHomeAppPolicy {
         }
     }
 
+    // Stable partition when the user keeps the original ordering.
+    static func gameOrder<T>(_ entries: [T], hidden: Set<String>, favorites: Set<String>,
+                             alphabetical: Bool, key: (T) -> String, title: (T) -> String) -> [T] {
+        if hidden.isEmpty && favorites.isEmpty && !alphabetical { return entries }
+        let visible = hidden.isEmpty ? entries : entries.filter { !hidden.contains(key($0)) }
+        if !alphabetical {
+            guard !favorites.isEmpty else { return visible }
+            var first: [T] = [], rest: [T] = []
+            for item in visible {
+                if favorites.contains(key(item)) { first.append(item) }
+                else { rest.append(item) }
+            }
+            first.append(contentsOf: rest)
+            return first
+        }
+        return visible.enumerated().sorted { lhs, rhs in
+            let left = favorites.contains(key(lhs.element))
+            let right = favorites.contains(key(rhs.element))
+            if left != right { return left }
+            let compare = title(lhs.element).localizedStandardCompare(title(rhs.element))
+            return compare == .orderedSame ? lhs.offset < rhs.offset : compare == .orderedAscending
+        }.map(\.element)
+    }
+
     static func favorites(from json: String) -> [String] {
         (try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? []
     }

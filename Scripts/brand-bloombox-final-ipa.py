@@ -87,9 +87,12 @@ def brand(ipa: pathlib.Path, assets: pathlib.Path):
                     data = english_table
                 elif name == gif_target:
                     data = gif_data
-                out.writestr(entry, data)
+                # Retain ZIP metadata and compression methods. Spend extra CPU
+                # only on the build machine for large deflated entries.
+                level = 9 if entry.compress_type == zipfile.ZIP_DEFLATED and len(data) >= 4096 else None
+                out.writestr(entry, data, compresslevel=level)
             if english_target not in names:
-                out.writestr(english_target, english_table)
+                out.writestr(english_target, english_table, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
             if gif_target not in names:
                 out.writestr(gif_target, gif_data)
         with zipfile.ZipFile(tmp) as check:

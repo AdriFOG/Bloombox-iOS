@@ -5,6 +5,58 @@
 //  Created by s s on 2025/5/16.
 //
 import SwiftUI
+import os.signpost
+import MetricKit
+
+// Host only. No sampling loop, guest identifiers or raw diagnostic payloads.
+enum BloomPerformance {
+    static let log = OSLog(subsystem: "org.bloombox.performance", category: .pointsOfInterest)
+    static func begin(_ name: StaticString) -> OSSignpostID? {
+        guard log.signpostsEnabled else { return nil }
+        let id = OSSignpostID(log: log)
+        os_signpost(.begin, log: log, name: name, signpostID: id)
+        return id
+    }
+    static func end(_ name: StaticString, _ id: OSSignpostID?) {
+        guard let id else { return }
+        os_signpost(.end, log: log, name: name, signpostID: id)
+    }
+    @MainActor static var start: TimeInterval?
+    @MainActor static var ready: TimeInterval?
+    @MainActor static func appeared() {
+        guard let start, let ready else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        self.start = nil
+        os_signpost(.event, log: log, name: "HostRootAppeared")
+        let thermal = ProcessInfo.processInfo.thermalState.rawValue
+        DispatchQueue.global(qos: .utility).async {
+            guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+                  FileManager.default.fileExists(atPath: dir.appendingPathComponent("BloomPerformance.enabled").path)
+            else { return }
+            let values: [String: Any] = [
+                "build": Bundle.main.object(forInfoDictionaryKey: "BloomBoxReleaseTag") as? String ?? "unknown",
+                "unixTime": Date().timeIntervalSince1970, "thermalState": thermal,
+                "hostInitMs": (ready - start) * 1000, "initToRootAppearMs": (now - start) * 1000
+            ]
+            do {
+                let data = try JSONSerialization.data(withJSONObject: values, options: .sortedKeys)
+                try data.write(to: dir.appendingPathComponent("BloomPerformance-start.json"), options: .atomic)
+            } catch { os_log("Startup summary unavailable", log: log, type: .error) }
+        }
+    }
+    static func recordMetrics(_ payloads: [MXMetricPayload]) {
+        guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              FileManager.default.fileExists(atPath: dir.appendingPathComponent("BloomPerformance.enabled").path)
+        else { return }
+        for p in payloads {
+            let cpu = p.cpuMetrics?.cumulativeCPUTime.converted(to: .seconds).value ?? -1
+            let ram = p.memoryMetrics?.peakMemoryUsage.converted(to: .bytes).value ?? -1
+            os_log("MetricKit window %{public}.0f–%{public}.0f CPU s %{public}.3f peak bytes %{public}.0f",
+                   log: BloomPerformance.log, type: .default,
+                   p.timeStampBegin.timeIntervalSince1970, p.timeStampEnd.timeIntervalSince1970, cpu, ram)
+        }
+    }
+}
 
 @main
 struct LiveContainerSwiftUIApp : SwiftUI.App {
@@ -23,6 +75,12 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     }
     
     init() {
+        BloomPerformance.start = ProcessInfo.processInfo.systemUptime
+        let interval = BloomPerformance.begin("HostInit")
+        defer {
+            BloomPerformance.ready = ProcessInfo.processInfo.systemUptime
+            BloomPerformance.end("HostInit", interval)
+        }
         // Apply only a confirmed, private reset, before any guest models
         // or launcher layout are read from disk.
         BloomBoxLabReset.prepareForHostStart()
@@ -119,13 +177,18 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         DataManager.shared.model.appDataFolderNames = tempAppDataFolderNames
         DataManager.shared.model.tweakFolderNames = tempTweakFolderNames
         if let tempURLSchemes {
-            UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
+            let store: UserDefaults = UserDefaults.lcShared()
+            let saved = store.stringArray(forKey: "LCGuestURLSchemes")
+            if saved?.count != tempURLSchemes.count || Set(saved ?? []) != tempURLSchemes {
+                store.set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
+            }
         }
     }
     
     var body: some Scene {
         WindowGroup(id: "Main") {
             LCTabView()
+                .onAppear { BloomPerformance.appeared() }
                 .environment(\.locale, bloomBoxLocale)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .environmentObject(DataManager.shared.model)

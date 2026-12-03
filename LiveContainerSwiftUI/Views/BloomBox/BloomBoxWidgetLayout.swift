@@ -151,3 +151,17 @@ enum BloomBoxWidgetPlacement {
         return Result(pages: next, page: source.page, slot: chosen)
     }
 }
+
+// Use the smallest unit actually displayed and align all clocks to the same boundary.
+enum BloomClockSchedule {
+    static func interval(style: String, animatedBar: Bool, tiny: Bool) -> TimeInterval {
+        if style == "analog" { return 1 }
+        if style == "pixel" && animatedBar && !tiny { return 5 }
+        return 60
+    }
+
+    static func start(_ date: Date, every interval: TimeInterval) -> Date {
+        Date(timeIntervalSinceReferenceDate:
+                (date.timeIntervalSinceReferenceDate / interval).rounded(.down) * interval)
+    }
+}

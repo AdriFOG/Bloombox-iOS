@@ -632,11 +632,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     id: liveBoardAppKey(app),
                     bundleID: app.bundleIdentifier,
                     name: LiveBoardAppCustomization.shared.name(app),
-                    icon: LiveBoardIconStore.image(app, dark: darkModeIcon),
+                    loadIcon: { [dark = darkModeIcon] in LiveBoardIconStore.image(app, dark: dark) },
                     requiresJIT: app.appInfo.isJITNeeded)
             } + androidGames.map { game in
                 BloomBoxGameBoxEntry(id: game.key, bundleID: "com.husk.app",
-                                     name: game.title, icon: game.icon, requiresJIT: true)
+                                     name: game.title, loadIcon: { game.icon }, requiresJIT: true)
             },
             launch: { key in
                 if androidGames.contains(where: { $0.key == key }) {
@@ -1105,10 +1105,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 compatibilityProfile = nil
             }
         } message: {
-            Text(BloomBoxGameBoxL10n.t("BloomBox-Catalog recomienda estos ajustes para ") +
-                 (compatibilityApp?.displayName ?? BloomBoxGameBoxL10n.t("la app")) + ": " +
-                 compatibilitySummary + ".\n\n" +
-                 BloomBoxGameBoxL10n.t("Se aplican solo a esta app. Se hará una vez; tus cambios manuales posteriores se respetarán. Ningún permiso global ni firma se modifica."))
+            Text(compatibilityMessage)
         }
         .sheet(isPresented: $emulatorRAMSetup) {
             NavigationView {
@@ -1342,6 +1339,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     func didFailToLaunchSideStore(_ message: String) {
         errorInfo = "No se pudo abrir SideStore: " + message
         errorShow = true
+    }
+
+    private var compatibilityMessage: String {
+        let prefix = BloomBoxGameBoxL10n.t("BloomBox-Catalog recomienda estos ajustes para ")
+        let name: String = compatibilityApp?.displayName ?? BloomBoxGameBoxL10n.t("la app")
+        let details = compatibilitySummary
+        let footer = BloomBoxGameBoxL10n.t("Se aplican solo a esta app. Se hará una vez; tus cambios manuales posteriores se respetarán. Ningún permiso global ni firma se modifica.")
+        return [prefix, name, ": ", details, ".\n\n", footer].joined()
     }
 
     private var compatibilitySummary: String {
@@ -1825,13 +1830,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     NSLocalizedDescriptionKey: "El tamaño de la IPA no coincide con el publicado."
                 ])
             }
-            let handle = try FileHandle(forReadingFrom: archive)
-            defer { try? handle.close() }
-            var hash = SHA256()
-            while let block = try handle.read(upToCount: 1024 * 1024), !block.isEmpty {
-                hash.update(data: block)
-            }
-            let checksum = hash.finalize().map { String(format: "%02x", $0) }.joined()
+            let checksum = try await installationChecksum(archive)
             guard checksum == expectedHash else {
                 throw NSError(domain: "BloomBoxRAM", code: 13, userInfo: [
                     NSLocalizedDescriptionKey: "Falló la verificación SHA-256. Instalación cancelada."
@@ -1892,10 +1891,39 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
     }
     
-    nonisolated func decompress(_ path: String, _ destination: String ,_ progress: Progress) async -> Int32 {
-        extract(path, destination, progress)
+    // Keep blocking archive I/O off both the main actor and Swift's cooperative pool.
+    nonisolated private func decompress(_ path: String, _ destination: String, _ progress: Progress) async -> Int32 {
+        await withTaskCancellationHandler(operation: {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(returning: extract(path, destination, progress))
+                }
+            }
+        }, onCancel: { progress.cancel() })
     }
-    
+
+    nonisolated private func installationChecksum(_ url: URL) async throws -> String {
+        let worker = Task.detached(priority: .utility) {
+            try await Self.readInstallationChecksum(url)
+        }
+        return try await withTaskCancellationHandler(operation: {
+            try await worker.value
+        }, onCancel: { worker.cancel() })
+    }
+
+    nonisolated private static func readInstallationChecksum(_ url: URL) async throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while true {
+            try Task.checkCancellation()
+            guard let chunk = try handle.read(upToCount: 1024 * 1024), !chunk.isEmpty else { break }
+            hash.update(data: chunk)
+            await Task.yield()
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
     func installIpaFile(_ url:URL) async throws {
         let fm = FileManager()
         
@@ -1918,7 +1946,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         let payloadPath = extractionRoot.appendingPathComponent("Payload", isDirectory: true)
 
         // Every success, failure and cancellation removes all staged files.
-        guard await decompress(url.path, extractionRoot.path, decompressProgress) == 0 else {
+        let status = await decompress(url.path, extractionRoot.path, decompressProgress)
+        try Task.checkCancellation()
+        guard status == 0 else {
             throw "lc.appList.urlFileIsNotIpaError".loc
         }
 
@@ -2312,13 +2342,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             if let expectedSHA256 {
                 // Verify the original binary before extraction or modification;
                 // read by chunks to avoid large memory allocations.
-                let handle = try FileHandle(forReadingFrom: destinationURL)
-                defer { try? handle.close() }
-                var hasher = SHA256()
-                while let chunk = try handle.read(upToCount: 1024 * 1024), !chunk.isEmpty {
-                    hasher.update(data: chunk)
-                }
-                let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+                let actual = try await installationChecksum(destinationURL)
                 guard actual == expectedSHA256 else {
                     try? fileManager.removeItem(at: destinationURL)
                     throw "La IPA descargada no coincide con el SHA-256 del catálogo. Instalación cancelada."

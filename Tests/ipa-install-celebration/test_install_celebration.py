@@ -19,7 +19,7 @@ assert "installationCelebrationFinished" in host
 assert "installProgress: Double(installProgressPercentage)" in host
 
 assert 'BloomBoxHomeInstallationNotice(progress: installProgress,' in home
-assert 'BloomBoxHomeGiftIcon(name: title(key)' in home
+assert 'BloomBoxHomeGiftIcon(name: title(key, appsByKey: models)' in home
 assert 'unopenedGiftKeys.contains(key)' in home
 assert 'revealGift(key)' in home
 

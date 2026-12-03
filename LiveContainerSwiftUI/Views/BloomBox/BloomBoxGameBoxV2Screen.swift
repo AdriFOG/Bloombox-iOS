@@ -17,7 +17,8 @@ struct BloomBoxGameBoxEntry: Identifiable {
     let id: String
     let bundleID: String?
     let name: String
-    let icon: UIImage?
+    let loadIcon: () -> UIImage?
+    var icon: UIImage? { loadIcon() }
     let requiresJIT: Bool
 }
 
@@ -89,6 +90,20 @@ struct BloomBoxGameBoxV2Screen: View {
     @State private var importingPlayniteFile = false
     @State private var playniteInstallInProgress = false
     @State private var playniteNotice: String?
+    private var carouselVisible: Bool {
+        nativeScenePhase == .active && !glassMenuOpen && !nativeSettings &&
+            !nativeGameOptions && !choosingTheme && !showProfileSwitcher &&
+            !showDiagnostics && !showExpiryReminders && !nativeNews && !nativeAlbum &&
+            !quickMenu && !showNikaidoPanel && !artworkIntroVisible
+    }
+
+    private var artworkPrefetchKey: String? {
+        guard carouselVisible, !isCarouselDragging, !safeGraphics, !launchPending else { return nil }
+        return focusedKey
+    }
+
+    private var animateSwitchFocus: Bool { carouselVisible && isSwitchTheme && !reduceMotion }
+
     @State private var switchFocusPulse = false
     @ObservedObject private var wallpaperRules = BloomBoxRemoteWallpaperRules.shared
     @AppStorage("BloomBoxGameBoxAutoBackgrounds", store: LiveContainerPreferencesAdapter.defaults)
@@ -219,14 +234,10 @@ struct BloomBoxGameBoxV2Screen: View {
     private var artworkIntroTimeoutID: String {
         String(artworkIntroVisible) + ":" + String(safeGraphics)
     }
-    private var favorites: Set<String> {
-        Set(BloomBoxHomeAppPolicy.favorites(from: favoritesJSON))
-    }
-    private var hiddenIDs: Set<String> {
-        guard let data = hiddenAppsJSON.data(using: .utf8),
-              let saved = try? JSONDecoder().decode([String].self, from: data) else { return [] }
-        return Set(saved)
-    }
+    @StateObject private var favoriteSnapshot = BloomIDSnapshot()
+    @StateObject private var hiddenSnapshot = BloomIDSnapshot()
+    private var favorites: Set<String> { favoriteSnapshot.read(favoritesJSON) }
+    private var hiddenIDs: Set<String> { hiddenSnapshot.read(hiddenAppsJSON) }
     private func setHidden(_ app: BloomBoxGameBoxEntry, hidden: Bool) {
         var values = hiddenIDs
         if hidden { values.insert(app.id) } else { values.remove(app.id) }
@@ -239,22 +250,12 @@ struct BloomBoxGameBoxV2Screen: View {
     private func title(_ app: BloomBoxGameBoxEntry) -> String { app.name }
 
     private var visibleApps: [BloomBoxGameBoxEntry] {
-        let indexed = Array(entries.enumerated()).filter {
-            showHiddenApps || !hiddenIDs.contains(key($0.element))
-        }
-        return indexed.sorted { lhs, rhs in
-            let favoriteL = favorites.contains(key(lhs.element))
-            let favoriteR = favorites.contains(key(rhs.element))
-            if favoriteL != favoriteR { return favoriteL }
-            if alphabetical {
-                let compare = title(lhs.element).localizedStandardCompare(title(rhs.element))
-                if compare != .orderedSame { return compare == .orderedAscending }
-            }
-            return lhs.offset < rhs.offset
-        }.map(\.element)
+        BloomBoxHomeAppPolicy.gameOrder(entries, hidden: showHiddenApps ? [] : hiddenIDs,
+            favorites: favorites, alphabetical: alphabetical, key: key, title: title)
     }
     private var selectedApp: BloomBoxGameBoxEntry? {
-        visibleApps.first(where: { key($0) == focusedKey }) ?? visibleApps.first
+        let apps = visibleApps
+        return apps.first(where: { key($0) == focusedKey }) ?? apps.first
     }
     private var focusedAccent: Color {
         if isSwitchTheme {
@@ -549,9 +550,11 @@ struct BloomBoxGameBoxV2Screen: View {
             UIDevice.current.isBatteryMonitoringEnabled = true
             refreshBattery()
             if !nativeSwitch { beginArtworkIntroIfNeeded() }
-            if isSwitchTheme && !reduceMotion { switchFocusPulse = true }
+            switchFocusPulse = animateSwitchFocus
         }
+        .onChange(of: animateSwitchFocus) { switchFocusPulse = $0 }
         .onDisappear {
+            switchFocusPulse = false
             BloomBoxCrashJournal.shared.leaveGameBox()
             artworkIntroVisible = false
             artworkIntroDidRun = false
@@ -565,6 +568,25 @@ struct BloomBoxGameBoxV2Screen: View {
             await wallpaperRules.refreshIfNeeded()
             guard !Task.isCancelled else { return }
             wallpaperCatalogReady = true
+        }
+        .task(id: artworkPrefetchKey, priority: .utility) {
+            guard let focus = artworkPrefetchKey else { return }
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled, !safeGraphics, !launchPending else { return }
+            let items = visibleApps
+            guard let index = items.firstIndex(where: { $0.id == focus }) else { return }
+            var requests: [BloomMemory.Request] = []
+            for neighbor in [index + 1, index - 1] where items.indices.contains(neighbor) {
+                let item = key(items[neighbor])
+                let cover = artwork.request(for: item, kind: .cover)
+                let background = nativeSwitch ? nil : artwork.request(for: item, kind: .background)
+                let automatic = autoBackgrounds && !nativeSwitch
+                    ? artwork.request(for: item, kind: .background, mode: autoBackgroundMode) : nil
+                if let request = background ?? cover ?? automatic {
+                    requests.append(request)
+                }
+            }
+            await BloomArtworkPrefetch.shared.warm(requests)
         }
         .task(id: autoBackgroundTaskID) {
             guard wallpaperCatalogReady else { return }
@@ -621,7 +643,6 @@ struct BloomBoxGameBoxV2Screen: View {
             .navigationViewStyle(.stack)
         }
         .onChange(of: selectedThemeID) { _ in
-            switchFocusPulse = isSwitchTheme && !reduceMotion
             nativeFooterFocus = nil
             nativeHeaderFocus = nil
             if nativeSwitch { dismissArtworkIntro() }
@@ -638,7 +659,7 @@ struct BloomBoxGameBoxV2Screen: View {
             BloomBoxCrashJournal.shared.record("gamebox.memory_warning.graphics_safed")
             safeGraphics = true
             dismissArtworkIntro()
-            artwork.clearDecodedCache()
+            // BloomMemory handles the global warning without invalidating visible images.
         }
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
             refreshSystemBudget()
@@ -2577,7 +2598,7 @@ struct BloomBoxGameBoxV2Screen: View {
                                          : ((BloomBoxGameBoxTheme(rawValue: selectedThemeID)?.customPalette == true) ? focusedAccent : .white.opacity(0.98)))
                                       : .white.opacity(0.12),
                                       lineWidth: selected ? (isSwitchTheme ? 5 : 3) : 1)
-                        .animation(isSwitchTheme && !reduceMotion
+                        .animation(selected && animateSwitchFocus
                             ? .easeInOut(duration: playniteSwitch.style?.focusAnimationSeconds ?? 0.55)
                                 .repeatForever(autoreverses: true)
                             : nil, value: switchFocusPulse)
@@ -3428,5 +3449,19 @@ private struct BloomBoxGameBoxThemePreview: View {
             .clipShape(RoundedRectangle(cornerRadius: 9))
         }
         .accessibilityHidden(true)
+    }
+}
+
+// Owned by the mounted view. No published state, process-wide history or retained models.
+// Always read the live AppStorage string so changes from other screens invalidate the value.
+@MainActor final class BloomIDSnapshot: ObservableObject {
+    private var source: String?
+    private var ids = Set<String>()
+    func read(_ json: String) -> Set<String> {
+        if source != json {
+            ids = Set(BloomBoxHomeAppPolicy.favorites(from: json))
+            source = json
+        }
+        return ids
     }
 }

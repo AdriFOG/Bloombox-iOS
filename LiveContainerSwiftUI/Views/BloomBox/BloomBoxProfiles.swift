@@ -40,7 +40,8 @@ enum BloomBoxProfileStore {
 
     static var active: BloomBoxUserProfile {
         let id = defaults.string(forKey: activeKey) ?? BloomBoxUserProfile.primaryID
-        return profiles.first(where: { $0.id == id }) ?? profiles[0]
+        let all = profiles
+        return all.first(where: { $0.id == id }) ?? all[0]
     }
 
     static func finishInitialSetup(name: String, accentHex: String, image: UIImage?) {
@@ -145,6 +146,7 @@ enum BloomBoxProfileStore {
     static func rememberContainer(_ folderName: String, profileID: String, appKey: String) {
         var all = containerMappings
         var appMap = all[profileID] ?? [:]
+        guard appMap[appKey] != folderName else { return }
         appMap[appKey] = folderName
         all[profileID] = appMap
         if let data = try? JSONEncoder().encode(all) {

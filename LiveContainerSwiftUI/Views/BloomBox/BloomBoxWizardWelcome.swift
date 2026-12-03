@@ -255,12 +255,13 @@ enum BloomBoxWizardSystemAppearance {
 
 /// All decorations are drawn in code, not bundled pictures or emoji.
 struct BloomBoxWizardAmbientSymbols: View {
+    @Environment(\.scenePhase) private var performancePhase
     let isDark: Bool
     let accentHex: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion || performancePhase == .background)) { timeline in
             Canvas(opaque: false, rendersAsynchronously: true) { context, size in
                 let time = timeline.date.timeIntervalSinceReferenceDate
                 let color = BloomBoxWizardPalette.color(accentHex)

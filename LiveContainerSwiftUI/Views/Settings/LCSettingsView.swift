@@ -34,6 +34,7 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
 }
 
 struct LCSettingsView: View {
+    @Environment(\.scenePhase) private var performancePhase
     @State var errorShow = false
     @State var errorInfo = ""
     @State var successShow = false
@@ -199,7 +200,7 @@ struct LCSettingsView: View {
         return NavigationLink {
             BloomBoxCreditsView()
         } label: {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion || performancePhase == .background)) { context in
                 let angle = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 8) * 45
                 let rainbow = AngularGradient(colors: [.pink, .purple, .blue, .cyan, .green, .yellow, .pink],
                                               center: .center, angle: .degrees(angle))

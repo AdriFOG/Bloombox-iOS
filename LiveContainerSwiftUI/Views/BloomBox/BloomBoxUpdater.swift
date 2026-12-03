@@ -9,7 +9,8 @@ import BackgroundTasks
     static let shared = BloomBoxUpdater()
     static let installNotification = Notification.Name("BloomBoxVerifiedSelfUpdate")
     private let defaults = UserDefaults.standard
-    @Published var releases: [BloomBoxUpdateRelease] = []
+    private var cachedAnnouncements: [BloomBoxUpdateRelease]?
+    @Published var releases: [BloomBoxUpdateRelease] = [] { didSet { cachedAnnouncements = nil } }
     @Published var busy = false
     @Published var status = ""
     @Published var readyTag = ""
@@ -102,12 +103,14 @@ import BackgroundTasks
     }
     @Published var notifyBeta = false {
         didSet {
+            cachedAnnouncements = nil
             defaults.set(notifyBeta, forKey: "BloomBoxUpdateNotifyBeta")
             if !notifyBeta { clearNotification(.beta) }
         }
     }
     @Published var notifyNightly = false {
         didSet {
+            cachedAnnouncements = nil
             defaults.set(notifyNightly, forKey: "BloomBoxUpdateNotifyNightly")
             if !notifyNightly { clearNotification(.nightly) }
         }
@@ -115,25 +118,28 @@ import BackgroundTasks
     @Published var autoInstallStable = true { didSet { defaults.set(autoInstallStable, forKey: BloomBoxAutomaticPolicy.installKey) } }
     @Published var autoDownload = true { didSet { defaults.set(autoDownload, forKey: "BloomBoxUpdateAutoDownload") } }
     @Published var wifiOnly = true { didSet { defaults.set(wifiOnly, forKey: "BloomBoxUpdateWiFi") } }
-    @Published var skippedTag = "" { didSet { defaults.set(skippedTag, forKey: "BloomBoxUpdateSkipped") } }
+    @Published var skippedTag = "" { didSet { cachedAnnouncements = nil; defaults.set(skippedTag, forKey: "BloomBoxUpdateSkipped") } }
     private var lastCheck = Date.distantPast
     private var monitor = NWPathMonitor()
     private var onWiFi = false
-    var installedTag: String { Bundle.main.object(forInfoDictionaryKey: "BloomBoxReleaseTag") as? String ?? "" }
-    var installedCommit: String { Bundle.main.object(forInfoDictionaryKey: "BloomBoxBuildCommit") as? String ?? "" }
-    var installedDate: Date? {
+    private(set) lazy var installedTag = Bundle.main.object(forInfoDictionaryKey: "BloomBoxReleaseTag") as? String ?? ""
+    private(set) lazy var installedCommit = Bundle.main.object(forInfoDictionaryKey: "BloomBoxBuildCommit") as? String ?? ""
+    private(set) lazy var installedDate: Date? = {
         guard let s = Bundle.main.object(forInfoDictionaryKey: "BloomBoxBuildDate") as? String else { return nil }
         return ISO8601DateFormatter().date(from: s)
-    }
+    }()
     var available: [BloomBoxUpdateRelease] { releases.filter { $0.channel == channel }.sorted(by: BloomBoxUpdateRelease.newer) }
     var latest: BloomBoxUpdateRelease? {
         BloomBoxUpdatePolicy.latest(in: channel, releases: releases, installedTag: installedTag,
             installedCommit: installedCommit, installedDate: installedDate, skippedTag: skippedTag)
     }
     var announcements: [BloomBoxUpdateRelease] {
-        BloomBoxUpdatePolicy.announcements(releases: releases, installedTag: installedTag,
+        if let cachedAnnouncements { return cachedAnnouncements }
+        let result = BloomBoxUpdatePolicy.announcements(releases: releases, installedTag: installedTag,
             installedCommit: installedCommit, installedDate: installedDate, skippedTag: skippedTag,
             beta: notifyBeta, nightly: notifyNightly)
+        cachedAnnouncements = result
+        return result
     }
     var announcedRelease: BloomBoxUpdateRelease? { announcements.first }
     var bannerVisible: Bool {
@@ -306,6 +312,8 @@ import BackgroundTasks
         try BloomBoxUpdateStorage.destination(asset, in: BloomBoxUpdateStorage.directory())
     }
     nonisolated private static func validate(_ url: URL, asset: BloomBoxUpdateRelease.Asset, installedID: String, extensions: Set<String>) throws {
+        let interval = BloomPerformance.begin("UpdateVerify")
+        defer { BloomPerformance.end("UpdateVerify", interval) }
         let fm = FileManager.default
         func invalid(_ reason: String) -> NSError { NSError(domain: "BloomBoxUpdater", code: 2, userInfo: [NSLocalizedDescriptionKey: "IPA: " + reason]) }
         guard (try fm.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value == asset.size else { throw invalid("tamaño / size") }
