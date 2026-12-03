@@ -553,6 +553,114 @@ private struct BloomBoxNovaStableContent<Signature: Equatable, Content: View>: V
     var body: some View { content() }
 }
 
+// A single locked axis per contact. Only the lightweight motion layers observe
+// displacement: the launcher, app grids and persistence never subscribe to it.
+@MainActor private final class BloomBoxNovaSwipeMotion: ObservableObject {
+    enum Axis { case idle, pending, rejected, horizontal, vertical }
+    @Published private(set) var displacement = CGSize.zero
+    private(set) var axis: Axis = .idle
+    private(set) var generation = 0
+    var isIdle: Bool { axis == .idle }
+
+    func track(_ translation: CGSize, drawer: Bool, canPage: Bool,
+               page: Int, lastPage: Int, width: CGFloat, travel: CGFloat, blocked: Bool) {
+        if axis == .idle {
+            generation &+= 1
+            axis = .pending
+        }
+        guard !blocked else { axis = .rejected; set(.zero); return }
+        let x = translation.width, y = translation.height
+        if axis == .pending {
+            if !drawer && canPage && abs(x) > abs(y) * 1.25 {
+                axis = .horizontal
+            } else if abs(y) > abs(x) * 1.25 {
+                axis = (drawer ? y > 0 : page >= 0 && y < 0) ? .vertical : .rejected
+            } else if hypot(x, y) >= 26 {
+                axis = .rejected
+            }
+        }
+        switch axis {
+        case .horizontal:
+            let lower = page < lastPage ? -width : 0
+            let upper = page > -1 ? width : 0
+            set(CGSize(width: min(upper, max(lower, x)), height: 0))
+        case .vertical:
+            set(CGSize(width: 0, height: drawer ? min(travel, max(0, y)) : max(-travel, min(0, y))))
+        default: break
+        }
+    }
+
+    private func set(_ value: CGSize) {
+        guard value != displacement else { return }
+        displacement = value
+    }
+
+    func reset() {
+        axis = .idle
+        set(.zero)
+    }
+}
+
+/// The content is constructed by the parent only when its real state changes.
+/// Finger samples affect just these offsets/opacity values.
+private struct BloomBoxNovaMotionLayer: ViewModifier {
+    enum Kind { case home, drawer, drawerBackground, movingBar, homeBar, page(Int) }
+    @ObservedObject var motion: BloomBoxNovaSwipeMotion
+    let kind: Kind
+    var drawer = false
+    var travel: CGFloat = 1
+    var extent: CGFloat = 0
+    var enabled = true
+
+    func body(content: Content) -> some View {
+        let progress = min(1, max(0, (drawer ? 1.0 : 0.0) - motion.displacement.height / max(1, travel)))
+        let offset: CGSize
+        let opacity: Double
+        switch kind {
+        case .home:
+            offset = CGSize(width: 0, height: -progress * extent); opacity = 1
+        case .drawer, .drawerBackground:
+            offset = CGSize(width: 0, height: (1 - progress) * extent); opacity = 1
+        case .movingBar:
+            offset = CGSize(width: 0, height: -progress * travel); opacity = enabled && (drawer || progress > 0) ? 1 : 0
+        case .homeBar:
+            offset = .zero; opacity = !drawer && progress == 0 ? 1 : 0
+        case .page(let relative):
+            offset = CGSize(width: CGFloat(relative) * extent + motion.displacement.width, height: 0); opacity = 1
+        }
+        content.offset(x: offset.width, y: offset.height).opacity(opacity)
+    }
+}
+
+/// GestureState handles system cancellation, but lives outside the root view.
+/// Defer cancellation one main-loop turn so a normal onEnded can settle first.
+private struct BloomBoxNovaSwipeInput: ViewModifier {
+    let motion: BloomBoxNovaSwipeMotion
+    let changed: (DragGesture.Value) -> Void
+    let ended: (DragGesture.Value) -> Void
+    let cancelled: () -> Void
+    @GestureState private var touching = false
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                .updating($touching) { _, state, transaction in
+                    transaction.animation = nil
+                    state = true
+                }
+                .onChanged(changed)
+                .onEnded(ended)
+        )
+        .onChange(of: touching) { active in
+            guard !active, !motion.isIdle else { return }
+            let generation = motion.generation
+            DispatchQueue.main.async {
+                if motion.generation == generation && !motion.isIdle { cancelled() }
+            }
+        }
+    }
+}
+
 private struct BloomBoxNovaDropTarget: Hashable {
     let page: Int
     let slot: Int
@@ -608,7 +716,7 @@ struct BloomBoxNovaV2View: View {
     private var reduceMotion: Bool { systemReduceMotion || customReduceMotion }
     @State private var entranceRevealed = false
     @State private var entrancePlayed = false
-    @State private var pageDirection = 1
+    @State private var swipeMotion = BloomBoxNovaSwipeMotion()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("BloomBoxPreferredLanguage", store: LiveContainerPreferencesAdapter.defaults)
     private var language = "system"
@@ -618,21 +726,6 @@ struct BloomBoxNovaV2View: View {
     @State private var wasBackgrounded = false
     @State private var persistenceFailed = false
     @State private var page = 0
-    // The gesture state resets even if UIKit cancels the touch (app switch,
-    // system gesture, another recognizer). No half-open drawer can be stranded.
-    private enum DrawerSwipe: Equatable {
-        case idle
-        case rejected
-        case paging
-        case tracking(CGFloat)
-
-        var delta: CGFloat {
-            if case let .tracking(value) = self { return value }
-            return 0
-        }
-    }
-    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.34, dampingFraction: 0.88)))
-    private var drawerSwipe: DrawerSwipe = .idle
     @State private var drawer = false
     @State private var drawerActionsReady = false
     private struct HomeDrag: Equatable {
@@ -712,11 +805,12 @@ struct BloomBoxNovaV2View: View {
         let drag: HomeDrag?
         let widgetDrag: WidgetDrag?
         let language: String
+        let width: CGFloat
         let travel: CGFloat
         let drawer: Bool
-        let showHomeSearchBar: Bool
         let entranceRevealed: Bool
-        let pageDirection: Int
+        let reduceMotion: Bool
+        let aliveEnabled: Bool
     }
 
     private struct DrawerSignature: Equatable {
@@ -733,13 +827,13 @@ struct BloomBoxNovaV2View: View {
     }
 
 
-    private func stableHome(travel: CGFloat, showHomeSearchBar: Bool) -> some View {
+    private func stableHome(width: CGFloat, travel: CGFloat) -> some View {
         BloomBoxNovaStableContent(signature: HomeSignature(
             workspace: workspace, names: names, iconRevision: iconRevision,
             gifts: giftKeys, page: page, editing: editing, drag: homeDrag, widgetDrag: widgetDrag,
-            language: language, travel: travel, drawer: drawer, showHomeSearchBar: showHomeSearchBar,
-            entranceRevealed: entranceRevealed, pageDirection: pageDirection
-        )) { homeView(travel: travel, showHomeSearchBar: showHomeSearchBar) }.equatable()
+            language: language, width: width, travel: travel, drawer: drawer,
+            entranceRevealed: entranceRevealed, reduceMotion: reduceMotion, aliveEnabled: aliveEnabled
+        )) { homeView(width: width, travel: travel) }.equatable()
     }
 
     private var stableDrawer: some View {
@@ -747,7 +841,7 @@ struct BloomBoxNovaV2View: View {
             style: drawerStyle, names: names, iconRevision: iconRevision,
             gifts: giftKeys, query: query, editing: editing, language: language,
             shape: workspace.iconShape, drawer: drawer,
-            headerActionsEnabled: drawerActionsReady && drawerSwipe == .idle
+            headerActionsEnabled: drawerActionsReady
         )) { drawerView() }.equatable()
     }
 
@@ -776,19 +870,18 @@ struct BloomBoxNovaV2View: View {
                 let closedBarY = max(32, height - 28)
                 let openBarY: CGFloat = 32
                 let travel = max(1, closedBarY - openBarY)
-                let progress = drawerProgress(travel: travel)
-                let barY = closedBarY - progress * travel
-                let showMovingSearchBar = drawer || progress > 0
                 ZStack(alignment: .top) {
                     // Move the Home icons out of the way, leaving only the
                     // wallpaper behind the customizable drawer background.
-                    stableHome(travel: travel, showHomeSearchBar: !showMovingSearchBar)
+                    stableHome(width: geometry.size.width, travel: travel)
                         .id(interactionEpoch)
                         .frame(width: geometry.size.width,
                                height: editing ? max(120, height - collapsedWidgetPanelHeight(height) - 150) : height,
                                alignment: .top)
                         .scaleEffect(editing ? 0.94 : 1, anchor: .top)
-                        .offset(y: -progress * (height + geometry.safeAreaInsets.bottom))
+                        .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .home,
+                            drawer: drawer, travel: travel, extent: height + geometry.safeAreaInsets.bottom))
+                        .modifier(swipeInput(width: geometry.size.width, travel: travel, opening: true, allowPaging: true))
                         .allowsHitTesting(!drawer && !(editing && widgetsExpanded))
                         .accessibilityHidden(drawer || (editing && widgetsExpanded))
                     // Separate, full-bleed background outside the safe-area
@@ -799,22 +892,25 @@ struct BloomBoxNovaV2View: View {
                                height: height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom)
                         .position(x: geometry.size.width / 2,
                                   y: (height + geometry.safeAreaInsets.bottom - geometry.safeAreaInsets.top) / 2)
-                        .offset(y: (1 - progress) * (height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom))
+                        .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .drawerBackground,
+                            drawer: drawer, travel: travel, extent: height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom))
                         .allowsHitTesting(false)
                         .zIndex(0.5)
                     stableDrawer
                         .frame(width: geometry.size.width, height: height)
-                        .offset(y: (1 - progress) * height)
+                        .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .drawer,
+                            drawer: drawer, travel: travel, extent: height))
                         .allowsHitTesting(drawer && page >= 0)
                         .accessibilityHidden(!drawer || page < 0)
                         .zIndex(1)
                     // During a vertical transition the search bar travels
                     // between the desktop footer and the drawer header.
-                    searchBarView(preview: false, inDrawer: drawer, showHint: progress > 0.08)
+                    searchBarView(preview: false, inDrawer: drawer, showHint: drawer)
                         .frame(width: geometry.size.width, height: 44)
-                        .position(x: geometry.size.width / 2, y: barY)
-                        .simultaneousGesture(drawerGesture(travel: travel, opening: !drawer))
-                        .opacity(showMovingSearchBar && !editing && page >= 0 ? 1 : 0)
+                        .position(x: geometry.size.width / 2, y: closedBarY)
+                        .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .movingBar,
+                            drawer: drawer, travel: travel, enabled: !editing && page >= 0))
+                        .modifier(swipeInput(width: geometry.size.width, travel: travel, opening: false))
                         .allowsHitTesting(drawer && page >= 0)
                         .accessibilityHidden(!drawer || page < 0)
                         .zIndex(2)
@@ -949,13 +1045,13 @@ struct BloomBoxNovaV2View: View {
                 drawer = false
             }
         }
-        .task(id: drawer && drawerSwipe == .idle) {
+        .task(id: drawer) {
             drawerActionsReady = false
-            guard drawer, drawerSwipe == .idle else { return }
+            guard drawer else { return }
             if !reduceMotion {
-                do { try await Task.sleep(nanoseconds: 750_000_000) } catch { return }
+                do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
             }
-            guard !Task.isCancelled, drawer, drawerSwipe == .idle else { return }
+            guard !Task.isCancelled, drawer else { return }
             drawerActionsReady = true
         }
         .onChange(of: drawer) { opened in
@@ -1087,6 +1183,7 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func resetTransientInteraction() {
+        swipeMotion.reset()
         clearDrag()
         suppressDrawerForIcon = false
         selected = nil
@@ -1123,35 +1220,44 @@ struct BloomBoxNovaV2View: View {
         }.ignoresSafeArea()
     }
 
-    private func homeView(travel: CGFloat, showHomeSearchBar: Bool) -> some View {
-        ZStack {
-            if page == -1 {
-                VStack(spacing: 4) {
-                    newsPage()
-                    pageControl(currentPage: -1).frame(height: 22)
-                }.transition(pageTransition)
-            } else if workspace.pages.indices.contains(page) {
-                VStack(spacing: 4) {
-                    desktopGrid(page)
-                    desktopFooter(page, showSearchBar: showHomeSearchBar)
-                }.id(page).transition(pageTransition)
+    private func homeView(width: CGFloat, travel: CGFloat) -> some View {
+        // Only the current page and its immediate neighbours are mounted.
+        // Keep their identity stable as the finger moves, including News.
+        let first = max(-1, page - 1)
+        let last = min(workspace.pages.count - 1, page + 1)
+        return ZStack {
+            ForEach(first...max(first, last), id: \.self) { index in
+                Group {
+                    if index == -1 {
+                        VStack(spacing: 4) {
+                            newsPage()
+                            pageControl(currentPage: -1).frame(height: 22)
+                        }
+                    } else if workspace.pages.indices.contains(index) {
+                        VStack(spacing: 4) {
+                            desktopGrid(index)
+                            desktopFooter(index, travel: travel)
+                        }
+                    }
+                }
+                .frame(width: width)
+                .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .page(index - page), extent: width))
+                .allowsHitTesting(index == page)
+                .accessibilityHidden(index != page)
+                .transition(.identity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
-        .simultaneousGesture(drawerGesture(travel: travel, opening: true, allowPaging: true))
-    }
-
-    private var pageTransition: AnyTransition {
-        if reduceMotion { return .identity }
-        return .asymmetric(insertion: .move(edge: pageDirection > 0 ? .trailing : .leading),
-                           removal: .move(edge: pageDirection > 0 ? .leading : .trailing))
+        .contentShape(Rectangle())
     }
 
     private func selectPage(_ target: Int) {
         guard target != page, target >= -1, target < workspace.pages.count else { return }
-        pageDirection = target > page ? 1 : -1
-        animate { page = target }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90)) {
+            page = target
+            swipeMotion.reset()
+        }
     }
 
     private func entrance<Content: View>(_ content: Content, column: Int) -> some View {
@@ -1209,7 +1315,7 @@ struct BloomBoxNovaV2View: View {
         }
     }
 
-    private func desktopFooter(_ index: Int, showSearchBar: Bool) -> some View {
+    private func desktopFooter(_ index: Int, travel: CGFloat) -> some View {
         VStack(spacing: 3) {
             ZStack {
                 pageControl(currentPage: index)
@@ -1230,85 +1336,66 @@ struct BloomBoxNovaV2View: View {
                 dockView(pageIndex: index)
                 searchBarView(preview: false)
                     .frame(height: 50, alignment: .top)
-                    .opacity(showSearchBar ? 1 : 0)
-                    .accessibilityHidden(!showSearchBar)
+                    .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .homeBar,
+                        drawer: drawer, travel: travel))
+                    .accessibilityHidden(drawer)
             }
         }
         .contentShape(Rectangle())
     }
 
-    private func drawerProgress(travel: CGFloat) -> CGFloat {
-        let base: CGFloat = drawer ? 1 : 0
-        return min(1, max(0, base + drawerSwipe.delta / max(1, travel)))
-    }
-
     private var drawerGestureBlocked: Bool {
-        editing || suppressDrawerForIcon || homeDrag != nil || widgetDrag != nil || widgetSelection != nil || settings || searchSettings || drawerSettings || shortcutPicker ||
-        selected != nil || folder != nil || folderSource != nil || searching
+        editing || suppressDrawerForIcon || homeDrag != nil || widgetDrag != nil || widgetSelection != nil ||
+        settings || searchSettings || drawerSettings || shortcutPicker || selected != nil ||
+        folder != nil || folderSource != nil || searching || noteEditor || wallpaperPreview != nil
     }
 
-    private func drawerGesture(travel: CGFloat, opening: Bool, allowPaging: Bool = false) -> some Gesture {
-        // Global coordinates prevent feedback when the dragged Dock/header
-        // itself moves underneath the finger.
-        DragGesture(minimumDistance: 12, coordinateSpace: .global)
-            .updating($drawerSwipe) { value, state, transaction in
-                transaction.animation = nil
-                guard !drawerGestureBlocked, drawer != opening else {
-                    state = .rejected
-                    return
-                }
-                let vertical = value.translation.height
-                let horizontal = value.translation.width
-                if case .idle = state {
-                    if allowPaging && !drawer && abs(horizontal) > abs(vertical) * 1.35 {
-                        state = .paging
-                        return
-                    }
-                    guard page >= 0 else { state = .rejected; return }
-                    let directionIsValid = opening ? vertical < 0 : vertical > 0
-                    guard directionIsValid, abs(vertical) > abs(horizontal) * 1.35 else {
-                        state = .rejected
-                        return
-                    }
-                }
-                guard state != .rejected, state != .paging else { return }
-                // No threshold animation while held: one point of finger
-                // movement equals one point of drawer movement.
-                let delta = -vertical
-                state = .tracking(opening ? min(travel, max(0, delta)) : max(-travel, min(0, delta)))
+    private func swipeInput(width: CGFloat, travel: CGFloat, opening: Bool,
+                            allowPaging: Bool = false) -> BloomBoxNovaSwipeInput {
+        BloomBoxNovaSwipeInput(motion: swipeMotion, changed: { value in
+            guard drawer != opening else { return }
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                swipeMotion.track(value.translation, drawer: drawer, canPage: allowPaging,
+                    page: page, lastPage: workspace.pages.count - 1,
+                    width: width, travel: travel, blocked: drawerGestureBlocked)
             }
-            .onEnded { value in
-                guard !drawerGestureBlocked, drawer != opening else { return }
-                // GestureState can already have reset when onEnded arrives.
-                // Validate the final direction rather than requiring tracking.
-                if case .rejected = drawerSwipe { return }
-                if allowPaging && !drawer {
-                    let horizontal = value.translation.width
-                    let vertical = value.translation.height
-                    if drawerSwipe == .paging || (drawerSwipe == .idle && abs(horizontal) > abs(vertical) * 1.35) {
-                        if abs(horizontal) >= 44 && abs(horizontal) > abs(vertical) * 1.15 {
-                            selectPage(page + (horizontal < 0 ? 1 : -1))
-                        }
+        }, ended: { value in
+            guard drawer != opening, !drawerGestureBlocked else { cancelSwipe(); return }
+            switch swipeMotion.axis {
+            case .horizontal:
+                let distance = swipeMotion.displacement.width
+                let predicted = value.predictedEndTranslation.width
+                let projected = predicted * (distance >= 0 ? 1 : -1)
+                let moved = abs(distance)
+                if moved >= width * 0.27 || (moved >= 12 && projected >= width * 0.35) {
+                    let target = page + (distance < 0 ? 1 : -1)
+                    if target >= -1 && target < workspace.pages.count {
+                        selectPage(target)
                         return
                     }
                 }
-                guard page >= 0, drawerSwipe != .paging else { return }
+                cancelSwipe()
+            case .vertical:
                 let direction: CGFloat = opening ? -1 : 1
-                let vertical = direction * value.translation.height
-                guard vertical > 0, vertical > abs(value.translation.width) * 1.35 else { return }
-                let distance = vertical
+                let distance = direction * swipeMotion.displacement.height
                 let projected = direction * value.predictedEndTranslation.height
-                // The search bar travels from height - 28 to 32, so add
-                // those 60 points to measure a quarter of the actual viewport.
-                // A quick upward flick may open it even before that threshold.
                 let threshold = opening ? (travel + 60) * 0.25 : travel * 0.36
-                let farEnough = distance >= threshold
-                let fastFlick = opening
+                let flick = opening
                     ? distance >= 12 && projected - distance >= 45
                     : distance >= 20 && projected - distance >= 85
-                guard farEnough || fastFlick else { return }
-                settleDrawer(open: opening)
+                if distance >= threshold || flick { settleDrawer(open: opening) }
+                else { cancelSwipe() }
+            default: cancelSwipe()
             }
+        }, cancelled: { cancelSwipe() })
+    }
+
+    private func cancelSwipe() {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90)) {
+            swipeMotion.reset()
+        }
     }
 
     private func settleDrawer(open: Bool) {
@@ -1322,6 +1409,7 @@ struct BloomBoxNovaV2View: View {
                 focusDrawerOnAppear = false
             }
             drawer = open
+            swipeMotion.reset()
         }
     }
 
@@ -1656,7 +1744,7 @@ struct BloomBoxNovaV2View: View {
                 Color.clear.frame(height: 62).allowsHitTesting(false)
                 HStack(spacing: 8) {
                     Button {
-                        guard drawerActionsReady, drawer, drawerSwipe == .idle else { return }
+                        guard drawerActionsReady, drawer, swipeMotion.isIdle else { return }
                         openInstall()
                     } label: {
                         Label(t("Install app", "Instalar app"), systemImage: "plus")
@@ -1665,11 +1753,11 @@ struct BloomBoxNovaV2View: View {
                             .foregroundStyle(Color.white)
                             .background(raised, in: Capsule())
                     }.buttonStyle(.plain)
-                        .allowsHitTesting(drawerActionsReady && drawerSwipe == .idle)
-                        .accessibilityHidden(!drawerActionsReady || drawerSwipe != .idle)
+                        .allowsHitTesting(drawerActionsReady)
+                        .accessibilityHidden(!drawerActionsReady)
                         .bloomBoxTourAnchor("manzana:install")
                     Button {
-                        guard drawerActionsReady, drawer, drawerSwipe == .idle else { return }
+                        guard drawerActionsReady, drawer, swipeMotion.isIdle else { return }
                         drawerSettings = true
                     } label: {
                         Label(t("Drawer settings", "Ajustes del cajón"), systemImage: "gearshape")
@@ -1678,14 +1766,14 @@ struct BloomBoxNovaV2View: View {
                             .foregroundStyle(Color.white)
                             .background(raised, in: Capsule())
                     }.buttonStyle(.plain)
-                        .allowsHitTesting(drawerActionsReady && drawerSwipe == .idle)
-                        .accessibilityHidden(!drawerActionsReady || drawerSwipe != .idle)
+                        .allowsHitTesting(drawerActionsReady)
+                        .accessibilityHidden(!drawerActionsReady)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
                 .contentShape(Rectangle())
-                .simultaneousGesture(drawerGesture(travel: max(1, geometry.size.height - 60), opening: false))
+                .modifier(swipeInput(width: geometry.size.width, travel: max(1, geometry.size.height - 60), opening: false))
                 ScrollView {
                     VStack(spacing: 18) {
                         if !recentDrawerKeys.isEmpty {
