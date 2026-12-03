@@ -612,23 +612,26 @@ private struct BloomBoxNovaMotionLayer: ViewModifier {
     var extent: CGFloat = 0
     var enabled = true
 
-    func body(content: Content) -> some View {
-        let progress = min(1, max(0, (drawer ? 1.0 : 0.0) - motion.displacement.height / max(1, travel)))
-        let offset: CGSize
-        let opacity: Double
+    // Keep imperative motion calculations outside SwiftUI's ViewBuilder.
+    private var presentation: (offset: CGSize, opacity: Double) {
+        let progress: CGFloat = min(1, max(0, (drawer ? 1 : 0) - motion.displacement.height / max(1, travel)))
         switch kind {
         case .home:
-            offset = CGSize(width: 0, height: -progress * extent); opacity = 1
+            return (CGSize(width: 0, height: -progress * extent), 1)
         case .drawer, .drawerBackground:
-            offset = CGSize(width: 0, height: (1 - progress) * extent); opacity = 1
+            return (CGSize(width: 0, height: (1 - progress) * extent), 1)
         case .movingBar:
-            offset = CGSize(width: 0, height: -progress * travel); opacity = enabled && (drawer || progress > 0) ? 1 : 0
+            return (CGSize(width: 0, height: -progress * travel), enabled && (drawer || progress > 0) ? 1 : 0)
         case .homeBar:
-            offset = .zero; opacity = !drawer && progress == 0 ? 1 : 0
+            return (.zero, !drawer && progress == 0 ? 1 : 0)
         case .page(let relative):
-            offset = CGSize(width: CGFloat(relative) * extent + motion.displacement.width, height: 0); opacity = 1
+            return (CGSize(width: CGFloat(relative) * extent + motion.displacement.width, height: 0), 1)
         }
-        content.offset(x: offset.width, y: offset.height).opacity(opacity)
+    }
+
+    func body(content: Content) -> some View {
+        let value = presentation
+        content.offset(x: value.offset.width, y: value.offset.height).opacity(value.opacity)
     }
 }
 
