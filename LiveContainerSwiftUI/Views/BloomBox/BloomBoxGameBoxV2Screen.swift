@@ -417,7 +417,9 @@ struct BloomBoxGameBoxV2Screen: View {
                 : min(max(safeHeight * 0.41, 110), min(safeWidth * 0.18, 174))
                     * (nativeIconSize == 0 ? 0.83 : nativeIconSize == 2 ? 1.08 : 1.0)
             ZStack {
-                if nativeSwitch {
+                if nswHome {
+                    nswHomeScreen(width: safeWidth, height: safeHeight)
+                } else if nativeSwitch {
                     nativeSwitchHome(width: safeWidth, height: safeHeight)
                 } else {
                 consoleBackground
@@ -816,6 +818,131 @@ struct BloomBoxGameBoxV2Screen: View {
         BloomBoxL10n.isEnglish ? english : spanish
     }
 
+    // NSW-Home DrawHome uses a 1280 x 720 logical screen, with a wider
+    // horizontal viewport on wide displays. Preserve its vertical landmarks.
+    private func nswHomeScreen(width: CGFloat, height: CGFloat) -> some View {
+        let scale = min(height / 720, width / 960)
+        let factor: CGFloat = nativeIconSize == 0 ? 0.80 : nativeIconSize == 2 ? 1.13 : 1
+        let tile = 256 * scale * factor
+        let rowInset = 106 * scale
+        let rowHeight = tile + 20 * scale
+        return ZStack(alignment: .topLeading) {
+            switchPaper
+            nswHomeHeader(scale: scale)
+                .padding(.horizontal, 48 * scale)
+                .frame(width: width, height: 68 * scale)
+                .offset(y: 42 * scale)
+            nativeSwitchCarousel(tile: tile, inset: rowInset)
+                .frame(width: width, height: rowHeight)
+                .offset(y: 200 * scale - (rowHeight - tile) / 2)
+            nativeSwitchToolbar(diameter: 80.2 * scale)
+                .frame(width: width, height: 94 * scale)
+                .offset(y: 513.3 * scale)
+            if let footer = nativeFooterFocus {
+                Text(nativeFooterName(footer))
+                    .font(.system(size: 23.4 * scale, weight: .medium))
+                    .foregroundStyle(switchCyan)
+                    .lineLimit(1)
+                    .frame(width: min(width, 310 * scale))
+                    .position(x: width / 2 + (CGFloat(footer) - 2.5) * (122 / 1.5) * scale,
+                              y: 625 * scale)
+            }
+            nativeSwitchHints(short: height < 420)
+                .padding(.horizontal, 48 * scale)
+                .frame(width: width, height: 54 * scale)
+                .offset(y: max(0, height - 66 * scale))
+        }
+        .overlayPreferenceValue(BloomBoxNSWTileAnchor.self) { anchor in
+            GeometryReader { geo in
+                if nativeGameRowFocused && !launchPending {
+                    if let anchor {
+                        let rect = geo[anchor]
+                        let name = nativeFocusTitle
+                        let font = 22.7 * scale
+                        let titleWidth = min(geo.size.width - 32 * scale,
+                                             min(700 * scale, (name as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: font, weight: .medium)]).width) + 31 * scale)
+                        let center = max(24.7 * scale + titleWidth / 2,
+                                         min(geo.size.width - 16.7 * scale - titleWidth / 2, rect.midX))
+                        if rect.maxX > 0 && rect.minX < geo.size.width {
+                            HStack(spacing: 5 * scale) {
+                                if !nativeAllSoftwareFocus {
+                                    Image(systemName: "arrow.down.square.fill")
+                                        .font(.system(size: 20 * scale))
+                                }
+                                Text(name).lineLimit(1)
+                            }
+                            .font(.system(size: font, weight: .medium))
+                            .foregroundStyle(switchCyan)
+                            .frame(width: titleWidth, height: 42 * scale)
+                            .position(x: center, y: 170.5 * scale)
+                        }
+                    } else if visibleApps.isEmpty {
+                        Text(nativeString("Install games to get started", "Instala juegos para empezar"))
+                            .font(.system(size: 24 * scale))
+                            .foregroundStyle(BloomBoxNSWStyle.sub(light: nativeSwitchLight))
+                            .frame(width: geo.size.width, height: 40 * scale)
+                            .position(x: geo.size.width / 2, y: 150 * scale)
+                    }
+                } else if let header = nativeHeaderFocus {
+                    Text(nativeHeaderName(header))
+                        .font(.system(size: 22.7 * scale, weight: .medium))
+                        .foregroundStyle(switchCyan)
+                        .position(x: 120 * scale, y: 131 * scale)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .foregroundStyle(switchInk)
+        .frame(width: width, height: height)
+        .clipped()
+        .accessibilityIdentifier("bloombox.gamebox.nswHome")
+    }
+
+    private func nswHomeHeader(scale: CGFloat) -> some View {
+        HStack(spacing: 13.3 * scale) {
+            // One real profile picker; the additional portraits are real
+            // BloomBox profiles, not fictitious console users.
+            ForEach(Array(gameBoxProfiles.prefix(5)), id: \.id) { profile in
+                Button {
+                    nativeHeaderFocus = 0
+                    nativeFooterFocus = nil
+                    selectionHaptic(.confirm)
+                    showProfileSwitcher = true
+                } label: {
+                    BloomBoxProfileAvatar(profile: profile, size: 53.33 * scale)
+                        .padding(4 * scale)
+                        .background(BloomBoxNSWStyle.button(light: nativeSwitchLight), in: Circle())
+                        .overlay {
+                            BloomBoxNSWFocusRing(radius: 40 * scale,
+                                selected: nativeHeaderFocus == 0 && profile.id == currentProfile.id,
+                                paused: !carouselVisible || reduceMotion || safeGraphics,
+                                lineWidth: 4.2 * scale)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(profile.name)
+            }
+            Spacer(minLength: 2)
+            if safeGraphics {
+                Button("SAFE") { showSafeGraphicsAlert = true }
+                    .foregroundStyle(.orange)
+            }
+            TimelineView(.periodic(from: .now, by: 60)) { time in
+                Text(time.date, format: .dateTime.hour().minute()).monospacedDigit()
+            }
+            if let symbol = nativeNetworkIcon { Image(systemName: symbol) }
+            if let percent = batteryPercent {
+                Text("\(percent)%").monospacedDigit()
+                Image(systemName: percent >= 80 ? "battery.100" : percent >= 50 ? "battery.75" :
+                      percent >= 25 ? "battery.50" : percent >= 10 ? "battery.25" : "battery.0")
+            }
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 26 * scale, weight: .regular))
+        .accessibilityIdentifier("bloombox.gamebox.profiles.open")
+    }
+
     private func nativeSwitchHome(width: CGFloat, height: CGFloat) -> some View {
         let short = height < 420
         let inset = nswHome ? min(76, max(16, width * 0.079)) : min(38, max(14, width * 0.045))
@@ -933,7 +1060,16 @@ struct BloomBoxGameBoxV2Screen: View {
     private func nativeSwitchCarousel(tile: CGFloat, inset: CGFloat) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: nswHome ? max(3, tile * 0.0573 - 8) : 6) {
+                LazyHStack(spacing: nswHome ? tile * (22.0 / 384.0 - 12.0 / 256.0) : 6) {
+                    if nswHome && visibleApps.isEmpty {
+                        ForEach(0..<5, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: tile * 0.047)
+                                .strokeBorder(BloomBoxNSWStyle.rule(light: nativeSwitchLight), lineWidth: tile * 2 / 256)
+                                .frame(width: tile, height: tile)
+                                .padding(tile * 6 / 256)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     ForEach(visibleApps, id: \.id) { app in
                         nativeSwitchTile(app, size: tile)
                             .id(app.id)
@@ -946,13 +1082,14 @@ struct BloomBoxGameBoxV2Screen: View {
                                 .font(.system(size: tile * 0.23, weight: .medium))
                                 .frame(width: tile * 0.613, height: tile * 0.613)
                                 .background(BloomBoxNSWStyle.button(light: nativeSwitchLight), in: Circle())
-                                .padding(4)
+                                .padding(tile * 6.5 / 256)
                                 .overlay {
                                     BloomBoxNSWFocusRing(radius: tile,
-                                                        selected: nativeGameRowFocused && nativeAllSoftwareFocus,
-                                                        paused: !carouselVisible || reduceMotion || safeGraphics)
+                                                        selected: nativeGameRowFocused && nativeAllSoftwareFocus && !launchPending,
+                                                        paused: !carouselVisible || reduceMotion || safeGraphics,
+                                                        lineWidth: tile * 4.2 / 256)
                                 }
-                                .frame(width: tile, height: tile)
+                                .frame(width: tile + tile * 12 / 256, height: tile + tile * 12 / 256)
                         } else {
                             VStack(spacing: 8) {
                                 Image(systemName: "square.grid.3x3.fill").font(.system(size: tile * 0.31))
@@ -969,10 +1106,14 @@ struct BloomBoxGameBoxV2Screen: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(nativeString("All software", "Todos los programas"))
+                    .bloomBoxTourAnchor("gamebox:library")
+                    .anchorPreference(key: BloomBoxNSWTileAnchor.self, value: .bounds) {
+                        nswHome && nativeAllSoftwareFocus ? $0 : nil
+                    }
                     .id(nativeAllSoftwareID)
                 }
-                .padding(.horizontal, inset)
-                .padding(.vertical, 5)
+                .padding(.horizontal, nswHome ? max(0, inset - tile * 6 / 256) : inset)
+                .padding(.vertical, nswHome ? 0 : 5)
             }
             .onChange(of: nativeScrollTarget) { next in
                 guard let next, nativeGameRowFocused else { return }
@@ -1016,15 +1157,26 @@ struct BloomBoxGameBoxV2Screen: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: nswHome ? size * 0.047 : 0))
-        .padding(4)
+        .padding(nswHome ? size * 6 / 256 : 4)
+        .background {
+            if nswHome && selected && !launchPending {
+                RoundedRectangle(cornerRadius: size * 0.047 + size * 4 / 256)
+                    .fill(BloomBoxNSWStyle.tileFrame(light: nativeSwitchLight))
+                    .padding(size * 2 / 256)
+            }
+        }
         .overlay {
             if nswHome {
-                BloomBoxNSWFocusRing(radius: size * 0.047 + 4,
-                                     selected: selected,
-                                     paused: !carouselVisible || reduceMotion || safeGraphics)
+                BloomBoxNSWFocusRing(radius: size * 0.047 + size * 6 / 256,
+                                     selected: selected && !launchPending,
+                                     paused: !carouselVisible || reduceMotion || safeGraphics,
+                                     lineWidth: size * 4 / 256)
             } else {
                 Rectangle().strokeBorder(selected ? switchCyan : .clear, lineWidth: 3)
             }
+        }
+        .anchorPreference(key: BloomBoxNSWTileAnchor.self, value: .bounds) {
+            nswHome && selected ? $0 : nil
         }
         .contentShape(Rectangle())
         .onTapGesture {
@@ -1032,8 +1184,10 @@ struct BloomBoxGameBoxV2Screen: View {
             nativeFooterFocus = nil
             nativeHeaderFocus = nil
             nativeAllSoftwareFocus = false
-            if wasSelected { requestLaunch(app, forceJIT: false) }
-            else { select(app) }
+            if wasSelected || nswHome {
+                select(app)
+                requestLaunch(app, forceJIT: false)
+            } else { select(app) }
         }
         .contextMenu {
             Button(nativeString("Game options", "Opciones del juego")) {
@@ -1078,12 +1232,12 @@ struct BloomBoxGameBoxV2Screen: View {
     }
 
     private func nativeSwitchToolbar(diameter: CGFloat) -> some View {
-        let icons = ["newspaper.fill", "bag.fill", "photo.on.rectangle.angled",
-                     "gamecontroller.fill", "gearshape.fill", "house.fill"]
-        let accents: [Color] = nswHome ? [Color(red: 0.17, green: 0.65, blue: 0.38), .red, .blue, switchInk.opacity(0.8), switchInk.opacity(0.8), switchInk.opacity(0.8)] : [.red, .orange, .blue, switchInk, switchInk, switchInk]
+        let icons = nswHome ? ["newspaper", "bag", "photo.on.rectangle", "gamecontroller", "gearshape", "power"] :
+            ["newspaper.fill", "bag.fill", "photo.on.rectangle.angled", "gamecontroller.fill", "gearshape.fill", "house.fill"]
+        let accents: [Color] = nswHome ? BloomBoxNSWStyle.toolbarColors(light: nativeSwitchLight) : [.red, .orange, .blue, switchInk, switchInk, switchInk]
         let anchors = ["gamebox:news", "gamebox:store", "gamebox:album",
                        "gamebox:controller", "gamebox:menu", "gamebox:desktop"]
-        return HStack(spacing: diameter * (nswHome ? 0.18 : 0.35)) {
+        return HStack(spacing: diameter * (nswHome ? (122.0 / 1.5 / 80.2 - 1) : 0.35)) {
             ForEach(0..<icons.count, id: \.self) { i in
                 Button {
                     nativeHeaderFocus = nil
@@ -1092,20 +1246,29 @@ struct BloomBoxGameBoxV2Screen: View {
                     nativeFooterAction(i)
                 } label: {
                     Image(systemName: icons[i])
-                        .font(.system(size: diameter * 0.43, weight: .medium))
+                        .font(.system(size: diameter * (nswHome ? 0.47 : 0.43), weight: .medium))
                         .foregroundStyle(accents[i])
                         .frame(width: diameter, height: diameter)
-                        .background(nswHome ? Color.clear : switchInk.opacity(nativeSwitchLight ? 0.10 : 0.12), in: Circle())
-                        .overlay(Circle().strokeBorder(nativeFooterFocus == i ? switchCyan : (nswHome ? .clear : switchInk.opacity(0.12)),
-                                                       lineWidth: nativeFooterFocus == i ? 3 : 1))
+                        .background(nswHome ? (nativeFooterFocus == i ? BloomBoxNSWStyle.focusGround(light: nativeSwitchLight) : .clear) : switchInk.opacity(nativeSwitchLight ? 0.10 : 0.12), in: Circle())
+                        .overlay {
+                            if nswHome {
+                                BloomBoxNSWFocusRing(radius: diameter / 2,
+                                    selected: nativeFooterFocus == i && !launchPending,
+                                    paused: !carouselVisible || reduceMotion || safeGraphics,
+                                    lineWidth: diameter * 4.2 / 80.2)
+                            } else {
+                                Circle().strokeBorder(nativeFooterFocus == i ? switchCyan : switchInk.opacity(0.12),
+                                                      lineWidth: nativeFooterFocus == i ? 3 : 1)
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(nativeFooterName(i))
                 .bloomBoxTourAnchor(anchors[i])
             }
         }
-        .padding(.horizontal, nswHome ? diameter * 0.25 : 0)
-        .padding(.vertical, nswHome ? diameter * 0.08 : 0)
+        .padding(.horizontal, nswHome ? diameter * (70.0 / 1.5 / 80.2 - 0.5) : 0)
+        .padding(.vertical, nswHome ? diameter * (140.0 / 1.5 / 80.2 - 1) / 2 : 0)
         .background(nswHome ? BloomBoxNSWStyle.panel(light: nativeSwitchLight) : .clear, in: Capsule())
     }
 
@@ -1121,15 +1284,18 @@ struct BloomBoxGameBoxV2Screen: View {
             Spacer(minLength: 0)
             if selectedApp != nil && nativeGameRowFocused && !nativeAllSoftwareFocus {
                 Button { nativeGameOptions = true } label: {
-                    nativeHint(nativeControllerStyle == "playstation" ? "□" : "X", nativeString("Options", "Opciones"))
+                    nativeHint(nswHome ? "+" : (nativeControllerStyle == "playstation" ? "□" : "X"), nativeString("Options", "Opciones"))
                 }
             }
-            Button { nativeBack() } label: {
-                nativeHint(nativeControllerStyle == "playstation" ? "○" : "B", nativeString("Back", "Atrás"))
+            if !nswHome {
+                Button { nativeBack() } label: {
+                    nativeHint(nativeControllerStyle == "playstation" ? "○" : "B", nativeString("Back", "Atrás"))
+                }
             }
             Button { nativeConfirm() } label: {
                 nativeHint(nativeControllerStyle == "playstation" ? "×" : "A",
-                           nativeGameRowFocused && !nativeAllSoftwareFocus ? nativeString("Start", "Iniciar") : nativeString("Select", "Elegir"))
+                           nswHome ? nativeString("Confirm", "Confirmar") :
+                           (nativeGameRowFocused && !nativeAllSoftwareFocus ? nativeString("Start", "Iniciar") : nativeString("Select", "Elegir")))
             }
             .disabled(launchPending || (nativeGameRowFocused && !nativeAllSoftwareFocus && selectedApp == nil))
         }
@@ -2024,7 +2190,7 @@ struct BloomBoxGameBoxV2Screen: View {
         }
         let delta = direction == 0 ? -1 : 1
         if let i = nativeHeaderFocus {
-            let next = min(2, max(0, i + delta))
+            let next = min(nswHome ? 0 : 2, max(0, i + delta))
             if i != next { nativeHeaderFocus = next; selectionHaptic() }
         } else if let i = nativeFooterFocus {
             let next = min(5, max(0, i + delta))
@@ -3552,6 +3718,13 @@ private struct BloomBoxGameBoxThemePreview: View {
 // Synthesizer and note tables: src/main.cpp (Synth, InitSounds).
 // The adapted portions remain under GPLv3; combined with BloomBox under GPLv3
 // section 13 / AGPLv3 section 13. No Nintendo firmware or assets are included.
+private struct BloomBoxNSWTileAnchor: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
 private enum BloomBoxNSWStyle {
     private static func rgb(_ value: UInt32) -> Color {
         Color(red: Double((value >> 16) & 255) / 255,
@@ -3563,6 +3736,14 @@ private enum BloomBoxNSWStyle {
     static func accent(light: Bool) -> Color { rgb(light ? 0x0C5FCA : 0x28BCEF) }
     static func panel(light: Bool) -> Color { rgb(light ? 0xE6E2E6 : 0x2E2E2E) }
     static func button(light: Bool) -> Color { rgb(light ? 0xEFECF0 : 0x424242) }
+    static func sub(light: Bool) -> Color { rgb(light ? 0x646369 : 0xA4A3A4) }
+    static func rule(light: Bool) -> Color { rgb(light ? 0x979598 : 0x656565) }
+    static func tileFrame(light: Bool) -> Color { rgb(light ? 0xF0EDF0 : 0x000000) }
+    static func focusGround(light: Bool) -> Color { rgb(light ? 0xE9E6EA : 0x3B3B3B) }
+    static func toolbarColors(light: Bool) -> [Color] {
+        (light ? [0x41A400, 0xDB3B2E, 0x3368DA, 0x78757E, 0x78757E, 0x78757E] as [UInt32] :
+                 [0x24A25C, 0xD44639, 0x478CDE, 0xA4A3AB, 0xA4A3AB, 0xA4A3AB]).map { rgb($0) }
+    }
     // NSW-Home src/ui.cpp: kRingDeep, kRingPale, CursorHue and StrokeCursor.
     // Build the 17 interpolated palettes once instead of allocating colors
     // for each frame. Only the focused tile receives timeline updates.
@@ -3604,6 +3785,7 @@ private struct BloomBoxNSWFocusRing: View {
     let radius: CGFloat
     let selected: Bool
     let paused: Bool
+    var lineWidth: CGFloat = 2.5
 
     var body: some View {
         Group {
@@ -3612,11 +3794,11 @@ private struct BloomBoxNSWFocusRing: View {
                     let phase = (context.date.timeIntervalSinceReferenceDate * 54)
                         .truncatingRemainder(dividingBy: 360)
                     RoundedRectangle(cornerRadius: radius)
-                        .strokeBorder(BloomBoxNSWStyle.focusGradient(phase: phase), lineWidth: 2.5)
+                        .strokeBorder(BloomBoxNSWStyle.focusGradient(phase: phase), lineWidth: lineWidth)
                 }
             } else {
                 RoundedRectangle(cornerRadius: radius)
-                    .strokeBorder(BloomBoxNSWStyle.focusGradient(phase: 138), lineWidth: 2.5)
+                    .strokeBorder(BloomBoxNSWStyle.focusGradient(phase: 138), lineWidth: lineWidth)
                     .opacity(selected ? 1 : 0)
             }
         }
