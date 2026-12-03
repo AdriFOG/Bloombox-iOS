@@ -231,6 +231,7 @@ struct BloomBoxGameBoxV2Screen: View {
     @State private var importingArtwork = false
     @State private var launchPending = false
     @State private var nswLaunch: BloomBoxNSWLaunch?
+    @State private var nswBarPress: BloomBoxNSWBarPress?
     @State private var artworkError: String?
 
     private var reduceMotion: Bool { systemReduceMotion || localReduceMotion || constrained }
@@ -574,6 +575,7 @@ struct BloomBoxGameBoxV2Screen: View {
         .onChange(of: animateSwitchFocus) { switchFocusPulse = $0 }
         .onDisappear {
             cancelNSWLaunch()
+            nswBarPress = nil
             nswAudio.clear()
             switchFocusPulse = false
             BloomBoxCrashJournal.shared.leaveGameBox()
@@ -666,8 +668,17 @@ struct BloomBoxGameBoxV2Screen: View {
         .onChange(of: nativeScenePhase) { phase in
             if phase != .active {
                 cancelNSWLaunch()
+                nswBarPress = nil
                 nswAudio.clear()
             }
+        }
+        .task(id: nswBarPress?.id) {
+            guard let press = nswBarPress else { return }
+            do { try await Task.sleep(nanoseconds: 333_333_333) } catch { return }
+            guard !Task.isCancelled, nswHome, nativeScenePhase == .active,
+                  nswBarPress?.id == press.id else { return }
+            nswBarPress = nil
+            nativeFooterAction(press.index)
         }
         .task(id: nswLaunch?.id) {
             guard let pending = nswLaunch else { return }
@@ -689,6 +700,7 @@ struct BloomBoxGameBoxV2Screen: View {
             if nswHome { playNSW(.home) }
             else {
                 cancelNSWLaunch()
+                nswBarPress = nil
                 nswAudio.clear()
             }
             nativeFooterFocus = nil
@@ -849,7 +861,10 @@ struct BloomBoxGameBoxV2Screen: View {
         let rowHeight = tile + 20 * scale
         return ZStack(alignment: .topLeading) {
             switchPaper
-            nswHomeHeader(scale: scale)
+            Group {
+                if tourCollect { nativeSwitchHeader(short: height < 420) }
+                else { nswHomeHeader(scale: scale) }
+            }
                 .padding(.horizontal, 48 * scale)
                 .frame(width: width, height: 68 * scale)
                 .offset(y: 42 * scale)
@@ -865,7 +880,7 @@ struct BloomBoxGameBoxV2Screen: View {
                     .foregroundStyle(switchCyan)
                     .lineLimit(1)
                     .frame(width: min(width, 310 * scale))
-                    .position(x: width / 2 + (CGFloat(footer) - 2.5) * (122 / 1.5) * scale,
+                    .position(x: width / 2 + BloomBoxNSWStyle.barOffset(footer) * scale,
                               y: 625 * scale)
             }
             nativeSwitchHints(short: height < 420)
@@ -921,7 +936,7 @@ struct BloomBoxGameBoxV2Screen: View {
         .foregroundStyle(switchInk)
         .frame(width: width, height: height)
         .clipped()
-        .allowsHitTesting(!launchPending)
+        .allowsHitTesting(!launchPending && nswBarPress == nil)
         .accessibilityIdentifier("bloombox.gamebox.nswHome")
     }
 
@@ -1236,6 +1251,16 @@ struct BloomBoxGameBoxV2Screen: View {
     }
 
     private func nativeFooterName(_ index: Int) -> String {
+        if nswHome {
+            let names = [
+                nativeString("Library", "Biblioteca"), nativeString("Profiles", "Perfiles"),
+                nativeString("News", "Noticias"), nativeString("Store", "Tienda"),
+                nativeString("Album", "Álbum"), nativeString("Install", "Instalar"),
+                nativeString("Controllers", "Mandos"), "JIT",
+                nativeString("Settings", "Ajustes"), nativeString("Desktop", "Escritorio")
+            ]
+            return names.indices.contains(index) ? names[index] : ""
+        }
         switch index {
         case 0: return nativeString("News", "Noticias")
         case 1: return nativeString("Store", "Tienda")
@@ -1247,6 +1272,22 @@ struct BloomBoxGameBoxV2Screen: View {
     }
 
     private func nativeFooterAction(_ index: Int) {
+        if nswHome {
+            switch index {
+            case 0: openManagement()
+            case 1: showProfileSwitcher = true
+            case 2: nativeNews = true
+            case 3: openTools("store")
+            case 4: nativeAlbum = true
+            case 5: openInstall()
+            case 6: showNikaidoPanel = true
+            case 7: openTools("jit")
+            case 8: openNativeSettings()
+            case 9: backToHome()
+            default: break
+            }
+            return
+        }
         switch index {
         case 0: nativeNews = true
         case 1: openTools("store")
@@ -1257,10 +1298,71 @@ struct BloomBoxGameBoxV2Screen: View {
         }
     }
 
+    private func requestNativeFooterAction(_ index: Int) {
+        guard nswBarPress == nil, !launchPending else { return }
+        if nswHome && !reduceMotion && !safeGraphics && !tourCollect {
+            nswBarPress = BloomBoxNSWBarPress(index: index)
+        } else {
+            nativeFooterAction(index)
+        }
+    }
+
+    private func nswHomeToolbar(diameter: CGFloat) -> some View {
+        let scale = diameter / 80.2
+        let icons = ["square.grid.2x2.fill", "person.crop.square", "newspaper", "bag",
+                     "photo.on.rectangle", "tray.and.arrow.down", "gamecontroller", "bolt.rectangle", "gearshape", "power"]
+        let anchors = ["gamebox:library", "gamebox:profiles", "gamebox:news", "gamebox:store",
+                       "gamebox:album", "gamebox:install", "gamebox:controller", "gamebox:jit",
+                       "gamebox:menu", "gamebox:desktop"]
+        let colors = BloomBoxNSWStyle.toolbarColors(light: nativeSwitchLight)
+        return ZStack {
+            Capsule().fill(BloomBoxNSWStyle.panel(light: nativeSwitchLight))
+                .frame(width: 836 * scale, height: (140.0 / 1.5) * scale)
+            ForEach(icons.indices, id: \.self) { i in
+                Button {
+                    guard nswBarPress == nil else { return }
+                    nativeHeaderFocus = nil
+                    nativeFooterFocus = i
+                    selectionHaptic(.confirm)
+                    requestNativeFooterAction(i)
+                } label: {
+                    ZStack {
+                        if nativeFooterFocus == i {
+                            Circle().fill(BloomBoxNSWStyle.focusGround(light: nativeSwitchLight))
+                            BloomBoxNSWFocusRing(radius: diameter / 2,
+                                selected: nswBarPress == nil && !launchPending,
+                                paused: !carouselVisible || reduceMotion || safeGraphics,
+                                lineWidth: 4.2 * scale)
+                        }
+                        BloomBoxNSWBarGlyph(symbol: icons[i], color: colors[i], diameter: diameter,
+                                           first: i == 0, gear: i == 8, quick: i == 9,
+                                           light: nativeSwitchLight,
+                                           press: nswBarPress?.index == i ? nswBarPress : nil)
+                    }
+                    .frame(width: diameter, height: diameter)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(nativeFooterName(i))
+                .bloomBoxTourAnchor(anchors[i])
+                .offset(x: BloomBoxNSWStyle.barOffset(i) * scale)
+            }
+        }
+        .frame(width: 836 * scale, height: (140.0 / 1.5) * scale)
+    }
+
+    @ViewBuilder
     private func nativeSwitchToolbar(diameter: CGFloat) -> some View {
-        let icons = nswHome ? ["newspaper", "bag", "photo.on.rectangle", "gamecontroller", "gearshape", "power"] :
-            ["newspaper.fill", "bag.fill", "photo.on.rectangle.angled", "gamecontroller.fill", "gearshape.fill", "house.fill"]
-        let accents: [Color] = nswHome ? BloomBoxNSWStyle.toolbarColors(light: nativeSwitchLight) : [.red, .orange, .blue, switchInk, switchInk, switchInk]
+        if nswHome {
+            nswHomeToolbar(diameter: diameter)
+        } else {
+            classicSwitchToolbar(diameter: diameter)
+        }
+    }
+
+    private func classicSwitchToolbar(diameter: CGFloat) -> some View {
+        let icons = ["newspaper.fill", "bag.fill", "photo.on.rectangle.angled", "gamecontroller.fill", "gearshape.fill", "house.fill"]
+        let accents: [Color] = [.red, .orange, .blue, switchInk, switchInk, switchInk]
         let anchors = ["gamebox:news", "gamebox:store", "gamebox:album",
                        "gamebox:controller", "gamebox:menu", "gamebox:desktop"]
         return HStack(spacing: diameter * (nswHome ? (122.0 / 1.5 / 80.2 - 1) : 0.35)) {
@@ -1965,7 +2067,7 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private func nativeConfirm() {
         if let i = nativeHeaderFocus { playNSW(.confirm); nativeHeaderAction(i) }
-        else if let i = nativeFooterFocus { playNSW(.confirm); nativeFooterAction(i) }
+        else if let i = nativeFooterFocus { playNSW(.confirm); requestNativeFooterAction(i) }
         else if nativeAllSoftwareFocus || selectedApp == nil { playNSW(.confirm); openManagement() }
         else if let app = selectedApp { requestLaunch(app, forceJIT: false) }
     }
@@ -2140,7 +2242,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 !showProfileSwitcher && !nativeNews && !nativeAlbum && !quickMenu &&
                 !showNikaidoPanel && !showDiagnostics && !showExpiryReminders &&
                 !photoPickerPresented && !filesPickerPresented && !importingPlayniteFile &&
-                !artworkIntroVisible && !launchPending && !nativeSettingsConfirmClear &&
+                !artworkIntroVisible && !launchPending && nswBarPress == nil && !nativeSettingsConfirmClear &&
                 !nativeSettingsConfirmRemove && playniteNotice == nil && !showSafeGraphicsAlert &&
                 !playniteInstallInProgress
             if allowed && !changed {
@@ -2183,7 +2285,12 @@ struct BloomBoxGameBoxV2Screen: View {
                         let next = min(nativeOptionRows(app).count - 1, max(0, nativeOptionFocus + (motion == 2 ? -1 : 1)))
                         if next != nativeOptionFocus { nativeOptionFocus = next; selectionHaptic() }
                     }
-                } else if fresh.contains(7) { openNativeSettings() }
+                } else if fresh.contains(7) {
+                    if nswHome && nativeGameRowFocused && !nativeAllSoftwareFocus && selectedApp != nil {
+                        playNSW(.confirm)
+                        nativeGameOptions = true
+                    } else { openNativeSettings() }
+                }
                 else if fresh.contains(5) { nativeBack() }
                 else if fresh.contains(6), nativeGameRowFocused, !nativeAllSoftwareFocus, selectedApp != nil { nativeGameOptions = true }
                 else if fresh.contains(4) { nativeConfirm() }
@@ -2220,7 +2327,7 @@ struct BloomBoxGameBoxV2Screen: View {
             let next = min(nswHome ? 0 : 2, max(0, i + delta))
             if i != next { nativeHeaderFocus = next; selectionHaptic() }
         } else if let i = nativeFooterFocus {
-            let next = min(5, max(0, i + delta))
+            let next = min(nswHome ? 9 : 5, max(0, i + delta))
             if i != next { nativeFooterFocus = next; selectionHaptic() }
         } else { nativeMoveGame(by: delta) }
     }
@@ -3859,8 +3966,11 @@ private enum BloomBoxNSWStyle {
     static func tileFrame(light: Bool) -> Color { rgb(light ? 0xF0EDF0 : 0x000000) }
     static func focusGround(light: Bool) -> Color { rgb(light ? 0xE9E6EA : 0x3B3B3B) }
     static func toolbarColors(light: Bool) -> [Color] {
-        (light ? [0x41A400, 0xDB3B2E, 0x3368DA, 0x78757E, 0x78757E, 0x78757E] as [UInt32] :
-                 [0x24A25C, 0xD44639, 0x478CDE, 0xA4A3AB, 0xA4A3AB, 0xA4A3AB]).map { rgb($0) }
+        (light ? [0xFFFFFF, 0xE68119, 0x41A400, 0xDB3B2E, 0x3368DA, 0x1AA5B2, 0x78757E, 0x78757E, 0x78757E, 0x78757E] as [UInt32] :
+                 [0xFFFFFF, 0xCD6722, 0x24A25C, 0xD44639, 0x478CDE, 0x25A1A5, 0xA4A3AB, 0xA4A3AB, 0xA4A3AB, 0xA4A3AB]).map { rgb($0) }
+    }
+    static func barOffset(_ index: Int) -> CGFloat {
+        (index == 0 ? 404.0 : 541.0 + CGFloat(index - 1) * 122.0) / 1.5 - 640
     }
     // NSW-Home src/ui.cpp: kRingDeep, kRingPale, CursorHue and StrokeCursor.
     // Build the 17 interpolated palettes once instead of allocating colors
@@ -3896,6 +4006,66 @@ private enum BloomBoxNSWStyle {
         let index = min(16, max(0, Int((depth * 16).rounded())))
         return AngularGradient(gradient: ringPalettes[index], center: .center,
                                startAngle: .degrees(phase), endAngle: .degrees(phase + 360))
+    }
+}
+
+private struct BloomBoxNSWBarPress: Identifiable {
+    let id = UUID()
+    let index: Int
+    let start = Date()
+}
+
+// NSW-Home PressDipAt, GearTurn and PressDiscAt, sampled in real time at 60 Hz.
+private struct BloomBoxNSWBarGlyph: View {
+    let symbol: String
+    let color: Color
+    let diameter: CGFloat
+    let first: Bool
+    let gear: Bool
+    let quick: Bool
+    let light: Bool
+    let press: BloomBoxNSWBarPress?
+    private static let dip: [Double] = [0.75, 0.78, 0.76, 0.79, 0.83, 0.93, 0.985, 1.015, 1.025, 1.02, 1.015, 1.02, 1.02, 1.02, 1.015, 1.015, 1.005, 1]
+    private static let turn: [Double] = [3.4, 11.7, 22.5, 34.6, 44.8, 40, 30.2, 20, 19.5, 18.5, 16.9, 14.9, 12.5, 10, 7.5, 5.1, 3.1, 1.4, 0.4, 0]
+    private static let grow: [Double] = [2.2, 4.8, 7.5, 9.3, 11.5, 12.8, 13.3, 14.1, 14.2, 14.2, 14.5, 14.6, 14.6, 14.6, 14.6, 15.4, 15.5, 15.5, 15.5]
+    private static let strong: [Double] = [0.24, 0.42, 0.41, 0.405, 0.39, 0.38, 0.36, 0.34, 0.31, 0.285, 0.26, 0.23, 0.19, 0.165, 0.125, 0.09, 0.055, 0.02, 0]
+    private static let growQuick: [Double] = [2.5, 7.3, 11.3, 13.3, 14, 14, 14, 14.6, 14.6, 14.7, 14.7, 14.7, 14.7, 14.7]
+    private static let strongQuick: [Double] = [0.25, 0.43, 0.42, 0.41, 0.39, 0.345, 0.31, 0.28, 0.24, 0.18, 0.13, 0.105, 0.06, 0]
+    private func sample(_ table: [Double], _ frame: Double) -> Double {
+        let f = min(Double(table.count - 1), max(0, frame))
+        let i = Int(f)
+        return table[i] + (table[min(i + 1, table.count - 1)] - table[i]) * (f - Double(i))
+    }
+
+    private var glyph: some View {
+        ZStack {
+            if first {
+                Circle().fill(Color(red: 213.0 / 255, green: 0, blue: 23.0 / 255))
+                    .frame(width: diameter * 64 / 80.2, height: diameter * 64 / 80.2)
+            }
+            Image(systemName: symbol)
+                .font(.system(size: diameter * (first ? 0.34 : 0.47), weight: .medium))
+                .foregroundStyle(color)
+        }
+    }
+
+    var body: some View {
+        if let press {
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+                let frame = max(0, context.date.timeIntervalSince(press.start) * 60)
+                let opacity = sample(quick ? Self.strongQuick : Self.strong, frame) * (light ? 0.48 : 1)
+                let growth = sample(quick ? Self.growQuick : Self.grow, frame)
+                let size = diameter * CGFloat((41 + growth) * 2 / 80.2)
+                ZStack {
+                    Circle().fill(first ? Color.red : color).frame(width: size, height: size).opacity(opacity)
+                    glyph.scaleEffect(CGFloat(sample(Self.dip, frame)))
+                        .rotationEffect(.degrees(gear ? -sample(Self.turn, frame) : 0))
+                }
+                .frame(width: diameter, height: diameter)
+            }
+        } else {
+            glyph.frame(width: diameter, height: diameter)
+        }
     }
 }
 
