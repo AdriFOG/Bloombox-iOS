@@ -82,9 +82,11 @@ struct LCSettingsView: View {
     
     private let openPersonalization: ((String) -> Void)?
     private let canOpenThemes: Bool
-    init(openPersonalization: ((String) -> Void)? = nil, canOpenThemes: Bool = false) {
+    private let onClose: (() -> Void)?
+    init(openPersonalization: ((String) -> Void)? = nil, canOpenThemes: Bool = false, onClose: (() -> Void)? = nil) {
         self.openPersonalization = openPersonalization
         self.canOpenThemes = canOpenThemes
+        self.onClose = onClose
         _certificateDataFound = State(initialValue: LCSharedUtils.certificatePassword() != nil)
         _store = State(initialValue: LCUtils.store())
     }
@@ -794,7 +796,13 @@ struct LCSettingsView: View {
             .id(settingsCategory)
             .modifier(BloomBoxSettingsBackground())
             .navigationBarTitle(settingsCategory?.title ?? "lc.tabView.settings".loc, displayMode: .inline)
-            .navigationBarItems(leading: settingsBackButton)
+            .navigationBarItems(leading: settingsBackButton, trailing: settingsCloseButton)
+    }
+
+    @ViewBuilder private var settingsCloseButton: some View {
+        if let onClose {
+            Button(BloomBoxL10n.isEnglish ? "Done" : "Listo", action: onClose)
+        }
     }
 
     @ViewBuilder private var settingsBackButton: some View {
@@ -1155,6 +1163,7 @@ private struct BloomBoxSettingsBackground: ViewModifier {
         if #available(iOS 16.0, *) {
             content.scrollContentBackground(.hidden)
                 .background(BloomBoxUpdateBackdrop().ignoresSafeArea())
+                .toolbarBackground(.hidden, for: .navigationBar)
         } else {
             content.background(BloomBoxUpdateBackdrop().ignoresSafeArea())
         }
