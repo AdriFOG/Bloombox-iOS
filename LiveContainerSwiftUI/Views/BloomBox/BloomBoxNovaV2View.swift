@@ -86,7 +86,8 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
               widget.slot >= 0, widget.slot < Self.capacity,
               widget.columns <= columns, widget.rows <= Self.capacity / columns else { return false }
         let area = widgetCells(widget)
-        guard area.count == widget.columns * widget.rows else { return false }
+        guard area.count == widget.columns * widget.rows,
+              area.allSatisfy({ pages[page][$0] == nil }) else { return false }
         return (widgets?[page] ?? []).allSatisfy {
             $0.id == widget.id || area.isDisjoint(with: widgetCells($0))
         }
@@ -122,7 +123,6 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
         guard pages.indices.contains(page) else { return nil }
         let occupied = occupiedByWidgets(page)
         return pages[page].indices.first { pages[page][$0] == nil && !occupied.contains($0) }
-            ?? pages[page].indices.first { pages[page][$0] == nil }
     }
 
     mutating func insertWidget(_ kind: String, style: String?, preferred: Int) -> Int {
@@ -134,7 +134,8 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
                 widget.glass = false
                 widget.clockStyle = style
                 let cells = widgetCells(widget)
-                guard cells.count == 4, cells.isDisjoint(with: occupied) else { continue }
+                guard cells.count == 4, cells.isDisjoint(with: occupied),
+                      cells.allSatisfy({ pages[index][$0] == nil }) else { continue }
                 var next = widgets ?? [:]
                 next[index, default: []].append(widget)
                 widgets = next
@@ -213,6 +214,10 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
             add(key, preferred: 0)
             seen.insert(key)
         }
+        let covered = pages.indices.flatMap { index in
+            occupiedByWidgets(index).sorted().compactMap { slot in pages[index][slot] }
+        }
+        for key in covered { add(key, preferred: 0) }
         known = Array(Set(known).union(installed)).sorted()
     }
 
@@ -588,7 +593,13 @@ struct BloomBoxNovaV2View: View {
     let openSettings: () -> Void
     let newsPage: () -> AnyView
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @AppStorage("LiveBoardReduceMotion", store: LiveContainerPreferencesAdapter.defaults) private var customReduceMotion = false
+    @AppStorage("BloomBoxAliveEnabled", store: LiveContainerPreferencesAdapter.defaults) private var aliveEnabled = true
+    private var reduceMotion: Bool { systemReduceMotion || customReduceMotion }
+    @State private var entranceRevealed = true
+    @State private var entrancePlayed = false
+    @State private var pageDirection = 1
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("BloomBoxPreferredLanguage", store: LiveContainerPreferencesAdapter.defaults)
     private var language = "system"
@@ -603,6 +614,7 @@ struct BloomBoxNovaV2View: View {
     private enum DrawerSwipe: Equatable {
         case idle
         case rejected
+        case paging
         case tracking(CGFloat)
 
         var delta: CGFloat {
@@ -689,6 +701,8 @@ struct BloomBoxNovaV2View: View {
         let travel: CGFloat
         let drawer: Bool
         let showHomeSearchBar: Bool
+        let entranceRevealed: Bool
+        let pageDirection: Int
     }
 
     private struct DrawerSignature: Equatable {
@@ -709,7 +723,8 @@ struct BloomBoxNovaV2View: View {
         BloomBoxNovaStableContent(signature: HomeSignature(
             workspace: workspace, names: names, iconRevision: iconRevision,
             gifts: giftKeys, page: page, editing: editing, drag: homeDrag, widgetDrag: widgetDrag,
-            language: language, travel: travel, drawer: drawer, showHomeSearchBar: showHomeSearchBar
+            language: language, travel: travel, drawer: drawer, showHomeSearchBar: showHomeSearchBar,
+            entranceRevealed: entranceRevealed, pageDirection: pageDirection
         )) { homeView(travel: travel, showHomeSearchBar: showHomeSearchBar) }.equatable()
     }
 
@@ -868,6 +883,11 @@ struct BloomBoxNovaV2View: View {
             photo = UIImage(contentsOfFile: wallpaperURL.path)
             loaded = true
             save()
+            if !entrancePlayed && aliveEnabled && !reduceMotion {
+                entrancePlayed = true
+                entranceRevealed = false
+                DispatchQueue.main.async { entranceRevealed = true }
+            }
         }
         .onChange(of: distinctKeys) { new in
             guard loaded else { return }
@@ -1034,23 +1054,42 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func homeView(travel: CGFloat, showHomeSearchBar: Bool) -> some View {
-        TabView(selection: $page) {
-            VStack(spacing: 4) {
-                newsPage()
-                pageControl(currentPage: -1).frame(height: 22)
-            }
-            .tag(-1)
-
-            ForEach(workspace.pages.indices, id: \.self) { index in
+        ZStack {
+            if page == -1 {
                 VStack(spacing: 4) {
-                    desktopGrid(index)
-                    desktopFooter(index, showSearchBar: showHomeSearchBar)
-                }
-                .tag(index)
+                    newsPage()
+                    pageControl(currentPage: -1).frame(height: 22)
+                }.transition(pageTransition)
+            } else if workspace.pages.indices.contains(page) {
+                VStack(spacing: 4) {
+                    desktopGrid(page)
+                    desktopFooter(page, showSearchBar: showHomeSearchBar)
+                }.id(page).transition(pageTransition)
             }
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .simultaneousGesture(drawerGesture(travel: travel, opening: true))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .simultaneousGesture(drawerGesture(travel: travel, opening: true, allowPaging: true))
+    }
+
+    private var pageTransition: AnyTransition {
+        if reduceMotion { return .identity }
+        return .asymmetric(insertion: .move(edge: pageDirection > 0 ? .trailing : .leading),
+                           removal: .move(edge: pageDirection > 0 ? .leading : .trailing))
+    }
+
+    private func selectPage(_ target: Int) {
+        guard target != page, target >= -1, target < workspace.pages.count else { return }
+        pageDirection = target > page ? 1 : -1
+        animate { page = target }
+    }
+
+    private func entrance<Content: View>(_ content: Content, column: Int) -> some View {
+        content
+            .opacity(entranceRevealed ? 1 : 0)
+            .offset(y: entranceRevealed ? 0 : 16)
+            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.78)
+                .delay(Double(column) * 0.065), value: entranceRevealed)
     }
 
     private func desktopGrid(_ index: Int) -> some View {
@@ -1067,9 +1106,11 @@ struct BloomBoxNovaV2View: View {
                 ForEach(workspace.widgets?[index] ?? []) { widget in
                     let w = max(1, CGFloat(widget.columns) * cellWidth - 8)
                     let h = max(1, CGFloat(widget.rows) * rowHeight - 8)
-                    novaWidget(widget, pageIndex: index, width: w, height: h, cellWidth: cellWidth, rowHeight: rowHeight)
+                    entrance(novaWidget(widget, pageIndex: index, width: w, height: h, cellWidth: cellWidth, rowHeight: rowHeight), column: widget.slot % columns)
+                        .frame(width: w, height: h)
                         .position(x: 10 + CGFloat(widget.slot % columns) * cellWidth + CGFloat(widget.columns) * cellWidth / 2,
                                   y: 3 + CGFloat(widget.slot / columns) * rowHeight + CGFloat(widget.rows) * rowHeight / 2)
+                        .zIndex(1)
                 }
                 let occupied = workspace.occupiedByWidgets(index)
                 VStack(spacing: 0) {
@@ -1079,9 +1120,10 @@ struct BloomBoxNovaV2View: View {
                                 let slot = row * columns + column
                                 if workspace.pages[index].indices.contains(slot) {
                                     let key = workspace.pages[index][slot]
-                                    slotView(key, size: size, dockSlot: nil, pageIndex: index,
-                                             slot: slot, overWidget: occupied.contains(slot))
+                                    entrance(slotView(key, size: size, dockSlot: nil, pageIndex: index,
+                                             slot: slot, overWidget: occupied.contains(slot)), column: column)
                                         .frame(width: cellWidth, height: rowHeight)
+                                        .allowsHitTesting(!occupied.contains(slot))
                                 } else {
                                     Color.clear.frame(width: cellWidth, height: rowHeight)
                                         .allowsHitTesting(false)
@@ -1131,11 +1173,11 @@ struct BloomBoxNovaV2View: View {
     }
 
     private var drawerGestureBlocked: Bool {
-        page < 0 || editing || suppressDrawerForIcon || homeDrag != nil || widgetDrag != nil || widgetSelection != nil || settings || searchSettings || drawerSettings || shortcutPicker ||
+        editing || suppressDrawerForIcon || homeDrag != nil || widgetDrag != nil || widgetSelection != nil || settings || searchSettings || drawerSettings || shortcutPicker ||
         selected != nil || folder != nil || folderSource != nil || searching
     }
 
-    private func drawerGesture(travel: CGFloat, opening: Bool) -> some Gesture {
+    private func drawerGesture(travel: CGFloat, opening: Bool, allowPaging: Bool = false) -> some Gesture {
         // Global coordinates prevent feedback when the dragged Dock/header
         // itself moves underneath the finger.
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
@@ -1148,13 +1190,18 @@ struct BloomBoxNovaV2View: View {
                 let vertical = value.translation.height
                 let horizontal = value.translation.width
                 if case .idle = state {
+                    if allowPaging && !drawer && abs(horizontal) > abs(vertical) * 1.35 {
+                        state = .paging
+                        return
+                    }
+                    guard page >= 0 else { state = .rejected; return }
                     let directionIsValid = opening ? vertical < 0 : vertical > 0
                     guard directionIsValid, abs(vertical) > abs(horizontal) * 1.35 else {
                         state = .rejected
                         return
                     }
                 }
-                guard state != .rejected else { return }
+                guard state != .rejected, state != .paging else { return }
                 // No threshold animation while held: one point of finger
                 // movement equals one point of drawer movement.
                 let delta = -vertical
@@ -1165,6 +1212,17 @@ struct BloomBoxNovaV2View: View {
                 // GestureState can already have reset when onEnded arrives.
                 // Validate the final direction rather than requiring tracking.
                 if case .rejected = drawerSwipe { return }
+                if allowPaging && !drawer {
+                    let horizontal = value.translation.width
+                    let vertical = value.translation.height
+                    if drawerSwipe == .paging || (drawerSwipe == .idle && abs(horizontal) > abs(vertical) * 1.35) {
+                        if abs(horizontal) >= 44 && abs(horizontal) > abs(vertical) * 1.15 {
+                            selectPage(page + (horizontal < 0 ? 1 : -1))
+                        }
+                        return
+                    }
+                }
+                guard page >= 0, drawerSwipe != .paging else { return }
                 let direction: CGFloat = opening ? -1 : 1
                 let vertical = direction * value.translation.height
                 guard vertical > 0, vertical > abs(value.translation.width) * 1.35 else { return }
@@ -1215,14 +1273,14 @@ struct BloomBoxNovaV2View: View {
     private func pageControl(currentPage: Int) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Button { animate { page = -1 } } label: {
+                Button { selectPage(-1) } label: {
                     Image(systemName: "newspaper.fill")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(currentPage == -1 ? accent : Color.gray)
                         .frame(minWidth: 22, minHeight: 22)
                 }.buttonStyle(.plain).bloomBoxTourAnchor("news").accessibilityLabel(t("News", "Noticias"))
                 ForEach(workspace.pages.indices, id: \.self) { index in
-                    Button { animate { page = index } } label: {
+                    Button { selectPage(index) } label: {
                         Capsule().fill(currentPage == index ? accent : Color.gray)
                             .frame(width: currentPage == index ? 18 : 6, height: 6)
                             .frame(minWidth: 22, minHeight: 22)
@@ -1240,8 +1298,8 @@ struct BloomBoxNovaV2View: View {
             let size = min(56, max(32, (geometry.size.width - 32) / CGFloat(BloomBoxNovaWorkspace.dockCapacity) - 8))
             HStack(spacing: 8) {
                 ForEach(workspace.dock.indices, id: \.self) { index in
-                    slotView(workspace.dock[index], size: size, dockSlot: index,
-                             pageIndex: pageIndex, slot: index, hideLabel: true)
+                    entrance(slotView(workspace.dock[index], size: size, dockSlot: index,
+                             pageIndex: pageIndex, slot: index, hideLabel: true), column: index)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -1708,7 +1766,7 @@ struct BloomBoxNovaV2View: View {
         let destination = BloomBoxNovaDropTarget(page: pageIndex,
                                                  slot: dockSlot ?? slot, dock: dockSlot != nil)
         return ZStack {
-            if let key, valid(key) {
+            if let key, valid(key), !overWidget {
                 VStack(spacing: 3) {
                     tileImage(key, size: size)
                     if !hideLabel && workspace.labels {
@@ -1730,6 +1788,7 @@ struct BloomBoxNovaV2View: View {
                 Color.clear.contentShape(Rectangle())
                     .onLongPressGesture(minimumDuration: 0.40, maximumDistance: 12) {
                         if dockSlot == nil && !editing && !drawer {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             animate { editing = true; widgetsExpanded = false; widgetQuery = "" }
                         }
                     }
@@ -1982,16 +2041,18 @@ struct BloomBoxNovaV2View: View {
         widgetArtwork(widget, width: width, height: height, active: page == pageIndex && !drawer)
             .opacity(widgetDrag?.widget.id == widget.id ? 0 : 1)
             .overlay {
-                BloomBoxNovaTouchSurface(permitsDrag: !editing,
+                BloomBoxNovaTouchSurface(permitsDrag: true, holdDuration: 0.6,
                     tap: {
                         if editing { widgetSelection = widget.id }
                         else if widget.kind == "notes" { noteEditor = true }
                         else if widget.kind == "media" { widgetMediaID = widget.id; widgetMediaImport = true }
+                        else if let target = widget.tapActionKey, valid(target) { activate(target) }
+                        else { widgetSelection = widget.id }
                     },
                     hold: { _ in clearDrag(); widgetSelection = widget.id },
                     armed: { suppressDrawerForIcon = $0 },
                     move: { point, _ in
-                        guard !editing, widgetSelection == nil else { return }
+                        guard widgetSelection == nil else { return }
                         if widgetDrag == nil {
                             widgetDrag = WidgetDrag(widget: widget, page: pageIndex, width: width, height: height)
                         }
@@ -2020,6 +2081,8 @@ struct BloomBoxNovaV2View: View {
                     }.buttonStyle(.plain)
                 }
             }
+            .frame(width: width, height: height)
+            .contentShape(Rectangle())
             .accessibilityLabel(t("Widget", "Widget"))
             .accessibilityAction(named: Text(t("Widget options", "Opciones del widget"))) { widgetSelection = widget.id }
     }
