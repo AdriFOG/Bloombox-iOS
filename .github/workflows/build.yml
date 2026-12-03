@@ -69,8 +69,8 @@ jobs:
           fi
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
-    if: github.ref == 'refs/heads/feature/bloomsign-integration' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.head_ref == 'feature/4.2-bloomperformance'
-    runs-on: ${{ github.ref == 'refs/heads/feature/4.2-bloomperformance' && 'macos-26-intel' || 'macos-latest' }}
+    if: github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance') || github.head_ref == 'feature/4.2-bloomperformance'
+    runs-on: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance') && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
     steps:
@@ -137,7 +137,7 @@ jobs:
     needs: [nightly_preflight, bloomsign_source]
     if: always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
     name: Build using xcodebuild command
-    runs-on: ${{ github.ref == 'refs/heads/feature/4.2-bloomperformance' && 'macos-26-intel' || 'macos-latest' }}
+    runs-on: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance') && 'macos-26-intel' || 'macos-latest' }}
     env:
       scheme: LiveContainer
       archive_path: archive
@@ -618,8 +618,8 @@ jobs:
         with:
           name: BloomSign-source-engine
           path: source-engine
-      - name: Require native engine for performance builds
-        if: github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.head_ref == 'feature/4.2-bloomperformance'
+      - name: Require native engine for main and performance builds
+        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance') || github.head_ref == 'feature/4.2-bloomperformance'
         run: test "${{ needs.bloomsign_source.result }}" = success
       - name: Check out pinned dylibify source for Intel packaging
         if: runner.arch == 'X64'
@@ -2284,3 +2284,95 @@ jobs:
             release/BloomBox-SideStore-unsigned.ipa
             release/SHA256SUMS.txt
           body_path: docs/BloomBox-4.0.0-Release-Notes.md
+
+  release__v420alpha5:
+    name: Publish BloomBox v4.2.0-alpha.5 prerelease
+    if: >-
+      ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: BloomBox v4.2.0-alpha.5 — BloomScheduler' }}
+    needs: [build, bloomsign_source]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-v420alpha5
+      cancel-in-progress: false
+    steps:
+      - name: Checkout exact tested source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download tested unsigned BloomBox IPA
+        uses: actions/download-artifact@v8
+        with:
+          name: BloomBox-SideStore-unsigned.ipa
+          path: release
+      - name: Require native BloomSign and validate Alpha 5
+        run: |
+          set -euo pipefail
+          test "${{ needs.bloomsign_source.result }}" = success
+          test "$(cat BLOOMBOX_VERSION)" = v4.2.0-alpha.5
+          test -s release/BloomBox-SideStore-unsigned.ipa
+          python3 Scripts/verify-bloombox-ipa.py release/BloomBox-SideStore-unsigned.ipa
+          python3 Tests/english-localization/test_packaged_english.py release/BloomBox-SideStore-unsigned.ipa
+          python3 - <<'PY'
+          import os, plistlib, zipfile
+          root = "Payload/LiveContainer.app/"
+          with zipfile.ZipFile("release/BloomBox-SideStore-unsigned.ipa") as z:
+              assert z.testzip() is None, "Damaged IPA"
+              host = plistlib.loads(z.read(root + "Info.plist"))
+              assert host.get("BloomBoxReleaseTag") == "v4.2.0-alpha.5"
+              assert host.get("CFBundleShortVersionString") == "4.2.0"
+              assert host.get("BloomBoxBuildCommit") == os.environ["GITHUB_SHA"]
+              assert host.get("CFBundleDisplayName") == "BloomBox"
+              engine = root + "Frameworks/SideStoreApp.framework/"
+              assert plistlib.loads(z.read(engine + "Info.plist")).get("BloomSignSourceAPIVersion") == 1
+              assert b"BloomSignEngineV1" in z.read(engine + "SideStore")
+          print("Verified Alpha 5 source, IPA integrity and native BloomSign")
+          PY
+          (cd release && sha256sum BloomBox-SideStore-unsigned.ipa > SHA256SUMS.txt)
+      - name: Ensure this tag has not already been published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v4.2.0-alpha.5" --jq '.[].ref')
+          if grep -Fxq 'refs/tags/v4.2.0-alpha.5' <<< "$tags"; then
+            echo "::error::The Alpha 5 tag already exists; refusing to overwrite it."
+            exit 1
+          fi
+      - name: Publish Alpha 5 prerelease
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v4.2.0-alpha.5
+          name: "BloomBox 4.2 Alpha 5 — BloomScheduler"
+          target_commitish: ${{ github.sha }}
+          draft: false
+          prerelease: true
+          make_latest: false
+          generate_release_notes: false
+          fail_on_unmatched_files: true
+          files: |
+            release/BloomBox-SideStore-unsigned.ipa
+            release/SHA256SUMS.txt
+          body: |
+            ## Español
+            Quinta alpha de BloomPerformance (4.2). Versión experimental; no sustituye la última versión estable.
+
+            - Alpha 1–2: diagnóstico de rendimiento y reducción de trabajo redundante.
+            - Alpha 3: mejoras de renderizado, arrastre y actualizaciones de la interfaz.
+            - Alpha 4: BloomMemory, cachés compartidas de imágenes, carga diferida y gestión de recursos.
+            - Alpha 5: BloomScheduler, verificación de descargas cancelable, extracción de archivos en cola de I/O, prioridad a interacciones y reducción de animaciones no visibles.
+            - BloomSign nativo integrado y verificado durante la compilación.
+
+            La candidata Alpha 5 fue probada en un iPhone 14 Pro con iOS 27.0. Las metas de FPS, RAM y arranque todavía requieren mediciones comparativas. Se conserva la instalación interactiva; no se prometen instalaciones en segundo plano ni recuperación transaccional tras una interrupción. Alpha 6 (Metal) queda en pausa.
+
+            ## English
+            Fifth BloomPerformance (4.2) alpha. Experimental prerelease; does not replace the latest stable release.
+
+            - Alpha 1–2: performance diagnostics and reduced redundant work.
+            - Alpha 3: rendering, drag interaction and UI update improvements.
+            - Alpha 4: BloomMemory, shared image caches, lazy loading and resource management.
+            - Alpha 5: BloomScheduler, cancellable download verification, queued file extraction, interaction prioritization and reduced offscreen animations.
+            - Native BloomSign integrated and verified during the build.
+
+            The Alpha 5 candidate was tested on an iPhone 14 Pro running iOS 27.0. Comparative FPS, RAM and startup measurements remain pending. Installation stays interactive; background installation and transactional recovery after interruption are not guaranteed. Alpha 6 (Metal) is paused.
