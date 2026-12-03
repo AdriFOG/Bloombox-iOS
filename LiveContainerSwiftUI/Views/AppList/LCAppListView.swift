@@ -632,11 +632,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     id: liveBoardAppKey(app),
                     bundleID: app.bundleIdentifier,
                     name: LiveBoardAppCustomization.shared.name(app),
-                    icon: LiveBoardIconStore.image(app, dark: darkModeIcon),
+                    loadIcon: { [dark = darkModeIcon] in LiveBoardIconStore.image(app, dark: dark) },
                     requiresJIT: app.appInfo.isJITNeeded)
             } + androidGames.map { game in
                 BloomBoxGameBoxEntry(id: game.key, bundleID: "com.husk.app",
-                                     name: game.title, icon: game.icon, requiresJIT: true)
+                                     name: game.title, loadIcon: { game.icon }, requiresJIT: true)
             },
             launch: { key in
                 if androidGames.contains(where: { $0.key == key }) {
@@ -1105,10 +1105,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 compatibilityProfile = nil
             }
         } message: {
-            Text(BloomBoxGameBoxL10n.t("BloomBox-Catalog recomienda estos ajustes para ") +
-                 (compatibilityApp?.displayName ?? BloomBoxGameBoxL10n.t("la app")) + ": " +
-                 compatibilitySummary + ".\n\n" +
-                 BloomBoxGameBoxL10n.t("Se aplican solo a esta app. Se hará una vez; tus cambios manuales posteriores se respetarán. Ningún permiso global ni firma se modifica."))
+            Text(compatibilityMessage)
         }
         .sheet(isPresented: $emulatorRAMSetup) {
             NavigationView {
@@ -1342,6 +1339,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     func didFailToLaunchSideStore(_ message: String) {
         errorInfo = "No se pudo abrir SideStore: " + message
         errorShow = true
+    }
+
+    private var compatibilityMessage: String {
+        let prefix = BloomBoxGameBoxL10n.t("BloomBox-Catalog recomienda estos ajustes para ")
+        let name: String = compatibilityApp?.displayName ?? BloomBoxGameBoxL10n.t("la app")
+        let details = compatibilitySummary
+        let footer = BloomBoxGameBoxL10n.t("Se aplican solo a esta app. Se hará una vez; tus cambios manuales posteriores se respetarán. Ningún permiso global ni firma se modifica.")
+        return [prefix, name, ": ", details, ".\n\n", footer].joined()
     }
 
     private var compatibilitySummary: String {

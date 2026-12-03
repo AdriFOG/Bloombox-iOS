@@ -474,6 +474,7 @@ class LCAppModel: ObservableObject, Hashable {
         }
         UserDefaults.standard.set(uiSelectedContainer?.folderName, forKey: "selectedContainer")
         
+        BloomMemory.shared.trim(.launch)
         var jitNeeded = wantsJIT
 #if targetEnvironment(simulator)
         jitNeeded = false

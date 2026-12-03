@@ -17,7 +17,8 @@ struct BloomBoxGameBoxEntry: Identifiable {
     let id: String
     let bundleID: String?
     let name: String
-    let icon: UIImage?
+    let loadIcon: () -> UIImage?
+    var icon: UIImage? { loadIcon() }
     let requiresJIT: Bool
 }
 
@@ -552,6 +553,24 @@ struct BloomBoxGameBoxV2Screen: View {
             guard !Task.isCancelled else { return }
             wallpaperCatalogReady = true
         }
+        .task(id: focusedKey, priority: .utility) {
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled, !safeGraphics, !launchPending else { return }
+            let items = visibleApps
+            let index = items.firstIndex { $0.id == focusedKey } ?? 0
+            var requests: [BloomMemory.Request] = []
+            for neighbor in [index + 1, index - 1] where items.indices.contains(neighbor) {
+                let item = key(items[neighbor])
+                let cover = artwork.request(for: item, kind: .cover)
+                let background = nativeSwitch ? nil : artwork.request(for: item, kind: .background)
+                let automatic = autoBackgrounds && !nativeSwitch
+                    ? artwork.request(for: item, kind: .background, mode: autoBackgroundMode) : nil
+                if let request = background ?? cover ?? automatic {
+                    requests.append(request)
+                }
+            }
+            await BloomArtworkPrefetch.shared.warm(requests)
+        }
         .task(id: autoBackgroundTaskID) {
             guard wallpaperCatalogReady else { return }
             guard !nativeSwitch else { return }
@@ -624,7 +643,7 @@ struct BloomBoxGameBoxV2Screen: View {
             BloomBoxCrashJournal.shared.record("gamebox.memory_warning.graphics_safed")
             safeGraphics = true
             dismissArtworkIntro()
-            artwork.clearDecodedCache()
+            // BloomMemory handles the global warning without invalidating visible images.
         }
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
             refreshSystemBudget()

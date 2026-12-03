@@ -152,7 +152,7 @@ final class BloomBoxCrashJournal: ObservableObject {
             at: temp, includingPropertiesForKeys: [.contentModificationDateKey]
         ) {
             let exports = old.filter {
-                $0.lastPathComponent.hasPrefix("BloomBox-Diagnostics-")
+                BloomTemporaryFiles.owned($0.lastPathComponent)
                     && $0.pathExtension == "txt"
             }.sorted {
                 let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?
@@ -165,14 +165,14 @@ final class BloomBoxCrashJournal: ObservableObject {
             // created in the last hour; repeated taps must not fill storage.
             if exports.count > 2 {
                 for old in exports.prefix(exports.count - 2) {
-                    try? FileManager.default.removeItem(at: old)
+                    _ = unlink(old.path)
                 }
             }
         }
         let output = temp.appendingPathComponent(
             "BloomBox-Diagnostics-\(UUID().uuidString).txt")
         var report = "BloomBox — diagnóstico local\nEl registro de interrupción no confirma por sí solo un crash.\n\n"
-        report += summary()
+        report += BloomMemory.shared.summary + "\n\n" + summary()
         if let folder {
             for url in metricFiles(in: folder) {
                 if let data = try? Data(contentsOf: url),
@@ -276,6 +276,7 @@ struct BloomBoxDiagnosticsView: View {
                 Text("Guarda pasos de GameBox y LiveProcess en este iPhone. Si iOS entrega un diagnóstico técnico, también se conserva. No se envía nada automáticamente.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                Text(BloomMemory.shared.summary).font(.caption.monospacedDigit())
                 if journal.previousInterrupted {
                     Label("Se detectó una sesión interrumpida. BloomBox arrancó en el escritorio para evitar repetir el problema.", systemImage: "exclamationmark.triangle.fill")
                         .font(.subheadline)

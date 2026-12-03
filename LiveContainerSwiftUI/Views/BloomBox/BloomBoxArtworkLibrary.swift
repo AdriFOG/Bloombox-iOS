@@ -9,19 +9,15 @@ import ImageIO
     @Published private(set) var revision = 0
 
     private let defaults = LCUtils.appGroupUserDefault
-    private let cache: NSCache<NSString, UIImage> = {
-        let images = NSCache<NSString, UIImage>()
-        images.totalCostLimit = 40 * 1024 * 1024
-        return images
-    }()
+    private static var files: [String: String] = [:]
     private let namesKey = "BloomBoxConsoleArtwork"
     private let legacyNamesKey = "LiveBoardConsoleArtwork"
     private let migrationKey = "BloomBoxConsoleArtworkMigrated"
 
-    private var directory: URL {
+    private lazy var directory: URL = {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BloomBox/Artwork", isDirectory: true)
-    }
+    }()
 
     private var legacyDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -30,6 +26,7 @@ import ImageIO
 
     init() {
         migratePreferences()
+        Self.files = mappings
         pruneUnreferencedArtwork()
     }
 
@@ -85,43 +82,23 @@ import ImageIO
         return FileManager.default.fileExists(atPath: former.path) ? former : nil
     }
 
-    // Decode only at display size. Full-size game artwork previously decoded
-    // several 2400px images simultaneously while SwiftUI blurred the backdrop.
-    private func downsampled(_ url: URL, maxPixels: Int) -> UIImage? {
-        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, options as CFDictionary) else { return nil }
-        let thumb: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
-            kCGImageSourceShouldCacheImmediately: true
-        ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumb as CFDictionary) else {
-            return nil
-        }
-        return UIImage(cgImage: image)
-    }
-
-    private func cacheCost(_ image: UIImage) -> Int {
-        guard let cg = image.cgImage else {
-            return Int(max(1, image.size.width * image.scale) *
-                       max(1, image.size.height * image.scale) * 4)
-        }
-        return cg.bytesPerRow * cg.height
-    }
-
     private func identifier(_ key: String, kind: Kind, mode: String) -> String {
         mode + ":" + kind.rawValue + ":" + key
     }
 
-    func image(for key: String, kind: Kind, mode: String = "bigPicture") -> UIImage? {
+    func request(for key: String, kind: Kind, mode: String = "bigPicture") -> BloomMemory.Request? {
         let id = identifier(key, kind: kind, mode: mode)
-        if let cached = cache.object(forKey: id as NSString) { return cached }
-        let filename = mappings[id] ?? (mode == "bigPicture" ? mappings[kind.rawValue + ":" + key] : nil)
-        guard let filename, let path = fileURL(filename),
-              let image = downsampled(path, maxPixels: kind == .background ? 1440 : 720) else { return nil }
-        cache.setObject(image, forKey: id as NSString, cost: cacheCost(image))
-        return image
+        let filename = Self.files[id] ?? (mode == "bigPicture" ? Self.files[kind.rawValue + ":" + key] : nil)
+        guard let filename, Self.safeFile(filename) else { return nil }
+        return BloomMemory.Request(url: directory.appendingPathComponent(filename),
+                                   pixels: kind == .background ? 1440 : 720)
+    }
+
+    func image(for key: String, kind: Kind, mode: String = "bigPicture") -> UIImage? {
+        guard let item = request(for: key, kind: kind, mode: mode) else { return nil }
+        if let image = BloomMemory.shared.image(item) { return image }
+        guard let old = fileURL(item.url.lastPathComponent), old != item.url else { return nil }
+        return BloomMemory.shared.image(.init(url: old, pixels: item.pixels))
     }
 
     func save(_ image: UIImage, for key: String, kind: Kind, mode: String = "bigPicture") throws {
@@ -150,20 +127,16 @@ import ImageIO
         if mode == "bigPicture", let original = updated.removeValue(forKey: kind.rawValue + ":" + key) {
             previous.append(original)
         }
+        Self.files = updated
         defaults.set(updated, forKey: namesKey)
         for previousFile in Set(previous) { deleteUnused(previousFile, map: updated) }
-        if let fitted = downsampled(directory.appendingPathComponent(filename),
-                                   maxPixels: kind == .background ? 1440 : 720) {
-            cache.setObject(fitted, forKey: id as NSString, cost: cacheCost(fitted))
-        }
         revision += 1
     }
 
     /// Release decoded images immediately if iOS warns about memory pressure.
     /// Files and saved mappings stay intact for the next safe launch.
     func clearDecodedCache() {
-        cache.removeAllObjects()
-        revision &+= 1
+        BloomMemory.shared.trim(.manual)
     }
 
     func remove(for key: String, kind: Kind, mode: String = "bigPicture") {
@@ -173,14 +146,18 @@ import ImageIO
         if mode == "bigPicture", let original = updated.removeValue(forKey: kind.rawValue + ":" + key) {
             deleted.append(original)
         }
+        Self.files = updated
         defaults.set(updated, forKey: namesKey)
         for filename in Set(deleted) { deleteUnused(filename, map: updated) }
-        cache.removeObject(forKey: id as NSString)
         revision += 1
     }
 
     private func deleteUnused(_ filename: String, map: [String: String]) {
         guard Self.safeFile(filename), !map.values.contains(filename) else { return }
+        for pixels in [720, 1440] {
+            let item = BloomMemory.Request(url: directory.appendingPathComponent(filename), pixels: pixels)
+            BloomMemory.shared.removeObject(forKey: item.key)
+        }
         // Keep original LiveBoard files for rollbacks; only remove our own writes.
         try? FileManager.default.removeItem(at: directory.appendingPathComponent(filename))
     }

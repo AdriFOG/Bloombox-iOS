@@ -77,7 +77,8 @@ enum LiveContainerHomeAdapter {
     struct InstalledAndroidApp {
         let key: String
         let title: String
-        let icon: UIImage?
+        let iconURL: URL
+        var icon: UIImage? { BloomMemory.shared.android(iconURL) }
     }
 
     static func installedAndroidApps(host: LCAppModel, profileID: String) -> [InstalledAndroidApp] {
@@ -118,7 +119,7 @@ enum LiveContainerHomeAdapter {
             return InstalledAndroidApp(
                 key: "husk/" + container.folderName + "/" + id,
                 title: label.flatMap { $0.isEmpty ? nil : $0 } ?? id,
-                icon: UIImage(contentsOfFile: directory.appendingPathComponent("icon.png").path))
+                iconURL: directory.appendingPathComponent("icon.png"))
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 

@@ -261,7 +261,6 @@ struct BloomBoxHomeScreen: View {
         sharedModel.apps.first { $0.bundleIdentifier == "com.husk.app" && (!$0.appInfo.isLocked || sharedModel.isHiddenAppUnlocked) }
     }
     private func refreshHuskGames() {
-        if isNova { Self.novaHuskIconCache.removeAllObjects() }
         guard let host = husk else { huskGames = []; return }
         let profile = BloomBoxProfileStore.active
         let folder: String?
@@ -1547,33 +1546,9 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    private static let novaHuskIconCache: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
-        cache.totalCostLimit = 12 * 1024 * 1024
-        cache.countLimit = 100
-        return cache
-    }()
-
-    private func novaHuskIcon(_ path: String) -> UIImage? {
-        let cacheKey = path as NSString
-        if let cached = Self.novaHuskIconCache.object(forKey: cacheKey) { return cached }
-        guard let image = UIImage(contentsOfFile: path) else { return nil }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let side: CGFloat = 192
-        let thumbnail = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
-            let scale = side / max(1, min(image.size.width, image.size.height))
-            let w = image.size.width * scale
-            let h = image.size.height * scale
-            image.draw(in: CGRect(x: (side-w)/2, y: (side-h)/2, width: w, height: h))
-        }
-        Self.novaHuskIconCache.setObject(thumbnail, forKey: cacheKey, cost: 192 * 192 * 4)
-        return thumbnail
-    }
-
     @ViewBuilder private func novaIcon(_ key: String, size: CGFloat, appsByKey: [String: LCAppModel]) -> some View {
         if let game = huskGames.first(where: { $0.key == key }) {
-            if let image = novaHuskIcon(game.directory.appendingPathComponent("icon.png").path) {
+            if let image = BloomMemory.shared.android(game.directory.appendingPathComponent("icon.png")) {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: size, height: size).clipped()
             } else {
                 Image(systemName: "gamecontroller.fill").frame(width: size, height: size).background(Color.indigo)
@@ -2145,7 +2120,7 @@ struct BloomBoxHomeScreen: View {
                 .frame(width: size, height: size)
                 .background(Color.cyan, in: RoundedRectangle(cornerRadius: size * 0.23))
         } else if let game = huskGames.first(where: { $0.key == key }) {
-            if let image = UIImage(contentsOfFile: game.directory.appendingPathComponent("icon.png").path) {
+            if let image = BloomMemory.shared.android(game.directory.appendingPathComponent("icon.png")) {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: size, height: size)
             } else {
                 Image(systemName: "gamecontroller.fill").foregroundStyle(.white)

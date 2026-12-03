@@ -632,23 +632,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C dylibify-source rev-parse HEAD)" = 5daf713df9fb07724510490c88aa8e00061be14a
-          # Match the local Intel build: initialize the Objective-C error and load-command buffer.
-          python3 - <<'PY'
-          from pathlib import Path
-          source = Path("dylibify-source/main.m")
-          text = source.read_text()
-          replacements = {
-              "NSError *error;": "NSError *error = nil;",
-              "malloc(sizeof(struct dylib_command) + [@(target) lastPathComponent].length + 18)": "calloc(1, size)",
-          }
-          for old, new in replacements.items():
-              assert text.count(old) == 1, old
-              text = text.replace(old, new)
-          source.write_text(text)
-          PY
-          xcrun --sdk macosx clang -arch x86_64 -O2 -fobjc-arc -framework Foundation dylibify-source/main.m -o "$RUNNER_TEMP/dylibify"
-          xcrun lipo -verify_arch x86_64 "$RUNNER_TEMP/dylibify"
-          install -m 0755 "$RUNNER_TEMP/dylibify" dylibify
+          bash Scripts/build-intel-dylibify.sh dylibify-source "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/dylibify-intel" dylibify
       - name: Create IPA
         run: |
           set -e

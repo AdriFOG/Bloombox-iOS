@@ -6,11 +6,7 @@ import SwiftUI
     @Published private(set) var revision = 0
 
     private let storage = BloomBoxAppAppearanceStorage(defaults: LCUtils.appGroupUserDefault)
-    private let cache: NSCache<NSString, UIImage> = {
-        let value = NSCache<NSString, UIImage>()
-        value.totalCostLimit = 24 * 1024 * 1024
-        return value
-    }()
+    private let cache = BloomMemory.shared
     private var cachedLayoutJSON: String?
     private var cachedAliases: [String: String] = [:]
 
@@ -50,8 +46,7 @@ import SwiftUI
               let url = storage.iconURL(for: liveBoardAppKey(app)) else { return nil }
         if let image = cache.object(forKey: file as NSString) { return image }
         guard let image = UIImage(contentsOfFile: url.path) else { return nil }
-        let cost = (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0)
-        cache.setObject(image, forKey: file as NSString, cost: cost)
+        cache.setObject(image, forKey: file as NSString)
         return image
     }
 
@@ -78,8 +73,7 @@ import SwiftUI
             cache.removeObject(forKey: old as NSString)
         }
         let filename = try storage.writeIcon(png, for: key)
-        let cost = (resized.cgImage?.bytesPerRow ?? 0) * (resized.cgImage?.height ?? 0)
-        cache.setObject(resized, forKey: filename as NSString, cost: cost)
+        cache.setObject(resized, forKey: filename as NSString)
         revision += 1
     }
 
