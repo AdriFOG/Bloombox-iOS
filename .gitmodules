@@ -7,3 +7,6 @@
 [submodule "litehook"]
 	path = litehook
 	url = https://github.com/LiveContainer/litehook
+[submodule "Vendor/NSW-Home"]
+	path = Vendor/NSW-Home
+	url = https://github.com/daniel-madrid-07/NSW-Home.git
