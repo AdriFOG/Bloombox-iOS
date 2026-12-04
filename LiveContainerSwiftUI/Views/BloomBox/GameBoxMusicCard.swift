@@ -1,0 +1,242 @@
+import SwiftUI
+import UIKit
+
+@available(iOS 16.0, *)
+struct GameBoxMusicButton: View {
+    let open: () -> Void
+    var body: some View {
+        Button(action: open) {
+            Image(systemName: "music.note").font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white).frame(width: 39, height: 39)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.15)))
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("gamebox.music.open")
+        .accessibilityLabel(BloomBoxL10n.isEnglish ? "Music" : "Música")
+        .accessibilityHint(BloomBoxL10n.isEnglish ? "Controller Y" : "Y en el mando")
+    }
+}
+
+@available(iOS 16.0, *)
+struct GameBoxMusicCard: View {
+    let folders: [GameBoxMusicSource: String]
+    let controllerInput: Int
+    let controllerConnected: Bool
+    var groupRoot: () -> URL? = {
+        guard let id = LCSharedUtils.appGroupID(), id != "Unknown", !id.isEmpty else { return nil }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+    }
+    let close: () -> Void
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var bridge: GameBoxMusicBridge?
+    @State private var enabled = false
+    @State private var song: BloomBoxMediaBridgeSnapshot?
+    @State private var cover: UIImage?
+    @State private var command: GameBoxMusicCommand?
+    @State private var now = Date()
+    @State private var sources: [GameBoxMusicSource] = []
+    @State private var companion = GameBoxCompanionLink()
+    @State private var issue: String?
+    @State private var focus: Action?
+    @State private var ready = false
+
+    private enum Action: Hashable { case close, bridge, transport, companion, source(GameBoxMusicSource) }
+    private func t(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private var playback: GameBoxMusicPlayback { song?.playback(at: now) ?? .absent }
+    private var result: GameBoxMusicCommand.Status? { command?.status(song, at: now) }
+    private var availableActions: [Action] {
+        var items: [Action] = []
+        if song?.action(at: now) != nil && result != .pending { items.append(.transport) }
+        if playback.offersCompanion { items.append(.companion) }
+        items += sources.map(Action.source)
+        if bridge != nil { items.append(.bridge) }
+        return items + [.close]
+    }
+    private var selected: Action { focus.flatMap { availableActions.contains($0) ? $0 : nil } ?? availableActions[0] }
+
+    private func resolveSources() {
+        sources = GameBoxMusicSource.allCases.filter { source in
+            (folders[source] != nil && UIApplication.shared.canOpenURL(GameBoxCompanionLink.home)) ||
+                UIApplication.shared.canOpenURL(source.launchURL)
+        }
+    }
+    private func refresh() {
+        now = Date()
+        enabled = bridge?.enabled == true
+        let latest = bridge?.snapshot
+        if song?.artwork != latest?.artwork { cover = latest?.artwork.flatMap { UIImage(data: $0) } }
+        if song != latest { song = latest }
+        command = bridge?.command
+    }
+    private func activate(_ action: Action) {
+        issue = nil
+        switch action {
+        case .close: close()
+        case .bridge:
+            do { try bridge?.setEnabled(!enabled) } catch { issue = t("No se pudo cambiar el puente.", "Couldn’t change the bridge setting.") }
+            refresh()
+        case .transport:
+            guard let ticket = song?.ticket, let verb = song?.action(at: Date()) else { return }
+            do { try bridge?.send(verb, ticket: ticket, at: Date()) } catch { issue = t("No se pudo enviar el comando.", "Couldn’t send the command.") }
+            refresh()
+        case .companion:
+            let url = companion.destination
+            openURL(url) { success in
+                companion.completed(url, success: success)
+                if !success { issue = t("No se pudo abrir el enlace.", "Couldn’t open the link.") }
+            }
+        case .source(let source):
+            let guest = folders[source].flatMap { source.guestURL(folder: $0) }
+            let url = UIApplication.shared.canOpenURL(GameBoxCompanionLink.home) ? guest ?? source.launchURL : source.launchURL
+            openURL(url) { success in
+                if !success { issue = t("No se pudo abrir la fuente.", "Couldn’t open the source.") }
+            }
+        }
+    }
+    private func navigate(_ input: Int) {
+        let items = availableActions
+        let index = items.firstIndex(of: selected) ?? 0
+        switch input % 10 {
+        case 0, 2: focus = items[(index + items.count - 1) % items.count]
+        case 1, 3: focus = items[(index + 1) % items.count]
+        case 4: activate(selected)
+        default: break
+        }
+    }
+    private var status: String {
+        if !ready { return t("Conectando…", "Connecting…") }
+        if bridge == nil { return t("Grupo compartido no disponible", "Shared group unavailable") }
+        if !enabled { return t("Puente desactivado", "Bridge off") }
+        switch playback {
+        case .absent: return t("Sin sesión", "No session")
+        case .stale: return t("Última canción · conexión caducada", "Last song · connection expired")
+        case .unknown: return t("Estado desconocido", "Playback state unknown")
+        case .playing, .paused:
+            let source = song.flatMap { GameBoxMusicSource(rawValue: $0.source) }?.name ?? "MediaBloom"
+            return source + " · " + (playback == .paused ? t("En pausa", "Paused") : t("En reproducción", "Playing"))
+        }
+    }
+    private var commandText: String? {
+        let recent = command.map { now.timeIntervalSince($0.issuedAt) < 24 } ?? false
+        switch recent ? result : nil {
+        case .pending: return t("Esperando al reproductor…", "Waiting for the player…")
+        case .expired: return t("Comando caducado", "Command expired")
+        case .unsupported: return t("Control no compatible", "Control unsupported")
+        case .confirmed: return t("Confirmado por el reproductor", "Confirmed by player")
+        case nil:
+            if !playback.offersCompanion && song?.action(at: now) == nil { return t("Control no compatible", "Control unsupported") }
+            return nil
+        }
+    }
+    private func button<Label: View>(_ action: Action, name: String, @ViewBuilder label: () -> Label) -> some View {
+        Button { activate(action) } label: {
+            label().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!availableActions.contains(action))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(controllerConnected && selected == action ? Color.accentColor : .clear, lineWidth: 2))
+        .accessibilityLabel(name)
+        .id(action)
+    }
+    private var artwork: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10).fill(.thinMaterial)
+            if let cover { Image(uiImage: cover).resizable().scaledToFill() }
+            else { Image(systemName: "music.note").font(.title3) }
+        }
+        .frame(width: 54, height: 54)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .accessibilityHidden(true)
+    }
+    private var track: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(song?.title ?? t("Música", "Music")).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            if let artist = song?.artist, !artist.isEmpty { Text(artist).font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? nil : 1) }
+            Text(status).font(.caption).foregroundStyle(.secondary)
+            if let duration = song?.duration, duration.isFinite, duration > 0, let position = song?.reportedPosition(at: now) {
+                ProgressView(value: position, total: duration).accessibilityLabel(t("Progreso", "Progress"))
+            }
+            if song != nil {
+                HStack(spacing: 4) {
+                    skip("backward.fill", t("Anterior", "Previous"))
+                    button(.transport, name: playback == .playing ? t("Pausar", "Pause") : t("Reanudar", "Resume")) {
+                        Image(systemName: playback == .playing ? "pause.fill" : "play.fill")
+                    }
+                    skip("forward.fill", t("Siguiente", "Next"))
+                }
+            }
+        }
+    }
+    private func skip(_ symbol: String, _ name: String) -> some View {
+        Image(systemName: symbol).frame(width: 44, height: 44).foregroundStyle(.tertiary)
+            .accessibilityLabel(name + " · " + t("No compatible", "Unsupported"))
+    }
+    private var contents: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 8) {
+                artwork
+                track.frame(maxWidth: .infinity, alignment: .leading)
+                button(.close, name: t("Cerrar música", "Close music")) { Image(systemName: "xmark") }
+            }
+            if let message = issue ?? commandText { Text(message).font(.caption).foregroundStyle(.secondary) }
+            if playback.offersCompanion {
+                let title = companion.openFailed ? t("Descargar MediaBloom", "Download MediaBloom") : t("Abrir MediaBloom", "Open MediaBloom")
+                button(.companion, name: title) { Label(title, systemImage: companion.openFailed ? "arrow.down.circle" : "arrow.up.forward.app").font(.callout.bold()) }
+            }
+            HStack(spacing: 2) {
+                ForEach(sources, id: \.self) { source in
+                    let name = t("Abrir ", "Open ") + source.name
+                    button(.source(source), name: name) {
+                        VStack(spacing: 2) {
+                            Image(systemName: source == .youtube ? "play.circle.fill" : source == .spotify ? "waveform.circle.fill" : "music.note")
+                            Text(source.name).font(.caption2)
+                        }
+                    }.accessibilityHint(t("Solo abrir la fuente", "Open source only"))
+                }
+                Spacer(minLength: 0)
+                let title = enabled ? t("Desactivar puente", "Disable bridge") : t("Activar puente", "Enable bridge")
+                button(.bridge, name: title) {
+                    if enabled { Image(systemName: "link.circle.fill") } else { Text(title).font(.caption.bold()) }
+                }
+            }
+        }
+        .padding(10)
+    }
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topTrailing) {
+                Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
+                ViewThatFits(in: .vertical) {
+                    contents.fixedSize(horizontal: false, vertical: true)
+                    ScrollViewReader { reader in
+                        ScrollView { contents }
+                            .onChange(of: focus) { target in if let target { reader.scrollTo(target) } }
+                    }
+                }
+                .frame(width: max(1, min(proxy.size.width - 20, proxy.size.width > proxy.size.height ? min(410, proxy.size.width * 0.49) : 390)))
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17))
+                .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(.secondary.opacity(0.3)))
+                .padding(10)
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityAction(.escape) { close() }
+            }
+        }
+        .onChange(of: controllerInput, perform: navigate)
+        .onChange(of: folders) { _ in resolveSources() }
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            bridge = groupRoot().map(GameBoxMusicBridge.init(root:))
+            resolveSources()
+            ready = true
+            while !Task.isCancelled {
+                refresh()
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+            }
+        }
+    }
+}

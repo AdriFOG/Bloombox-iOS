@@ -135,6 +135,10 @@
 	<string>public.app-category.education</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
+		<string>bloomboxmedia</string>
+		<string>youtubemusic</string>
+		<string>spotify</string>
+		<string>music</string>
 		<string>sidestore</string>
 		<string>livecontainer</string>
 		<string>livecontainer2</string>

@@ -13,3 +13,11 @@ The existing Música button opens an explicitly read-only panel. It uses the act
 
 ## Next after gate
 Google YouTube Data API playlistItems.list can enumerate public/unlisted playlists with an application API key, not OAuth; private playlists require authorization. No key, account login, or scraper added. Save/validate a shared music.youtube.com playlist URL and open its playlist as fallback only after verifying the guest link route. Opening a track and confirmed playback are separate; only enable commands once acknowledged. Work handles visual polish and controller focus.
+
+## Floating card and transport checkpoint
+
+In the glass GameBox header tap Música (or press Y). B, the close icon and a tap outside dismiss only the card. The controller cycles actions with the D-pad/stick and activates with A. An expired sample freezes progress. No session or stale metadata offers Abrir MediaBloom; only an unsuccessful user-initiated handoff changes it to Descargar MediaBloom. A second tap opens the official release page. Installed native sources and visible unlocked shared media guests have open-only shortcuts.
+
+With the new MediaBloom build, opt in to BloomAudio and start YouTube Music. The receiver advertises a one-use ticket only for a matching AVPlayer. A pending command keeps showing the last reported playback state. After eight seconds without a matching receipt it expires. A paused, fresh eligible player offers Reanudar. Spotify, Apple Music and queue navigation have no transport capability in this revision.
+
+The existing build runs the Foundation mailbox/freshness tests. Device gate: verify the same selected game and continuous audio after B/outside, actual pause/resume, and disconnect by suspending/terminating the guest. Repeat the empty action with and without a signed MediaBloom installation. Verify large text, VoiceOver, and all installed shortcuts in both orientations.

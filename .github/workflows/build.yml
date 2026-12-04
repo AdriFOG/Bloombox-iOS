@@ -172,6 +172,8 @@ jobs:
           fi
       - name: Validate LiveContainer 3.8.14 selective backport
         run: python3 Tests/livecontainer-upstream-backport/test_contract.py
+      - name: Test GameBox compact music bridge
+        run: python3 Tests/gamebox-media-bridge/test_snapshot.py
       - name: Test BloomBox / MediaBloom shared app labels
         run: |
           swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxMediaTags.swift Tests/media-labels/main.swift -o "$RUNNER_TEMP/bloombox-media-label-tests"
