@@ -46,6 +46,8 @@ struct GameBoxMusicCard: View {
     @State private var cover: UIImage?
     @State private var command: GameBoxMusicCommand?
     @State private var volumeRequest: GameBoxMusicVolumeRequest?
+    @GestureState private var touchedVolume: Double? = nil
+    @State private var controllerVolume: Double?
     @State private var now = Date()
     @State private var sources: [GameBoxMusicSource] = []
     @State private var companion = GameBoxCompanionLink()
@@ -60,7 +62,7 @@ struct GameBoxMusicCard: View {
         savedList = LiveContainerPreferencesAdapter.defaults.string(forKey: listKey).flatMap(listSource.playlistURL)
     }
 
-    private enum Action: Hashable { case close, bridge, transport, companion, volumeDown, volumeUp, lists, paste, openList, source(GameBoxMusicSource) }
+    private enum Action: Hashable { case close, bridge, transport, companion, volume, lists, paste, openList, source(GameBoxMusicSource) }
     private func t(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
     private var playback: GameBoxMusicPlayback { song?.playback(at: now) ?? .absent }
     private var result: GameBoxMusicCommand.Status? { command?.status(song, at: now) }
@@ -72,10 +74,7 @@ struct GameBoxMusicCard: View {
         }
         var items: [Action] = []
         if song?.action(at: now) != nil && result != .pending { items.append(.transport) }
-        if let volumeLevel, volumeStatus != .pending {
-            if volumeLevel > 0.001 { items.append(.volumeDown) }
-            if volumeLevel < 0.999 { items.append(.volumeUp) }
-        }
+        if volumeLevel != nil && volumeStatus != .pending { items.append(.volume) }
         if playback.offersCompanion { items.append(.companion) }
         items += sources.map(Action.source)
         if bridge != nil { items.append(.bridge) }
@@ -97,6 +96,14 @@ struct GameBoxMusicCard: View {
         if song != latest { song = latest }
         command = bridge?.command
         volumeRequest = bridge?.volumeRequest
+        if volumeLevel == nil { controllerVolume = nil }
+    }
+
+    private func submitVolume(_ level: Double) {
+        issue = nil
+        do { try bridge?.setVolume(to: level, at: Date()) }
+        catch { issue = t("No se pudo enviar el cambio de volumen.", "Couldn’t send volume change.") }
+        refresh()
     }
     private func activate(_ action: Action) {
         issue = nil
@@ -109,10 +116,13 @@ struct GameBoxMusicCard: View {
             guard let ticket = song?.ticket, let verb = song?.action(at: Date()) else { return }
             do { try bridge?.send(verb, ticket: ticket, at: Date()) } catch { issue = t("No se pudo enviar el comando.", "Couldn’t send the command.") }
             refresh()
-        case .volumeDown, .volumeUp:
-            do { try bridge?.adjustVolume(by: action == .volumeDown ? -0.10 : 0.10, at: Date()) }
-            catch { issue = t("No se pudo enviar el cambio de volumen.", "Couldn’t send volume change.") }
-            refresh()
+        case .volume:
+            if let draft = controllerVolume {
+                controllerVolume = nil
+                submitVolume(draft)
+            } else {
+                controllerVolume = volumeLevel
+            }
         case .companion:
             let url = companion.destination
             openURL(url) { success in
@@ -152,7 +162,13 @@ struct GameBoxMusicCard: View {
     private func navigate(_ input: Int) {
         let items = availableActions
         let index = items.firstIndex(of: selected) ?? 0
-        switch input % 10 {
+        let key = input % 10
+        if selected == .volume, let draft = controllerVolume, (0...3).contains(key) {
+            let delta = key == 0 || key == 2 ? -0.05 : 0.05
+            controllerVolume = min(1, max(0, draft + delta))
+            return
+        }
+        switch key {
         case 0, 2: focus = items[(index + items.count - 1) % items.count]
         case 1, 3: focus = items[(index + 1) % items.count]
         case 4: activate(selected)
@@ -180,10 +196,22 @@ struct GameBoxMusicCard: View {
         case .unsupported: return t("Pausa no compatible", "Pause unsupported")
         case .confirmed: return t("Confirmado por el reproductor", "Confirmed by player")
         case nil:
-            if !playback.offersCompanion && song?.action(at: now) == nil { return t("Pausa no compatible", "Pause unsupported") }
+            if !playback.offersCompanion && song?.action(at: now) == nil { return pauseExplanation }
             return nil
         }
     }
+    private var pauseExplanation: String {
+        switch song?.pauseDiagnostic {
+        case .audioDisabled: return t("Pausa: activa BloomAudio y vuelve a abrir YouTube Music.", "Pause: enable BloomAudio and reopen YouTube Music.")
+        case .noAVPlayer: return t("Pausa: no se detectó un reproductor compatible.", "Pause: no compatible player was detected.")
+        case .playerNotReady: return t("Pausa: el reproductor aún no está listo.", "Pause: the player is not ready yet.")
+        case .timelineMismatch: return t("Pausa: el reproductor no coincide con la canción.", "Pause: the player does not match the track.")
+        case .ambiguous: return t("Pausa: hay más de un reproductor posible.", "Pause: more than one player matches.")
+        case .playerWaiting: return t("Pausa: esperando al reproductor.", "Pause: waiting for the player.")
+        default: return t("Pausa no compatible", "Pause unsupported")
+        }
+    }
+
     private func button<Label: View>(_ action: Action, name: String, @ViewBuilder label: () -> Label) -> some View {
         Button { activate(action) } label: {
             label().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
@@ -227,20 +255,65 @@ struct GameBoxMusicCard: View {
         Image(systemName: symbol).frame(width: 44, height: 44).foregroundStyle(.tertiary)
             .accessibilityLabel(name + " · " + t("No compatible", "Unsupported"))
     }
+    private func volumeAt(_ x: CGFloat, width: CGFloat) -> Double {
+        let fraction = min(1, max(0, (x - 8) / max(1, width - 16)))
+        return (Double(fraction) * 100).rounded() / 100
+    }
+
+    private func volumeTrack(_ displayed: Double) -> some View {
+        GeometryReader { proxy in
+            let span = max(0, proxy.size.width - 16)
+            let fill = span * CGFloat(displayed)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.secondary.opacity(0.25)).frame(width: span, height: 5).padding(.leading, 8)
+                Capsule().fill(Color.accentColor).frame(width: fill, height: 5).padding(.leading, 8)
+                Circle().fill(Color.primary).frame(width: 16, height: 16).offset(x: fill)
+            }
+            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($touchedVolume) { value, draft, _ in
+                    if volumeStatus != .pending { draft = volumeAt(value.location.x, width: proxy.size.width) }
+                }
+                .onEnded { value in
+                    guard volumeStatus != .pending else { return }
+                    controllerVolume = nil
+                    submitVolume(volumeAt(value.location.x, width: proxy.size.width))
+                })
+        }
+        .frame(minWidth: 48, idealWidth: 140, maxWidth: .infinity, minHeight: 44)
+    }
+
     @ViewBuilder private var volumeControls: some View {
-        if let volumeLevel {
-            HStack(spacing: 4) {
-                Image(systemName: "speaker.wave.2")
-                Text(t("Volumen de música", "Music volume")).font(.caption)
-                Spacer(minLength: 2)
-                button(.volumeDown, name: t("Bajar volumen de música", "Decrease music volume")) {
-                    Image(systemName: "minus")
-                }.disabled(volumeStatus == .pending || volumeLevel <= 0.001)
-                Text("\(Int((volumeLevel * 100).rounded()))%")
-                    .font(.caption.monospacedDigit())
-                button(.volumeUp, name: t("Subir volumen de música", "Increase music volume")) {
-                    Image(systemName: "plus")
-                }.disabled(volumeStatus == .pending || volumeLevel >= 0.999)
+        if let level = volumeLevel {
+            let displayed = touchedVolume ?? controllerVolume ?? (volumeStatus == .pending ? volumeRequest?.level : nil) ?? level
+            let name = t("Volumen de música", "Music volume")
+            let percent = "\(Int((displayed * 100).rounded()))%"
+            HStack(spacing: 6) {
+                Image(systemName: "speaker.wave.2").accessibilityHidden(true)
+                volumeTrack(displayed)
+                Text(percent).font(.caption.monospacedDigit()).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 4)
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
+                controllerConnected && selected == .volume ? Color.accentColor : .clear, lineWidth: 2))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(name)
+            .accessibilityValue(percent)
+            .accessibilityIdentifier("gamebox.music.volume")
+            .accessibilityAdjustableAction { direction in
+                guard volumeStatus != .pending else { return }
+                switch direction {
+                case .increment: submitVolume(min(1, level + 0.05))
+                case .decrement: submitVolume(max(0, level - 0.05))
+                @unknown default: break
+                }
+            }
+            if controllerConnected && selected == .volume {
+                Text(controllerVolume == nil ? t("A para ajustar volumen", "A to adjust volume") :
+                    t("Mueve el mando y pulsa A para aplicar", "Move the controller and press A to apply"))
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         }
         if let volumeRequest, now.timeIntervalSince(volumeRequest.issuedAt) < 16 {

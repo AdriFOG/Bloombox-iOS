@@ -9,7 +9,7 @@ model = (root / "LiveContainerSwiftUI/Views/BloomBox/GameBoxMusicBridge.swift").
 checks = r'''
 let t = Date(timeIntervalSince1970: 1000)
 func make(_ rate: Double?, position: Double? = 20, duration: Double? = 60,
-          source: String = "com.google.ios.youtubemusic") throws -> BloomBoxMediaBridgeSnapshot {
+          source: String = "com.google.ios.youtubemusic", diagnostic: String? = nil) throws -> BloomBoxMediaBridgeSnapshot {
     var fields: [String: Any] = [
         "version": 1, "source": source, "title": "Test track", "artist": "Test artist",
         "updatedAt": t, "positionAt": t.addingTimeInterval(-4)
@@ -17,10 +17,16 @@ func make(_ rate: Double?, position: Double? = 20, duration: Double? = 60,
     fields["rate"] = rate
     fields["position"] = position
     fields["duration"] = duration
+    fields["pauseDiagnostic"] = diagnostic
     let data = try PropertyListSerialization.data(fromPropertyList: fields, format: .binary, options: 0)
     return try PropertyListDecoder().decode(BloomBoxMediaBridgeSnapshot.self, from: data)
 }
+let detected = try make(1, diagnostic: "timeline_mismatch")
+precondition(detected.pauseDiagnostic == .timelineMismatch)
+let newerDiagnostic = try make(1, diagnostic: "future")
+precondition(newerDiagnostic.pauseDiagnostic == .unknown)
 let playing = try make(1)
+precondition(playing.pauseDiagnostic == nil)
 precondition(playing.valid)
 precondition(playing.isFresh(at: t.addingTimeInterval(6)))
 precondition(!playing.isFresh(at: t.addingTimeInterval(7)))
@@ -84,12 +90,14 @@ precondition(bridge.command?.id == resume.id)
 try publish(0, ackID: resume.id, status: "unsupported", source: GameBoxMusicSource.spotify.rawValue)
 precondition(bridge.snapshot?.action(at: t) == nil && resume.status(bridge.snapshot, at: t) == .unsupported)
 try publish(1, volume: 1)
-try bridge.adjustVolume(by: -0.1, at: t)
+try bridge.setVolume(to: Double.nan, at: t)
+precondition(bridge.volumeRequest == nil)
+try bridge.setVolume(to: 0.9, at: t)
 let volumeChange = bridge.volumeRequest!
 precondition(volumeChange.level == 0.9)
 precondition(bridge.snapshot?.controllableVolume(at: t) == 1)
 precondition(volumeChange.status(bridge.snapshot, at: t) == .pending)
-try bridge.adjustVolume(by: -0.1, at: t)
+try bridge.setVolume(to: 0.9, at: t)
 precondition(bridge.volumeRequest?.id == volumeChange.id)
 try publish(1, volume: 0.90, volumeAck: UUID().uuidString)
 precondition(volumeChange.status(bridge.snapshot, at: t) == .pending)
@@ -100,7 +108,7 @@ precondition(volumeChange.status(bridge.snapshot, at: t) == .confirmed)
 precondition(volumeChange.status(bridge.snapshot, at: t.addingTimeInterval(8)) == .expired)
 try publish(1, source: GameBoxMusicSource.spotify.rawValue, volume: 0.9, volumeAck: volumeChange.id)
 precondition(bridge.snapshot?.controllableVolume(at: t) == nil)
-try bridge.adjustVolume(by: -0.1, at: t)
+try bridge.setVolume(to: 0.9, at: t)
 precondition(bridge.volumeRequest?.id == volumeChange.id)
 try bridge.setEnabled(false)
 precondition(!bridge.enabled && bridge.snapshot == nil && bridge.command == nil && bridge.volumeRequest == nil)

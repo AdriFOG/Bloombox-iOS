@@ -17,6 +17,7 @@ struct BloomBoxMediaBridgeSnapshot: Decodable, Equatable {
     let volumeLevel: Double?
     let volumeTicket: String?
     let volumeAckID: String?
+    let pauseDiagnostic: GameBoxPauseDiagnostic?
 
     var valid: Bool {
         version == 1 && !title.isEmpty &&
@@ -77,6 +78,21 @@ enum GameBoxMusicSource: String, CaseIterable {
         }
         url.queryItems = items
         return url.url
+    }
+}
+
+enum GameBoxPauseDiagnostic: String, Decodable {
+    case audioDisabled = "audio_disabled"
+    case noAVPlayer = "no_avplayer"
+    case playerNotReady = "player_not_ready"
+    case timelineMismatch = "timeline_mismatch"
+    case ambiguous
+    case playerWaiting = "player_waiting"
+    case unknown
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: value) ?? .unknown
     }
 }
 
@@ -165,10 +181,10 @@ struct GameBoxMusicBridge {
         enabled ? read(GameBoxMusicVolumeRequest.self, from: volumeURL, limit: 2048) : nil
     }
 
-    func adjustVolume(by step: Double, at now: Date) throws {
-        guard let latest = snapshot, let level = latest.controllableVolume(at: now), let ticket = latest.volumeTicket,
+    func setVolume(to requested: Double, at now: Date) throws {
+        guard requested.isFinite, let latest = snapshot, let level = latest.controllableVolume(at: now), let ticket = latest.volumeTicket,
               volumeRequest?.status(latest, at: now) != .pending else { return }
-        let target = (min(1, max(0, level + step)) * 100).rounded() / 100
+        let target = (min(1, max(0, requested)) * 100).rounded() / 100
         guard abs(target - level) >= 0.001 else { return }
         let next = GameBoxMusicVolumeRequest(id: UUID().uuidString, issuedAt: now, ticket: ticket, level: target)
         let encoder = PropertyListEncoder()
