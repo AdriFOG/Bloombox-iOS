@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreImage
 
 struct GameBoxMusicButtonAnchor: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
@@ -44,6 +45,8 @@ struct GameBoxMusicCard: View {
     @State private var enabled = false
     @State private var song: BloomBoxMediaBridgeSnapshot?
     @State private var cover: UIImage?
+    @State private var albumTint = Color.purple
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var command: GameBoxMusicCommand?
     @State private var volumeRequest: GameBoxMusicVolumeRequest?
     @GestureState private var touchedVolume: Double? = nil
@@ -92,7 +95,11 @@ struct GameBoxMusicCard: View {
         now = Date()
         enabled = bridge?.enabled == true
         let latest = bridge?.snapshot
-        if song?.artwork != latest?.artwork { cover = latest?.artwork.flatMap { UIImage(data: $0) } }
+        if song?.artwork != latest?.artwork {
+            let image = latest?.artwork.flatMap { UIImage(data: $0) }
+            cover = image
+            albumTint = GameBoxAlbumTint.color(image)
+        }
         if song != latest { song = latest }
         command = bridge?.command
         volumeRequest = bridge?.volumeRequest
@@ -224,39 +231,88 @@ struct GameBoxMusicCard: View {
         .accessibilityLabel(name)
         .id(action)
     }
-    private var artwork: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10).fill(.thinMaterial)
-            if let cover { Image(uiImage: cover).resizable().scaledToFill() }
-            else { Image(systemName: "music.note").font(.title3) }
+    private func artwork(size: CGFloat) -> some View {
+        VStack(spacing: -3) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14).fill(.thinMaterial)
+                if let cover { Image(uiImage: cover).resizable().scaledToFill() }
+                else { Image(systemName: "music.note").font(.largeTitle) }
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.14)))
+            .shadow(color: albumTint.opacity(0.38), radius: 14, y: 6)
+            if song != nil { decorativeBars.frame(width: size, height: 29) }
         }
-        .frame(width: 54, height: 54)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityHidden(true)
     }
-    private var track: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(song?.title ?? t("Música", "Music")).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-            if let artist = song?.artist, !artist.isEmpty { Text(artist).font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? nil : 1) }
-            Text(status).font(.caption).foregroundStyle(.secondary)
-            if let duration = song?.duration, duration.isFinite, duration > 0, let position = song?.reportedPosition(at: now) {
-                ProgressView(value: position, total: duration).accessibilityLabel(t("Progreso", "Progress"))
-            }
-            if song != nil {
-                HStack(spacing: 4) {
-                    skip("backward.fill", t("Anterior", "Previous"))
-                    button(.transport, name: playback == .playing ? t("Pausar", "Pause") : t("Reanudar", "Resume")) {
-                        Image(systemName: playback == .playing ? "pause.fill" : "play.fill")
-                    }
-                    skip("forward.fill", t("Siguiente", "Next"))
+
+    private var decorativeBars: some View {
+        let animate = playback == .playing && !reduceMotion && scenePhase == .active
+        return TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !animate)) { tick in
+            Canvas { context, size in
+                let count = 18
+                let step = size.width / CGFloat(count)
+                let time = animate ? tick.date.timeIntervalSinceReferenceDate : 0
+                for index in 0..<count {
+                    let i = Double(index)
+                    let rest = 0.15 + 0.17 * (sin(i * 0.73) + 1) * 0.5
+                    let motion = animate ? 0.58 * (sin(time * (2 + i.truncatingRemainder(dividingBy: 4) * 0.18) + i * 0.85) + 1) * 0.5 : 0
+                    let height = size.height * CGFloat(rest + motion)
+                    let rect = CGRect(x: CGFloat(index) * step, y: size.height - height,
+                                      width: max(1, step - 3), height: height)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(albumTint.opacity(0.64)))
                 }
             }
         }
+        .opacity(animate ? 0.82 : 0.28)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: animate)
+        .allowsHitTesting(false)
     }
-    private func skip(_ symbol: String, _ name: String) -> some View {
-        Image(systemName: symbol).frame(width: 44, height: 44).foregroundStyle(.tertiary)
-            .accessibilityLabel(name + " · " + t("No compatible", "Unsupported"))
+
+    private func timeLabel(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0, seconds < 31_536_000 else { return "–:––" }
+        let value = Int(seconds)
+        return String(format: "%d:%02d", value / 60, value % 60)
     }
+
+    private var track: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(song?.title ?? t("Música", "Music")).font(.title3.bold()).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            if let artist = song?.artist, !artist.isEmpty { Text(artist).font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? nil : 1) }
+            Text(status).font(.caption).foregroundStyle(.secondary)
+            if let duration = song?.duration, duration.isFinite, duration > 0, let position = song?.reportedPosition(at: now) {
+                ProgressView(value: min(position, duration), total: duration).tint(albumTint)
+                    .accessibilityLabel(t("Progreso", "Progress"))
+                HStack { Text(timeLabel(position)); Spacer(); Text(timeLabel(duration)) }
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var playerTools: some View {
+        HStack(spacing: 2) {
+            button(.lists, name: t("Listas guardadas", "Saved playlists")) { Image(systemName: "music.note.list") }
+            button(.bridge, name: enabled ? t("Desactivar puente", "Disable bridge") : t("Activar puente", "Enable bridge")) {
+                Image(systemName: enabled ? "link.circle.fill" : "link.circle")
+            }
+            button(.close, name: t("Cerrar música", "Close music")) { Image(systemName: "xmark") }
+        }.frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    @ViewBuilder private var mainTransport: some View {
+        if song != nil && !playback.offersCompanion {
+            let name = playback == .playing ? t("Pausar", "Pause") : t("Reanudar", "Resume")
+            button(.transport, name: name) {
+                Image(systemName: playback == .playing ? "pause.fill" : "play.fill")
+                    .font(.system(size: 21, weight: .semibold))
+                    .frame(width: 50, height: 50)
+                    .background(availableActions.contains(.transport) ? albumTint.opacity(0.28) : Color.secondary.opacity(0.16), in: Circle())
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
     private func volumeAt(_ x: CGFloat, width: CGFloat) -> Double {
         let fraction = min(1, max(0, (x - 8) / max(1, width - 16)))
         return (Double(fraction) * 100).rounded() / 100
@@ -268,7 +324,7 @@ struct GameBoxMusicCard: View {
             let fill = span * CGFloat(displayed)
             ZStack(alignment: .leading) {
                 Capsule().fill(.secondary.opacity(0.25)).frame(width: span, height: 5).padding(.leading, 8)
-                Capsule().fill(Color.accentColor).frame(width: fill, height: 5).padding(.leading, 8)
+                Capsule().fill(albumTint).frame(width: fill, height: 5).padding(.leading, 8)
                 Circle().fill(Color.primary).frame(width: 16, height: 16).offset(x: fill)
             }
             .frame(maxHeight: .infinity)
@@ -328,40 +384,53 @@ struct GameBoxMusicCard: View {
         }
     }
 
-    private var playbackContents: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 8) {
-                artwork
+    private func playbackContents(landscape: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if landscape {
+                HStack(alignment: .top, spacing: 14) {
+                    artwork(size: song == nil ? 73 : 132)
+                    VStack(alignment: .leading, spacing: 3) {
+                        playerTools
+                        track
+                        volumeControls
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                playerTools
+                artwork(size: song == nil ? 73 : 180).frame(maxWidth: .infinity)
                 track.frame(maxWidth: .infinity, alignment: .leading)
-                button(.close, name: t("Cerrar música", "Close music")) { Image(systemName: "xmark") }
+                volumeControls
             }
-            if let message = issue ?? commandText { Text(message).font(.caption).foregroundStyle(.secondary) }
-            volumeControls
+            mainTransport
+            if let message = issue ?? commandText {
+                Text(message).font(.caption2).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            }
             if playback.offersCompanion {
                 let title = companion.openFailed ? t("Descargar MediaBloom", "Download MediaBloom") : t("Abrir MediaBloom", "Open MediaBloom")
                 button(.companion, name: title) { Label(title, systemImage: companion.openFailed ? "arrow.down.circle" : "arrow.up.forward.app").font(.callout.bold()) }
+                    .frame(maxWidth: .infinity)
             }
-            HStack(spacing: 2) {
-                ForEach(sources, id: \.self) { source in
-                    let name = t("Abrir ", "Open ") + source.name
-                    button(.source(source), name: name) {
-                        VStack(spacing: 2) {
-                            Image(systemName: source == .youtube ? "play.circle.fill" : source == .spotify ? "waveform.circle.fill" : "music.note")
-                            Text(source.name).font(.caption2)
-                        }
-                    }.accessibilityHint(t("Solo abrir la fuente", "Open source only"))
+            if !sources.isEmpty {
+                HStack(spacing: 3) {
+                    ForEach(sources, id: \.self) { source in
+                        button(.source(source), name: t("Abrir ", "Open ") + source.name) {
+                            VStack(spacing: 4) {
+                                Image(systemName: source == .youtube ? "play.circle.fill" : source == .spotify ? "waveform.circle.fill" : "music.note")
+                                    .foregroundStyle(source == .youtube ? Color.red : source == .spotify ? Color.green : Color.pink)
+                                Text(source.name).font(.caption2)
+                            }.frame(maxWidth: .infinity)
+                        }.accessibilityHint(t("Solo abrir la fuente", "Open source only"))
+                    }
                 }
-                Spacer(minLength: 0)
-                button(.lists, name: t("Listas guardadas", "Saved playlists")) { Image(systemName: "music.note.list") }
-                let title = enabled ? t("Desactivar puente", "Disable bridge") : t("Activar puente", "Enable bridge")
-                button(.bridge, name: title) {
-                    if enabled { Image(systemName: "link.circle.fill") } else { Text(title).font(.caption.bold()) }
-                }
+                .padding(3)
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 13))
             }
         }
-        .padding(10)
+        .padding(12)
     }
-    @ViewBuilder private var contents: some View {
+
+    @ViewBuilder private func contents(landscape: Bool) -> some View {
         if editingLists {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -391,22 +460,30 @@ struct GameBoxMusicCard: View {
                     Text(t("Elige el orden aleatorio en la fuente.", "Choose shuffle in the music service.")).font(.caption2)
                 }
             }.padding(10)
-        } else { playbackContents }
+        } else { playbackContents(landscape: landscape) }
     }
 
     var body: some View {
         GeometryReader { proxy in
+            let landscape = proxy.size.width > proxy.size.height
             ZStack(alignment: .topTrailing) {
                 Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
                 ViewThatFits(in: .vertical) {
-                    contents.fixedSize(horizontal: false, vertical: true)
+                    contents(landscape: landscape).fixedSize(horizontal: false, vertical: true)
                     ScrollViewReader { reader in
-                        ScrollView { contents }
+                        ScrollView { contents(landscape: landscape) }
                             .onChange(of: focus) { target in if let target { reader.scrollTo(target) } }
                     }
                 }
-                .frame(width: max(1, min(proxy.size.width - 20, proxy.size.width > proxy.size.height ? min(410, proxy.size.width * 0.49) : 390)))
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17))
+                .frame(width: max(1, min(proxy.size.width - 20, landscape ? min(450, proxy.size.width * 0.54) : 390)))
+                .background {
+                    RoundedRectangle(cornerRadius: 17).fill(.regularMaterial)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 17).fill(
+                                RadialGradient(colors: [albumTint.opacity(0.24), .clear],
+                                               center: .topLeading, startRadius: 0, endRadius: 265))
+                        }
+                }
                 .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(.secondary.opacity(0.3)))
                 .padding(10)
                 .accessibilityElement(children: .contain)
@@ -426,5 +503,34 @@ struct GameBoxMusicCard: View {
                 do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
             }
         }
+    }
+}
+
+private enum GameBoxAlbumTint {
+    private static let context = CIContext()
+
+    static func color(_ image: UIImage?) -> Color {
+        guard let image = image?.cgImage,
+              let filter = CIFilter(name: "CIAreaAverage") else { return .purple }
+        let input = CIImage(cgImage: image)
+        filter.setValue(input, forKey: kCIInputImageKey)
+        filter.setValue(CIVector(cgRect: input.extent), forKey: kCIInputExtentKey)
+        guard let output = filter.outputImage else { return .purple }
+        let space = CGColorSpace(name: CGColorSpace.sRGB)
+        var rgba = [UInt8](repeating: 0, count: 4)
+        rgba.withUnsafeMutableBytes { bytes in
+            guard let address = bytes.baseAddress else { return }
+            context.render(output, toBitmap: address, rowBytes: 4,
+                bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: space)
+        }
+        let raw = UIColor(red: CGFloat(rgba[0]) / 255, green: CGFloat(rgba[1]) / 255,
+                          blue: CGFloat(rgba[2]) / 255, alpha: 1)
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        guard raw.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil),
+              saturation > 0.12, brightness > 0.05 else { return .purple }
+        return Color(hue: Double(hue), saturation: Double(min(0.74, max(0.40, saturation))),
+                     brightness: Double(min(0.99, max(0.80, brightness))))
     }
 }
