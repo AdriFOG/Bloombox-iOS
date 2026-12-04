@@ -20,6 +20,7 @@ struct BloomBoxGameBoxEntry: Identifiable {
     let loadIcon: () -> UIImage?
     var icon: UIImage? { loadIcon() }
     let requiresJIT: Bool
+    var sharedMediaFolder: String? = nil
 }
 
 
@@ -97,9 +98,17 @@ struct BloomBoxGameBoxV2Screen: View {
             !quickMenu && !showNikaidoPanel && !artworkIntroVisible
     }
 
-    private var artworkPrefetchKey: String? {
+    @ObservedObject private var performanceEngine = BloomPerformanceEngine.shared
+
+    private struct PrefetchKey: Equatable {
+        let focus: String
+        let budget: BloomPerformanceBudget
+    }
+
+    private var artworkPrefetchKey: PrefetchKey? {
         guard carouselVisible, !isCarouselDragging, !safeGraphics, !launchPending else { return nil }
-        return focusedKey
+        guard !music.isOpen, let focusedKey, performanceEngine.budget.neighbors > 0 else { return nil }
+        return PrefetchKey(focus: focusedKey, budget: performanceEngine.budget)
     }
 
     private var animateSwitchFocus: Bool { carouselVisible && isSwitchTheme && !reduceMotion }
@@ -205,6 +214,15 @@ struct BloomBoxGameBoxV2Screen: View {
     @AppStorage("BloomBoxGameBoxSafeGraphics", store: LiveContainerPreferencesAdapter.defaults)
     private var safeGraphics = false
     @State private var upcomingFeature: String?
+    @State private var music = GameBoxMusicPresentation()
+    private var sharedMusicFolders: [GameBoxMusicSource: String] {
+        var folders: [GameBoxMusicSource: String] = [:]
+        for entry in entries {
+            if let source = GameBoxMusicSource(rawValue: entry.bundleID?.lowercased() ?? ""),
+               let folder = entry.sharedMediaFolder, folders[source] == nil { folders[source] = folder }
+        }
+        return folders
+    }
     @State private var constrained = false
     @State private var batteryPercent: Int?
     @State private var photoPickerPresented = false
@@ -353,19 +371,39 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .navigationViewStyle(.stack)
         }
-        .allowsHitTesting(!(glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme))
-        .accessibilityHidden(glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme)
+        .allowsHitTesting(!(music.isOpen || glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme))
+        .accessibilityHidden(music.isOpen || glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme)
         .overlay {
-            if choosingTheme {
+            if !music.isOpen && choosingTheme {
                 themeGallery
-            } else if glassTheme && glassSettings {
+            } else if !music.isOpen && glassTheme && glassSettings {
                 glassSettingsPanel
-            } else if glassTheme, let app = entries.first(where: { $0.id == glassAppID }) {
+            } else if !music.isOpen && glassTheme, let app = entries.first(where: { $0.id == glassAppID }) {
                 glassGamePanel(app)
-            } else if nativeSwitch && nativeSettings {
+            } else if !music.isOpen && nativeSwitch && nativeSettings {
                 nativeSettingsPanel
-            } else if nativeSwitch && nativeGameOptions {
+            } else if !music.isOpen && nativeSwitch && nativeGameOptions {
                 nativeOptionsPanel
+            }
+        }
+        .overlayPreferenceValue(GameBoxMusicButtonAnchor.self) { anchor in
+            GeometryReader { proxy in
+                let frame = anchor.map { proxy[$0] }
+                let point = frame.map {
+                    UnitPoint(x: $0.midX / max(1, proxy.size.width), y: $0.midY / max(1, proxy.size.height))
+                }
+                ZStack {
+                    if music.isOpen {
+                        GameBoxMusicCard(folders: sharedMusicFolders, controllerInput: music.input,
+                                         controllerConnected: nativeControllerName != nil) { music.isOpen = false }
+                            .transition(systemReduceMotion || point == nil ? .opacity :
+                                .scale(scale: 0.04, anchor: point ?? .topTrailing).combined(with: .opacity))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(systemReduceMotion ? .easeInOut(duration: 0.15) :
+                    .spring(response: 0.31, dampingFraction: 0.86), value: music.isOpen)
+                .allowsHitTesting(music.isOpen)
             }
         }
         .onChange(of: entries.map(\.id)) { ids in
@@ -570,13 +608,14 @@ struct BloomBoxGameBoxV2Screen: View {
             wallpaperCatalogReady = true
         }
         .task(id: artworkPrefetchKey, priority: .utility) {
-            guard let focus = artworkPrefetchKey else { return }
-            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard let request = artworkPrefetchKey else { return }
+            try? await Task.sleep(nanoseconds: UInt64(request.budget.focusDelayMs) * 1_000_000)
             guard !Task.isCancelled, !safeGraphics, !launchPending else { return }
             let items = visibleApps
-            guard let index = items.firstIndex(where: { $0.id == focus }) else { return }
+            guard let index = items.firstIndex(where: { $0.id == request.focus }) else { return }
             var requests: [BloomMemory.Request] = []
-            for neighbor in [index + 1, index - 1] where items.indices.contains(neighbor) {
+            let neighbors = [index + 1, index - 1].filter { items.indices.contains($0) }
+            for neighbor in neighbors.prefix(request.budget.neighbors) {
                 let item = key(items[neighbor])
                 let cover = artwork.request(for: item, kind: .cover)
                 let background = nativeSwitch ? nil : artwork.request(for: item, kind: .background)
@@ -1877,6 +1916,7 @@ struct BloomBoxGameBoxV2Screen: View {
             if pad.buttonB.isPressed { pressed.insert(5) }
             if pad.buttonX.isPressed { pressed.insert(6) }
             if pad.buttonMenu.isPressed { pressed.insert(7) }
+            if pad.buttonY.isPressed { pressed.insert(10) }
             if pad.leftShoulder.isPressed { pressed.insert(8) }
             if pad.rightShoulder.isPressed { pressed.insert(9) }
             let fresh = changed ? Set<Int>() : pressed.subtracting(previous)
@@ -1905,7 +1945,9 @@ struct BloomBoxGameBoxV2Screen: View {
                     repeatAt = now + 0.11
                     motion = direction
                 }
-                if choosingTheme {
+                if music.isOpen {
+                    if let key = fresh.contains(5) ? 5 : fresh.contains(4) ? 4 : motion { music.handle(key) }
+                } else if choosingTheme {
                     if fresh.contains(5) { if themeLargePreview { themeLargePreview = false } else { choosingTheme = false } }
                     else if fresh.contains(4) { applyGalleryTheme() }
                     else if fresh.contains(6) { toggleThemeFavorite() }
@@ -1920,7 +1962,8 @@ struct BloomBoxGameBoxV2Screen: View {
                         if fresh.contains(5) || fresh.contains(7) { glassBack() }
                         else if fresh.contains(4) { glassActivate() }
                         else if let motion { glassNavigate(motion) }
-                    } else if fresh.contains(7) { openGlassSettings() }
+                    } else if fresh.contains(10) { music.isOpen = true }
+                    else if fresh.contains(7) { openGlassSettings() }
                     else if fresh.contains(6), let app = selectedApp { openGlassGame(app) }
                 } else if nativeSettings {
                     if fresh.contains(7) { nativeSettings = false }
@@ -2522,9 +2565,7 @@ struct BloomBoxGameBoxV2Screen: View {
             topButton("bell.fill", label: "Avisos de caducidad") {
                 showExpiryReminders = true
             }
-            topButton("music.note", label: "Música") {
-                upcomingFeature = "El reproductor de música y ecualizador aún no están disponibles en GameBox. Se integrarán sin interferir con la apertura de juegos."
-            }
+            GameBoxMusicButton { music.isOpen = true }
             topButton("power", label: "Volver al escritorio", action: backToHome)
             topButton("gearshape.fill", label: "Ajustes", action: openInterface)
         }

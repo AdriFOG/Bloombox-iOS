@@ -15,6 +15,7 @@ final class BloomMemory: @unchecked Sendable {
     private let visible = NSCache<NSString, Visible>()
     private let lock = NSLock()
     private let mib = 1 << 20
+    private var policyCeiling = ProcessInfo.processInfo.physicalMemory >= 5 * 1024 * 1024 * 1024 ? 64 : 40
     private var nextCheck = 0.0
     private var pauseUntil = 0.0
     private var generation = 0
@@ -37,13 +38,21 @@ final class BloomMemory: @unchecked Sendable {
         }
     }
 
+    func apply(_ policy: BloomPerformanceBudget) {
+        lock.lock()
+        defer { lock.unlock() }
+        generation &+= 1
+        policyCeiling = policy.cacheMiB
+        nextCheck = 0
+        updateBudget()
+    }
+
     private func updateBudget() {
         let now = ProcessInfo.processInfo.systemUptime
         guard now >= nextCheck else { return }
         nextCheck = now + 5
         let available = Int(os_proc_available_memory()) / mib
-        let ceiling = ProcessInfo.processInfo.physicalMemory >= 5 * 1024 * 1024 * 1024 ? 64 : 40
-        let budget = now < pauseUntil ? 8 : min(ceiling, max(8, available / 16))
+        let budget = now < pauseUntil ? 8 : min(policyCeiling, max(8, available / 16))
         if cache.totalCostLimit != budget * mib { cache.totalCostLimit = budget * mib }
     }
 
@@ -179,4 +188,16 @@ actor BloomArtworkPrefetch {
             autoreleasepool { _ = BloomMemory.shared.image(request, prefetch: true) }
         }
     }
+}
+
+extension BloomPerformanceEngine {
+    static let shared = BloomPerformanceEngine(
+        defaults: .standard, center: .default,
+        resolve: { mode in
+            let process = ProcessInfo.processInfo
+            return .resolve(mode: mode, memoryBytes: process.physicalMemory,
+                            thermal: process.thermalState, lowPower: process.isLowPowerModeEnabled)
+        },
+        apply: { BloomMemory.shared.apply($0) }
+    )
 }

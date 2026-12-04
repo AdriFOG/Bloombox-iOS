@@ -82,9 +82,11 @@ struct LCSettingsView: View {
     
     private let openPersonalization: ((String) -> Void)?
     private let canOpenThemes: Bool
-    init(openPersonalization: ((String) -> Void)? = nil, canOpenThemes: Bool = false) {
+    private let onClose: (() -> Void)?
+    init(openPersonalization: ((String) -> Void)? = nil, canOpenThemes: Bool = false, onClose: (() -> Void)? = nil) {
         self.openPersonalization = openPersonalization
         self.canOpenThemes = canOpenThemes
+        self.onClose = onClose
         _certificateDataFound = State(initialValue: LCSharedUtils.certificatePassword() != nil)
         _store = State(initialValue: LCUtils.store())
     }
@@ -276,6 +278,7 @@ struct LCSettingsView: View {
         }
     }
     @ViewBuilder private var appearanceSettings: some View {
+                BloomPerformanceSettings()
                 if let openPersonalization {
                     Section {
                         Button { openPersonalization("interface") } label: {
@@ -794,7 +797,13 @@ struct LCSettingsView: View {
             .id(settingsCategory)
             .modifier(BloomBoxSettingsBackground())
             .navigationBarTitle(settingsCategory?.title ?? "lc.tabView.settings".loc, displayMode: .inline)
-            .navigationBarItems(leading: settingsBackButton)
+            .navigationBarItems(leading: settingsBackButton, trailing: settingsCloseButton)
+    }
+
+    @ViewBuilder private var settingsCloseButton: some View {
+        if let onClose {
+            Button(BloomBoxL10n.isEnglish ? "Done" : "Listo", action: onClose)
+        }
     }
 
     @ViewBuilder private var settingsBackButton: some View {
@@ -1155,8 +1164,43 @@ private struct BloomBoxSettingsBackground: ViewModifier {
         if #available(iOS 16.0, *) {
             content.scrollContentBackground(.hidden)
                 .background(BloomBoxUpdateBackdrop().ignoresSafeArea())
+                .toolbarBackground(.hidden, for: .navigationBar)
         } else {
             content.background(BloomBoxUpdateBackdrop().ignoresSafeArea())
+        }
+    }
+}
+
+private struct BloomPerformanceSettings: View {
+    @ObservedObject private var engine = BloomPerformanceEngine.shared
+    private var english: Bool { BloomBoxL10n.isEnglish }
+
+    private func name(_ mode: BloomPerformanceMode) -> String {
+        switch mode {
+        case .smart: return english ? "Smart" : "Inteligente"
+        case .maximum: return english ? "Maximum performance" : "Máximo rendimiento"
+        case .balanced: return english ? "Balanced" : "Equilibrado"
+        case .saving: return english ? "Energy saving" : "Ahorro energético"
+        }
+    }
+
+    var body: some View {
+        Section {
+            Picker(english ? "Performance mode" : "Modo de rendimiento",
+                   selection: Binding(get: { engine.mode }, set: { engine.select($0) })) {
+                ForEach(BloomPerformanceMode.allCases, id: \.self) { mode in
+                    Text(name(mode)).tag(mode)
+                }
+            }
+            .accessibilityIdentifier("bloombox.performance.mode")
+        } header: {
+            Text("BloomPerformance")
+        } footer: {
+            let cap = engine.budget.cacheMiB
+            let count = engine.budget.neighbors
+            Text(english
+                 ? "Current image cache cap: \(cap) MiB. Nearby GameBox covers to preload: \(count)."
+                 : "Tope actual de caché de imágenes: \(cap) MiB. Portadas vecinas que GameBox puede precargar: \(count).")
         }
     }
 }

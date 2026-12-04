@@ -145,6 +145,13 @@ struct BloomBoxLauncherRootView: View {
                             launcherOption(title: "GameBox", detail: BloomBoxL10n.isEnglish ? "Console experience with games and glass." : "Interfaz de consola con carátulas y cristal.",
                                            icon: "gamecontroller.fill", value: "gamebox")
                         }
+                        NavigationLink {
+                            BloomBoxContextMenuSettings(defaults: LCUtils.appGroupUserDefault, english: BloomBoxL10n.isEnglish)
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Context menu" : "Menú contextual", systemImage: "list.bullet.rectangle")
+                                .font(.headline).padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 20))
+                        }.buttonStyle(.plain)
                         Button {
                             showModeSheet = false
                             openLearningCenter()
@@ -227,7 +234,13 @@ struct BloomBoxLauncherRootView: View {
             }
         }) {
             VStack(spacing: 0) {
-                HStack { Spacer(); Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { showDestination = false }.padding() }
+                if sharedModel.selectedTab != .settings {
+                    HStack {
+                        Spacer()
+                        Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { showDestination = false }
+                            .padding(.horizontal, 20).padding(.vertical, 12)
+                    }
+                }
                 destinationContent
             }
         }
@@ -625,7 +638,7 @@ struct BloomBoxLauncherRootView: View {
             LCSettingsView(openPersonalization: { destination in
                 settingsNextDestination = destination
                 sharedModel.selectedTab = .apps
-            }, canOpenThemes: mode == "ios")
+            }, canOpenThemes: mode == "ios", onClose: { showDestination = false })
         case .sources: LCSourcesView()
         case .tweaks: LCTweaksView()
         }

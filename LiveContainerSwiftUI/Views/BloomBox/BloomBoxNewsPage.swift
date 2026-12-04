@@ -31,9 +31,6 @@ struct BloomBoxNewsPage: View {
                             .font(.system(size: 32, weight: .bold, design: .rounded))
                             .lineLimit(1)
                             .minimumScaleFactor(0.60)
-                        Text(english ? "News and desktop" : "Novedades y escritorio")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 4)
                     Button(action: openInstall) {

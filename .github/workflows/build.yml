@@ -154,6 +154,11 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+      - name: Test live performance profiles and GameBox Music
+        run: |
+          swiftc -parse-as-library LiveContainerSwiftUI/Views/BloomBox/BloomPerformanceEngine.swift Tests/bloom-performance-engine/main.swift -o "$RUNNER_TEMP/bloom-engine-tests"
+          "$RUNNER_TEMP/bloom-engine-tests"
+          python3 Tests/gamebox-media-bridge/test_snapshot.py
       - name: Test IPA extraction, cancellation and write failures
         run: python3 Tests/bloom-scheduler/test_extraction.py
       - name: Test update channel filtering and asset validation
@@ -686,6 +691,18 @@ jobs:
       
       - name: Prepare BloomBox installer artifact
         run: cp LiveContainer+SideStore.ipa BloomBox-SideStore-unsigned.ipa
+      - name: Verify performance candidate identity and checksum
+        if: github.ref == 'refs/heads/feature/4.2-bloomperformance'
+        run: |
+          python3 - <<'PYTHON'
+          import os, pathlib, plistlib, zipfile
+          with zipfile.ZipFile("BloomBox-SideStore-unsigned.ipa") as archive:
+              assert archive.testzip() is None
+              host = plistlib.loads(archive.read("Payload/LiveContainer.app/Info.plist"))
+              assert host["BloomBoxBuildCommit"] == os.environ["GITHUB_SHA"]
+              assert host["BloomBoxReleaseTag"] == pathlib.Path("BLOOMBOX_VERSION").read_text().strip()
+          PYTHON
+          shasum -a 256 BloomBox-SideStore-unsigned.ipa
       - name: Upload BloomBox IPA
         uses: actions/upload-artifact@v7
         with:

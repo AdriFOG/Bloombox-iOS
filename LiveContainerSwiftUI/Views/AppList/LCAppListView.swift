@@ -633,7 +633,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     bundleID: app.bundleIdentifier,
                     name: LiveBoardAppCustomization.shared.name(app),
                     loadIcon: { [dark = darkModeIcon] in LiveBoardIconStore.image(app, dark: dark) },
-                    requiresJIT: app.appInfo.isJITNeeded)
+                    requiresJIT: app.appInfo.isJITNeeded,
+                    sharedMediaFolder: app.appInfo.isShared && !app.appInfo.isLocked ? app.appInfo.relativeBundlePath : nil)
             } + androidGames.map { game in
                 BloomBoxGameBoxEntry(id: game.key, bundleID: "com.husk.app",
                                      name: game.title, loadIcon: { game.icon }, requiresJIT: true)

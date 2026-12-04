@@ -63,6 +63,7 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
     var labels = true
     var iconShape = 0
     var wallpaper = 0
+    var motionWallpaperName: String?
     // Optional for compatibility with workspaces saved before the search bar.
     var searchBar: SearchBar?
     var drawerAppearance: DrawerAppearance?
@@ -86,7 +87,8 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
               widget.slot >= 0, widget.slot < Self.capacity,
               widget.columns <= columns, widget.rows <= Self.capacity / columns else { return false }
         let area = widgetCells(widget)
-        guard area.count == widget.columns * widget.rows else { return false }
+        guard area.count == widget.columns * widget.rows,
+              area.allSatisfy({ pages[page][$0] == nil }) else { return false }
         return (widgets?[page] ?? []).allSatisfy {
             $0.id == widget.id || area.isDisjoint(with: widgetCells($0))
         }
@@ -122,7 +124,6 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
         guard pages.indices.contains(page) else { return nil }
         let occupied = occupiedByWidgets(page)
         return pages[page].indices.first { pages[page][$0] == nil && !occupied.contains($0) }
-            ?? pages[page].indices.first { pages[page][$0] == nil }
     }
 
     mutating func insertWidget(_ kind: String, style: String?, preferred: Int) -> Int {
@@ -134,7 +135,8 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
                 widget.glass = false
                 widget.clockStyle = style
                 let cells = widgetCells(widget)
-                guard cells.count == 4, cells.isDisjoint(with: occupied) else { continue }
+                guard cells.count == 4, cells.isDisjoint(with: occupied),
+                      cells.allSatisfy({ pages[index][$0] == nil }) else { continue }
                 var next = widgets ?? [:]
                 next[index, default: []].append(widget)
                 widgets = next
@@ -213,6 +215,10 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
             add(key, preferred: 0)
             seen.insert(key)
         }
+        let covered = pages.indices.flatMap { index in
+            occupiedByWidgets(index).sorted().compactMap { slot in pages[index][slot] }
+        }
+        for key in covered { add(key, preferred: 0) }
         known = Array(Set(known).union(installed)).sorted()
     }
 
@@ -468,6 +474,7 @@ private struct BloomBoxNovaTouchSurface: UIViewRepresentable {
     var permitsDrag = true
     var dragAfterHold = false
     var holdDuration: TimeInterval = 3
+    var holdOnRelease = false
     let tap: () -> Void
     let hold: (CGRect) -> Void
     let armed: (Bool) -> Void
@@ -506,13 +513,15 @@ private struct BloomBoxNovaTouchSurface: UIViewRepresentable {
     final class Coordinator: NSObject {
         var parent: BloomBoxNovaTouchSurface
         private var moving = false
+        private var holding = false
         init(_ parent: BloomBoxNovaTouchSurface) { self.parent = parent }
         @objc func contact(_ recognizer: BloomBoxNovaContact) {
             switch recognizer.event {
             case .tap: parent.tap()
             case .hold:
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                parent.hold(recognizer.anchor)
+                if parent.holdOnRelease { holding = true; parent.armed(true) }
+                else { parent.hold(recognizer.anchor) }
             case .drag:
                 if !moving { moving = true; parent.armed(true) }
                 parent.move(recognizer.point, recognizer.delta)
@@ -520,12 +529,17 @@ private struct BloomBoxNovaTouchSurface: UIViewRepresentable {
                 parent.finish(recognizer.point, recognizer.delta)
                 releaseDrag()
             case .cancel:
-                if moving { parent.cancel(); releaseDrag() }
-            case .none: break
+                if moving || holding { parent.cancel(); releaseDrag() }
+            case .none:
+                if holding && recognizer.state == .ended {
+                    parent.hold(recognizer.anchor)
+                    releaseDrag()
+                }
             }
         }
         private func releaseDrag() {
             moving = false
+            holding = false
             let release = parent.armed
             DispatchQueue.main.async { release(false) }
         }
@@ -537,6 +551,117 @@ private struct BloomBoxNovaStableContent<Signature: Equatable, Content: View>: V
     let content: () -> Content
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.signature == rhs.signature }
     var body: some View { content() }
+}
+
+// A single locked axis per contact. Only the lightweight motion layers observe
+// displacement: the launcher, app grids and persistence never subscribe to it.
+@MainActor private final class BloomBoxNovaSwipeMotion: ObservableObject {
+    enum Axis { case idle, pending, rejected, horizontal, vertical }
+    @Published private(set) var displacement = CGSize.zero
+    private(set) var axis: Axis = .idle
+    private(set) var generation = 0
+    var isIdle: Bool { axis == .idle }
+
+    func track(_ translation: CGSize, drawer: Bool, canPage: Bool,
+               page: Int, lastPage: Int, width: CGFloat, travel: CGFloat, blocked: Bool) {
+        if axis == .idle {
+            generation &+= 1
+            axis = .pending
+        }
+        guard !blocked else { axis = .rejected; set(.zero); return }
+        let x = translation.width, y = translation.height
+        if axis == .pending {
+            if !drawer && canPage && abs(x) > abs(y) * 1.25 {
+                axis = .horizontal
+            } else if abs(y) > abs(x) * 1.25 {
+                axis = (drawer ? y > 0 : page >= 0 && y < 0) ? .vertical : .rejected
+            } else if hypot(x, y) >= 26 {
+                axis = .rejected
+            }
+        }
+        switch axis {
+        case .horizontal:
+            let lower = page < lastPage ? -width : 0
+            let upper = page > -1 ? width : 0
+            set(CGSize(width: min(upper, max(lower, x)), height: 0))
+        case .vertical:
+            set(CGSize(width: 0, height: drawer ? min(travel, max(0, y)) : max(-travel, min(0, y))))
+        default: break
+        }
+    }
+
+    private func set(_ value: CGSize) {
+        guard value != displacement else { return }
+        displacement = value
+    }
+
+    func reset() {
+        axis = .idle
+        set(.zero)
+    }
+}
+
+/// The content is constructed by the parent only when its real state changes.
+/// Finger samples affect just these offsets/opacity values.
+private struct BloomBoxNovaMotionLayer: ViewModifier {
+    enum Kind { case home, drawer, drawerBackground, movingBar, homeBar, page(Int) }
+    @ObservedObject var motion: BloomBoxNovaSwipeMotion
+    let kind: Kind
+    var drawer = false
+    var travel: CGFloat = 1
+    var extent: CGFloat = 0
+    var enabled = true
+
+    // Keep imperative motion calculations outside SwiftUI's ViewBuilder.
+    private var presentation: (offset: CGSize, opacity: Double) {
+        let progress: CGFloat = min(1, max(0, (drawer ? 1 : 0) - motion.displacement.height / max(1, travel)))
+        switch kind {
+        case .home:
+            return (CGSize(width: 0, height: -progress * extent), 1)
+        case .drawer, .drawerBackground:
+            return (CGSize(width: 0, height: (1 - progress) * extent), 1)
+        case .movingBar:
+            return (CGSize(width: 0, height: -progress * travel), enabled && (drawer || progress > 0) ? 1 : 0)
+        case .homeBar:
+            return (.zero, !drawer && progress == 0 ? 1 : 0)
+        case .page(let relative):
+            return (CGSize(width: CGFloat(relative) * extent + motion.displacement.width, height: 0), 1)
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let value = presentation
+        content.offset(x: value.offset.width, y: value.offset.height).opacity(value.opacity)
+    }
+}
+
+/// GestureState handles system cancellation, but lives outside the root view.
+/// Defer cancellation one main-loop turn so a normal onEnded can settle first.
+private struct BloomBoxNovaSwipeInput: ViewModifier {
+    let motion: BloomBoxNovaSwipeMotion
+    let changed: (DragGesture.Value) -> Void
+    let ended: (DragGesture.Value) -> Void
+    let cancelled: () -> Void
+    @GestureState private var touching = false
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                .updating($touching) { _, state, transaction in
+                    transaction.animation = nil
+                    state = true
+                }
+                .onChanged(changed)
+                .onEnded(ended)
+        )
+        .onChange(of: touching) { active in
+            guard !active, !motion.isIdle else { return }
+            let generation = motion.generation
+            DispatchQueue.main.async {
+                if motion.generation == generation && !motion.isIdle { cancelled() }
+            }
+        }
+    }
 }
 
 private struct BloomBoxNovaDropTarget: Hashable {
@@ -588,7 +713,13 @@ struct BloomBoxNovaV2View: View {
     let openSettings: () -> Void
     let newsPage: () -> AnyView
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @AppStorage("LiveBoardReduceMotion", store: LiveContainerPreferencesAdapter.defaults) private var customReduceMotion = false
+    @AppStorage("BloomBoxAliveEnabled", store: LiveContainerPreferencesAdapter.defaults) private var aliveEnabled = true
+    private var reduceMotion: Bool { systemReduceMotion || customReduceMotion }
+    @State private var entranceRevealed = false
+    @State private var entrancePlayed = false
+    @State private var swipeMotion = BloomBoxNovaSwipeMotion()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("BloomBoxPreferredLanguage", store: LiveContainerPreferencesAdapter.defaults)
     private var language = "system"
@@ -598,20 +729,6 @@ struct BloomBoxNovaV2View: View {
     @State private var wasBackgrounded = false
     @State private var persistenceFailed = false
     @State private var page = 0
-    // The gesture state resets even if UIKit cancels the touch (app switch,
-    // system gesture, another recognizer). No half-open drawer can be stranded.
-    private enum DrawerSwipe: Equatable {
-        case idle
-        case rejected
-        case tracking(CGFloat)
-
-        var delta: CGFloat {
-            if case let .tracking(value) = self { return value }
-            return 0
-        }
-    }
-    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.34, dampingFraction: 0.88)))
-    private var drawerSwipe: DrawerSwipe = .idle
     @State private var drawer = false
     @State private var drawerActionsReady = false
     private struct HomeDrag: Equatable {
@@ -642,6 +759,7 @@ struct BloomBoxNovaV2View: View {
     @State private var widgetMediaError = false
     @State private var noteEditor = false
     @AppStorage("ManzanaNote", store: LiveContainerPreferencesAdapter.defaults) private var widgetNote = ""
+    @AppStorage("BloomBoxContextMenuNovaV1", store: LiveContainerPreferencesAdapter.defaults) private var contextMenuOrder = ""
     @State private var settings = false
     @State private var searchSettings = false
     @State private var drawerSettings = false
@@ -653,6 +771,10 @@ struct BloomBoxNovaV2View: View {
     @State private var folder: String?
     @State private var folderSource: String?
     @State private var importWallpaper = false
+    @State private var wallpaperSource = false
+    @State private var importWallpaperPhotos = false
+    @State private var wallpaperPreview: BloomBoxWallpaperCandidate?
+    @State private var wallpaperLoading = false
     @State private var photo: UIImage?
     @State private var wallpaperError = false
     @FocusState private var searching: Bool
@@ -686,9 +808,12 @@ struct BloomBoxNovaV2View: View {
         let drag: HomeDrag?
         let widgetDrag: WidgetDrag?
         let language: String
+        let width: CGFloat
         let travel: CGFloat
         let drawer: Bool
-        let showHomeSearchBar: Bool
+        let entranceRevealed: Bool
+        let reduceMotion: Bool
+        let aliveEnabled: Bool
     }
 
     private struct DrawerSignature: Equatable {
@@ -705,12 +830,13 @@ struct BloomBoxNovaV2View: View {
     }
 
 
-    private func stableHome(travel: CGFloat, showHomeSearchBar: Bool) -> some View {
+    private func stableHome(width: CGFloat, travel: CGFloat) -> some View {
         BloomBoxNovaStableContent(signature: HomeSignature(
             workspace: workspace, names: names, iconRevision: iconRevision,
             gifts: giftKeys, page: page, editing: editing, drag: homeDrag, widgetDrag: widgetDrag,
-            language: language, travel: travel, drawer: drawer, showHomeSearchBar: showHomeSearchBar
-        )) { homeView(travel: travel, showHomeSearchBar: showHomeSearchBar) }.equatable()
+            language: language, width: width, travel: travel, drawer: drawer,
+            entranceRevealed: entranceRevealed, reduceMotion: reduceMotion, aliveEnabled: aliveEnabled
+        )) { homeView(width: width, travel: travel) }.equatable()
     }
 
     private var stableDrawer: some View {
@@ -718,7 +844,7 @@ struct BloomBoxNovaV2View: View {
             style: drawerStyle, names: names, iconRevision: iconRevision,
             gifts: giftKeys, query: query, editing: editing, language: language,
             shape: workspace.iconShape, drawer: drawer,
-            headerActionsEnabled: drawerActionsReady && drawerSwipe == .idle
+            headerActionsEnabled: drawerActionsReady
         )) { drawerView() }.equatable()
     }
 
@@ -747,19 +873,18 @@ struct BloomBoxNovaV2View: View {
                 let closedBarY = max(32, height - 28)
                 let openBarY: CGFloat = 32
                 let travel = max(1, closedBarY - openBarY)
-                let progress = drawerProgress(travel: travel)
-                let barY = closedBarY - progress * travel
-                let showMovingSearchBar = drawer || progress > 0
                 ZStack(alignment: .top) {
                     // Move the Home icons out of the way, leaving only the
                     // wallpaper behind the customizable drawer background.
-                    stableHome(travel: travel, showHomeSearchBar: !showMovingSearchBar)
+                    stableHome(width: geometry.size.width, travel: travel)
                         .id(interactionEpoch)
                         .frame(width: geometry.size.width,
                                height: editing ? max(120, height - collapsedWidgetPanelHeight(height) - 150) : height,
                                alignment: .top)
                         .scaleEffect(editing ? 0.94 : 1, anchor: .top)
-                        .offset(y: -progress * (height + geometry.safeAreaInsets.bottom))
+                        .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .home,
+                            drawer: drawer, travel: travel, extent: height + geometry.safeAreaInsets.bottom))
+                        .modifier(swipeInput(width: geometry.size.width, travel: travel, opening: true, allowPaging: true))
                         .allowsHitTesting(!drawer && !(editing && widgetsExpanded))
                         .accessibilityHidden(drawer || (editing && widgetsExpanded))
                     // Separate, full-bleed background outside the safe-area
@@ -770,22 +895,25 @@ struct BloomBoxNovaV2View: View {
                                height: height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom)
                         .position(x: geometry.size.width / 2,
                                   y: (height + geometry.safeAreaInsets.bottom - geometry.safeAreaInsets.top) / 2)
-                        .offset(y: (1 - progress) * (height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom))
+                        .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .drawerBackground,
+                            drawer: drawer, travel: travel, extent: height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom))
                         .allowsHitTesting(false)
                         .zIndex(0.5)
                     stableDrawer
                         .frame(width: geometry.size.width, height: height)
-                        .offset(y: (1 - progress) * height)
+                        .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .drawer,
+                            drawer: drawer, travel: travel, extent: height))
                         .allowsHitTesting(drawer && page >= 0)
                         .accessibilityHidden(!drawer || page < 0)
                         .zIndex(1)
                     // During a vertical transition the search bar travels
                     // between the desktop footer and the drawer header.
-                    searchBarView(preview: false, inDrawer: drawer, showHint: progress > 0.08)
+                    searchBarView(preview: false, inDrawer: drawer, showHint: drawer)
                         .frame(width: geometry.size.width, height: 44)
-                        .position(x: geometry.size.width / 2, y: barY)
-                        .simultaneousGesture(drawerGesture(travel: travel, opening: !drawer))
-                        .opacity(showMovingSearchBar && !editing && page >= 0 ? 1 : 0)
+                        .position(x: geometry.size.width / 2, y: closedBarY)
+                        .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .movingBar,
+                            drawer: drawer, travel: travel, enabled: !editing && page >= 0))
+                        .modifier(swipeInput(width: geometry.size.width, travel: travel, opening: false))
                         .allowsHitTesting(drawer && page >= 0)
                         .accessibilityHidden(!drawer || page < 0)
                         .zIndex(2)
@@ -865,9 +993,14 @@ struct BloomBoxNovaV2View: View {
             guard !loaded else { return }
             restoreWorkspace()
             workspace.reconcile(distinctKeys)
-            photo = UIImage(contentsOfFile: wallpaperURL.path)
+            if workspace.motionWallpaperName == nil { photo = UIImage(contentsOfFile: wallpaperURL.path) }
             loaded = true
             save()
+            if !entrancePlayed && aliveEnabled && !reduceMotion {
+                entrancePlayed = true
+                entranceRevealed = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { entranceRevealed = true }
+            } else { entranceRevealed = true }
         }
         .onChange(of: distinctKeys) { new in
             guard loaded else { return }
@@ -915,13 +1048,13 @@ struct BloomBoxNovaV2View: View {
                 drawer = false
             }
         }
-        .task(id: drawer && drawerSwipe == .idle) {
+        .task(id: drawer) {
             drawerActionsReady = false
-            guard drawer, drawerSwipe == .idle else { return }
+            guard drawer else { return }
             if !reduceMotion {
-                do { try await Task.sleep(nanoseconds: 750_000_000) } catch { return }
+                do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
             }
-            guard !Task.isCancelled, drawer, drawerSwipe == .idle else { return }
+            guard !Task.isCancelled, drawer else { return }
             drawerActionsReady = true
         }
         .onChange(of: drawer) { opened in
@@ -933,23 +1066,34 @@ struct BloomBoxNovaV2View: View {
                 DispatchQueue.main.async { if drawer { searching = true } }
             }
         }
-        .fileImporter(isPresented: $importWallpaper, allowedContentTypes: [.image]) { result in
-            do {
-                let url = try result.get()
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                let data = try Data(contentsOf: url, options: .mappedIfSafe)
-                guard data.count <= 15_000_000, let image = UIImage(data: data),
-                      let jpeg = image.jpegData(compressionQuality: 0.86) else {
-                    wallpaperError = true
-                    return
-                }
-                try FileManager.default.createDirectory(at: wallpaperURL.deletingLastPathComponent(),
-                                                        withIntermediateDirectories: true)
-                try jpeg.write(to: wallpaperURL, options: .atomic)
-                photo = image
-                workspace.wallpaper = 3
-            } catch { wallpaperError = true }
+        .confirmationDialog(t("Choose wallpaper", "Elegir fondo de pantalla"), isPresented: $wallpaperSource, titleVisibility: .visible) {
+            Button(t("Photos", "Fotos")) { importWallpaperPhotos = true }
+            Button(t("Files", "Archivos")) { importWallpaper = true }
+            Button(t("Cancel", "Cancelar"), role: .cancel) {}
+        }
+        .sheet(isPresented: $importWallpaperPhotos) {
+            BloomBoxMediaPhotosPicker { data, picked in
+                importWallpaperPhotos = false
+                guard let data else { if picked { wallpaperError = true }; return }
+                prepareWallpaper(afterPhotoPicker: true) { try BloomBoxWallpaperCandidate.fromData(data) }
+            }
+        }
+        .fileImporter(isPresented: $importWallpaper, allowedContentTypes: [.image, .movie]) { result in
+            switch result {
+            case .success(let url):
+                prepareWallpaper { try BloomBoxWallpaperCandidate.fromFile(url) }
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError { wallpaperError = true }
+            }
+        }
+        .sheet(item: $wallpaperPreview) { candidate in
+            BloomBoxWallpaperPreview(candidate: candidate, english: english, apply: {
+                applyWallpaper(candidate)
+                wallpaperPreview = nil
+            }, cancel: {
+                candidate.discard()
+                wallpaperPreview = nil
+            })
         }
         .fileImporter(isPresented: $widgetMediaImport, allowedContentTypes: [.image]) { result in
             defer { widgetMediaID = nil }
@@ -966,6 +1110,47 @@ struct BloomBoxNovaV2View: View {
             Button("OK", role: .cancel) {}
         }
         .accessibilityIdentifier("bloombox.nova.v2")
+    }
+
+    private func prepareWallpaper(afterPhotoPicker: Bool = false,
+                                  load: @escaping @Sendable () throws -> BloomBoxWallpaperCandidate) {
+        guard !wallpaperLoading else { return }
+        wallpaperLoading = true
+        Task { @MainActor in
+            defer { wallpaperLoading = false }
+            do {
+                let candidate = try await Task.detached(priority: .userInitiated, operation: load).value
+                if afterPhotoPicker { try? await Task.sleep(nanoseconds: 350_000_000) }
+                wallpaperPreview = candidate
+            } catch { wallpaperError = true }
+        }
+    }
+
+    private func applyWallpaper(_ candidate: BloomBoxWallpaperCandidate) {
+        let previous = workspace.motionWallpaperName
+        do {
+            switch candidate.payload {
+            case .photo(let data):
+                guard let image = UIImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
+                try FileManager.default.createDirectory(at: wallpaperURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: wallpaperURL, options: .atomic)
+                photo = image
+                workspace.motionWallpaperName = nil
+            case .motion(let name):
+                photo = nil
+                workspace.motionWallpaperName = name
+            }
+            workspace.wallpaper = 3
+            save()
+            // Keep old media if persistence failed; never invalidate the saved wallpaper.
+            if pointer.saved?.workspace == workspace, let previous,
+               previous != workspace.motionWallpaperName {
+                BloomBoxMotionMedia.remove(previous)
+            }
+        } catch {
+            candidate.discard()
+            wallpaperError = true
+        }
     }
 
     private func restoreWorkspace() {
@@ -1001,6 +1186,7 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func resetTransientInteraction() {
+        swipeMotion.reset()
         clearDrag()
         suppressDrawerForIcon = false
         selected = nil
@@ -1021,7 +1207,11 @@ struct BloomBoxNovaV2View: View {
             case 1: Color(red: 0.07, green: 0.20, blue: 0.16)
             case 2: Color(red: 0.12, green: 0.15, blue: 0.30)
             case 3:
-                if let photo {
+                if let name = workspace.motionWallpaperName, let url = BloomBoxMotionMedia.url(name) {
+                    BloomBoxAnimatedWallpaper(url: url, fit: false,
+                        paused: drawer || page < 0 || settings || editing || wallpaperPreview != nil || reduceMotion)
+                        .id(name)
+                } else if let photo {
                     GeometryReader { geometry in
                         Image(uiImage: photo).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -1033,24 +1223,52 @@ struct BloomBoxNovaV2View: View {
         }.ignoresSafeArea()
     }
 
-    private func homeView(travel: CGFloat, showHomeSearchBar: Bool) -> some View {
-        TabView(selection: $page) {
-            VStack(spacing: 4) {
-                newsPage()
-                pageControl(currentPage: -1).frame(height: 22)
-            }
-            .tag(-1)
-
-            ForEach(workspace.pages.indices, id: \.self) { index in
-                VStack(spacing: 4) {
-                    desktopGrid(index)
-                    desktopFooter(index, showSearchBar: showHomeSearchBar)
+    private func homeView(width: CGFloat, travel: CGFloat) -> some View {
+        // Only the current page and its immediate neighbours are mounted.
+        // Keep their identity stable as the finger moves, including News.
+        let first = max(-1, page - 1)
+        let last = min(workspace.pages.count - 1, page + 1)
+        return ZStack {
+            ForEach(first...max(first, last), id: \.self) { index in
+                Group {
+                    if index == -1 {
+                        VStack(spacing: 4) {
+                            newsPage()
+                            pageControl(currentPage: -1).frame(height: 22)
+                        }
+                    } else if workspace.pages.indices.contains(index) {
+                        VStack(spacing: 4) {
+                            desktopGrid(index)
+                            desktopFooter(index, travel: travel)
+                        }
+                    }
                 }
-                .tag(index)
+                .frame(width: width)
+                .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .page(index - page), extent: width))
+                .allowsHitTesting(index == page)
+                .accessibilityHidden(index != page)
+                .transition(.identity)
             }
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .simultaneousGesture(drawerGesture(travel: travel, opening: true))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .contentShape(Rectangle())
+    }
+
+    private func selectPage(_ target: Int) {
+        guard target != page, target >= -1, target < workspace.pages.count else { return }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90)) {
+            page = target
+            swipeMotion.reset()
+        }
+    }
+
+    private func entrance<Content: View>(_ content: Content, column: Int) -> some View {
+        content
+            .opacity(entranceRevealed || reduceMotion || !aliveEnabled ? 1 : 0)
+            .offset(y: entranceRevealed || reduceMotion || !aliveEnabled ? 0 : 16)
+            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.78)
+                .delay(Double(column) * 0.065), value: entranceRevealed)
     }
 
     private func desktopGrid(_ index: Int) -> some View {
@@ -1067,9 +1285,11 @@ struct BloomBoxNovaV2View: View {
                 ForEach(workspace.widgets?[index] ?? []) { widget in
                     let w = max(1, CGFloat(widget.columns) * cellWidth - 8)
                     let h = max(1, CGFloat(widget.rows) * rowHeight - 8)
-                    novaWidget(widget, pageIndex: index, width: w, height: h, cellWidth: cellWidth, rowHeight: rowHeight)
+                    entrance(novaWidget(widget, pageIndex: index, width: w, height: h, cellWidth: cellWidth, rowHeight: rowHeight), column: widget.slot % columns)
+                        .frame(width: w, height: h)
                         .position(x: 10 + CGFloat(widget.slot % columns) * cellWidth + CGFloat(widget.columns) * cellWidth / 2,
                                   y: 3 + CGFloat(widget.slot / columns) * rowHeight + CGFloat(widget.rows) * rowHeight / 2)
+                        .zIndex(1)
                 }
                 let occupied = workspace.occupiedByWidgets(index)
                 VStack(spacing: 0) {
@@ -1079,9 +1299,10 @@ struct BloomBoxNovaV2View: View {
                                 let slot = row * columns + column
                                 if workspace.pages[index].indices.contains(slot) {
                                     let key = workspace.pages[index][slot]
-                                    slotView(key, size: size, dockSlot: nil, pageIndex: index,
-                                             slot: slot, overWidget: occupied.contains(slot))
+                                    entrance(slotView(key, size: size, dockSlot: nil, pageIndex: index,
+                                             slot: slot, overWidget: occupied.contains(slot)), column: column)
                                         .frame(width: cellWidth, height: rowHeight)
+                                        .allowsHitTesting(!occupied.contains(slot))
                                 } else {
                                     Color.clear.frame(width: cellWidth, height: rowHeight)
                                         .allowsHitTesting(false)
@@ -1097,7 +1318,7 @@ struct BloomBoxNovaV2View: View {
         }
     }
 
-    private func desktopFooter(_ index: Int, showSearchBar: Bool) -> some View {
+    private func desktopFooter(_ index: Int, travel: CGFloat) -> some View {
         VStack(spacing: 3) {
             ZStack {
                 pageControl(currentPage: index)
@@ -1118,69 +1339,66 @@ struct BloomBoxNovaV2View: View {
                 dockView(pageIndex: index)
                 searchBarView(preview: false)
                     .frame(height: 50, alignment: .top)
-                    .opacity(showSearchBar ? 1 : 0)
-                    .accessibilityHidden(!showSearchBar)
+                    .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .homeBar,
+                        drawer: drawer, travel: travel))
+                    .accessibilityHidden(drawer)
             }
         }
         .contentShape(Rectangle())
     }
 
-    private func drawerProgress(travel: CGFloat) -> CGFloat {
-        let base: CGFloat = drawer ? 1 : 0
-        return min(1, max(0, base + drawerSwipe.delta / max(1, travel)))
-    }
-
     private var drawerGestureBlocked: Bool {
-        page < 0 || editing || suppressDrawerForIcon || homeDrag != nil || widgetDrag != nil || widgetSelection != nil || settings || searchSettings || drawerSettings || shortcutPicker ||
-        selected != nil || folder != nil || folderSource != nil || searching
+        editing || suppressDrawerForIcon || homeDrag != nil || widgetDrag != nil || widgetSelection != nil ||
+        settings || searchSettings || drawerSettings || shortcutPicker || selected != nil ||
+        folder != nil || folderSource != nil || searching || noteEditor || wallpaperPreview != nil
     }
 
-    private func drawerGesture(travel: CGFloat, opening: Bool) -> some Gesture {
-        // Global coordinates prevent feedback when the dragged Dock/header
-        // itself moves underneath the finger.
-        DragGesture(minimumDistance: 12, coordinateSpace: .global)
-            .updating($drawerSwipe) { value, state, transaction in
-                transaction.animation = nil
-                guard !drawerGestureBlocked, drawer != opening else {
-                    state = .rejected
-                    return
-                }
-                let vertical = value.translation.height
-                let horizontal = value.translation.width
-                if case .idle = state {
-                    let directionIsValid = opening ? vertical < 0 : vertical > 0
-                    guard directionIsValid, abs(vertical) > abs(horizontal) * 1.35 else {
-                        state = .rejected
+    private func swipeInput(width: CGFloat, travel: CGFloat, opening: Bool,
+                            allowPaging: Bool = false) -> BloomBoxNovaSwipeInput {
+        BloomBoxNovaSwipeInput(motion: swipeMotion, changed: { value in
+            guard drawer != opening else { return }
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                swipeMotion.track(value.translation, drawer: drawer, canPage: allowPaging,
+                    page: page, lastPage: workspace.pages.count - 1,
+                    width: width, travel: travel, blocked: drawerGestureBlocked)
+            }
+        }, ended: { value in
+            guard drawer != opening, !drawerGestureBlocked else { cancelSwipe(); return }
+            switch swipeMotion.axis {
+            case .horizontal:
+                let distance = swipeMotion.displacement.width
+                let predicted = value.predictedEndTranslation.width
+                let projected = predicted * (distance >= 0 ? 1 : -1)
+                let moved = abs(distance)
+                if moved >= width * 0.27 || (moved >= 12 && projected >= width * 0.35) {
+                    let target = page + (distance < 0 ? 1 : -1)
+                    if target >= -1 && target < workspace.pages.count {
+                        selectPage(target)
                         return
                     }
                 }
-                guard state != .rejected else { return }
-                // No threshold animation while held: one point of finger
-                // movement equals one point of drawer movement.
-                let delta = -vertical
-                state = .tracking(opening ? min(travel, max(0, delta)) : max(-travel, min(0, delta)))
-            }
-            .onEnded { value in
-                guard !drawerGestureBlocked, drawer != opening else { return }
-                // GestureState can already have reset when onEnded arrives.
-                // Validate the final direction rather than requiring tracking.
-                if case .rejected = drawerSwipe { return }
+                cancelSwipe()
+            case .vertical:
                 let direction: CGFloat = opening ? -1 : 1
-                let vertical = direction * value.translation.height
-                guard vertical > 0, vertical > abs(value.translation.width) * 1.35 else { return }
-                let distance = vertical
+                let distance = direction * swipeMotion.displacement.height
                 let projected = direction * value.predictedEndTranslation.height
-                // The search bar travels from height - 28 to 32, so add
-                // those 60 points to measure a quarter of the actual viewport.
-                // A quick upward flick may open it even before that threshold.
                 let threshold = opening ? (travel + 60) * 0.25 : travel * 0.36
-                let farEnough = distance >= threshold
-                let fastFlick = opening
+                let flick = opening
                     ? distance >= 12 && projected - distance >= 45
                     : distance >= 20 && projected - distance >= 85
-                guard farEnough || fastFlick else { return }
-                settleDrawer(open: opening)
+                if distance >= threshold || flick { settleDrawer(open: opening) }
+                else { cancelSwipe() }
+            default: cancelSwipe()
             }
+        }, cancelled: { cancelSwipe() })
+    }
+
+    private func cancelSwipe() {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90)) {
+            swipeMotion.reset()
+        }
     }
 
     private func settleDrawer(open: Bool) {
@@ -1194,6 +1412,7 @@ struct BloomBoxNovaV2View: View {
                 focusDrawerOnAppear = false
             }
             drawer = open
+            swipeMotion.reset()
         }
     }
 
@@ -1215,14 +1434,14 @@ struct BloomBoxNovaV2View: View {
     private func pageControl(currentPage: Int) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Button { animate { page = -1 } } label: {
+                Button { selectPage(-1) } label: {
                     Image(systemName: "newspaper.fill")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(currentPage == -1 ? accent : Color.gray)
                         .frame(minWidth: 22, minHeight: 22)
                 }.buttonStyle(.plain).bloomBoxTourAnchor("news").accessibilityLabel(t("News", "Noticias"))
                 ForEach(workspace.pages.indices, id: \.self) { index in
-                    Button { animate { page = index } } label: {
+                    Button { selectPage(index) } label: {
                         Capsule().fill(currentPage == index ? accent : Color.gray)
                             .frame(width: currentPage == index ? 18 : 6, height: 6)
                             .frame(minWidth: 22, minHeight: 22)
@@ -1240,8 +1459,8 @@ struct BloomBoxNovaV2View: View {
             let size = min(56, max(32, (geometry.size.width - 32) / CGFloat(BloomBoxNovaWorkspace.dockCapacity) - 8))
             HStack(spacing: 8) {
                 ForEach(workspace.dock.indices, id: \.self) { index in
-                    slotView(workspace.dock[index], size: size, dockSlot: index,
-                             pageIndex: pageIndex, slot: index, hideLabel: true)
+                    entrance(slotView(workspace.dock[index], size: size, dockSlot: index,
+                             pageIndex: pageIndex, slot: index, hideLabel: true), column: index)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -1528,7 +1747,7 @@ struct BloomBoxNovaV2View: View {
                 Color.clear.frame(height: 62).allowsHitTesting(false)
                 HStack(spacing: 8) {
                     Button {
-                        guard drawerActionsReady, drawer, drawerSwipe == .idle else { return }
+                        guard drawerActionsReady, drawer, swipeMotion.isIdle else { return }
                         openInstall()
                     } label: {
                         Label(t("Install app", "Instalar app"), systemImage: "plus")
@@ -1537,11 +1756,11 @@ struct BloomBoxNovaV2View: View {
                             .foregroundStyle(Color.white)
                             .background(raised, in: Capsule())
                     }.buttonStyle(.plain)
-                        .allowsHitTesting(drawerActionsReady && drawerSwipe == .idle)
-                        .accessibilityHidden(!drawerActionsReady || drawerSwipe != .idle)
+                        .allowsHitTesting(drawerActionsReady)
+                        .accessibilityHidden(!drawerActionsReady)
                         .bloomBoxTourAnchor("manzana:install")
                     Button {
-                        guard drawerActionsReady, drawer, drawerSwipe == .idle else { return }
+                        guard drawerActionsReady, drawer, swipeMotion.isIdle else { return }
                         drawerSettings = true
                     } label: {
                         Label(t("Drawer settings", "Ajustes del cajón"), systemImage: "gearshape")
@@ -1550,14 +1769,14 @@ struct BloomBoxNovaV2View: View {
                             .foregroundStyle(Color.white)
                             .background(raised, in: Capsule())
                     }.buttonStyle(.plain)
-                        .allowsHitTesting(drawerActionsReady && drawerSwipe == .idle)
-                        .accessibilityHidden(!drawerActionsReady || drawerSwipe != .idle)
+                        .allowsHitTesting(drawerActionsReady)
+                        .accessibilityHidden(!drawerActionsReady)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
                 .contentShape(Rectangle())
-                .simultaneousGesture(drawerGesture(travel: max(1, geometry.size.height - 60), opening: false))
+                .modifier(swipeInput(width: geometry.size.width, travel: max(1, geometry.size.height - 60), opening: false))
                 ScrollView {
                     VStack(spacing: 18) {
                         if !recentDrawerKeys.isEmpty {
@@ -1663,7 +1882,7 @@ struct BloomBoxNovaV2View: View {
         animate {
             if destination.dock {
                 workspace.placeInDock(key, slot: destination.slot, page: page)
-            } else {
+            } else if !workspace.occupiedByWidgets(destination.page).contains(destination.slot) {
                 workspace.place(key, page: destination.page, slot: destination.slot)
             }
         }
@@ -1708,7 +1927,7 @@ struct BloomBoxNovaV2View: View {
         let destination = BloomBoxNovaDropTarget(page: pageIndex,
                                                  slot: dockSlot ?? slot, dock: dockSlot != nil)
         return ZStack {
-            if let key, valid(key) {
+            if let key, valid(key), !overWidget {
                 VStack(spacing: 3) {
                     tileImage(key, size: size)
                     if !hideLabel && workspace.labels {
@@ -1730,6 +1949,7 @@ struct BloomBoxNovaV2View: View {
                 Color.clear.contentShape(Rectangle())
                     .onLongPressGesture(minimumDuration: 0.40, maximumDistance: 12) {
                         if dockSlot == nil && !editing && !drawer {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             animate { editing = true; widgetsExpanded = false; widgetQuery = "" }
                         }
                     }
@@ -1876,49 +2096,11 @@ struct BloomBoxNovaV2View: View {
                             bubbleRow(t("Dissolve folder", "Deshacer carpeta"), "folder.badge.minus") {
                                 workspace.dissolve(key, page: page); selected = nil
                             }
+                            novaMenuItem("dock", key: key)
+                            novaMenuItem("page", key: key)
                         } else {
-                            bubbleRow(t("Open", "Abrir"), "play.fill") { selected = nil; activate(key) }
-                            if workspace.contains(key) {
-                                bubbleRow(t("Remove from Home Screen", "Quitar del escritorio"), "minus.circle", destructive: true) {
-                                    workspace.remove(key); selected = nil
-                                }
-                            } else {
-                                bubbleRow(t("Add to Home", "Añadir al escritorio"), "house") {
-                                    workspace.add(key, preferred: page); selected = nil; settleDrawer(open: false)
-                                }
-                            }
-                            bubbleRow(t("Add to folder", "Añadir a carpeta"), "folder.badge.plus") { selected = nil; folderSource = key }
-                            if canJIT(key) {
-                                bubbleRow(jitEnabled(key) ? t("Disable JIT", "Deshabilitar JIT") : t("Enable JIT", "Habilitar JIT"), "bolt.fill") {
-                                    setJIT(key, !jitEnabled(key)); selected = nil
-                                }
-                                bubbleRow(t("Launch with JIT", "Abrir con JIT"), "bolt") {
-                                    selected = nil; recordDrawerLaunch(key); settleDrawer(open: false); folder = nil; launchJIT(key)
-                                }
-                                bubbleRow(t("Rename", "Renombrar"), "pencil") { selected = nil; rename(key) }
-                                bubbleRow(t("Change icon", "Cambiar icono"), "photo") { selected = nil; changeIcon(key) }
-                                bubbleRow(favorite(key) ? t("Unfavorite", "Quitar favorito") : t("Favorite", "Favorito"), "star") { selected = nil; toggleFavorite(key) }
-                                bubbleRow(networkBlocked(key) ? t("Allow Internet", "Permitir Internet") : t("Block Internet", "Bloquear Internet"), "wifi") { selected = nil; toggleNetwork(key) }
-                                bubbleRow(audioEnabled(key) ? t("Disable simultaneous audio", "Desactivar audio simultáneo") : t("Allow simultaneous audio", "Permitir audio simultáneo"), "speaker.wave.2") { selected = nil; toggleAudio(key) }
-                                bubbleRow(t("Add tweak", "Añadir tweak"), "square.and.arrow.down.on.square") { selected = nil; addTweak(key) }
-                                bubbleRow(t("App settings", "Ajustes de app"), "gearshape") { selected = nil; manage(key) }
-                            }
-                            if isAndroid(key) {
-                                bubbleRow(t("Portrait", "Vertical"), "iphone") { selected = nil; orientation(key, "portrait") }
-                                bubbleRow(t("Landscape", "Horizontal"), "iphone.landscape") { selected = nil; orientation(key, "landscape") }
-                                bubbleRow(t("Ask every launch", "Preguntar al abrir"), "arrow.triangle.2.circlepath") { selected = nil; orientation(key, "hybrid") }
-                            }
-                            if isGuest(key) {
-                                bubbleRow(t("Uninstall", "Desinstalar"), "trash", destructive: true) { selected = nil; uninstall(key) }
-                            }
-                        }
-                        bubbleRow(t("Pin to dock", "Fijar en Dock"), "rectangle.bottomthird.inset.filled") {
-                            workspace.placeInDock(key, slot: workspace.dock.firstIndex(of: nil) ?? (BloomBoxNovaWorkspace.dockCapacity - 1), page: page)
-                            selected = nil; settleDrawer(open: false)
-                        }
-                        ForEach(workspace.pages.indices, id: \.self) { index in
-                            bubbleRow(t("Move to page", "Mover a página") + " \(index + 1)", "rectangle.on.rectangle") {
-                                workspace.add(key, preferred: index); page = index; selected = nil; settleDrawer(open: false)
+                            ForEach(BloomBoxContextMenuPreferences.read(contextMenuOrder, nova: true).visible, id: \.self) { item in
+                                novaMenuItem(item, key: key)
                             }
                         }
                     }
@@ -1937,6 +2119,71 @@ struct BloomBoxNovaV2View: View {
             }
         }
         .accessibilityIdentifier("bloombox.nova.contextBubble")
+    }
+
+    @ViewBuilder private func novaMenuItem(_ item: String, key: String) -> some View {
+        switch item {
+        case "launch":
+            bubbleRow(t("Open", "Abrir"), "play.fill") { selected = nil; activate(key) }
+        case "home":
+            if workspace.contains(key) {
+                bubbleRow(t("Remove from Home Screen", "Quitar del escritorio"), "minus.circle", destructive: true) {
+                    workspace.remove(key); selected = nil
+                }
+            } else {
+                bubbleRow(t("Add to Home", "Añadir al escritorio"), "house") {
+                    workspace.add(key, preferred: page); selected = nil; settleDrawer(open: false)
+                }
+            }
+        case "folder":
+            bubbleRow(t("Add to folder", "Añadir a carpeta"), "folder.badge.plus") { selected = nil; folderSource = key }
+        case "jit":
+            if canJIT(key) {
+                bubbleRow(jitEnabled(key) ? t("Disable JIT", "Deshabilitar JIT") : t("Enable JIT", "Habilitar JIT"), "bolt.fill") {
+                    setJIT(key, !jitEnabled(key)); selected = nil
+                }
+            }
+        case "launchJIT":
+            if canJIT(key) {
+                bubbleRow(t("Launch with JIT", "Abrir con JIT"), "bolt") {
+                    selected = nil; recordDrawerLaunch(key); settleDrawer(open: false); folder = nil; launchJIT(key)
+                }
+            }
+        case "rename":
+            if canJIT(key) { bubbleRow(t("Rename", "Renombrar"), "pencil") { selected = nil; rename(key) } }
+        case "icon":
+            if canJIT(key) { bubbleRow(t("Change icon", "Cambiar icono"), "photo") { selected = nil; changeIcon(key) } }
+        case "favorite":
+            if canJIT(key) { bubbleRow(favorite(key) ? t("Unfavorite", "Quitar favorito") : t("Favorite", "Favorito"), "star") { selected = nil; toggleFavorite(key) } }
+        case "network":
+            if canJIT(key) { bubbleRow(networkBlocked(key) ? t("Allow Internet", "Permitir Internet") : t("Block Internet", "Bloquear Internet"), "wifi") { selected = nil; toggleNetwork(key) } }
+        case "audio":
+            if canJIT(key) { bubbleRow(audioEnabled(key) ? t("Disable simultaneous audio", "Desactivar audio simultáneo") : t("Allow simultaneous audio", "Permitir audio simultáneo"), "speaker.wave.2") { selected = nil; toggleAudio(key) } }
+        case "tweak":
+            if canJIT(key) { bubbleRow(t("Add tweak", "Añadir tweak"), "square.and.arrow.down.on.square") { selected = nil; addTweak(key) } }
+        case "settings":
+            if canJIT(key) { bubbleRow(t("App settings", "Ajustes de app"), "gearshape") { selected = nil; manage(key) } }
+        case "orientation":
+            if isAndroid(key) {
+                bubbleRow(t("Portrait", "Vertical"), "iphone") { selected = nil; orientation(key, "portrait") }
+                bubbleRow(t("Landscape", "Horizontal"), "iphone.landscape") { selected = nil; orientation(key, "landscape") }
+                bubbleRow(t("Ask every launch", "Preguntar al abrir"), "arrow.triangle.2.circlepath") { selected = nil; orientation(key, "hybrid") }
+            }
+        case "uninstall":
+            if isGuest(key) { bubbleRow(t("Uninstall", "Desinstalar"), "trash", destructive: true) { selected = nil; uninstall(key) } }
+        case "dock":
+            bubbleRow(t("Pin to dock", "Fijar en Dock"), "rectangle.bottomthird.inset.filled") {
+                workspace.placeInDock(key, slot: workspace.dock.firstIndex(of: nil) ?? (BloomBoxNovaWorkspace.dockCapacity - 1), page: page)
+                selected = nil; settleDrawer(open: false)
+            }
+        case "page":
+            ForEach(workspace.pages.indices, id: \.self) { index in
+                bubbleRow(t("Move to page", "Mover a página") + " \(index + 1)", "rectangle.on.rectangle") {
+                    workspace.add(key, preferred: index); page = index; selected = nil; settleDrawer(open: false)
+                }
+            }
+        default: EmptyView()
+        }
     }
 
     private func folderPicker(_ first: String) -> some View {
@@ -1982,16 +2229,18 @@ struct BloomBoxNovaV2View: View {
         widgetArtwork(widget, width: width, height: height, active: page == pageIndex && !drawer)
             .opacity(widgetDrag?.widget.id == widget.id ? 0 : 1)
             .overlay {
-                BloomBoxNovaTouchSurface(permitsDrag: !editing,
+                BloomBoxNovaTouchSurface(permitsDrag: true, dragAfterHold: true, holdDuration: 0.6, holdOnRelease: true,
                     tap: {
                         if editing { widgetSelection = widget.id }
                         else if widget.kind == "notes" { noteEditor = true }
                         else if widget.kind == "media" { widgetMediaID = widget.id; widgetMediaImport = true }
+                        else if let target = widget.tapActionKey, valid(target) { activate(target) }
+                        else { widgetSelection = widget.id }
                     },
                     hold: { _ in clearDrag(); widgetSelection = widget.id },
                     armed: { suppressDrawerForIcon = $0 },
                     move: { point, _ in
-                        guard !editing, widgetSelection == nil else { return }
+                        guard widgetSelection == nil else { return }
                         if widgetDrag == nil {
                             widgetDrag = WidgetDrag(widget: widget, page: pageIndex, width: width, height: height)
                         }
@@ -2020,6 +2269,8 @@ struct BloomBoxNovaV2View: View {
                     }.buttonStyle(.plain)
                 }
             }
+            .frame(width: width, height: height)
+            .contentShape(Rectangle())
             .accessibilityLabel(t("Widget", "Widget"))
             .accessibilityAction(named: Text(t("Widget options", "Opciones del widget"))) { widgetSelection = widget.id }
     }
@@ -2210,7 +2461,9 @@ struct BloomBoxNovaV2View: View {
             }
             Text(t("Wallpaper", "Fondo de pantalla")).font(.headline).foregroundStyle(accent).padding(.top, 8)
             actionRow(t("Solid color", "Color sólido"), "paintpalette") { workspace.wallpaper = (workspace.wallpaper + 1) % 3 }
-            actionRow(t("Choose image", "Elegir imagen"), "photo") { importWallpaper = true }
+            actionRow(t("Choose wallpaper", "Elegir fondo de pantalla"), "photo") { wallpaperSource = true }
+                .disabled(wallpaperLoading)
+            if wallpaperLoading { ProgressView(t("Preparing wallpaper…", "Preparando fondo…")) }
             Text(t("BloomBox", "BloomBox")).font(.headline).foregroundStyle(accent).padding(.top, 8)
             actionRow(t("Install app", "Instalar app"), "plus") { settings = false; openInstall() }
             actionRow(t("Manage apps", "Administrar apps"), "square.grid.2x2") { settings = false; openManagement() }

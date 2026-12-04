@@ -981,3 +981,8 @@
 "Método 2" = "Method 2";
 "Probar RAM+" = "Test RAM+";
 "Método 1 · comprobación real con Apple" = "Method 1 · live check with Apple";
+
+/* GameBox · MediaBloom music bridge */
+"Controles aún no disponibles" = "Playback controls are not available yet";
+"Fuentes de prueba; abrir y controlar aún no están validados." = "Test sources; opening tracks and playback controls have not been verified.";
+"Reproduce una canción en MediaBloom y regresa aquí. La información se queda en el App Group; no se reinicia el reproductor." = "Play a song in MediaBloom and return here. Playback information stays in the shared app group; the player does not restart.";

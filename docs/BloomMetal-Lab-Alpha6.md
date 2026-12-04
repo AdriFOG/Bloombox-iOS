@@ -1,4 +1,6 @@
-# BloomBox 4.2 Alpha 6 · BloomMetal Lab
+# BloomBox 4.2 Alpha 6 · BloomMetal Lab (pendiente)
+
+Adri decidió pasar de Alpha 5 a Beta 1. La implementación de Alpha 6 no se ha iniciado y no condiciona Beta 1. Se conserva esta revisión preliminar para una evaluación futura.
 
 Adri confirmó la validación de Alpha 5 en el iPhone 14 Pro con iOS 27.0. La referencia es la candidata pública del commit `a8dfce2790149f2089cd7abb09ddba59fbf78d4d`. El informe de uso no incluye una traza de GPU. [Compilación de referencia](https://github.com/AdriFOG/Bloombox-iOS/actions/runs/47059670583).
 

@@ -76,6 +76,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     
     init() {
         BloomPerformance.start = ProcessInfo.processInfo.systemUptime
+        _ = BloomPerformanceEngine.shared
         let interval = BloomPerformance.begin("HostInit")
         defer {
             BloomPerformance.ready = ProcessInfo.processInfo.systemUptime
