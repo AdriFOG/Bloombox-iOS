@@ -39,12 +39,24 @@ struct MusicFixture: App {
                 return args.contains("missing") && url.scheme == "bloomboxmedia" ? .discarded : .handled
             })
             .task {
-                guard args.contains("playing") else { return }
-                let ticket = UUID().uuidString
+                guard args.contains("playing") || args.contains("paused") else { return }
+                var ticket = UUID().uuidString
+                var rate = args.contains("paused") ? 0 : 1
+                var receipt: String?
+                let bridge = GameBoxMusicBridge(root: group)
                 while !Task.isCancelled {
-                    let fields: [String: Any] = ["version": 1, "source": GameBoxMusicSource.youtube.rawValue,
-                        "title": "Fixture song", "artist": "Fixture artist", "duration": 60, "position": 10, "rate": 1,
+                    if let command = bridge.command, command.ticket == ticket {
+                        rate = command.action == "pause" ? 0 : 1
+                        receipt = command.id
+                        ticket = UUID().uuidString
+                    }
+                    var fields: [String: Any] = ["version": 1, "source": GameBoxMusicSource.youtube.rawValue,
+                        "title": "Fixture song", "artist": "Fixture artist", "duration": 60, "position": 10, "rate": rate,
                         "updatedAt": Date(), "positionAt": Date(), "ticket": ticket]
+                    if let receipt {
+                        fields["ackID"] = receipt
+                        fields["ackStatus"] = "confirmed"
+                    }
                     let data = try! PropertyListSerialization.data(fromPropertyList: fields, format: .binary, options: 0)
                     try! data.write(to: group.appendingPathComponent("MediaBloomGameBoxV1.plist"), options: .atomic)
                     do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }

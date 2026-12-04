@@ -26,6 +26,28 @@ final class MusicUITests: XCTestCase {
         }
     }
 
+    private func checkCommand(initial: String, button: String, next: String, verb: String) {
+        let app = XCUIApplication()
+        app.launchArguments = [initial]
+        app.launch()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.buttons["gamebox.music.open"].tap()
+        XCTAssertTrue(app.buttons[button].waitForExistence(timeout: 8))
+        app.buttons[button].tap()
+        XCTAssertTrue(app.staticTexts["Confirmed by player"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons[next].isEnabled)
+        app.buttons["Close music"].tap()
+        XCTAssertEqual(app.staticTexts["mailbox"].label, verb)
+    }
+
+    func testPauseFromMusicButton() {
+        checkCommand(initial: "playing", button: "Pause", next: "Resume", verb: "pause")
+    }
+
+    func testResumeFromMusicButton() {
+        checkCommand(initial: "paused", button: "Resume", next: "Pause", verb: "play")
+    }
+
     func testLandscapeTapOutsideLeavesGameAndPlayerAlone() {
         let app = XCUIApplication()
         app.launchArguments = ["playing"]

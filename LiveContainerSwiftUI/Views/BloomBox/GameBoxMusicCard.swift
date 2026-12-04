@@ -204,6 +204,8 @@ struct GameBoxMusicCard: View {
         switch song?.pauseDiagnostic {
         case .audioDisabled: return t("Pausa: activa BloomAudio y vuelve a abrir YouTube Music.", "Pause: enable BloomAudio and reopen YouTube Music.")
         case .noAVPlayer: return t("Pausa: no se detectó un reproductor compatible.", "Pause: no compatible player was detected.")
+        case .rendererOnly: return t("Este reproductor solo expone el volumen.", "This audio renderer exposes volume only.")
+        case .metadataMismatch: return t("La canción del reproductor es distinta.", "The player reports a different track.")
         case .playerNotReady: return t("Pausa: el reproductor aún no está listo.", "Pause: the player is not ready yet.")
         case .timelineMismatch: return t("Pausa: el reproductor no coincide con la canción.", "Pause: the player does not match the track.")
         case .ambiguous: return t("Pausa: hay más de un reproductor posible.", "Pause: more than one player matches.")

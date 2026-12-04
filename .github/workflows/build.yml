@@ -139,7 +139,8 @@ jobs:
     needs: [nightly_preflight, bloomsign_source]
     if: always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
     name: Build using xcodebuild command
-    runs-on: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
+    # The two arm64 attempts for the bridge failed before checkout.
+    runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
     env:
       scheme: LiveContainer
       archive_path: archive

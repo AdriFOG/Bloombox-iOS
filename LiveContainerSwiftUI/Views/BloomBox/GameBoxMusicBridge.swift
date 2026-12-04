@@ -84,6 +84,8 @@ enum GameBoxMusicSource: String, CaseIterable {
 enum GameBoxPauseDiagnostic: String, Decodable {
     case audioDisabled = "audio_disabled"
     case noAVPlayer = "no_avplayer"
+    case rendererOnly = "renderer_only"
+    case metadataMismatch = "metadata_mismatch"
     case playerNotReady = "player_not_ready"
     case timelineMismatch = "timeline_mismatch"
     case ambiguous
