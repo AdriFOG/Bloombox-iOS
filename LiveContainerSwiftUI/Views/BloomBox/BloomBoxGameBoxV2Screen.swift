@@ -3498,8 +3498,11 @@ private struct BloomBoxMediaBridgeSnapshot: Decodable, Equatable {
     func reportedPosition(at date: Date) -> Double? {
         guard let position, position.isFinite, position >= 0 else { return nil }
         var result = position
-        if isFresh(at: date), let rate, rate.isFinite, rate > 0, rate <= 4 {
-            result += max(0, date.timeIntervalSince(positionAt)) * rate
+        if let rate, rate.isFinite, rate > 0, rate <= 4,
+           positionAt <= updatedAt {
+            // Never advance a stale snapshot beyond its last observed heartbeat.
+            let reference = isFresh(at: date) ? date : min(date, updatedAt)
+            result += max(0, reference.timeIntervalSince(positionAt)) * rate
         }
         if let duration, duration.isFinite, duration > 0 {
             result = min(duration, result)
