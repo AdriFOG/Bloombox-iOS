@@ -45,11 +45,15 @@ try fm.createDirectory(at: folder, withIntermediateDirectories: false)
 defer { try? fm.removeItem(at: folder) }
 let bridge = GameBoxMusicBridge(root: folder)
 let ticket = UUID().uuidString
-func publish(_ rate: Double, ackID: String? = nil, status: String? = nil, source: String = GameBoxMusicSource.youtube.rawValue) throws {
+func publish(_ rate: Double, ackID: String? = nil, status: String? = nil, source: String = GameBoxMusicSource.youtube.rawValue,
+             volume: Double? = nil, volumeAck: String? = nil) throws {
     var fields: [String: Any] = ["version": 1, "title": "Fixture", "artist": "Test", "source": source,
         "rate": rate, "updatedAt": t, "positionAt": t, "duration": 60, "position": 20, "ticket": ticket]
     fields["ackID"] = ackID
     fields["ackStatus"] = status
+    fields["volumeLevel"] = volume
+    fields["volumeTicket"] = volume == nil ? nil : ticket
+    fields["volumeAckID"] = volumeAck
     try PropertyListSerialization.data(fromPropertyList: fields, format: .binary, options: 0)
         .write(to: folder.appendingPathComponent("MediaBloomGameBoxV1.plist"), options: .atomic)
 }
@@ -79,8 +83,27 @@ try bridge.send("play", ticket: ticket, at: t.addingTimeInterval(9))
 precondition(bridge.command?.id == resume.id)
 try publish(0, ackID: resume.id, status: "unsupported", source: GameBoxMusicSource.spotify.rawValue)
 precondition(bridge.snapshot?.action(at: t) == nil && resume.status(bridge.snapshot, at: t) == .unsupported)
+try publish(1, volume: 1)
+try bridge.adjustVolume(by: -0.1, at: t)
+let volumeChange = bridge.volumeRequest!
+precondition(volumeChange.level == 0.9)
+precondition(bridge.snapshot?.controllableVolume(at: t) == 1)
+precondition(volumeChange.status(bridge.snapshot, at: t) == .pending)
+try bridge.adjustVolume(by: -0.1, at: t)
+precondition(bridge.volumeRequest?.id == volumeChange.id)
+try publish(1, volume: 0.90, volumeAck: UUID().uuidString)
+precondition(volumeChange.status(bridge.snapshot, at: t) == .pending)
+try publish(1, volume: 0.80, volumeAck: volumeChange.id)
+precondition(volumeChange.status(bridge.snapshot, at: t) == .pending)
+try publish(1, volume: 0.90, volumeAck: volumeChange.id)
+precondition(volumeChange.status(bridge.snapshot, at: t) == .confirmed)
+precondition(volumeChange.status(bridge.snapshot, at: t.addingTimeInterval(8)) == .expired)
+try publish(1, source: GameBoxMusicSource.spotify.rawValue, volume: 0.9, volumeAck: volumeChange.id)
+precondition(bridge.snapshot?.controllableVolume(at: t) == nil)
+try bridge.adjustVolume(by: -0.1, at: t)
+precondition(bridge.volumeRequest?.id == volumeChange.id)
 try bridge.setEnabled(false)
-precondition(!bridge.enabled && bridge.snapshot == nil && bridge.command == nil)
+precondition(!bridge.enabled && bridge.snapshot == nil && bridge.command == nil && bridge.volumeRequest == nil)
 var link = GameBoxCompanionLink()
 precondition(link.destination == GameBoxCompanionLink.home)
 link.completed(link.destination, success: true)

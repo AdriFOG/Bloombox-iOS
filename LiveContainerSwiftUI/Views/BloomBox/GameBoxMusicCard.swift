@@ -1,6 +1,13 @@
 import SwiftUI
 import UIKit
 
+struct GameBoxMusicButtonAnchor: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
 @available(iOS 16.0, *)
 struct GameBoxMusicButton: View {
     let open: () -> Void
@@ -13,6 +20,7 @@ struct GameBoxMusicButton: View {
                 .frame(minWidth: 44, minHeight: 44)
         }
         .buttonStyle(.plain)
+        .anchorPreference(key: GameBoxMusicButtonAnchor.self, value: .bounds) { $0 }
         .accessibilityIdentifier("gamebox.music.open")
         .accessibilityLabel(BloomBoxL10n.isEnglish ? "Music" : "Música")
         .accessibilityHint(BloomBoxL10n.isEnglish ? "Controller Y" : "Y en el mando")
@@ -37,6 +45,7 @@ struct GameBoxMusicCard: View {
     @State private var song: BloomBoxMediaBridgeSnapshot?
     @State private var cover: UIImage?
     @State private var command: GameBoxMusicCommand?
+    @State private var volumeRequest: GameBoxMusicVolumeRequest?
     @State private var now = Date()
     @State private var sources: [GameBoxMusicSource] = []
     @State private var companion = GameBoxCompanionLink()
@@ -51,16 +60,22 @@ struct GameBoxMusicCard: View {
         savedList = LiveContainerPreferencesAdapter.defaults.string(forKey: listKey).flatMap(listSource.playlistURL)
     }
 
-    private enum Action: Hashable { case close, bridge, transport, companion, lists, paste, openList, source(GameBoxMusicSource) }
+    private enum Action: Hashable { case close, bridge, transport, companion, volumeDown, volumeUp, lists, paste, openList, source(GameBoxMusicSource) }
     private func t(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
     private var playback: GameBoxMusicPlayback { song?.playback(at: now) ?? .absent }
     private var result: GameBoxMusicCommand.Status? { command?.status(song, at: now) }
+    private var volumeLevel: Double? { song?.controllableVolume(at: now) }
+    private var volumeStatus: GameBoxMusicCommand.Status? { volumeRequest?.status(song, at: now) }
     private var availableActions: [Action] {
         if editingLists {
             return GameBoxMusicSource.allCases.map(Action.source) + [.paste] + (savedList == nil ? [] : [.openList]) + [.lists, .close]
         }
         var items: [Action] = []
         if song?.action(at: now) != nil && result != .pending { items.append(.transport) }
+        if let volumeLevel, volumeStatus != .pending {
+            if volumeLevel > 0.001 { items.append(.volumeDown) }
+            if volumeLevel < 0.999 { items.append(.volumeUp) }
+        }
         if playback.offersCompanion { items.append(.companion) }
         items += sources.map(Action.source)
         if bridge != nil { items.append(.bridge) }
@@ -81,6 +96,7 @@ struct GameBoxMusicCard: View {
         if song?.artwork != latest?.artwork { cover = latest?.artwork.flatMap { UIImage(data: $0) } }
         if song != latest { song = latest }
         command = bridge?.command
+        volumeRequest = bridge?.volumeRequest
     }
     private func activate(_ action: Action) {
         issue = nil
@@ -92,6 +108,10 @@ struct GameBoxMusicCard: View {
         case .transport:
             guard let ticket = song?.ticket, let verb = song?.action(at: Date()) else { return }
             do { try bridge?.send(verb, ticket: ticket, at: Date()) } catch { issue = t("No se pudo enviar el comando.", "Couldn’t send the command.") }
+            refresh()
+        case .volumeDown, .volumeUp:
+            do { try bridge?.adjustVolume(by: action == .volumeDown ? -0.10 : 0.10, at: Date()) }
+            catch { issue = t("No se pudo enviar el cambio de volumen.", "Couldn’t send volume change.") }
             refresh()
         case .companion:
             let url = companion.destination
@@ -157,10 +177,10 @@ struct GameBoxMusicCard: View {
         switch recent ? result : nil {
         case .pending: return t("Esperando al reproductor…", "Waiting for the player…")
         case .expired: return t("Comando caducado", "Command expired")
-        case .unsupported: return t("Control no compatible", "Control unsupported")
+        case .unsupported: return t("Pausa no compatible", "Pause unsupported")
         case .confirmed: return t("Confirmado por el reproductor", "Confirmed by player")
         case nil:
-            if !playback.offersCompanion && song?.action(at: now) == nil { return t("Control no compatible", "Control unsupported") }
+            if !playback.offersCompanion && song?.action(at: now) == nil { return t("Pausa no compatible", "Pause unsupported") }
             return nil
         }
     }
@@ -207,6 +227,32 @@ struct GameBoxMusicCard: View {
         Image(systemName: symbol).frame(width: 44, height: 44).foregroundStyle(.tertiary)
             .accessibilityLabel(name + " · " + t("No compatible", "Unsupported"))
     }
+    @ViewBuilder private var volumeControls: some View {
+        if let volumeLevel {
+            HStack(spacing: 4) {
+                Image(systemName: "speaker.wave.2")
+                Text(t("Volumen de música", "Music volume")).font(.caption)
+                Spacer(minLength: 2)
+                button(.volumeDown, name: t("Bajar volumen de música", "Decrease music volume")) {
+                    Image(systemName: "minus")
+                }.disabled(volumeStatus == .pending || volumeLevel <= 0.001)
+                Text("\(Int((volumeLevel * 100).rounded()))%")
+                    .font(.caption.monospacedDigit())
+                button(.volumeUp, name: t("Subir volumen de música", "Increase music volume")) {
+                    Image(systemName: "plus")
+                }.disabled(volumeStatus == .pending || volumeLevel >= 0.999)
+            }
+        }
+        if let volumeRequest, now.timeIntervalSince(volumeRequest.issuedAt) < 16 {
+            if volumeStatus == .pending {
+                Text(t("Aplicando volumen…", "Applying volume…")).font(.caption2).foregroundStyle(.secondary)
+            } else if volumeStatus == .expired {
+                Text(t("MediaBloom no confirmó el volumen", "MediaBloom didn’t confirm the volume"))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var playbackContents: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
@@ -215,6 +261,7 @@ struct GameBoxMusicCard: View {
                 button(.close, name: t("Cerrar música", "Close music")) { Image(systemName: "xmark") }
             }
             if let message = issue ?? commandText { Text(message).font(.caption).foregroundStyle(.secondary) }
+            volumeControls
             if playback.offersCompanion {
                 let title = companion.openFailed ? t("Descargar MediaBloom", "Download MediaBloom") : t("Abrir MediaBloom", "Open MediaBloom")
                 button(.companion, name: title) { Label(title, systemImage: companion.openFailed ? "arrow.down.circle" : "arrow.up.forward.app").font(.callout.bold()) }

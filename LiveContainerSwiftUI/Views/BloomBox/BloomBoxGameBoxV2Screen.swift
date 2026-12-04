@@ -366,19 +366,36 @@ struct BloomBoxGameBoxV2Screen: View {
         .allowsHitTesting(!(music.isOpen || glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme))
         .accessibilityHidden(music.isOpen || glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme)
         .overlay {
-            if music.isOpen {
-                GameBoxMusicCard(folders: sharedMusicFolders, controllerInput: music.input,
-                                 controllerConnected: nativeControllerName != nil) { music.isOpen = false }
-            } else if choosingTheme {
+            if !music.isOpen && choosingTheme {
                 themeGallery
-            } else if glassTheme && glassSettings {
+            } else if !music.isOpen && glassTheme && glassSettings {
                 glassSettingsPanel
-            } else if glassTheme, let app = entries.first(where: { $0.id == glassAppID }) {
+            } else if !music.isOpen && glassTheme, let app = entries.first(where: { $0.id == glassAppID }) {
                 glassGamePanel(app)
-            } else if nativeSwitch && nativeSettings {
+            } else if !music.isOpen && nativeSwitch && nativeSettings {
                 nativeSettingsPanel
-            } else if nativeSwitch && nativeGameOptions {
+            } else if !music.isOpen && nativeSwitch && nativeGameOptions {
                 nativeOptionsPanel
+            }
+        }
+        .overlayPreferenceValue(GameBoxMusicButtonAnchor.self) { anchor in
+            GeometryReader { proxy in
+                let frame = anchor.map { proxy[$0] }
+                let point = frame.map {
+                    UnitPoint(x: $0.midX / max(1, proxy.size.width), y: $0.midY / max(1, proxy.size.height))
+                }
+                ZStack {
+                    if music.isOpen {
+                        GameBoxMusicCard(folders: sharedMusicFolders, controllerInput: music.input,
+                                         controllerConnected: nativeControllerName != nil) { music.isOpen = false }
+                            .transition(systemReduceMotion || point == nil ? .opacity :
+                                .scale(scale: 0.04, anchor: point ?? .topTrailing).combined(with: .opacity))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(systemReduceMotion ? .easeInOut(duration: 0.15) :
+                    .spring(response: 0.31, dampingFraction: 0.86), value: music.isOpen)
+                .allowsHitTesting(music.isOpen)
             }
         }
         .onChange(of: entries.map(\.id)) { ids in

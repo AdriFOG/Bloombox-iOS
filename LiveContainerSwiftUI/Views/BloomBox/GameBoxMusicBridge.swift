@@ -14,6 +14,9 @@ struct BloomBoxMediaBridgeSnapshot: Decodable, Equatable {
     let ticket: String?
     let ackID: String?
     let ackStatus: String?
+    let volumeLevel: Double?
+    let volumeTicket: String?
+    let volumeAckID: String?
 
     var valid: Bool {
         version == 1 && !title.isEmpty &&
@@ -83,6 +86,13 @@ enum GameBoxMusicPlayback {
 }
 
 extension BloomBoxMediaBridgeSnapshot {
+    func controllableVolume(at now: Date) -> Double? {
+        guard source == GameBoxMusicSource.youtube.rawValue, isFresh(at: now),
+              let level = volumeLevel, (0...1).contains(level),
+              let volumeTicket, UUID(uuidString: volumeTicket) != nil else { return nil }
+        return level
+    }
+
     func playback(at now: Date) -> GameBoxMusicPlayback {
         guard isFresh(at: now) else { return .stale }
         guard let rate, rate.isFinite, (0...4).contains(rate) else { return .unknown }
@@ -116,11 +126,26 @@ struct GameBoxMusicCommand: Codable {
     }
 }
 
+struct GameBoxMusicVolumeRequest: Codable {
+    let id: String
+    let issuedAt: Date
+    let ticket: String
+    let level: Double
+
+    func status(_ snapshot: BloomBoxMediaBridgeSnapshot?, at now: Date) -> GameBoxMusicCommand.Status {
+        if let snapshot, snapshot.volumeAckID == id,
+           let applied = snapshot.controllableVolume(at: now),
+           abs(applied - level) < 0.001 { return .confirmed }
+        return (0..<8).contains(now.timeIntervalSince(issuedAt)) ? .pending : .expired
+    }
+}
+
 struct GameBoxMusicBridge {
     let root: URL
     private var marker: URL { root.appendingPathComponent("MediaBloomGameBoxV1.enabled") }
     private var report: URL { root.appendingPathComponent("MediaBloomGameBoxV1.plist") }
     private var request: URL { root.appendingPathComponent("MediaBloomGameBoxV2.command") }
+    private var volumeURL: URL { root.appendingPathComponent("MediaBloomGameBoxV1.volume") }
     var enabled: Bool { FileManager.default.fileExists(atPath: marker.path) }
 
     private func read<T: Decodable>(_ type: T.Type, from url: URL, limit: Int) -> T? {
@@ -136,9 +161,24 @@ struct GameBoxMusicBridge {
 
     var command: GameBoxMusicCommand? { enabled ? read(GameBoxMusicCommand.self, from: request, limit: 2048) : nil }
 
+    var volumeRequest: GameBoxMusicVolumeRequest? {
+        enabled ? read(GameBoxMusicVolumeRequest.self, from: volumeURL, limit: 2048) : nil
+    }
+
+    func adjustVolume(by step: Double, at now: Date) throws {
+        guard let latest = snapshot, let level = latest.controllableVolume(at: now), let ticket = latest.volumeTicket,
+              volumeRequest?.status(latest, at: now) != .pending else { return }
+        let target = (min(1, max(0, level + step)) * 100).rounded() / 100
+        guard abs(target - level) >= 0.001 else { return }
+        let next = GameBoxMusicVolumeRequest(id: UUID().uuidString, issuedAt: now, ticket: ticket, level: target)
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        try encoder.encode(next).write(to: volumeURL, options: .atomic)
+    }
+
     func setEnabled(_ value: Bool) throws {
         if enabled == value { return }
-        let files = value ? [request, report] : [marker, request, report]
+        let files = value ? [request, volumeURL, report] : [marker, request, volumeURL, report]
         for file in files where FileManager.default.fileExists(atPath: file.path) {
             try FileManager.default.removeItem(at: file)
         }
