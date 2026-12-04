@@ -164,3 +164,47 @@ struct GameBoxCompanionLink {
         if url == Self.home { openFailed = !success }
     }
 }
+
+extension GameBoxMusicSource {
+    func playlistURL(_ input: String) -> URL? {
+        guard input.utf8.count <= 2048,
+              var url = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https", url.user == nil, url.password == nil, url.port == nil,
+              let host = url.host?.lowercased() else { return nil }
+        let path = url.path.split(separator: "/").map(String.init)
+        func validID(_ id: String) -> Bool {
+            !id.isEmpty && id.utf8.count <= 160 && id.utf8.allSatisfy {
+                (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+            }
+        }
+        url.fragment = nil
+        switch self {
+        case .youtube:
+            guard ["music.youtube.com", "www.youtube.com", "youtube.com"].contains(host), path == ["playlist"] else { return nil }
+            let ids = (url.queryItems ?? []).filter { $0.name == "list" }
+            guard ids.count == 1, let id = ids[0].value, validID(id) else { return nil }
+            url.host = "music.youtube.com"
+            url.path = "/playlist"
+            url.queryItems = [URLQueryItem(name: "list", value: id)]
+        case .spotify:
+            guard host == "open.spotify.com", path.count == 2, path[0] == "playlist", validID(path[1]) else { return nil }
+            url.query = nil
+        case .apple:
+            guard host == "music.apple.com", path.count == 4, path[0].count == 2, path[1] == "playlist",
+                  path[3].hasPrefix("pl."), validID(String(path[3].dropFirst(3))) else { return nil }
+            url.query = nil
+        }
+        return url.url
+    }
+}
+
+struct GameBoxMusicPresentation {
+    var isOpen = false
+    private(set) var input = 0
+
+    mutating func handle(_ key: Int) {
+        guard isOpen else { return }
+        if key == 5 { isOpen = false }
+        else if (0...4).contains(key) { input = (input / 10 + 1) * 10 + key }
+    }
+}

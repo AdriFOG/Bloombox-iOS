@@ -206,8 +206,7 @@ struct BloomBoxGameBoxV2Screen: View {
     @AppStorage("BloomBoxGameBoxSafeGraphics", store: LiveContainerPreferencesAdapter.defaults)
     private var safeGraphics = false
     @State private var upcomingFeature: String?
-    @State private var showMediaBridge = false
-    @State private var musicControllerInput = 0
+    @State private var music = GameBoxMusicPresentation()
     private var sharedMusicFolders: [GameBoxMusicSource: String] {
         var folders: [GameBoxMusicSource: String] = [:]
         for entry in entries {
@@ -364,12 +363,12 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .navigationViewStyle(.stack)
         }
-        .allowsHitTesting(!(showMediaBridge || glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme))
-        .accessibilityHidden(showMediaBridge || glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme)
+        .allowsHitTesting(!(music.isOpen || glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme))
+        .accessibilityHidden(music.isOpen || glassMenuOpen || nativeSettings || nativeGameOptions || choosingTheme)
         .overlay {
-            if showMediaBridge {
-                GameBoxMusicCard(folders: sharedMusicFolders, controllerInput: musicControllerInput,
-                                 controllerConnected: nativeControllerName != nil) { showMediaBridge = false }
+            if music.isOpen {
+                GameBoxMusicCard(folders: sharedMusicFolders, controllerInput: music.input,
+                                 controllerConnected: nativeControllerName != nil) { music.isOpen = false }
             } else if choosingTheme {
                 themeGallery
             } else if glassTheme && glassSettings {
@@ -1920,11 +1919,8 @@ struct BloomBoxGameBoxV2Screen: View {
                     repeatAt = now + 0.11
                     motion = direction
                 }
-                if showMediaBridge {
-                    if fresh.contains(5) { showMediaBridge = false }
-                    else if let key = fresh.contains(4) ? 4 : motion {
-                        musicControllerInput = (musicControllerInput / 10 + 1) * 10 + key
-                    }
+                if music.isOpen {
+                    if let key = fresh.contains(5) ? 5 : fresh.contains(4) ? 4 : motion { music.handle(key) }
                 } else if choosingTheme {
                     if fresh.contains(5) { if themeLargePreview { themeLargePreview = false } else { choosingTheme = false } }
                     else if fresh.contains(4) { applyGalleryTheme() }
@@ -1940,7 +1936,7 @@ struct BloomBoxGameBoxV2Screen: View {
                         if fresh.contains(5) || fresh.contains(7) { glassBack() }
                         else if fresh.contains(4) { glassActivate() }
                         else if let motion { glassNavigate(motion) }
-                    } else if fresh.contains(10) { showMediaBridge = true }
+                    } else if fresh.contains(10) { music.isOpen = true }
                     else if fresh.contains(7) { openGlassSettings() }
                     else if fresh.contains(6), let app = selectedApp { openGlassGame(app) }
                 } else if nativeSettings {
@@ -2543,7 +2539,7 @@ struct BloomBoxGameBoxV2Screen: View {
             topButton("bell.fill", label: "Avisos de caducidad") {
                 showExpiryReminders = true
             }
-            GameBoxMusicButton { showMediaBridge = true }
+            GameBoxMusicButton { music.isOpen = true }
             topButton("power", label: "Volver al escritorio", action: backToHome)
             topButton("gearshape.fill", label: "Ajustes", action: openInterface)
         }

@@ -43,18 +43,28 @@ struct GameBoxMusicCard: View {
     @State private var issue: String?
     @State private var focus: Action?
     @State private var ready = false
+    @State private var editingLists = false
+    @State private var listSource = GameBoxMusicSource.youtube
+    @State private var savedList: URL?
+    private var listKey: String { "GameBoxMusicPlaylist." + listSource.rawValue }
+    private func loadList() {
+        savedList = LiveContainerPreferencesAdapter.defaults.string(forKey: listKey).flatMap(listSource.playlistURL)
+    }
 
-    private enum Action: Hashable { case close, bridge, transport, companion, source(GameBoxMusicSource) }
+    private enum Action: Hashable { case close, bridge, transport, companion, lists, paste, openList, source(GameBoxMusicSource) }
     private func t(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
     private var playback: GameBoxMusicPlayback { song?.playback(at: now) ?? .absent }
     private var result: GameBoxMusicCommand.Status? { command?.status(song, at: now) }
     private var availableActions: [Action] {
+        if editingLists {
+            return GameBoxMusicSource.allCases.map(Action.source) + [.paste] + (savedList == nil ? [] : [.openList]) + [.lists, .close]
+        }
         var items: [Action] = []
         if song?.action(at: now) != nil && result != .pending { items.append(.transport) }
         if playback.offersCompanion { items.append(.companion) }
         items += sources.map(Action.source)
         if bridge != nil { items.append(.bridge) }
-        return items + [.close]
+        return items + [.lists, .close]
     }
     private var selected: Action { focus.flatMap { availableActions.contains($0) ? $0 : nil } ?? availableActions[0] }
 
@@ -89,7 +99,29 @@ struct GameBoxMusicCard: View {
                 companion.completed(url, success: success)
                 if !success { issue = t("No se pudo abrir el enlace.", "Couldn’t open the link.") }
             }
+        case .lists:
+            editingLists.toggle()
+            loadList()
+            focus = editingLists ? .source(listSource) : .lists
+        case .paste:
+            guard let text = UIPasteboard.general.string, let link = listSource.playlistURL(text) else {
+                issue = t("Copia un enlace de lista de esta fuente.", "Copy a playlist link from this source.")
+                return
+            }
+            LiveContainerPreferencesAdapter.defaults.set(link.absoluteString, forKey: listKey)
+            loadList()
+            focus = .openList
+        case .openList:
+            guard let savedList else { return }
+            let guest = folders[listSource].flatMap { listSource.guestURL(folder: $0, link: savedList) }
+            let link = UIApplication.shared.canOpenURL(GameBoxCompanionLink.home) ? guest ?? savedList : savedList
+            openURL(link) { ok in if !ok { issue = t("No se pudo abrir la lista.", "Couldn’t open the playlist.") } }
         case .source(let source):
+            if editingLists {
+                listSource = source
+                loadList()
+                return
+            }
             let guest = folders[source].flatMap { source.guestURL(folder: $0) }
             let url = UIApplication.shared.canOpenURL(GameBoxCompanionLink.home) ? guest ?? source.launchURL : source.launchURL
             openURL(url) { success in
@@ -175,7 +207,7 @@ struct GameBoxMusicCard: View {
         Image(systemName: symbol).frame(width: 44, height: 44).foregroundStyle(.tertiary)
             .accessibilityLabel(name + " · " + t("No compatible", "Unsupported"))
     }
-    private var contents: some View {
+    private var playbackContents: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
                 artwork
@@ -198,6 +230,7 @@ struct GameBoxMusicCard: View {
                     }.accessibilityHint(t("Solo abrir la fuente", "Open source only"))
                 }
                 Spacer(minLength: 0)
+                button(.lists, name: t("Listas guardadas", "Saved playlists")) { Image(systemName: "music.note.list") }
                 let title = enabled ? t("Desactivar puente", "Disable bridge") : t("Activar puente", "Enable bridge")
                 button(.bridge, name: title) {
                     if enabled { Image(systemName: "link.circle.fill") } else { Text(title).font(.caption.bold()) }
@@ -206,6 +239,39 @@ struct GameBoxMusicCard: View {
         }
         .padding(10)
     }
+    @ViewBuilder private var contents: some View {
+        if editingLists {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    button(.lists, name: t("Volver", "Back")) { Image(systemName: "chevron.left") }
+                    Text(t("Listas guardadas", "Saved playlists")).font(.headline)
+                    Spacer()
+                    button(.close, name: t("Cerrar música", "Close music")) { Image(systemName: "xmark") }
+                }
+                HStack {
+                    ForEach(GameBoxMusicSource.allCases, id: \.self) { source in
+                        button(.source(source), name: source.name) { Text(source.name).font(.caption) }
+                            .accessibilityAddTraits(listSource == source ? .isSelected : [])
+                            .foregroundStyle(listSource == source ? Color.accentColor : .primary)
+                    }
+                }
+                Text(issue ?? (savedList?.absoluteString ?? t("Copia el enlace compartido de la lista.", "Copy the shared playlist link.")))
+                    .lineLimit(2).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    let paste = t("Pegar enlace", "Paste link")
+                    button(.paste, name: paste) { Label(paste, systemImage: "doc.on.clipboard").font(.caption) }
+                    if savedList != nil {
+                        let open = t("Abrir lista", "Open playlist")
+                        button(.openList, name: open) { Label(open, systemImage: "arrow.up.forward").font(.caption.bold()) }
+                    }
+                }
+                if savedList != nil {
+                    Text(t("Elige el orden aleatorio en la fuente.", "Choose shuffle in the music service.")).font(.caption2)
+                }
+            }.padding(10)
+        } else { playbackContents }
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topTrailing) {

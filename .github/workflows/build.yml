@@ -174,6 +174,11 @@ jobs:
         run: python3 Tests/livecontainer-upstream-backport/test_contract.py
       - name: Test GameBox compact music bridge
         run: python3 Tests/gamebox-media-bridge/test_snapshot.py
+      - name: Exercise the Music button and card on an iPhone simulator
+        if: github.ref == 'refs/heads/feature/gamebox-media-bridge'
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          bash Tests/gamebox-media-bridge/simulator.sh
       - name: Test BloomBox / MediaBloom shared app labels
         run: |
           swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxMediaTags.swift Tests/media-labels/main.swift -o "$RUNNER_TEMP/bloombox-media-label-tests"

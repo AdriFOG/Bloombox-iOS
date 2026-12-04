@@ -88,6 +88,28 @@ precondition(!link.openFailed)
 link.completed(link.destination, success: false)
 precondition(link.destination == GameBoxCompanionLink.releases)
 precondition(fm.fileExists(atPath: folder.path))
+let youtube = GameBoxMusicSource.youtube
+let list = youtube.playlistURL("https://music.youtube.com/playlist?list=PL123_ab&si=tracking")!
+precondition(list.absoluteString == "https://music.youtube.com/playlist?list=PL123_ab")
+precondition(youtube.playlistURL("https://music.youtube.com@elsewhere.test/playlist?list=PL123") == nil)
+precondition(youtube.playlistURL("https://music.youtube.com/watch?v=123") == nil)
+precondition(youtube.playlistURL("https://music.youtube.com/playlist?list=a&list=b") == nil)
+precondition(GameBoxMusicSource.spotify.playlistURL("https://open.spotify.com/playlist/abc?si=x") != nil)
+precondition(GameBoxMusicSource.apple.playlistURL("https://music.apple.com/es/playlist/test/pl.u-abc") != nil)
+let route = URLComponents(url: youtube.guestURL(folder: "My Music.app", link: list)!, resolvingAgainstBaseURL: false)!
+precondition(route.scheme == "bloomboxmedia" && route.host == "livecontainer-launch")
+let query = route.queryItems!
+precondition(query[0].value == "My Music.app")
+precondition(Data(base64Encoded: query[1].value!) == Data(list.absoluteString.utf8))
+var panel = GameBoxMusicPresentation()
+panel.isOpen = true
+panel.handle(1)
+panel.handle(4)
+panel.handle(5)
+precondition(!panel.isOpen && panel.input == 24)
+panel.handle(4)
+precondition(panel.input == 24)
+print("PASS: saved links, guest handoff, B consumes only the panel")
 print("PASS: App Group mailbox, no optimistic state, receipt correlation, duplicate, expiration, unsupported, empty handoff")
 '''
 with tempfile.TemporaryDirectory() as tmp:
