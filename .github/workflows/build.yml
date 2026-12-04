@@ -27,6 +27,7 @@ on:
       - feature/native-sidestore-integration
       - feature/bloomsign-integration
       - feature/4.2-bloomperformance
+      - feature/gamebox-nsw-home
   pull_request:
     branches:
       - main
@@ -69,8 +70,8 @@ jobs:
           fi
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
-    if: github.ref == 'refs/heads/feature/bloomsign-integration' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.head_ref == 'feature/4.2-bloomperformance'
-    runs-on: ${{ github.ref == 'refs/heads/feature/4.2-bloomperformance' && 'macos-26-intel' || 'macos-latest' }}
+    if: github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/gamebox-nsw-home') || (github.head_ref == 'feature/4.2-bloomperformance' || github.head_ref == 'feature/gamebox-nsw-home')
+    runs-on: ${{ (github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/gamebox-nsw-home') && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
     steps:
@@ -137,7 +138,7 @@ jobs:
     needs: [nightly_preflight, bloomsign_source]
     if: always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
     name: Build using xcodebuild command
-    runs-on: ${{ github.ref == 'refs/heads/feature/4.2-bloomperformance' && 'macos-26-intel' || 'macos-latest' }}
+    runs-on: ${{ (github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/gamebox-nsw-home') && 'macos-26-intel' || 'macos-latest' }}
     env:
       scheme: LiveContainer
       archive_path: archive
@@ -619,7 +620,7 @@ jobs:
           name: BloomSign-source-engine
           path: source-engine
       - name: Require native engine for performance builds
-        if: github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.head_ref == 'feature/4.2-bloomperformance'
+        if: (github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/gamebox-nsw-home') || (github.head_ref == 'feature/4.2-bloomperformance' || github.head_ref == 'feature/gamebox-nsw-home')
         run: test "${{ needs.bloomsign_source.result }}" = success
       - name: Check out pinned dylibify source for Intel packaging
         if: runner.arch == 'X64'
