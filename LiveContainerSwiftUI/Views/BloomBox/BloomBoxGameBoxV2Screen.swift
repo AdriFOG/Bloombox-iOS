@@ -205,6 +205,7 @@ struct BloomBoxGameBoxV2Screen: View {
     @AppStorage("BloomBoxGameBoxSafeGraphics", store: LiveContainerPreferencesAdapter.defaults)
     private var safeGraphics = false
     @State private var upcomingFeature: String?
+    @State private var showMediaBridge = false
     @State private var constrained = false
     @State private var batteryPercent: Int?
     @State private var photoPickerPresented = false
@@ -304,6 +305,9 @@ struct BloomBoxGameBoxV2Screen: View {
         .task(id: nativeSwitch && nativeScenePhase == .active) {
             guard nativeSwitch, nativeScenePhase == .active else { return }
             await nativeNetworkLoop()
+        }
+        .sheet(isPresented: $showMediaBridge) {
+            BloomBoxGameBoxMediaBridgePanel()
         }
         .sheet(isPresented: $nativeNews) {
             NavigationView {
@@ -1888,7 +1892,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 .flatMap { $0.windows }
                 .first(where: { $0.isKeyWindow })?.rootViewController?.presentedViewController != nil
             let allowed = (nativeSwitch || glassTheme || choosingTheme) && nativeScenePhase == .active && !modal && !tourCollect &&
-                !showProfileSwitcher && !nativeNews && !nativeAlbum && !quickMenu &&
+                !showProfileSwitcher && !nativeNews && !nativeAlbum && !quickMenu && !showMediaBridge &&
                 !showNikaidoPanel && !showDiagnostics && !showExpiryReminders &&
                 !photoPickerPresented && !filesPickerPresented && !importingPlayniteFile &&
                 !artworkIntroVisible && !launchPending && !nativeSettingsConfirmClear &&
@@ -2523,7 +2527,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 showExpiryReminders = true
             }
             topButton("music.note", label: "Música") {
-                upcomingFeature = "El reproductor de música y ecualizador aún no están disponibles en GameBox. Se integrarán sin interferir con la apertura de juegos."
+                showMediaBridge = true
             }
             topButton("power", label: "Volver al escritorio", action: backToHome)
             topButton("gearshape.fill", label: "Ajustes", action: openInterface)
@@ -3463,5 +3467,221 @@ private struct BloomBoxGameBoxThemePreview: View {
             source = json
         }
         return ids
+    }
+}
+
+
+// MARK: - GameBox x MediaBloom V1: read-only, on-device compatibility gate
+private struct BloomBoxMediaBridgeSnapshot: Decodable, Equatable {
+    let version: Int
+    let source: String
+    let title: String
+    let artist: String
+    let updatedAt: Date
+    let positionAt: Date
+    let duration: Double?
+    let position: Double?
+    let rate: Double?
+    let artwork: Data?
+
+    var valid: Bool {
+        version == 1 && !title.isEmpty &&
+        ["com.google.ios.youtubemusic", "com.spotify.client", "com.apple.music"].contains(source) &&
+        (artwork?.count ?? 0) <= 65536
+    }
+
+    func isFresh(at date: Date) -> Bool {
+        let age = date.timeIntervalSince(updatedAt)
+        return age >= -1 && age <= 6
+    }
+
+    func reportedPosition(at date: Date) -> Double? {
+        guard let position, position.isFinite, position >= 0 else { return nil }
+        var result = position
+        if isFresh(at: date), let rate, rate.isFinite, rate > 0, rate <= 4 {
+            result += max(0, date.timeIntervalSince(positionAt)) * rate
+        }
+        if let duration, duration.isFinite, duration > 0 {
+            result = min(duration, result)
+        }
+        return result.isFinite ? result : nil
+    }
+}
+
+private struct BloomBoxGameBoxMediaBridgePanel: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var group: URL?
+    @State private var enabled = false
+    @State private var snapshot: BloomBoxMediaBridgeSnapshot?
+    @State private var cover: UIImage?
+    @State private var clock = Date()
+    @State private var issue: String?
+    @State private var checkedGroup = false
+
+    private let sources = ["YouTube Music", "Spotify", "Apple Music"]
+
+    private func refresh() {
+        clock = Date()
+        guard let group else { return }
+        let marker = group.appendingPathComponent("MediaBloomGameBoxV1.enabled")
+        enabled = FileManager.default.fileExists(atPath: marker.path)
+        guard enabled else {
+            snapshot = nil
+            cover = nil
+            return
+        }
+        let file = group.appendingPathComponent("MediaBloomGameBoxV1.plist")
+        guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, size <= 131072,
+              let data = try? Data(contentsOf: file), data.count <= 131072,
+              let value = try? PropertyListDecoder().decode(BloomBoxMediaBridgeSnapshot.self, from: data),
+              value.valid else { return }
+        if snapshot?.artwork != value.artwork {
+            cover = value.artwork.flatMap { UIImage(data: $0) }
+        }
+        if snapshot != value { snapshot = value }
+    }
+
+    private func toggleBridge() {
+        guard let group else { return }
+        let marker = group.appendingPathComponent("MediaBloomGameBoxV1.enabled")
+        let file = group.appendingPathComponent("MediaBloomGameBoxV1.plist")
+        do {
+            if enabled {
+                try FileManager.default.removeItem(at: marker)
+                if FileManager.default.fileExists(atPath: file.path) {
+                    try FileManager.default.removeItem(at: file)
+                }
+            } else {
+                if FileManager.default.fileExists(atPath: file.path) {
+                    try FileManager.default.removeItem(at: file)
+                }
+                try Data().write(to: marker, options: .atomic)
+            }
+            issue = nil
+        } catch {
+            issue = "No se pudo modificar el puente en el App Group."
+        }
+        refresh()
+    }
+
+    private var fresh: Bool { snapshot?.isFresh(at: clock) == true }
+
+    private var sourceName: String {
+        switch snapshot?.source {
+        case "com.google.ios.youtubemusic": return "YouTube Music"
+        case "com.spotify.client": return "Spotify"
+        case "com.apple.music": return "Apple Music"
+        default: return "MediaBloom"
+        }
+    }
+
+    private var status: String {
+        if !checkedGroup { return "Comprobando App Group…" }
+        if group == nil { return "App Group no disponible con esta firma." }
+        if !enabled { return "Puente desactivado" }
+        if snapshot == nil { return "Esperando una muestra de MediaBloom" }
+        return fresh ? "Muestra reciente · \(sourceName)" : "Última canción · \(sourceName)"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                Text("Música").font(.headline)
+                Group {
+                    if let cover {
+                        Image(uiImage: cover).resizable().scaledToFit()
+                    } else {
+                        Image(systemName: "music.note").font(.system(size: 42))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .frame(width: 144, height: 144)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+
+                if let snapshot, let duration = snapshot.duration, duration.isFinite, duration > 0,
+                   let position = snapshot.reportedPosition(at: clock) {
+                    ProgressView(value: min(duration, position), total: duration)
+                } else {
+                    ProgressView(value: 0.0).opacity(0.35)
+                }
+                HStack(spacing: 30) {
+                    Image(systemName: "backward.fill")
+                    Image(systemName: fresh && (snapshot?.rate ?? 0) > 0 ? "pause.fill" : "play.fill")
+                    Image(systemName: "forward.fill")
+                }
+                .font(.title2).foregroundStyle(.secondary)
+                .accessibilityLabel("Controles aún no disponibles")
+                VStack(spacing: 4) {
+                    Text(snapshot?.title ?? "Sin canción detectada").font(.headline)
+                    Text(snapshot?.artist ?? "—").font(.subheadline)
+                    Text(status).font(.caption).foregroundStyle(.secondary)
+                    if fresh, let rate = snapshot?.rate, rate.isFinite {
+                        Text(rate == 0 ? "Pausa informada" : "Velocidad informada: \(rate, specifier: "%.2f")×")
+                            .font(.caption)
+                    }
+                    if let snapshot {
+                        Text("Actualización: \(snapshot.updatedAt.formatted(date: .omitted, time: .standard))")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                HStack {
+                    ForEach(sources, id: \.self) { name in
+                        Text(name).font(.caption).frame(maxWidth: .infinity)
+                            .padding(.vertical, 9).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                Text("Fuentes de prueba; abrir y controlar aún no están validados.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
+                Button(enabled ? "Desactivar puente" : "Activar puente", action: toggleBridge)
+                    .disabled(group == nil)
+                Text("Reproduce una canción en MediaBloom y regresa aquí. La información se queda en el App Group; no se reinicia el reproductor.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Cerrar") { dismiss() }
+            }
+            .padding(20)
+            .frame(maxWidth: 420)
+            .frame(maxWidth: .infinity)
+        }
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            let id = LCSharedUtils.appGroupID()
+            if let id, id != "Unknown", !id.isEmpty {
+                group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+            } else { group = nil }
+            checkedGroup = true
+            while !Task.isCancelled {
+                refresh()
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+            }
+        }
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            var previousB = true
+            var previousA = true
+            var controllerID: ObjectIdentifier?
+            while !Task.isCancelled {
+                if let controller = GCController.controllers().first(where: { $0.extendedGamepad != nil }),
+                   let pad = controller.extendedGamepad {
+                    let id = ObjectIdentifier(controller)
+                    let b = pad.buttonB.isPressed
+                    let a = pad.buttonA.isPressed
+                    if controllerID == id {
+                        if b && !previousB { dismiss(); return }
+                        if a && !previousA { toggleBridge() }
+                    }
+                    controllerID = id
+                    previousB = b
+                    previousA = a
+                } else {
+                    controllerID = nil
+                    previousB = true
+                    previousA = true
+                }
+                do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
+            }
+        }
     }
 }
