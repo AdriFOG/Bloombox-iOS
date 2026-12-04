@@ -107,6 +107,23 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
         return true
     }
 
+    // Commit a cross-page move in one mutation. Never remove the source
+    // until the complete destination rectangle has been validated.
+    @discardableResult
+    mutating func moveWidget(_ id: String, from source: Int, to destination: Int, slot: Int) -> Bool {
+        guard pages.indices.contains(source),
+              var widget = widgets?[source]?.first(where: { $0.id == id }) else { return false }
+        widget.slot = slot
+        guard canPlaceWidget(widget, on: destination) else { return false }
+        if source == destination { return changeWidget(id, page: source, slot: slot) }
+        var next = widgets ?? [:]
+        guard !(next[destination] ?? []).contains(where: { $0.id == id }) else { return false }
+        next[source]?.removeAll { $0.id == id }
+        next[destination, default: []].append(widget)
+        widgets = next
+        return true
+    }
+
     func widgetCells(_ widget: BloomBoxPlacedWidget) -> Set<Int> {
         let x = widget.slot % columns, y = widget.slot / columns
         guard widget.slot >= 0, widget.columns > 0, widget.rows > 0,
@@ -330,12 +347,32 @@ struct BloomBoxNovaWorkspace: Codable, Equatable {
     var frames: [BloomBoxNovaDropTarget: CGRect] = [:]
     var saved: (key: String, workspace: BloomBoxNovaWorkspace)?
     private var trace: OSSignpostID?
+    private var widgetEdgeDirection = 0
+    private var widgetEdgeTask: Task<Void, Never>?
+
+    // One page turn per edge visit. The task is cancelled on release,
+    // cancellation or leaving the edge; no per-frame root state changes.
+    func trackWidgetEdge(_ direction: Int, turn: @escaping @MainActor () -> Void) {
+        guard direction != widgetEdgeDirection else { return }
+        widgetEdgeTask?.cancel()
+        widgetEdgeTask = nil
+        widgetEdgeDirection = direction
+        guard direction != 0 else { return }
+        widgetEdgeTask = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: 550_000_000) } catch { return }
+            guard !Task.isCancelled else { return }
+            turn()
+        }
+    }
 
     func move(to point: CGPoint) {
         if position == nil { trace = BloomPerformance.begin("NovaDrag") }
         if position != point { position = point }
     }
     func reset() {
+        widgetEdgeTask?.cancel()
+        widgetEdgeTask = nil
+        widgetEdgeDirection = 0
         guard position != nil else { return }
         BloomPerformance.end("NovaDrag", trace)
         trace = nil
@@ -508,6 +545,9 @@ private struct BloomBoxNovaTouchSurface: UIViewRepresentable {
             contact.removeTarget(coordinator, action: nil)
             contact.cancelContact()
         }
+        // UIKit can dismantle the touch view without sending a final event.
+        // Defer cleanup outside SwiftUI's update pass.
+        DispatchQueue.main.async { coordinator.cancelIfActive() }
     }
 
     final class Coordinator: NSObject {
@@ -536,6 +576,11 @@ private struct BloomBoxNovaTouchSurface: UIViewRepresentable {
                     releaseDrag()
                 }
             }
+        }
+        func cancelIfActive() {
+            guard moving || holding else { return }
+            parent.cancel()
+            releaseDrag()
         }
         private func releaseDrag() {
             moving = false
@@ -741,6 +786,16 @@ struct BloomBoxNovaV2View: View {
         let page: Int
         let width: CGFloat
         let height: CGFloat
+        let gridFrame: CGRect
+        let cellWidth: CGFloat
+        let rowHeight: CGFloat
+        let insetX: CGFloat
+        let insetY: CGFloat
+        let grabOffset: CGSize
+
+        func center(at point: CGPoint) -> CGPoint {
+            CGPoint(x: point.x + grabOffset.width, y: point.y + grabOffset.height)
+        }
     }
     @State private var homeDrag: HomeDrag?
     @State private var widgetDrag: WidgetDrag?
@@ -1039,8 +1094,12 @@ struct BloomBoxNovaV2View: View {
             selected = nil
             widgetSelection = nil
             selectionAnchor = nil
-            clearDrag()
-            suppressDrawerForIcon = false
+            // The original touch view stays mounted while a widget crosses
+            // desktop pages. Ordinary navigation still cancels transient drags.
+            if widgetDrag == nil || page < 0 {
+                clearDrag()
+                suppressDrawerForIcon = false
+            }
             if page < 0 {
                 editing = false
                 widgetsExpanded = false
@@ -1058,6 +1117,7 @@ struct BloomBoxNovaV2View: View {
             drawerActionsReady = true
         }
         .onChange(of: drawer) { opened in
+            if opened && widgetDrag != nil { clearDrag(); suppressDrawerForIcon = false }
             if !opened {
                 searching = false
                 focusDrawerOnAppear = false
@@ -1228,8 +1288,10 @@ struct BloomBoxNovaV2View: View {
         // Keep their identity stable as the finger moves, including News.
         let first = max(-1, page - 1)
         let last = min(workspace.pages.count - 1, page + 1)
+        var mounted = Set(first...max(first, last))
+        if let source = widgetDrag?.page { mounted.insert(source) }
         return ZStack {
-            ForEach(first...max(first, last), id: \.self) { index in
+            ForEach(mounted.sorted(), id: \.self) { index in
                 Group {
                     if index == -1 {
                         VStack(spacing: 4) {
@@ -1245,7 +1307,7 @@ struct BloomBoxNovaV2View: View {
                 }
                 .frame(width: width)
                 .modifier(BloomBoxNovaMotionLayer(motion: swipeMotion, kind: .page(index - page), extent: width))
-                .allowsHitTesting(index == page)
+                .allowsHitTesting(index == page || widgetDrag?.page == index)
                 .accessibilityHidden(index != page)
                 .transition(.identity)
             }
@@ -1256,7 +1318,11 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func selectPage(_ target: Int) {
-        guard target != page, target >= -1, target < workspace.pages.count else { return }
+        guard widgetDrag == nil, target != page, target >= -1, target < workspace.pages.count else { return }
+        transitionToPage(target)
+    }
+
+    private func transitionToPage(_ target: Int) {
         withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90)) {
             page = target
             swipeMotion.reset()
@@ -1285,7 +1351,9 @@ struct BloomBoxNovaV2View: View {
                 ForEach(workspace.widgets?[index] ?? []) { widget in
                     let w = max(1, CGFloat(widget.columns) * cellWidth - 8)
                     let h = max(1, CGFloat(widget.rows) * rowHeight - 8)
-                    entrance(novaWidget(widget, pageIndex: index, width: w, height: h, cellWidth: cellWidth, rowHeight: rowHeight), column: widget.slot % columns)
+                    entrance(novaWidget(widget, pageIndex: index, width: w, height: h,
+                        cellWidth: cellWidth, rowHeight: rowHeight, gridSize: geo.size,
+                        gridFrame: geo.frame(in: .global)), column: widget.slot % columns)
                         .frame(width: w, height: h)
                         .position(x: 10 + CGFloat(widget.slot % columns) * cellWidth + CGFloat(widget.columns) * cellWidth / 2,
                                   y: 3 + CGFloat(widget.slot / columns) * rowHeight + CGFloat(widget.rows) * rowHeight / 2)
@@ -1402,6 +1470,7 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func settleDrawer(open: Bool) {
+        guard !open || (widgetDrag == nil && !suppressDrawerForIcon) else { return }
         drawerActionsReady = false
         withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88)) {
             if open {
@@ -1524,6 +1593,7 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func openDrawer(focus: Bool) {
+        guard widgetDrag == nil, !suppressDrawerForIcon else { return }
         focusDrawerOnAppear = focus
         if !focus { searching = false }
         if drawer && focus {
@@ -2225,7 +2295,7 @@ struct BloomBoxNovaV2View: View {
     }
 
     private func novaWidget(_ widget: BloomBoxPlacedWidget, pageIndex: Int, width: CGFloat, height: CGFloat,
-                            cellWidth: CGFloat, rowHeight: CGFloat) -> some View {
+                            cellWidth: CGFloat, rowHeight: CGFloat, gridSize: CGSize, gridFrame: CGRect) -> some View {
         widgetArtwork(widget, width: width, height: height, active: page == pageIndex && !drawer)
             .opacity(widgetDrag?.widget.id == widget.id ? 0 : 1)
             .overlay {
@@ -2239,28 +2309,34 @@ struct BloomBoxNovaV2View: View {
                     },
                     hold: { _ in clearDrag(); widgetSelection = widget.id },
                     armed: { suppressDrawerForIcon = $0 },
-                    move: { point, _ in
-                        guard widgetSelection == nil else { return }
+                    move: { point, delta in
+                        guard widgetSelection == nil, !drawer, homeDrag == nil else { return }
                         if widgetDrag == nil {
-                            widgetDrag = WidgetDrag(widget: widget, page: pageIndex, width: width, height: height)
+                            guard page == pageIndex, gridSize.width > 0, gridSize.height > 0,
+                                  gridFrame.width > 0, gridFrame.height > 0 else { return }
+                            let sx = gridFrame.width / gridSize.width
+                            let sy = gridFrame.height / gridSize.height
+                            let cw = cellWidth * sx, rh = rowHeight * sy
+                            let ix = 10 * sx, iy = 3 * sy
+                            let x = gridFrame.minX + ix + (CGFloat(widget.slot % workspace.columns) + CGFloat(widget.columns) / 2) * cw
+                            let y = gridFrame.minY + iy + (CGFloat(widget.slot / workspace.columns) + CGFloat(widget.rows) / 2) * rh
+                            let grab = CGSize(width: x - (point.x - delta.width), height: y - (point.y - delta.height))
+                            swipeMotion.reset()
+                            widgetDrag = WidgetDrag(widget: widget, page: pageIndex,
+                                width: width * sx, height: height * sy, gridFrame: gridFrame,
+                                cellWidth: cw, rowHeight: rh, insetX: ix, insetY: iy, grabOffset: grab)
                         }
-                        pointer.move(to: point)
+                        guard let drag = widgetDrag, drag.widget.id == widget.id, drag.page == pageIndex else { return }
+                        pointer.move(to: drag.center(at: point))
+                        trackWidgetPageEdge(point, drag: drag)
                     },
-                    finish: { _, delta in
-                        if widgetDrag?.widget.id == widget.id {
-                            let col = min(workspace.columns - widget.columns, max(0,
-                                widget.slot % workspace.columns + Int((delta.width / cellWidth).rounded())))
-                            let row = min(BloomBoxNovaWorkspace.capacity / workspace.columns - widget.rows, max(0,
-                                widget.slot / workspace.columns + Int((delta.height / rowHeight).rounded())))
-                            if workspace.changeWidget(widget.id, page: pageIndex, slot: row * workspace.columns + col) {
-                                save()
-                            } else {
-                                UINotificationFeedbackGenerator().notificationOccurred(.warning)
-                            }
-                        }
-                        clearDrag()
+                    finish: { point, _ in
+                        guard let drag = widgetDrag, drag.widget.id == widget.id, drag.page == pageIndex else { return }
+                        finishWidgetDrag(drag, at: point)
                     },
-                    cancel: { clearDrag() })
+                    cancel: {
+                        if widgetDrag?.widget.id == widget.id { clearDrag() }
+                    })
             }
             .overlay(alignment: .topTrailing) {
                 if editing {
@@ -2273,6 +2349,45 @@ struct BloomBoxNovaV2View: View {
             .contentShape(Rectangle())
             .accessibilityLabel(t("Widget", "Widget"))
             .accessibilityAction(named: Text(t("Widget options", "Opciones del widget"))) { widgetSelection = widget.id }
+    }
+
+    private func trackWidgetPageEdge(_ point: CGPoint, drag: WidgetDrag) {
+        let frame = drag.gridFrame
+        let edge = min(36, frame.width * 0.12)
+        let direction: Int
+        if point.y < frame.minY || point.y > frame.maxY { direction = 0 }
+        else if point.x <= frame.minX + edge && page > 0 { direction = -1 }
+        else if point.x >= frame.maxX - edge && page < workspace.pages.count - 1 { direction = 1 }
+        else { direction = 0 }
+        pointer.trackWidgetEdge(direction) {
+            guard widgetDrag?.widget.id == drag.widget.id, !drawer, page >= 0 else { return }
+            let target = page + direction
+            guard workspace.pages.indices.contains(target) else { return }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            transitionToPage(target)
+        }
+    }
+
+    private func finishWidgetDrag(_ drag: WidgetDrag, at point: CGPoint) {
+        let widget = drag.widget
+        let center = drag.center(at: point)
+        var committed = false
+        if !drawer, workspace.pages.indices.contains(page), drag.gridFrame.contains(point),
+           widget.columns <= workspace.columns, widget.rows <= BloomBoxNovaWorkspace.capacity / workspace.columns {
+            let col = min(workspace.columns - widget.columns, max(0, Int(
+                ((center.x - drag.gridFrame.minX - drag.insetX) / drag.cellWidth - CGFloat(widget.columns) / 2).rounded())))
+            let row = min(BloomBoxNovaWorkspace.capacity / workspace.columns - widget.rows, max(0, Int(
+                ((center.y - drag.gridFrame.minY - drag.insetY) / drag.rowHeight - CGFloat(widget.rows) / 2).rounded())))
+            committed = workspace.moveWidget(widget.id, from: drag.page, to: page,
+                slot: row * workspace.columns + col)
+        }
+        clearDrag()
+        if committed {
+            save()
+        } else {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            if workspace.pages.indices.contains(drag.page) && page != drag.page { selectPage(drag.page) }
+        }
     }
 
     private func widgetOptions(_ widget: BloomBoxPlacedWidget) -> some View {
