@@ -131,6 +131,12 @@ struct LCTabView: View {
                 break
             }
             
+            if url.scheme?.lowercased() == "bloombox" {
+                guard url.absoluteString == "bloombox://install-mediabloom" else { return }
+                sharedModel.selectedTab = .apps
+                break
+            }
+
             guard let host = url.host?.lowercased() else {
                 return
             }

@@ -44,6 +44,7 @@ private struct BloomBoxReceivedIPA: Identifiable {
     let id = UUID()
     let url: URL
     var prepared: URL? = nil
+    var nativeOnly = false
 }
 
 // Files opens BloomBox first. SideStore receives a local IPA via the existing
@@ -86,6 +87,7 @@ private struct BloomBoxIPAOpenSheet: View {
     var preparedIPA: URL? = nil
     var isAPK = false
     var hasHusk = false
+    var nativeOnly = false
     @State private var sideStoreIPA: URL?
     @State private var sideStoreHandoffError: String?
     @State private var confirmNative = false
@@ -139,6 +141,10 @@ private struct BloomBoxIPAOpenSheet: View {
                                  destination: URL(string: "https://github.com/Leviidev/Husk/releases")!)
                         }
                     } else {
+                    if nativeOnly {
+                        Text(tr("MediaBloom se instalará como app independiente en iOS.", "MediaBloom will be installed as a standalone iOS app."))
+                            .font(.headline)
+                    } else {
                     Text("¿Dónde quieres instalar esta aplicación?")
                         .font(.headline)
                     Button {
@@ -156,6 +162,7 @@ private struct BloomBoxIPAOpenSheet: View {
                     // Files access may expire when the chooser closes. Use the staged local copy.
                     .disabled(sideStoreIPA == nil)
                     .disabled(nativeBusy || nativeFinished)
+                    }
 
                     if sideStoreIPA != nil {
                         Button {
@@ -167,7 +174,7 @@ private struct BloomBoxIPAOpenSheet: View {
                                 .padding(.vertical, 9)
                         }
                         .buttonStyle(.bordered)
-                        .disabled(!hasSideStore || submitted)
+                        .disabled(!hasSideStore || submitted || (nativeOnly && !nativeAvailable))
                     } else if sideStoreHandoffError == nil {
                         HStack(spacing: 8) {
                             ProgressView()
@@ -258,7 +265,7 @@ private struct BloomBoxIPAOpenSheet: View {
                         Text(BloomBoxL10n.isEnglish ? "Historical count, not verified free slots." : "Registro histórico, no indica espacios libres verificados.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    if hasSideStore && !nativeBusy && !nativeFinished {
+                    if !nativeOnly && hasSideStore && !nativeBusy && !nativeFinished {
                         Button(tr("Instalador original (recuperación)", "Original installer (recovery)")) {
                             if let staged = sideStoreIPA {
                                 submitted = true
@@ -330,7 +337,7 @@ private struct BloomBoxIPAOpenSheet: View {
         }
         .alert(BloomBoxL10n.isEnglish ? "Install on iOS?" : "¿Instalar en iOS?", isPresented: $confirmNative) {
             Button(BloomBoxL10n.isEnglish ? "Continue" : "Continuar") {
-                guard !submitted, let staged = sideStoreIPA else { return }
+                guard !submitted, (!nativeOnly || nativeAvailable), let staged = sideStoreIPA else { return }
                 submitted = true
                 if nativeAvailable { beginNative(staged) }
                 else { installWithSideStore(staged) }
@@ -431,6 +438,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     // ipa choosing stuff
     @State var choosingIPA = false
     @State private var receivedIPA: BloomBoxReceivedIPA?
+    @State private var mediaBloomStagedFolder: URL?
     @State var errorShow = false
     @State var errorInfo = ""
     
@@ -946,7 +954,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             choosingIPA = false
             NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "install")
         })
-        .sheet(item: $receivedIPA) { request in
+        .sheet(item: $receivedIPA, onDismiss: {
+            if let folder = mediaBloomStagedFolder {
+                try? FileManager.default.removeItem(at: folder)
+                mediaBloomStagedFolder = nil
+            }
+        }) { request in
             let isAPK = request.url.pathExtension.lowercased() == "apk"
             let husk = sharedModel.apps.first { $0.bundleIdentifier == "com.husk.app" }
             BloomBoxIPAOpenSheet(
@@ -985,7 +998,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 },
                 dismiss: { receivedIPA = nil },
                 preparedIPA: request.prepared,
-                isAPK: isAPK, hasHusk: husk != nil
+                isAPK: isAPK, hasHusk: husk != nil, nativeOnly: request.nativeOnly
             )
         }
     }
@@ -2706,7 +2719,56 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
     }
 
+    @MainActor private func prepareOfficialMediaBloomInstall() async {
+        guard !installprogressVisible, receivedIPA == nil, mediaBloomStagedFolder == nil else { return }
+        guard sharedModel.multiLCStatus != 2, UserDefaults.sideStoreExist(), BloomSignSourceAdapter.available else {
+            errorInfo = BloomBoxL10n.isEnglish
+                ? "Install MediaBloom from the primary BloomBox with BloomSign and SideStore available."
+                : "Instala MediaBloom desde el BloomBox principal, con BloomSign y SideStore disponibles."
+            errorShow = true
+            return
+        }
+
+        // The website chooses an action, not the package to download.
+        let name = "MediaBloom-SideStore-unsigned.ipa"
+        let officialIPA = URL(string: "https://github.com/AdriFOG/MediaBloom-iOS/releases/download/v2.4.1/" + name)!
+        let expectedSHA256 = "ae1c8d84d4d09d92fbce532cb6dfe8b9d27c58f10932b7c54d5e0f8e1ad9a239"
+        let fm = FileManager.default
+        let staging = fm.temporaryDirectory.appendingPathComponent("MediaBloom-" + UUID().uuidString, isDirectory: true)
+        let ipa = staging.appendingPathComponent(name)
+        var handedOff = false
+        installprogressVisible = true
+        defer {
+            installprogressVisible = false
+            if !handedOff { try? fm.removeItem(at: staging) }
+        }
+
+        do {
+            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+            try await downloadHelper.download(url: officialIPA, to: ipa)
+            guard !downloadHelper.cancelled else { return }
+            guard try await installationChecksum(ipa) == expectedSHA256 else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            guard receivedIPA == nil else { return }
+            mediaBloomStagedFolder = staging
+            handedOff = true
+            receivedIPA = BloomBoxReceivedIPA(url: ipa, prepared: ipa, nativeOnly: true)
+        } catch {
+            guard !downloadHelper.cancelled else { return }
+            errorInfo = BloomBoxL10n.isEnglish
+                ? "Could not download or verify the official MediaBloom IPA. No app was installed."
+                : "No se pudo descargar o verificar la IPA oficial de MediaBloom. No se instaló ninguna app."
+            errorShow = true
+        }
+    }
+
     func handleURL(url : URL) {
+        if url.scheme?.lowercased() == "bloombox" {
+            guard url.absoluteString == "bloombox://install-mediabloom" else { return }
+            Task { await prepareOfficialMediaBloomInstall() }
+            return
+        }
         if url.isFileURL {
             if ["ipa", "tipa", "apk"].contains(url.pathExtension.lowercased()) {
                 // Never install a file received from Files without asking first.
