@@ -26,3 +26,13 @@ Undo/redo, snap/grid, layer alignment and keyboard nudges change design coordina
 ```json
 {"format":"bloomwidget","version":1,"name":"Reloj","size":"small","background":"#28213d","radius":15,"layers":[{"id":"clock-1","type":"clock","x":5,"y":35,"w":90,"h":30,"fontSize":32,"color":"#ffffff","fill":"#8268d4","radius":8,"opacity":1,"align":"center","text":"","image":""}]}
 ```
+
+## Alpha 0.3 optional extensions to v1
+
+Missing fields default to previous behavior. Hosts must implement these before claiming full Studio Plus compatibility.
+
+- Root: backgroundMode (solid, gradient, transparent), background2 (#RRGGBB), backgroundAngle (0–360 degrees, CSS angle convention). Transparent previews may show a checkerboard in Studio; never export the checkerboard.
+- Layer: fontFamily (system, rounded, serif, mono), fontWeight (300–900 in steps of 100), italic (boolean), strokeWidth (0–8 logical points), strokeColor, shadow (0–24 logical points), shadowColor, rotation (-180 to 180 degrees), imageFit (cover, contain, fill), fill2, gradient (boolean). Colors use the existing hex syntax. Gradients on shapes and bars are 135 degrees. Shadow offset y = shadow/3.
+- locked is editor-only; it prevents drag/resize and keyboard movement, and does not restrict the host renderer.
+- Additional types: progress (music fraction, clamped 0–1), batteryBar (battery fraction, clamped 0–1), weekday (local weekday), ram (host-provided RAM information), storage (host-provided free storage). Do not represent unavailable data as real values; display an unavailable state. Bars use fill/fill2 and a neutral translucent track.
+- Studio library and template selection are local editor features, never required by BloomBox. No network dependencies or new privileges. Older designs are accepted with defaults; older renderers must reject unsupported new types rather than silently presenting incorrect data.
