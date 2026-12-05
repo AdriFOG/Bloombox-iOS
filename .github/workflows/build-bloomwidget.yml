@@ -17,15 +17,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  regression:
+    name: Editor and browser regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Model and interaction checks
+        run: |
+          node BloomWidget/Tests/model-tests.mjs
+          node BloomWidget/Tests/editor-smoke.mjs
+      - name: Install pinned browser test tools
+        run: |
+          npm install --prefix BloomWidget --no-save --package-lock=false playwright@1.51.1
+          BloomWidget/node_modules/.bin/playwright install --with-deps chromium webkit
+      - name: Chromium and WebKit regression
+        run: node BloomWidget/Tests/browser-smoke.mjs
   build:
-    runs-on: [self-hosted, macOS, X64]
+    needs: regression
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Build standalone iOS application
         shell: bash
         run: |
           set -euo pipefail
+          xcodebuild -version
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
           OUT="$(mktemp -d "$RUNNER_TEMP/bloomwidget.XXXXXX")"
           trap 'rm -rf "$OUT"' EXIT
@@ -48,8 +73,8 @@ jobs:
               "CFBundleInfoDictionaryVersion": "6.0",
               "CFBundleName": "BloomWidget",
               "CFBundlePackageType": "APPL",
-              "CFBundleShortVersionString": "0.5.0",
-              "CFBundleVersion": "5",
+              "CFBundleShortVersionString": "0.6.0",
+              "CFBundleVersion": "6",
               "CFBundleSupportedPlatforms": ["iPhoneOS"],
               "MinimumOSVersion": "16.0",
               "LSRequiresIPhoneOS": True,
@@ -79,10 +104,14 @@ jobs:
           rm -f "$IPA"
           (cd "$OUT" && /usr/bin/zip -qry "$IPA" Payload)
           unzip -t "$IPA"
+          (cd "$GITHUB_WORKSPACE/BloomWidgetDist" && shasum -a 256 BloomWidget.ipa > BloomWidget.ipa.sha256)
+          ls -lh "$IPA"
       - name: Upload BloomWidget IPA
         uses: actions/upload-artifact@v4
         with:
           name: BloomWidget-IPA
-          path: BloomWidgetDist/BloomWidget.ipa
+          path: |
+            BloomWidgetDist/BloomWidget.ipa
+            BloomWidgetDist/BloomWidget.ipa.sha256
           if-no-files-found: error
           retention-days: 7
