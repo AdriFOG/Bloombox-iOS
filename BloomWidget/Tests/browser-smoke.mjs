@@ -7,6 +7,7 @@ const server=createServer((req,res)=>{if(req.url!=='/'){res.writeHead(404);res.e
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url='http://127.0.0.1:'+server.address().port+'/';
 let checks=0;
+async function waitFor(page,predicate,arg){for(let i=0;i<100;i++){if(await page.evaluate(predicate,arg))return;await new Promise(r=>setTimeout(r,100))}throw Error('Timed out: '+predicate.toString())}
 function ok(value,label){assert.ok(value,label);checks++}
 try {
 for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
@@ -20,7 +21,7 @@ await context.addInitScript(()=>{
 });
 const page=await context.newPage(),errors=[];
 page.on('pageerror',e=>errors.push(String(e)));page.on('dialog',d=>d.accept());
-const design=async()=>{await page.evaluate(()=>{window.__lastExport=null;document.querySelector('#export').click()});await page.waitForFunction(()=>window.__lastExport!==null);return page.evaluate(()=>JSON.parse(window.__lastExport.content))};
+const design=async()=>{await page.evaluate(()=>{window.__lastExport=null;document.querySelector('#export').click()});await waitFor(page,()=>window.__lastExport!==null);return page.evaluate(()=>JSON.parse(window.__lastExport.content))};
 await page.goto(url);
 await page.locator('#canvas .layer').first().waitFor();
 ok(await page.locator('#canvas .layer').count()===6,name+' startup');
@@ -45,16 +46,16 @@ ok((await design()).layers.length===25,name+' export');
 await page.locator('#preview').click();ok(await page.locator('#canvas .resizeHandle').count()===0,name+' preview');
 await page.locator('#layers button').first().click();ok(await page.locator('#preview').textContent()==='Vista previa',name+' exits preview');
 await page.locator('#saveDesign').click();await page.locator('#library').click();ok(await page.locator('#libraryItems .libraryItem').count()===1,name+' saved design');await page.locator('#closeLibrary').click();
-await page.locator('#name').fill('Regression '+name);await page.waitForFunction(n=>JSON.parse(localStorage.getItem('bloomwidget.v1')||'{}').name===n,'Regression '+name);
+await page.locator('#name').fill('Regression '+name);await waitFor(page,n=>JSON.parse(localStorage.getItem('bloomwidget.v1')||'{}').name===n,'Regression '+name);
 await page.reload();ok(await page.locator('#name').inputValue()==='Regression '+name,name+' draft restoration');
 const fixture={format:'bloomwidget',version:1,name:'Importación',size:'small',layers:[{type:'text',text:'Visible',x:4,y:4,w:90,h:30},{type:'gauge',source:'battery',condition:'batteryBelow',threshold:20,x:20,y:35,w:60,h:60}]};
 await page.locator('#file').setInputFiles({name:'test.bloomwidget',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(fixture))});
-await page.waitForFunction(()=>document.querySelector('#name').value==='Importación');ok((await design()).layers.length===2,name+' import');
+await waitFor(page,()=>document.querySelector('#name').value==='Importación');ok((await design()).layers.length===2,name+' import');
 await page.locator('#preview').click();ok(await page.locator('#canvas .layer').count()===1,name+' default condition');
 await page.locator('#scenario').selectOption('low');ok(await page.locator('#canvas .layer').count()===2,name+' low battery condition');
 await page.locator('#file').setInputFiles({name:'bad.bloomwidget',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...fixture,version:999}))});
-await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('Error:'));ok((await design()).name==='Importación',name+' invalid import preserves document');
-await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>document.querySelector('#canvas').getBoundingClientRect().width>0);
+await waitFor(page,()=>document.querySelector('#status').textContent.startsWith('Error:'));ok((await design()).name==='Importación',name+' invalid import preserves document');
+await page.setViewportSize({width:390,height:844});await waitFor(page,()=>document.querySelector('#canvas').getBoundingClientRect().width>0);
 ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' mobile no horizontal overflow');
 ok(errors.length===0,name+' no page errors: '+errors.join('; '));
 await context.close();
