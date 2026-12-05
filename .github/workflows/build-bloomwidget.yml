@@ -1,0 +1,88 @@
+name: Build BloomWidget IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/bloomwidget
+    paths:
+      - 'BloomWidget/**'
+      - '.github/workflows/build-bloomwidget.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bloomwidget-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: [self-hosted, macOS, X64]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build standalone iOS application
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          OUT="$(mktemp -d "$RUNNER_TEMP/bloomwidget.XXXXXX")"
+          trap 'rm -rf "$OUT"' EXIT
+          APP="$OUT/Payload/BloomWidget.app"
+          mkdir -p "$APP" "$GITHUB_WORKSPACE/BloomWidgetDist"
+          xcrun --sdk iphoneos swiftc \
+            -sdk "$SDK" \
+            -target arm64-apple-ios16.0 \
+            -parse-as-library -O -module-name BloomWidget \
+            -framework SwiftUI -framework UIKit -framework WebKit \
+            BloomWidget/BloomWidgetApp.swift -o "$APP/BloomWidget"
+          cp BloomWidget/Resources/index.html "$APP/index.html"
+          python3 - "$APP/Info.plist" <<'PY'
+          import plistlib, sys
+          p = {
+              "CFBundleDevelopmentRegion": "es",
+              "CFBundleDisplayName": "BloomWidget",
+              "CFBundleExecutable": "BloomWidget",
+              "CFBundleIdentifier": "org.bloombox.bloomwidget",
+              "CFBundleInfoDictionaryVersion": "6.0",
+              "CFBundleName": "BloomWidget",
+              "CFBundlePackageType": "APPL",
+              "CFBundleShortVersionString": "0.1.0",
+              "CFBundleVersion": "1",
+              "CFBundleSupportedPlatforms": ["iPhoneOS"],
+              "MinimumOSVersion": "16.0",
+              "LSRequiresIPhoneOS": True,
+              "UIDeviceFamily": [1, 2],
+              "UILaunchScreen": {},
+              "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
+              "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
+              "UISupportedInterfaceOrientations~ipad": [
+                  "UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown",
+                  "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"
+              ],
+              "UTExportedTypeDeclarations": [{
+                  "UTTypeIdentifier": "org.bloombox.bloomwidget.document",
+                  "UTTypeDescription": "BloomWidget Design",
+                  "UTTypeConformsTo": ["public.json"],
+                  "UTTypeTagSpecification": {"public.filename-extension": ["bloomwidget"]}
+              }]
+          }
+          with open(sys.argv[1], "wb") as f:
+              plistlib.dump(p, f)
+          PY
+          plutil -lint "$APP/Info.plist"
+          file "$APP/BloomWidget"
+          codesign --force --sign - "$APP"
+          codesign --verify --strict "$APP"
+          IPA="$GITHUB_WORKSPACE/BloomWidgetDist/BloomWidget.ipa"
+          rm -f "$IPA"
+          (cd "$OUT" && /usr/bin/zip -qry "$IPA" Payload)
+          unzip -t "$IPA"
+      - name: Upload BloomWidget IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomWidget-IPA
+          path: BloomWidgetDist/BloomWidget.ipa
+          if-no-files-found: error
+          retention-days: 7
