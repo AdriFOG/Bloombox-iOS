@@ -87,8 +87,7 @@ struct GameBoxMusicCard: View {
 
     private func resolveSources() {
         sources = GameBoxMusicSource.allCases.filter { source in
-            (folders[source] != nil && UIApplication.shared.canOpenURL(GameBoxCompanionLink.home)) ||
-                UIApplication.shared.canOpenURL(source.launchURL)
+            folders[source] != nil && UIApplication.shared.canOpenURL(GameBoxCompanionLink.home)
         }
     }
     private func refresh() {
@@ -159,8 +158,7 @@ struct GameBoxMusicCard: View {
                 loadList()
                 return
             }
-            let guest = folders[source].flatMap { source.guestURL(folder: $0) }
-            let url = UIApplication.shared.canOpenURL(GameBoxCompanionLink.home) ? guest ?? source.launchURL : source.launchURL
+            guard let folder = folders[source], let url = source.guestURL(folder: folder) else { return }
             openURL(url) { success in
                 if !success { issue = t("No se pudo abrir la fuente.", "Couldn’t open the source.") }
             }
@@ -202,25 +200,9 @@ struct GameBoxMusicCard: View {
         case .expired: return t("Comando caducado", "Command expired")
         case .unsupported: return t("Pausa no compatible", "Pause unsupported")
         case .confirmed: return t("Confirmado por el reproductor", "Confirmed by player")
-        case nil:
-            if !playback.offersCompanion && song?.action(at: now) == nil { return pauseExplanation }
-            return nil
+        case nil: return nil
         }
     }
-    private var pauseExplanation: String {
-        switch song?.pauseDiagnostic {
-        case .audioDisabled: return t("Pausa: activa BloomAudio y vuelve a abrir YouTube Music.", "Pause: enable BloomAudio and reopen YouTube Music.")
-        case .noAVPlayer: return t("Pausa: no se detectó un reproductor compatible.", "Pause: no compatible player was detected.")
-        case .rendererOnly: return t("Este reproductor solo expone el volumen.", "This audio renderer exposes volume only.")
-        case .metadataMismatch: return t("La canción del reproductor es distinta.", "The player reports a different track.")
-        case .playerNotReady: return t("Pausa: el reproductor aún no está listo.", "Pause: the player is not ready yet.")
-        case .timelineMismatch: return t("Pausa: el reproductor no coincide con la canción.", "Pause: the player does not match the track.")
-        case .ambiguous: return t("Pausa: hay más de un reproductor posible.", "Pause: more than one player matches.")
-        case .playerWaiting: return t("Pausa: esperando al reproductor.", "Pause: waiting for the player.")
-        default: return t("Pausa no compatible", "Pause unsupported")
-        }
-    }
-
     private func button<Label: View>(_ action: Action, name: String, @ViewBuilder label: () -> Label) -> some View {
         Button { activate(action) } label: {
             label().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
@@ -231,22 +213,6 @@ struct GameBoxMusicCard: View {
         .accessibilityLabel(name)
         .id(action)
     }
-    private func artwork(size: CGFloat) -> some View {
-        VStack(spacing: -3) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14).fill(.thinMaterial)
-                if let cover { Image(uiImage: cover).resizable().scaledToFill() }
-                else { Image(systemName: "music.note").font(.largeTitle) }
-            }
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.14)))
-            .shadow(color: albumTint.opacity(0.38), radius: 14, y: 6)
-            if song != nil { decorativeBars.frame(width: size, height: 29) }
-        }
-        .accessibilityHidden(true)
-    }
-
     private var decorativeBars: some View {
         let animate = playback == .playing && !reduceMotion && scenePhase == .active
         return TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !animate)) { tick in
@@ -293,23 +259,24 @@ struct GameBoxMusicCard: View {
     private var playerTools: some View {
         HStack(spacing: 2) {
             button(.lists, name: t("Listas guardadas", "Saved playlists")) { Image(systemName: "music.note.list") }
-            button(.bridge, name: enabled ? t("Desactivar puente", "Disable bridge") : t("Activar puente", "Enable bridge")) {
-                Image(systemName: enabled ? "link.circle.fill" : "link.circle")
+            if bridge != nil {
+                button(.bridge, name: enabled ? t("Desactivar puente", "Disable bridge") : t("Activar puente", "Enable bridge")) {
+                    Image(systemName: enabled ? "link.circle.fill" : "link.circle")
+                }
             }
             button(.close, name: t("Cerrar música", "Close music")) { Image(systemName: "xmark") }
         }.frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     @ViewBuilder private var mainTransport: some View {
-        if song != nil && !playback.offersCompanion {
+        if availableActions.contains(.transport) {
             let name = playback == .playing ? t("Pausar", "Pause") : t("Reanudar", "Resume")
             button(.transport, name: name) {
                 Image(systemName: playback == .playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 21, weight: .semibold))
-                    .frame(width: 50, height: 50)
-                    .background(availableActions.contains(.transport) ? albumTint.opacity(0.28) : Color.secondary.opacity(0.16), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .background(albumTint.opacity(0.30), in: Circle())
             }
-            .frame(maxWidth: .infinity)
         }
     }
 
@@ -385,23 +352,22 @@ struct GameBoxMusicCard: View {
     }
 
     private func playbackContents(landscape: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if landscape {
-                HStack(alignment: .top, spacing: 14) {
-                    artwork(size: song == nil ? 73 : 132)
-                    VStack(alignment: .leading, spacing: 3) {
-                        playerTools
-                        track
-                        volumeControls
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else {
-                playerTools
-                artwork(size: song == nil ? 73 : 180).frame(maxWidth: .infinity)
-                track.frame(maxWidth: .infinity, alignment: .leading)
-                volumeControls
+        VStack(alignment: .leading, spacing: 6) {
+            playerTools
+            if song != nil {
+                // The decorative meter is independent of audio sampling.
+                decorativeBars.frame(width: 92, height: 16)
             }
-            mainTransport
+            track
+            HStack(spacing: 8) {
+                if volumeLevel != nil || volumeStatus == .pending || volumeStatus == .expired {
+                    VStack(alignment: .leading, spacing: 2) { volumeControls }
+                }
+                if availableActions.contains(.transport) {
+                    if volumeLevel == nil { Spacer(minLength: 0) }
+                    mainTransport
+                }
+            }
             if let message = issue ?? commandText {
                 Text(message).font(.caption2).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity)
@@ -412,22 +378,54 @@ struct GameBoxMusicCard: View {
                     .frame(maxWidth: .infinity)
             }
             if !sources.isEmpty {
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     ForEach(sources, id: \.self) { source in
                         button(.source(source), name: t("Abrir ", "Open ") + source.name) {
-                            VStack(spacing: 4) {
+                            VStack(spacing: 2) {
                                 Image(systemName: source == .youtube ? "play.circle.fill" : source == .spotify ? "waveform.circle.fill" : "music.note")
+                                    .font(.system(size: 19, weight: .semibold))
                                     .foregroundStyle(source == .youtube ? Color.red : source == .spotify ? Color.green : Color.pink)
-                                Text(source.name).font(.caption2)
-                            }.frame(maxWidth: .infinity)
-                        }.accessibilityHint(t("Solo abrir la fuente", "Open source only"))
+                                Text(source.name).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 11))
+                        }.accessibilityHint(t("Abrir en el contenedor", "Open in container"))
                     }
                 }
-                .padding(3)
-                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 13))
             }
         }
         .padding(12)
+    }
+
+    private var panelBackground: some View {
+        let shape = RoundedRectangle(cornerRadius: 24)
+        return shape.fill(.regularMaterial)
+            .overlay {
+                GeometryReader { geometry in
+                    ZStack {
+                        Color.black.opacity(0.62)
+                        if let cover, !editingLists {
+                            Image(uiImage: cover)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: geometry.size.width, height: geometry.size.height)
+                                .clipped()
+                                .opacity(0.85)
+                        }
+                        LinearGradient(colors: [.black.opacity(0.44), .black.opacity(0.28), .black.opacity(0.86)],
+                                       startPoint: .top, endPoint: .bottom)
+                        RadialGradient(colors: [albumTint.opacity(0.22), .clear], center: .topLeading,
+                                       startRadius: 0, endRadius: 180)
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                }
+                .clipShape(shape)
+                .allowsHitTesting(false)
+            }
+            .overlay(shape.strokeBorder(albumTint.opacity(0.60), lineWidth: 1))
+            .shadow(color: albumTint.opacity(cover == nil ? 0.12 : 0.40), radius: 20, x: 0, y: 3)
+            .shadow(color: .black.opacity(0.30), radius: 8, x: 0, y: 5)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.30), value: albumTint)
     }
 
     @ViewBuilder private func contents(landscape: Bool) -> some View {
@@ -475,16 +473,9 @@ struct GameBoxMusicCard: View {
                             .onChange(of: focus) { target in if let target { reader.scrollTo(target) } }
                     }
                 }
-                .frame(width: max(1, min(proxy.size.width - 20, landscape ? min(450, proxy.size.width * 0.54) : 390)))
-                .background {
-                    RoundedRectangle(cornerRadius: 17).fill(.regularMaterial)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 17).fill(
-                                RadialGradient(colors: [albumTint.opacity(0.24), .clear],
-                                               center: .topLeading, startRadius: 0, endRadius: 265))
-                        }
-                }
-                .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(.secondary.opacity(0.3)))
+                .frame(width: max(1, min(proxy.size.width - 20, landscape ? min(340, proxy.size.width * 0.43) : 340)))
+                .background { panelBackground }
+                .environment(\.colorScheme, .dark)
                 .padding(10)
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)

@@ -307,8 +307,8 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private func nativeSwitchPresentations<Content: View>(_ content: Content) -> some View {
         content
-        .task(id: (nativeSwitch || glassTheme || choosingTheme) && nativeScenePhase == .active) {
-            guard (nativeSwitch || glassTheme || choosingTheme), nativeScenePhase == .active else { return }
+        .task(id: (nativeSwitch || glassTheme || choosingTheme || (isSwitchTheme && music.isOpen)) && nativeScenePhase == .active) {
+            guard (nativeSwitch || glassTheme || choosingTheme || (isSwitchTheme && music.isOpen)), nativeScenePhase == .active else { return }
             await nativeControllerLoop()
         }
         .task(id: nativeSwitch && nativeScenePhase == .active) {
@@ -1043,7 +1043,8 @@ struct BloomBoxGameBoxV2Screen: View {
         case 1: return nativeString("Store", "Tienda")
         case 2: return nativeString("Album", "Álbum")
         case 3: return nativeString("Controllers", "Controles")
-        case 4: return nativeString("Settings", "Ajustes")
+        case 4: return nativeString("Music", "Música")
+        case 5: return nativeString("Settings", "Ajustes")
         default: return nativeString("Desktop", "Escritorio")
         }
     }
@@ -1054,18 +1055,19 @@ struct BloomBoxGameBoxV2Screen: View {
         case 1: openTools("store")
         case 2: nativeAlbum = true
         case 3: showNikaidoPanel = true
-        case 4: openNativeSettings()
+        case 4: music.isOpen = true
+        case 5: openNativeSettings()
         default: backToHome()
         }
     }
 
     private func nativeSwitchToolbar(diameter: CGFloat) -> some View {
         let icons = ["newspaper.fill", "bag.fill", "photo.on.rectangle.angled",
-                     "gamecontroller.fill", "gearshape.fill", "house.fill"]
-        let accents: [Color] = [.red, .orange, .blue, switchInk, switchInk, switchInk]
+                     "gamecontroller.fill", "music.note", "gearshape.fill", "house.fill"]
+        let accents: [Color] = [.red, .orange, .blue, switchInk, switchInk, switchInk, switchInk]
         let anchors = ["gamebox:news", "gamebox:store", "gamebox:album",
-                       "gamebox:controller", "gamebox:menu", "gamebox:desktop"]
-        return HStack(spacing: diameter * 0.35) {
+                       "gamebox:controller", "gamebox:music", "gamebox:menu", "gamebox:desktop"]
+        return HStack(spacing: diameter * 0.26) {
             ForEach(0..<icons.count, id: \.self) { i in
                 Button {
                     nativeHeaderFocus = nil
@@ -1083,6 +1085,8 @@ struct BloomBoxGameBoxV2Screen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(nativeFooterName(i))
+                .accessibilityIdentifier(i == 4 ? "gamebox.music.open" : anchors[i])
+                .anchorPreference(key: GameBoxMusicButtonAnchor.self, value: .bounds) { i == 4 ? $0 : nil }
                 .bloomBoxTourAnchor(anchors[i])
             }
         }
@@ -1918,7 +1922,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 .filter { $0.activationState == .foregroundActive }
                 .flatMap { $0.windows }
                 .first(where: { $0.isKeyWindow })?.rootViewController?.presentedViewController != nil
-            let allowed = (nativeSwitch || glassTheme || choosingTheme) && nativeScenePhase == .active && !modal && !tourCollect &&
+            let allowed = (nativeSwitch || glassTheme || choosingTheme || (isSwitchTheme && music.isOpen)) && nativeScenePhase == .active && !modal && !tourCollect &&
                 !showProfileSwitcher && !nativeNews && !nativeAlbum && !quickMenu &&
                 !showNikaidoPanel && !showDiagnostics && !showExpiryReminders &&
                 !photoPickerPresented && !filesPickerPresented && !importingPlayniteFile &&
@@ -1968,7 +1972,8 @@ struct BloomBoxGameBoxV2Screen: View {
                         let next = min(nativeOptionRows(app).count - 1, max(0, nativeOptionFocus + (motion == 2 ? -1 : 1)))
                         if next != nativeOptionFocus { nativeOptionFocus = next; selectionHaptic() }
                     }
-                } else if fresh.contains(7) { openNativeSettings() }
+                } else if fresh.contains(10) { music.isOpen = true }
+                else if fresh.contains(7) { openNativeSettings() }
                 else if fresh.contains(5) { nativeBack() }
                 else if fresh.contains(6), nativeGameRowFocused, !nativeAllSoftwareFocus, selectedApp != nil { nativeGameOptions = true }
                 else if fresh.contains(4) { nativeConfirm() }
@@ -2005,7 +2010,7 @@ struct BloomBoxGameBoxV2Screen: View {
             let next = min(2, max(0, i + delta))
             if i != next { nativeHeaderFocus = next; selectionHaptic() }
         } else if let i = nativeFooterFocus {
-            let next = min(5, max(0, i + delta))
+            let next = min(6, max(0, i + delta))
             if i != next { nativeFooterFocus = next; selectionHaptic() }
         } else { nativeMoveGame(by: delta) }
     }
@@ -2793,6 +2798,11 @@ struct BloomBoxGameBoxV2Screen: View {
                              title: BloomBoxL10n.isEnglish ? "Controller" : "Control",
                              compact: compact) { showNikaidoPanel = true }
                     .bloomBoxTourAnchor("gamebox:controller")
+                switchAction("music.note",
+                             title: nativeString("Music", "Música"),
+                             compact: compact) { music.isOpen = true }
+                    .accessibilityIdentifier("gamebox.music.open")
+                    .anchorPreference(key: GameBoxMusicButtonAnchor.self, value: .bounds) { $0 }
                 switchAction("square.grid.2x2.fill",
                              title: BloomBoxL10n.isEnglish ? "Library" : "Biblioteca",
                              compact: compact, action: openManagement)
