@@ -36,6 +36,10 @@ on:
   # Scheduled nightlies paused until publication permissions are resolved.
   workflow_dispatch:
     inputs: 
+      full_build:
+        description: Rebuild without compiler or engine caches
+        type: boolean
+        default: false
       release__nightly:
         description: Create a nightly release
         type: boolean
@@ -79,17 +83,32 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+      - name: Fingerprint engine toolchain
+        id: engine_toolchain
+        run: |
+          set -euo pipefail
+          fingerprint=$( { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d ' ' -f1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore verified BloomSign build
+        id: engine_cache
+        if: inputs.full_build != true
+        uses: actions/cache/restore@v4
+        with:
+          path: bloomsign-cache
+          key: bloom-engine-v2-044bd72ad4eb270c3900bd04dc6f508d0ac474db-${{ runner.arch }}-${{ steps.engine_toolchain.outputs.fingerprint }}-${{ hashFiles('Vendor/BloomSign/**', '.github/workflows/build.yml') }}
       - uses: actions/checkout@v6
+        if: steps.engine_cache.outputs.cache-hit != 'true'
         with:
           repository: LiveContainer/SideStore
           ref: 044bd72ad4eb270c3900bd04dc6f508d0ac474db
           path: bloomsign-source
           submodules: recursive
           persist-credentials: false
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '26.6'
       - name: Verify source and add BloomSign engine API
+        if: steps.engine_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
@@ -104,11 +123,13 @@ jobs:
           p.write_text(s.replace(old, "if !(handler is BloomSignInstallHandler), let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {"))
           PY
       - name: Cache pinned Swift package downloads
+        if: steps.engine_cache.outputs.cache-hit != 'true' && inputs.full_build != true
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/org.swift.swiftpm
           key: bloomsign-spm-${{ runner.os }}-${{ runner.arch }}-xcode26.6-044bd72a-${{ hashFiles('bloomsign-source/**/Package.resolved') }}
       - name: Build source engine and package IPA
+        if: steps.engine_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           brew install ldid
@@ -129,26 +150,49 @@ jobs:
           make ipa
           test -s SideStore.ipa
           shasum -a 256 SideStore.ipa > SideStore.ipa.sha256
-      - uses: actions/upload-artifact@v4
+      - name: Collect freshly compiled engine
+        if: steps.engine_cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p bloomsign-cache
+          cp bloomsign-source/SideStore.ipa bloomsign-source/SideStore.ipa.sha256 bloomsign-cache/
+      - name: Verify BloomSign bytes and embedded API
+        run: |
+          set -euo pipefail
+          (cd bloomsign-cache && shasum -a 256 -c SideStore.ipa.sha256)
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile("bloomsign-cache/SideStore.ipa") as z:
+              assert z.testzip() is None
+              root = "Payload/SideStore.app/"
+              info = plistlib.loads(z.read(root + "Info.plist"))
+              assert info.get("BloomSignSourceAPIVersion") == 1
+              assert b"BloomSignEngineV1" in z.read(root + "SideStore")
+          PY
+      - name: Save verified BloomSign build
+        if: inputs.full_build != true && steps.engine_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: bloomsign-cache
+          key: ${{ steps.engine_cache.outputs.cache-primary-key }}
+      - name: Upload verified engine for this run
+        uses: actions/upload-artifact@v4
         with:
           name: BloomSign-source-engine
           path: |
-            bloomsign-source/SideStore.ipa
-            bloomsign-source/SideStore.ipa.sha256
-  build:
-    needs: [nightly_preflight, bloomsign_source]
-    if: always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
-    name: Build using xcodebuild command
-    # The two arm64 attempts for the bridge failed before checkout.
+            bloomsign-cache/SideStore.ipa
+            bloomsign-cache/SideStore.ipa.sha256
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+
+  archive:
+    needs: [nightly_preflight]
+    if: needs.nightly_preflight.outputs.build == 'true'
+    name: BloomBox - tests and native archive
     runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
     env:
       scheme: LiveContainer
       archive_path: archive
-    outputs:
-      scheme: ${{ steps.scheme.outputs.scheme }}
-      archive_path: ${{ env.archive_path }}
-      artifact: ${{ env.scheme }}.ipa
-      artifact2: ${{ env.scheme }}+SideStore.ipa
     steps:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -157,6 +201,23 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+      - name: Fingerprint Xcode toolchain
+        id: xcode
+        run: |
+          set -euo pipefail
+          fingerprint=$( { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d ' ' -f1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore content-addressed Xcode compiler cache
+        id: xcode_cache
+        if: inputs.full_build != true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+            ${{ runner.temp }}/BloomBoxDerivedData/CompilationCache.noindex
+          key: turbo-xcode-v1-${{ runner.arch }}-${{ steps.xcode.outputs.fingerprint }}-${{ hashFiles('LiveContainer.xcodeproj/project.pbxproj', 'xcconfigs/**', '.github/workflows/build.yml') }}-${{ github.sha }}-${{ github.run_id }}
+          restore-keys: |
+            turbo-xcode-v1-${{ runner.arch }}-${{ steps.xcode.outputs.fingerprint }}-${{ hashFiles('LiveContainer.xcodeproj/project.pbxproj', 'xcconfigs/**', '.github/workflows/build.yml') }}-
       - name: Test IPA extraction, cancellation and write failures
         run: python3 Tests/bloom-scheduler/test_extraction.py
       - name: Test update channel filtering and asset validation
@@ -569,8 +630,38 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
+      - name: Fingerprint Rust and iOS SDK
+        id: rust
+        run: |
+          set -euo pipefail
+          fingerprint=$( { rustc -vV; cargo -V; xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d ' ' -f1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore exact pairing library
+        id: rust_cache
+        if: inputs.full_build != true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            Vendor/HuskRPPairing/libhusk_rppairing.a
+            Vendor/HuskRPPairing/libhusk_rppairing.a.sha256
+          key: turbo-rust-v1-${{ runner.arch }}-${{ steps.rust.outputs.fingerprint }}-${{ hashFiles('Vendor/HuskRPPairing/Cargo.toml', 'Vendor/HuskRPPairing/Cargo.lock', 'Vendor/HuskRPPairing/src/**', 'Vendor/HuskRPPairing/build.rs', 'Vendor/HuskRPPairing/.cargo/**', 'Scripts/build-ondevice-pairing.sh', '.github/workflows/build.yml') }}
       - name: Compile BloomBox on-device pairing library
-        run: bash Scripts/build-ondevice-pairing.sh
+        if: steps.rust_cache.outputs.cache-hit != 'true'
+        run: |
+          bash Scripts/build-ondevice-pairing.sh
+          (cd Vendor/HuskRPPairing && shasum -a 256 libhusk_rppairing.a > libhusk_rppairing.a.sha256)
+      - name: Validate native pairing library
+        run: |
+          (cd Vendor/HuskRPPairing && shasum -a 256 -c libhusk_rppairing.a.sha256)
+          lipo -verify_arch arm64 Vendor/HuskRPPairing/libhusk_rppairing.a
+      - name: Save exact pairing library
+        if: inputs.full_build != true && steps.rust_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Vendor/HuskRPPairing/libhusk_rppairing.a
+            Vendor/HuskRPPairing/libhusk_rppairing.a.sha256
+          key: ${{ steps.rust_cache.outputs.cache-primary-key }}
       - name: Render BloomBox icon before compiling
         run: swift Scripts/generate-bloombox-icon.swift
       - name: Set Scheme
@@ -605,7 +696,9 @@ jobs:
           # Capture all compiler diagnostics: xcpretty used to hide the useful
           # Swift error when the archive step failed.
           archive_log="$RUNNER_TEMP/bloombox-archive.log"
-          if xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -"$filetype_parameter" "$file_to_build" -sdk iphoneos -arch arm64 -configuration Release > "$archive_log" 2>&1; then
+          cache_enabled=YES
+          if [ "${{ inputs.full_build }}" = true ]; then cache_enabled=NO; fi
+          if xcodebuild archive -archivePath "$archive_path" -derivedDataPath "$RUNNER_TEMP/BloomBoxDerivedData" -scheme "$scheme" -"$filetype_parameter" "$file_to_build" -sdk iphoneos -arch arm64 -configuration Release COMPILATION_CACHE_ENABLE_CACHING="$cache_enabled" -showBuildTimingSummary > "$archive_log" 2>&1; then
             echo "Archive succeeded"
             tail -n 15 "$archive_log"
           else
@@ -615,13 +708,91 @@ jobs:
             tail -n 140 "$archive_log"
             exit 1
           fi
+      - name: Check compiler cache size
+        id: cache_budget
+        if: inputs.full_build != true
+        run: |
+          total=0
+          for dir in "$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex" "$RUNNER_TEMP/BloomBoxDerivedData/CompilationCache.noindex"; do
+            if [ -d "$dir" ]; then
+              size=$(du -sk "$dir" | cut -f1)
+              total=$((total + size))
+            fi
+          done
+          echo "Compiler cache: $total KiB"
+          if [ "$total" -gt 0 ] && [ "$total" -le 2097152 ]; then
+            echo 'save=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'save=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save bounded content-addressed compiler cache
+        if: inputs.full_build != true && steps.cache_budget.outputs.save == 'true' && steps.xcode_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+            ${{ runner.temp }}/BloomBoxDerivedData/CompilationCache.noindex
+          key: ${{ steps.xcode_cache.outputs.cache-primary-key }}
       - name: Tar Build Artifact
-        run: tar -cvf "$archive_path.xcarchive.tar" "$archive_path.xcarchive"
+        run: |
+          set -euo pipefail
+          tar -cf "$archive_path.xcarchive.tar" "$archive_path.xcarchive"
+          tar -cf bloom-branding.tar Resources/Branding/AppIcon60x60@2x.png 'Resources/Branding/AppIcon76x76@2x~ipad.png'
+          shasum -a 256 "$archive_path.xcarchive.tar" bloom-branding.tar > bloom-archive.sha256
       - name: Upload a Build Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.archive_path }}.xcarchive.tar
-          path: ${{ env.archive_path }}.xcarchive.tar
+          path: |
+            ${{ env.archive_path }}.xcarchive.tar
+            bloom-branding.tar
+            bloom-archive.sha256
+          if-no-files-found: error
+          compression-level: 0
+      - name: Preserve compiler diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bloom-compiler-diagnostics
+          path: ${{ runner.temp }}/bloombox-archive.log
+          if-no-files-found: ignore
+          retention-days: 3
+
+  build:
+    needs: [nightly_preflight, archive, bloomsign_source]
+    if: always() && needs.nightly_preflight.outputs.build == 'true' && needs.archive.result == 'success' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
+    name: Package and verify current IPA
+    runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
+    env:
+      scheme: LiveContainer
+      archive_path: archive
+    outputs:
+      scheme: ${{ env.scheme }}
+      archive_path: ${{ env.archive_path }}
+      artifact: ${{ env.scheme }}.ipa
+      artifact2: ${{ env.scheme }}+SideStore.ipa
+    steps:
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.2'
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Restore pinned packaging dependencies
+        run: python3 Scripts/fetch-bundled-dependencies.py
+      - name: Download current archive
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.archive_path }}.xcarchive.tar
+      - name: Verify and extract current archive and branding
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c bloom-archive.sha256
+          tar -xf "$archive_path.xcarchive.tar"
+          tar -xf bloom-branding.tar
+          test -s "$archive_path.xcarchive/Products/Applications/LiveContainer.app/LiveContainer"
       - name: Retrieve compiled BloomSign source engine
         if: needs.bloomsign_source.result == 'success'
         uses: actions/download-artifact@v4
@@ -652,6 +823,7 @@ jobs:
           if [ "${{ needs.bloomsign_source.result }}" = success ]; then
             (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
             test -s source-engine/SideStore.ipa
+            mkdir -p tmp
             cp source-engine/SideStore.ipa tmp/SideStore.ipa
           fi
           sh .github/build_github.sh
