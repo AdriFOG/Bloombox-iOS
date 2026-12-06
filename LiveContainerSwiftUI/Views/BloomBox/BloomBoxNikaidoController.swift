@@ -110,6 +110,8 @@ private struct NikaidoGameProfile: Codable, Equatable {
     var secondaryBlue: Double = 0.65
     var lightBrightness: Double = 0.8
     var lightSpeed: Double = 1.0
+    // Legacy saved profiles retain Nikaido priority by default.
+    var preferNikaidoLights = true
     var leftTriggerStyle: NikaidoTriggerStyle = .off
     var rightTriggerStyle: NikaidoTriggerStyle = .off
     var leftStrength: Double = 0.45
@@ -265,8 +267,8 @@ private final class NikaidoGameControllerHost: ObservableObject {
         // game's profile if the user was previewing a different game.
         if let activeGuest, activeGuest.key != gameKey {
             selectGuestProfile(activeGuest.key)
-        } else if controller == nil {
-            stopEffects()
+        } else {
+            configureLight()
         }
     }
 
@@ -410,29 +412,42 @@ private final class NikaidoGameControllerHost: ObservableObject {
     }
 
     private func applyEffects() {
-        lightTimer?.invalidate()
-        lightTimer = nil
-        lightGeneration &+= 1
         guard !suspended, !gameKey.isEmpty else { return }
-        if originalLight == nil { originalLight = controller?.light?.color }
         applyTrigger(profile.leftTriggerStyle, strength: profile.leftStrength,
                      start: profile.leftStart, left: true)
         applyTrigger(profile.rightTriggerStyle, strength: profile.rightStrength,
                      start: profile.rightStart, left: false)
-        updateLight()
-        // Preview continues while disconnected. Hardware updates remain gated
-        // by controller.light; no simulated device is reported as connected.
-        if profile.lightStyle.animated && (controller?.light != nil || studioVisible) {
-            let generation = lightGeneration
-            let timer = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self, self.lightGeneration == generation else { return }
-                    self.updateLight()
-                }
-            }
-            lightTimer = timer
-            RunLoop.main.add(timer, forMode: .common)
+        configureLight()
+    }
+
+    private func configureLight() {
+        lightTimer?.invalidate()
+        lightTimer = nil
+        lightGeneration &+= 1
+        guard !suspended, !gameKey.isEmpty else { return }
+        guard studioVisible || profile.preferNikaidoLights else {
+            if let originalLight { controller?.light?.color = originalLight }
+            originalLight = nil
+            return
         }
+        guard controller?.light != nil || studioVisible else { return }
+        if originalLight == nil { originalLight = controller?.light?.color }
+        updateLight()
+        // Fixed colors need a low-rate fallback while a hosted game runs.
+        // Animated profiles retain the existing cadence. No idle polling for
+        // a disconnected controller once Studio is closed.
+        let reassert = activeGuest != nil && profile.preferNikaidoLights && controller?.light != nil
+        guard profile.lightStyle.animated || reassert else { return }
+        let generation = lightGeneration
+        let timer = Timer(timeInterval: profile.lightStyle.animated ? 0.12 : 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.lightGeneration == generation else { return }
+                self.updateLight()
+            }
+        }
+        timer.tolerance = 0.02
+        lightTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func applyTrigger(_ effect: NikaidoTriggerStyle, strength: Double,
@@ -533,7 +548,9 @@ private final class NikaidoGameControllerHost: ObservableObject {
         let r = min(1, max(0, rgb[0] * brightness))
         let g = min(1, max(0, rgb[1] * brightness))
         let b = min(1, max(0, rgb[2] * brightness))
-        controller?.light?.color = GCColor(red: Float(r), green: Float(g), blue: Float(b))
+        if studioVisible || profile.preferNikaidoLights {
+            controller?.light?.color = GCColor(red: Float(r), green: Float(g), blue: Float(b))
+        }
         if studioVisible { previewLightColor = Color(red: r, green: g, blue: b) }
     }
 
@@ -787,6 +804,15 @@ struct BloomBoxNikaidoControllerView: View {
                 settingsSlider("Velocidad", value: binding(\.lightSpeed), range: 0.25...3,
                                valueText: String(format: "%.1fx", host.profile.lightSpeed))
                     .disabled(!host.profile.lightStyle.animated)
+                Divider().overlay(.white.opacity(0.1))
+                Toggle(BloomBoxL10n.isEnglish ? "Prioritize Nikaido lights" : "Priorizar luces de Nikaido",
+                       isOn: binding(\.preferNikaidoLights))
+                    .tint(.cyan)
+                    .accessibilityIdentifier("bloombox.nikaido.rgb.priority")
+                Text(BloomBoxL10n.isEnglish
+                     ? "Ignore compatible guest RGB commands while a game is hosted. Close and reopen the game after changing this option."
+                     : "Ignora los comandos RGB compatibles del juego alojado. Cierra y vuelve a abrir el juego al cambiar esta opción.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.6))
             }
             Text(BloomBoxGameBoxL10n.t(host.supportsLight ? "El DualSense tiene una sola barra RGB; el brillo y el color cambian juntos." :
                  "Modo demostración: los efectos animan el control dibujado. Conecta un DualSense compatible para probar las luces reales."))

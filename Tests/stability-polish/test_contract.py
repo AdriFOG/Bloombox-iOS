@@ -67,5 +67,18 @@ assert "guard studioVisible, !suspended else { return }" in nikaido
 assert "guard activeGuest?.session == session else { return }" in nikaido
 assert "[BloomBoxNikaidoRuntime activateWithKey:" in scene
 assert "[BloomBoxNikaidoRuntime endWithSession:" in scene
-assert "appSceneVC.bloomBoxActivateControllerProfile()" in dock
+assert "appSceneVC.bloomBoxActivateProfile()" in dock
 print("PASS: Nikaido Studio and guest-session lifecycle contracts")
+
+# RGB priority is scoped to a saved hosted-game profile, not global input.
+bootstrap = (root / "LiveContainer/LCBootstrap.m").read_text()
+assert "var preferNikaidoLights = true" in nikaido
+assert "binding(\\.preferNikaidoLights)" in nikaido
+assert "guard studioVisible || profile.preferNikaidoLights else" in nikaido
+assert "profile.lightStyle.animated ? 0.12 : 0.5" in nikaido
+assert "if (!isLiveProcess || isSideStore || !lcSharedDefaults" in bootstrap
+assert 'profile[@"preferNikaidoLights"]' in bootstrap
+assert 'NSSelectorFromString(@"setColor:")' in bootstrap
+assert 'NSClassFromString(@"GCDualSenseGamepad")' in bootstrap
+assert bootstrap.index("BBNikaidoInstallGuestLightPriority();") < bootstrap.index("// Overwrite home and tmp path", bootstrap.index("BBNikaidoInstallGuestLightPriority();"))
+print("PASS: Nikaido RGB priority scope and fixed-color fallback contracts")

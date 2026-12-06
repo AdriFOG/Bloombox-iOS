@@ -97,6 +97,67 @@ bool sideStoreExist = false;
 // alter the SideStore host, system volume, or unrelated guests.
 #include "BloomBoxAudioMix.inc"
 
+// Nikaido RGB priority is deliberately scoped to hosted guests. Install
+// before guest initializers and before preference-domain redirection. The
+// normal host, SideStore, classic/direct launches and unrelated controls
+// are never hooked. The launch-time choice is read from the existing profile.
+static IMP BBNikaidoOriginalSetLightColor = NULL;
+static Class BBNikaidoControllerClass = Nil;
+static Class BBNikaidoDualSenseClass = Nil;
+
+static void BBNikaidoGuestSetLightColor(id light, SEL command, id color) {
+    // Mirror the host's choice of the first DualSense; other controllers'
+    // colors and all button, haptic and adaptive-trigger APIs pass untouched.
+    SEL controllersSelector = NSSelectorFromString(@"controllers");
+    SEL gamepadSelector = NSSelectorFromString(@"extendedGamepad");
+    SEL lightSelector = NSSelectorFromString(@"light");
+    NSArray *controllers = ((id(*)(id, SEL))objc_msgSend)(BBNikaidoControllerClass, controllersSelector);
+    for (id controller in controllers) {
+        id pad = ((id(*)(id, SEL))objc_msgSend)(controller, gamepadSelector);
+        if (![pad isKindOfClass:BBNikaidoDualSenseClass]) continue;
+        if (((id(*)(id, SEL))objc_msgSend)(controller, lightSelector) == light) return;
+        break;
+    }
+    ((void(*)(id, SEL, id))BBNikaidoOriginalSetLightColor)(light, command, color);
+}
+
+static void BBNikaidoInstallGuestLightPriority(void) {
+    if (!isLiveProcess || isSideStore || !lcSharedDefaults || !lcGuestAppId.length ||
+        BBNikaidoOriginalSetLightColor) return;
+    NSData *saved = [lcSharedDefaults dataForKey:[@"BloomBoxNikaido:" stringByAppendingString:lcGuestAppId]];
+    if (!saved.length || saved.length >= 16384) return;
+    id decoded = [NSJSONSerialization JSONObjectWithData:saved options:0 error:nil];
+    if (![decoded isKindOfClass:NSDictionary.class]) return;
+    NSDictionary *profile = decoded;
+    // A saved legacy profile has no priority field: use the new default.
+    id priority = profile[@"preferNikaidoLights"];
+    if (priority && (![priority isKindOfClass:NSNumber.class] || ![priority boolValue])) return;
+    if (![profile[@"red"] isKindOfClass:NSNumber.class] ||
+        ![profile[@"lightStyle"] isKindOfClass:NSString.class]) return;
+    if (!NSClassFromString(@"GCDeviceLight")) {
+        dlopen("/System/Library/Frameworks/GameController.framework/GameController", RTLD_LAZY | RTLD_LOCAL);
+    }
+    Class lightClass = NSClassFromString(@"GCDeviceLight");
+    BBNikaidoControllerClass = NSClassFromString(@"GCController");
+    BBNikaidoDualSenseClass = NSClassFromString(@"GCDualSenseGamepad");
+    SEL setter = NSSelectorFromString(@"setColor:");
+    if (!lightClass || !BBNikaidoControllerClass || !BBNikaidoDualSenseClass ||
+        ![BBNikaidoControllerClass respondsToSelector:NSSelectorFromString(@"controllers")] ||
+        ![BBNikaidoControllerClass instancesRespondToSelector:NSSelectorFromString(@"extendedGamepad")] ||
+        ![BBNikaidoControllerClass instancesRespondToSelector:NSSelectorFromString(@"light")]) return;
+    Method method = class_getInstanceMethod(lightClass, setter);
+    if (!method || method_getNumberOfArguments(method) != 3) return;
+    char returnType[16] = {0}, argumentType[16] = {0};
+    method_getReturnType(method, returnType, sizeof(returnType));
+    method_getArgumentType(method, 2, argumentType, sizeof(argumentType));
+    if (returnType[0] != 'v' || argumentType[0] != '@') return;
+    BBNikaidoOriginalSetLightColor = method_getImplementation(method);
+    if (!BBNikaidoOriginalSetLightColor) return;
+    if (!class_addMethod(lightClass, setter, (IMP)BBNikaidoGuestSetLightColor, method_getTypeEncoding(method))) {
+        method_setImplementation(method, (IMP)BBNikaidoGuestSetLightColor);
+    }
+}
+
 @implementation NSUserDefaults(LiveContainer)
 + (instancetype)lcUserDefaults {
     return lcUserDefaults;
@@ -537,6 +598,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     // Guest-specific opt-in must be installed BEFORE the game's initializer
     // and its audio engine choose a non-mixable AVAudioSession category.
     BBAudioMixInstallForGuestIfEnabled();
+    BBNikaidoInstallGuestLightPriority();
 
     // Overwrite home and tmp path
     NSString *newHomePath = nil;
