@@ -654,7 +654,7 @@ jobs:
       - name: Validate native pairing library
         run: |
           (cd Vendor/HuskRPPairing && shasum -a 256 -c libhusk_rppairing.a.sha256)
-          lipo -verify_arch arm64 Vendor/HuskRPPairing/libhusk_rppairing.a
+          xcrun lipo Vendor/HuskRPPairing/libhusk_rppairing.a -verify_arch arm64
       - name: Save exact pairing library
         if: inputs.full_build != true && steps.rust_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
