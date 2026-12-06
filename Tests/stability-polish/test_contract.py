@@ -55,3 +55,17 @@ assert 'if choosingTheme {' in gamebox and 'applyGalleryTheme()' in gamebox
 assert 'guard galleryThemes.contains(themeSelection) else { return }' in gamebox
 assert 'guard playniteSwitch.installed else { return }' in gamebox
 print("PASS: GameBox visual themes, existing theme IDs, favorites and guarded apply")
+
+# Nikaido must not stop hardware effects just because the Studio sheet closes.
+nikaido = (ui / "BloomBox/BloomBoxNikaidoController.swift").read_text()
+scene = (root / "MultitaskSupport/AppSceneViewController.m").read_text()
+dock = (root / "MultitaskSupport/MultitaskDockView.swift").read_text()
+assert "static let shared = NikaidoGameControllerHost()" in nikaido
+assert ".onDisappear { host.endStudio() }" in nikaido
+assert ".onDisappear { host.deactivate() }" not in nikaido
+assert "guard studioVisible, !suspended else { return }" in nikaido
+assert "guard activeGuest?.session == session else { return }" in nikaido
+assert "[BloomBoxNikaidoRuntime activateWithKey:" in scene
+assert "[BloomBoxNikaidoRuntime endWithSession:" in scene
+assert "appSceneVC.bloomBoxActivateControllerProfile()" in dock
+print("PASS: Nikaido Studio and guest-session lifecycle contracts")

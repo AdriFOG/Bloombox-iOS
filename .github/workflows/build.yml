@@ -570,15 +570,7 @@ jobs:
       - name: Test direct-upstream dependency validation (offline)
         run: python3 -m unittest discover -s Tests/dependency-source-tests -p 'test_*.py' -v
       - name: Restore pinned StikJIT and runtime dependencies
-        run: |
-          python3 - <<'PY'
-          import json, runpy
-          from pathlib import Path
-          mod = runpy.run_path("Scripts/fetch-bundled-dependencies.py")
-          manifest = json.loads(Path("Scripts/bundled-dependencies.json").read_text())
-          names = ("Vendor/StikJIT/idevice/libidevice_ffi.a", "Resources/BundledRuntime/LiveExec32.ipa")
-          mod["restore"](Path.cwd(), {name: manifest[name] for name in names})
-          PY
+        run: python3 Scripts/fetch-bundled-dependencies.py --only Vendor/StikJIT/idevice/libidevice_ffi.a Resources/BundledRuntime/LiveExec32.ipa
       - name: Test JIT debugger protocol and MeloNX 2.6 profile
         run: |
           swiftc ShareExtension/BloomBoxJITScriptSafety.swift LiveContainerSwiftUI/Utilities/BloomBoxMeloNXProfile.swift Tests/jit-script-tests/main.swift -o "$RUNNER_TEMP/jit-script-tests"
@@ -816,18 +808,15 @@ jobs:
           NATIVE_ENGINE: ${{ needs.bloomsign_source.result == 'success' || needs.nightly_preflight.outputs.recovery_run != '' }}
           RUNNER_ARCH_VALUE: ${{ runner.arch }}
         run: |
-          python3 - <<'PY'
-          import json, os, runpy
-          from pathlib import Path
-          mod = runpy.run_path("Scripts/fetch-bundled-dependencies.py")
-          manifest = json.loads(Path("Scripts/bundled-dependencies.json").read_text())
-          names = []
-          if os.environ["NATIVE_ENGINE"] != "true":
-              names.append("tmp/SideStore.ipa")
-          if os.environ["RUNNER_ARCH_VALUE"] != "X64":
-              names.append("dylibify")
-          mod["restore"](Path.cwd(), {name: manifest[name] for name in names})
-          PY
+          set -euo pipefail
+          names=()
+          if [ "$NATIVE_ENGINE" != true ]; then names+=(tmp/SideStore.ipa); fi
+          if [ "$RUNNER_ARCH_VALUE" != X64 ]; then names+=(dylibify); fi
+          if [ "${#names[@]}" -eq 0 ]; then
+            python3 Scripts/fetch-bundled-dependencies.py --only
+          else
+            python3 Scripts/fetch-bundled-dependencies.py --only "${names[@]}"
+          fi
       - name: Download current archive
         uses: actions/download-artifact@v4
         with:

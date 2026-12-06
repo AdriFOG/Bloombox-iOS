@@ -60,6 +60,17 @@ class RestoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsafe"):
             upstream.restore(self.root, {"../secret": self.entry}, self.source)
 
+    def test_select_only_manifest_entries(self):
+        manifest = {self.relative: self.entry, "tmp/SideStore.ipa": dict(self.entry)}
+        self.assertEqual(upstream.select_dependencies(manifest, None), manifest)
+        self.assertEqual(upstream.select_dependencies(manifest, []), {})
+        selected = upstream.select_dependencies(manifest, [self.relative, self.relative])
+        self.assertEqual(selected, {self.relative: self.entry})
+        self.assertEqual(upstream.restore(self.root, selected, self.source), [self.relative])
+        self.assertFalse((self.root / "tmp/SideStore.ipa").exists())
+        with self.assertRaisesRegex(ValueError, "Unknown pinned dependencies"):
+            upstream.select_dependencies(manifest, ["unknown"])
+
     def test_download_size_limit(self):
         entry = dict(self.entry, max_bytes=10)
         with self.assertRaisesRegex(ValueError, "size limit"):

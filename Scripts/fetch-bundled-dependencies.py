@@ -7,6 +7,7 @@ asset changes, the digest check fails closed instead of silently upgrading.
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+import argparse
 import hashlib
 import json
 import os
@@ -73,6 +74,24 @@ def restore(root: Path, manifest: dict, opener=urlopen) -> list[str]:
     return installed
 
 
+def select_dependencies(manifest: dict, names: list[str] | None) -> dict:
+    if names is None:
+        return manifest
+    unknown = set(names) - manifest.keys()
+    if unknown:
+        raise ValueError("Unknown pinned dependencies: " + ", ".join(sorted(unknown)))
+    selected = set(names)
+    return {name: spec for name, spec in manifest.items() if name in selected}
+
+
 if __name__ == "__main__":
-    restore(ROOT, json.loads(MANIFEST.read_text(encoding="utf-8")))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", nargs="*", metavar="PATH",
+                        help="Restore only these manifest entries; no paths means none.")
+    args = parser.parse_args()
+    try:
+        manifest = select_dependencies(json.loads(MANIFEST.read_text(encoding="utf-8")), args.only)
+    except ValueError as exc:
+        parser.error(str(exc))
+    restore(ROOT, manifest)
     print("Original-source dependencies ready.")

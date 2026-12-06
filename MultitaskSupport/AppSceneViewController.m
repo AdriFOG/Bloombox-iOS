@@ -181,7 +181,7 @@
     NSBundle *guestBundle = [LCSharedUtils findBundleWithBundleId:bundleId isSharedAppOut:&isSharedApp];
     // The launch identifier is normally a relative bundle path, whereas
     // GameBox stores controller profiles by the original CFBundleIdentifier.
-    NSDictionary *guestInfo = [NSDictionary dictionaryWithContentsOfURL:[guestBundle.bundleURL URLByAppendingPathComponent:@"LCAppInfo.plist"]];
+    NSDictionary *guestInfo = guestBundle ? [NSDictionary dictionaryWithContentsOfURL:[guestBundle.bundleURL URLByAppendingPathComponent:@"LCAppInfo.plist"]] : nil;
     NSString *originalID = guestInfo[@"LCOrignalBundleIdentifier"];
     if (![originalID isKindOfClass:NSString.class]) originalID = nil;
     NSString *profileKey = [guestInfo[@"doUseLCBundleId"] boolValue] ? originalID : guestBundle.bundleIdentifier;
