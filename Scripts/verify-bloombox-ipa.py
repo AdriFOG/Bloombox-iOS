@@ -56,6 +56,11 @@ with zipfile.ZipFile(ipa) as archive:
 
     host = plistlib.loads(archive.read(app + "Info.plist"))
     ext = plistlib.loads(archive.read(widget + "Info.plist"))
+    # Check the packaged URL registrations, not just the source plist.
+    url_types = host.get("CFBundleURLTypes", [])
+    for scheme in ("livecontainer", "bloombox", "sidestore", "sidestore-com.kdt.livecontainer"):
+        if not any(item.get("CFBundleURLSchemes") == [scheme] for item in url_types):
+            raise SystemExit(f"Missing dedicated URL registration in packaged BloomBox: {scheme}")
     # Opening an IPA in Files must survive Xcode packaging and post-branding.
     file_types = {
         uti

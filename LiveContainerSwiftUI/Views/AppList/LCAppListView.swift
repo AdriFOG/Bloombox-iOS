@@ -2764,11 +2764,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     func handleURL(url : URL) {
-        if url.scheme?.lowercased() == "bloombox" {
-            guard url.absoluteString == "bloombox://install-mediabloom" else { return }
+        if url.absoluteString == "bloombox://install-mediabloom" ||
+            url.absoluteString == "livecontainer://install-mediabloom" {
             Task { await prepareOfficialMediaBloomInstall() }
             return
         }
+        if url.scheme?.lowercased() == "bloombox" { return }
         if url.isFileURL {
             if ["ipa", "tipa", "apk"].contains(url.pathExtension.lowercased()) {
                 // Never install a file received from Files without asking first.

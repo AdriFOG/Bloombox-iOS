@@ -131,11 +131,13 @@ struct LCTabView: View {
                 break
             }
             
-            if url.scheme?.lowercased() == "bloombox" {
-                guard url.absoluteString == "bloombox://install-mediabloom" else { return }
+            // Keep the legacy scheme working even if a signing tool drops the BloomBox alias.
+            if url.absoluteString == "bloombox://install-mediabloom" ||
+                url.absoluteString == "livecontainer://install-mediabloom" {
                 sharedModel.selectedTab = .apps
                 break
             }
+            if url.scheme?.lowercased() == "bloombox" { return }
 
             guard let host = url.host?.lowercased() else {
                 return

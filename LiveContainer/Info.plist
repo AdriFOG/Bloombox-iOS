@@ -109,6 +109,13 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>livecontainer</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.bloombox.urlscheme</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
 				<string>bloombox</string>
 			</array>
 		</dict>
