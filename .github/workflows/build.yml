@@ -65,7 +65,8 @@ jobs:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          RECOVERY_ALLOWED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/turbo-main-integration' && github.event.before == 'a71c69798a357da6afb48b36053d21cfa2d479d3' && github.event.head_commit.message == 'CI: recover verified Turbo archive and fix packaging dependencies' }}
+          RECOVERY_ALLOWED: >-
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/turbo-main-integration' && github.event.before == '6f6ec3c539fccaebc11596e0262d1aa0851383ef' && github.event.head_commit.message == 'CI: recover verified Turbo archive and fix packaging dependencies' }}
         run: |
           set -euo pipefail
           if [ "$RECOVERY_ALLOWED" = true ]; then
