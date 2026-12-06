@@ -38,6 +38,7 @@ API_AVAILABLE(ios(16.0))
 - (void)updateFrameWithSettingsBlock:(void (^)(UIMutableApplicationSceneSettings *settings))block;
 - (void)updateSettingsWithBlock:(void(^)(UIMutableApplicationSceneSettings *settings))block;
 - (void)appTerminationCleanUp;
+- (void)bloomBoxActivateControllerProfile;
 - (void)terminate;
 - (void)openURLScheme:(NSString *)urlString;
 // Deliver a deep link to an already running hosted guest, without restarting

@@ -191,6 +191,7 @@ private struct NikaidoGameProfile: Codable, Equatable {
 
 @MainActor
 private final class NikaidoGameControllerHost: ObservableObject {
+    static let shared = NikaidoGameControllerHost()
     @Published var profile = NikaidoGameProfile()
     @Published private(set) var controllerName = "Sin control conectado"
     @Published private(set) var isDualSense = false
@@ -213,22 +214,100 @@ private final class NikaidoGameControllerHost: ObservableObject {
     private var calibrationSamples: [(Double, Double, Double, Double)] = []
     private let sampleTarget = 60
     private var lastInputSampleUptime: TimeInterval = 0
+    private var studioVisible = false
+    private var activeGuest: (key: String, session: String)?
+    private var suspended = false
+    private var observers: [NSObjectProtocol] = []
+    private var originalLight: GCColor?
+    private var lightGeneration: UInt = 0
 
-    func activate(gameKey: String) {
-        stopEffects()
-        self.gameKey = gameKey
-        profile = .load(for: gameKey)
+    private init() {
+        let center = NotificationCenter.default
+        for name in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect,
+                     UIApplication.didEnterBackgroundNotification, UIApplication.didBecomeActiveNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let event = note.name
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if event == UIApplication.didEnterBackgroundNotification {
+                        self.suspended = true
+                        self.stopEffects()
+                        self.controller = nil
+                        if self.calibrating { self.cancelCalibration() }
+                    } else {
+                        if event == UIApplication.didBecomeActiveNotification { self.suspended = false }
+                        self.refresh()
+                    }
+                }
+            })
+        }
+    }
+
+    private func selectProfile(_ key: String) {
+        if gameKey != key {
+            stopEffects()
+            gameKey = key
+            profile = .load(for: key)
+        }
         refresh()
     }
 
+    func beginStudio(gameKey: String) {
+        studioVisible = true
+        lastInputSampleUptime = 0
+        selectProfile(gameKey)
+    }
+
+    func endStudio() {
+        studioVisible = false
+        if calibrating { cancelCalibration() }
+        // Closing the sheet is not a game exit. Restore the actual running
+        // game's profile if the user was previewing a different game.
+        if let activeGuest, activeGuest.key != gameKey {
+            selectGuestProfile(activeGuest.key)
+        } else if controller == nil {
+            stopEffects()
+        }
+    }
+
+    func activateGuest(key: String, session: String) {
+        guard !key.isEmpty, !session.isEmpty else { return }
+        if activeGuest?.session == session && activeGuest?.key == key && gameKey == key { return }
+        activeGuest = (key, session)
+        if !studioVisible { selectGuestProfile(key) }
+    }
+
+    private func selectGuestProfile(_ key: String) {
+        // Do not impose default trigger or light settings on games that
+        // have never had a Nikaido profile saved.
+        guard LiveContainerPreferencesAdapter.defaults.data(forKey: "BloomBoxNikaido:" + key) != nil else {
+            releaseProfile()
+            return
+        }
+        selectProfile(key)
+    }
+
+    func endGuest(session: String) {
+        guard activeGuest?.session == session else { return }
+        activeGuest = nil
+        if !studioVisible { releaseProfile() }
+    }
+
+    private func releaseProfile() {
+        stopEffects()
+        controller = nil
+        gameKey = ""
+    }
+
     func refresh() {
+        guard !suspended, !gameKey.isEmpty else { return }
         let current = GCController.controllers()
         let preferred = current.first(where: { $0.extendedGamepad is GCDualSenseGamepad }) ?? current.first
         if controller !== preferred {
             stopEffects()
             if calibrating { cancelCalibration("El control se desconectó. Intenta de nuevo.") }
+            controller = preferred
         }
-        controller = preferred
         controllerName = preferred?.vendorName ?? "Sin control conectado"
         isDualSense = preferred?.extendedGamepad is GCDualSenseGamepad
         supportsLight = preferred?.light != nil
@@ -244,6 +323,7 @@ private final class NikaidoGameControllerHost: ObservableObject {
     }
 
     func sampleInput() {
+        guard studioVisible, !suspended else { return }
         let now = ProcessInfo.processInfo.systemUptime
         // High frequency only during the 3-second calibration; avoid driving
         // continuous SwiftUI Form updates when the user is merely browsing.
@@ -332,6 +412,9 @@ private final class NikaidoGameControllerHost: ObservableObject {
     private func applyEffects() {
         lightTimer?.invalidate()
         lightTimer = nil
+        lightGeneration &+= 1
+        guard !suspended, !gameKey.isEmpty else { return }
+        if originalLight == nil { originalLight = controller?.light?.color }
         applyTrigger(profile.leftTriggerStyle, strength: profile.leftStrength,
                      start: profile.leftStart, left: true)
         applyTrigger(profile.rightTriggerStyle, strength: profile.rightStrength,
@@ -339,10 +422,16 @@ private final class NikaidoGameControllerHost: ObservableObject {
         updateLight()
         // Preview continues while disconnected. Hardware updates remain gated
         // by controller.light; no simulated device is reported as connected.
-        if profile.lightStyle.animated {
-            lightTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.updateLight() }
+        if profile.lightStyle.animated && (controller?.light != nil || studioVisible) {
+            let generation = lightGeneration
+            let timer = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.lightGeneration == generation else { return }
+                    self.updateLight()
+                }
             }
+            lightTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
         }
     }
 
@@ -445,10 +534,11 @@ private final class NikaidoGameControllerHost: ObservableObject {
         let g = min(1, max(0, rgb[1] * brightness))
         let b = min(1, max(0, rgb[2] * brightness))
         controller?.light?.color = GCColor(red: Float(r), green: Float(g), blue: Float(b))
-        previewLightColor = Color(red: r, green: g, blue: b)
+        if studioVisible { previewLightColor = Color(red: r, green: g, blue: b) }
     }
 
-    func stopEffects() {
+    private func stopEffects() {
+        lightGeneration &+= 1
         lightTimer?.invalidate()
         lightTimer = nil
         if appliedTriggers, let pad = controller?.extendedGamepad as? GCDualSenseGamepad {
@@ -456,12 +546,23 @@ private final class NikaidoGameControllerHost: ObservableObject {
             pad.rightTrigger.setModeOff()
         }
         appliedTriggers = false
+        if let originalLight { controller?.light?.color = originalLight }
+        originalLight = nil
+    }
+}
+
+// Host-lifetime ownership, independent of the configuration sheet.
+// All calls from UIKit guest lifecycle callbacks are on the main thread.
+@available(iOS 16.0, *)
+@MainActor @objc public final class BloomBoxNikaidoRuntime: NSObject {
+    @objc(activateWithKey:session:)
+    public static func activate(key: String, session: String) {
+        NikaidoGameControllerHost.shared.activateGuest(key: key, session: session)
     }
 
-    func deactivate() {
-        cancelCalibration()
-        stopEffects()
-        controller = nil
+    @objc(endWithSession:)
+    public static func end(session: String) {
+        NikaidoGameControllerHost.shared.endGuest(session: session)
     }
 }
 
@@ -490,7 +591,7 @@ struct BloomBoxNikaidoControllerView: View {
     let gameID: String
     let gameName: String
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var host = NikaidoGameControllerHost()
+    @StateObject private var host = NikaidoGameControllerHost.shared
     @State private var page: NikaidoStudioPage = .lights
     @State private var selectedTrigger: NikaidoTriggerSide = .right
     @State private var demoPlayback = true
@@ -542,16 +643,8 @@ struct BloomBoxNikaidoControllerView: View {
                 }
             }
             .preferredColorScheme(.dark)
-            .onAppear { host.activate(gameKey: gameID) }
-            .onDisappear { host.deactivate() }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-                host.deactivate()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                host.refresh()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in host.refresh() }
-            .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in host.refresh() }
+            .onAppear { host.beginStudio(gameKey: gameID) }
+            .onDisappear { host.endStudio() }
             .onReceive(Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()) { _ in
                 host.sampleInput()
             }

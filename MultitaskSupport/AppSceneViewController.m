@@ -30,6 +30,8 @@
 @property(nonatomic) NSString *sceneID;
 @property(nonatomic) NSExtension* extension;
 @property(nonatomic) bool isAppTerminationCleanUpCalled;
+@property(nonatomic,copy) NSString *bloomBoxControllerProfileKey;
+@property(nonatomic,copy) NSString *bloomBoxControllerSession;
 @end
 
 @implementation AppSceneViewController
@@ -177,6 +179,14 @@
     // LiveProcess extension. Do not silently widen this to all Documents.
     bool isSharedApp = false;
     NSBundle *guestBundle = [LCSharedUtils findBundleWithBundleId:bundleId isSharedAppOut:&isSharedApp];
+    // The launch identifier is normally a relative bundle path, whereas
+    // GameBox stores controller profiles by the original CFBundleIdentifier.
+    NSDictionary *guestInfo = [NSDictionary dictionaryWithContentsOfURL:[guestBundle.bundleURL URLByAppendingPathComponent:@"LCAppInfo.plist"]];
+    NSString *originalID = guestInfo[@"LCOrignalBundleIdentifier"];
+    if (![originalID isKindOfClass:NSString.class]) originalID = nil;
+    NSString *profileKey = [guestInfo[@"doUseLCBundleId"] boolValue] ? originalID : guestBundle.bundleIdentifier;
+    self.bloomBoxControllerProfileKey = profileKey.length ? profileKey : (guestBundle.bundleIdentifier ?: bundleId);
+    self.bloomBoxControllerSession = NSUUID.UUID.UUIDString;
     userInfo[@"privateGuest"] = @(!isSharedApp);
     if (!isSharedApp) {
         if (!guestBundle || !docURL || !dataUUID.length) {
@@ -376,6 +386,18 @@
         NSString *pending = [AppSceneViewController bloomBoxPendingStartupTitles][self.dataUUID];
         if (pending) [self bloomBoxShowStartupCover:pending];
     }
+    [self bloomBoxActivateControllerProfile];
+}
+
+- (void)bloomBoxActivateControllerProfile {
+    if (![NSThread isMainThread] || self.isAppTerminationCleanUpCalled || !self.isAppRunning ||
+        !self.bloomBoxControllerProfileKey.length || !self.bloomBoxControllerSession.length) return;
+    [BloomBoxNikaidoRuntime activateWithKey:self.bloomBoxControllerProfileKey session:self.bloomBoxControllerSession];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self bloomBoxActivateControllerProfile];
 }
 
 - (void)terminate {
@@ -498,6 +520,9 @@
     }
     _isAppTerminationCleanUpCalled = true;
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.bloomBoxControllerSession.length) {
+            [BloomBoxNikaidoRuntime endWithSession:self.bloomBoxControllerSession];
+        }
         if (self.dataUUID.length &&
             [[AppSceneViewController bloomBoxActiveGuestScenes] objectForKey:self.dataUUID] == self) {
             [[AppSceneViewController bloomBoxActiveGuestScenes] removeObjectForKey:self.dataUUID];
