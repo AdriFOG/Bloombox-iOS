@@ -56,14 +56,30 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     outputs:
       build: ${{ steps.check.outputs.build }}
+      recovery_run: ${{ steps.check.outputs.recovery_run }}
+      recovery_sha: ${{ steps.check.outputs.recovery_sha }}
     steps:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          RECOVERY_ALLOWED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/turbo-main-integration' && github.event.before == 'a71c69798a357da6afb48b36053d21cfa2d479d3' && github.event.head_commit.message == 'CI: recover verified Turbo archive and fix packaging dependencies' }}
         run: |
           set -euo pipefail
+          if [ "$RECOVERY_ALLOWED" = true ]; then
+            run=47658125773
+            sha=a71c69798a357da6afb48b36053d21cfa2d479d3
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha + " " + .head_branch + " " + .status' | grep -Fx "$sha ci/turbo-main-integration completed"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name' > "$RUNNER_TEMP/recovery-jobs.txt"
+            grep -Fx 'BloomBox - tests and native archive' "$RUNNER_TEMP/recovery-jobs.txt"
+            grep -Fx 'Compile pinned BloomSign engine from source' "$RUNNER_TEMP/recovery-jobs.txt"
+            echo "recovery_run=$run" >> "$GITHUB_OUTPUT"
+            echo "recovery_sha=$sha" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" != schedule ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -76,7 +92,8 @@ jobs:
           fi
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
-    if: github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') || github.head_ref == 'feature/4.2-bloomperformance'
+    needs: [nightly_preflight]
+    if: needs.nightly_preflight.outputs.build == 'true' && needs.nightly_preflight.outputs.recovery_run == '' && (github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') || github.head_ref == 'feature/4.2-bloomperformance')
     runs-on: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
@@ -188,7 +205,7 @@ jobs:
 
   archive:
     needs: [nightly_preflight]
-    if: needs.nightly_preflight.outputs.build == 'true'
+    if: needs.nightly_preflight.outputs.build == 'true' && needs.nightly_preflight.outputs.recovery_run == ''
     name: BloomBox - tests and native archive
     runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') && 'macos-26-intel' || 'macos-latest' }}
     env:
@@ -552,7 +569,15 @@ jobs:
       - name: Test direct-upstream dependency validation (offline)
         run: python3 -m unittest discover -s Tests/dependency-source-tests -p 'test_*.py' -v
       - name: Restore pinned StikJIT and runtime dependencies
-        run: python3 Scripts/fetch-bundled-dependencies.py
+        run: |
+          python3 - <<'PY'
+          import json, runpy
+          from pathlib import Path
+          mod = runpy.run_path("Scripts/fetch-bundled-dependencies.py")
+          manifest = json.loads(Path("Scripts/bundled-dependencies.json").read_text())
+          names = ("Vendor/StikJIT/idevice/libidevice_ffi.a", "Resources/BundledRuntime/LiveExec32.ipa")
+          mod["restore"](Path.cwd(), {name: manifest[name] for name in names})
+          PY
       - name: Test JIT debugger protocol and MeloNX 2.6 profile
         run: |
           swiftc ShareExtension/BloomBoxJITScriptSafety.swift LiveContainerSwiftUI/Utilities/BloomBoxMeloNXProfile.swift Tests/jit-script-tests/main.swift -o "$RUNNER_TEMP/jit-script-tests"
@@ -761,8 +786,11 @@ jobs:
 
   build:
     needs: [nightly_preflight, archive, bloomsign_source]
-    if: always() && needs.nightly_preflight.outputs.build == 'true' && needs.archive.result == 'success' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
+    if: always() && needs.nightly_preflight.result == 'success' && needs.nightly_preflight.outputs.build == 'true' && ((needs.archive.result == 'success' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')) || (needs.nightly_preflight.outputs.recovery_run != '' && needs.archive.result == 'skipped' && needs.bloomsign_source.result == 'skipped'))
     name: Package and verify current IPA
+    permissions:
+      contents: read
+      actions: read
     runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') && 'macos-26-intel' || 'macos-latest' }}
     env:
       scheme: LiveContainer
@@ -779,14 +807,32 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
+          ref: ${{ needs.nightly_preflight.outputs.recovery_sha || github.sha }}
           submodules: recursive
           persist-credentials: false
-      - name: Restore pinned packaging dependencies
-        run: python3 Scripts/fetch-bundled-dependencies.py
+      - name: Restore only packaging dependencies not supplied by source builds
+        env:
+          NATIVE_ENGINE: ${{ needs.bloomsign_source.result == 'success' || needs.nightly_preflight.outputs.recovery_run != '' }}
+          RUNNER_ARCH_VALUE: ${{ runner.arch }}
+        run: |
+          python3 - <<'PY'
+          import json, os, runpy
+          from pathlib import Path
+          mod = runpy.run_path("Scripts/fetch-bundled-dependencies.py")
+          manifest = json.loads(Path("Scripts/bundled-dependencies.json").read_text())
+          names = []
+          if os.environ["NATIVE_ENGINE"] != "true":
+              names.append("tmp/SideStore.ipa")
+          if os.environ["RUNNER_ARCH_VALUE"] != "X64":
+              names.append("dylibify")
+          mod["restore"](Path.cwd(), {name: manifest[name] for name in names})
+          PY
       - name: Download current archive
         uses: actions/download-artifact@v4
         with:
           name: ${{ env.archive_path }}.xcarchive.tar
+          github-token: ${{ needs.nightly_preflight.outputs.recovery_run != '' && github.token || '' }}
+          run-id: ${{ needs.nightly_preflight.outputs.recovery_run || github.run_id }}
       - name: Verify and extract current archive and branding
         run: |
           set -euo pipefail
@@ -795,14 +841,16 @@ jobs:
           tar -xf bloom-branding.tar
           test -s "$archive_path.xcarchive/Products/Applications/LiveContainer.app/LiveContainer"
       - name: Retrieve compiled BloomSign source engine
-        if: needs.bloomsign_source.result == 'success'
+        if: needs.bloomsign_source.result == 'success' || needs.nightly_preflight.outputs.recovery_run != ''
         uses: actions/download-artifact@v4
         with:
           name: BloomSign-source-engine
           path: source-engine
+          github-token: ${{ needs.nightly_preflight.outputs.recovery_run != '' && github.token || '' }}
+          run-id: ${{ needs.nightly_preflight.outputs.recovery_run || github.run_id }}
       - name: Require native engine for main and performance builds
         if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') || github.head_ref == 'feature/4.2-bloomperformance'
-        run: test "${{ needs.bloomsign_source.result }}" = success
+        run: test "${{ needs.bloomsign_source.result }}" = success || test -n "${{ needs.nightly_preflight.outputs.recovery_run }}"
       - name: Check out pinned dylibify source for Intel packaging
         if: runner.arch == 'X64'
         uses: actions/checkout@v6
@@ -821,12 +869,13 @@ jobs:
       - name: Create IPA
         run: |
           set -e
-          if [ "${{ needs.bloomsign_source.result }}" = success ]; then
+          if [ "${{ needs.bloomsign_source.result }}" = success ] || [ -n "${{ needs.nightly_preflight.outputs.recovery_run }}" ]; then
             (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
             test -s source-engine/SideStore.ipa
             mkdir -p tmp
             cp source-engine/SideStore.ipa tmp/SideStore.ipa
           fi
+          export GITHUB_SHA="$(git rev-parse HEAD)"
           sh .github/build_github.sh
           test -s Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore || {
             echo '::error::Packaging did not produce the embedded SideStore executable.'
@@ -846,7 +895,7 @@ jobs:
         run: python3 Scripts/verify-bloombox-ipa.py "LiveContainer+SideStore.ipa"
 
       - name: Verify source engine marker in combined IPA
-        if: needs.bloomsign_source.result == 'success'
+        if: needs.bloomsign_source.result == 'success' || needs.nightly_preflight.outputs.recovery_run != ''
         run: |
           python3 - <<'PY'
           import plistlib, zipfile
