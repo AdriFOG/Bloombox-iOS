@@ -20,6 +20,8 @@
 @property CFTimeInterval lastResizeRequestTime;
 @property CGPoint normalizedOrigin;
 @property bool isNativeWindow;
+@property(nonatomic, copy) NSString *nikaidoSession;
+@property(nonatomic, copy) NSString *nikaidoProfileKey;
 @property CGSize lastReportedGuestViewSize;
 @property NSUUID* identifier;
 @end
@@ -177,6 +179,10 @@
     // LiveProcess extension. Do not silently widen this to all Documents.
     bool isSharedApp = false;
     NSBundle *guestBundle = [LCSharedUtils findBundleWithBundleId:bundleId isSharedAppOut:&isSharedApp];
+    self.nikaidoSession = NSUUID.UUID.UUIDString;
+    NSDictionary *guestInfo = guestBundle ? [NSDictionary dictionaryWithContentsOfURL:[guestBundle.bundleURL URLByAppendingPathComponent:@"LCAppInfo.plist"]] : nil;
+    NSString *originalID = guestInfo[@"LCOrignalBundleIdentifier"];
+    self.nikaidoProfileKey = ([guestInfo[@"doUseLCBundleId"] boolValue] && originalID.length) ? originalID : (guestBundle.bundleIdentifier ?: bundleId);
     userInfo[@"privateGuest"] = @(!isSharedApp);
     if (!isSharedApp) {
         if (!guestBundle || !docURL || !dataUUID.length) {
@@ -375,6 +381,15 @@
         [[AppSceneViewController bloomBoxActiveGuestScenes] setObject:self forKey:self.dataUUID];
         NSString *pending = [AppSceneViewController bloomBoxPendingStartupTitles][self.dataUUID];
         if (pending) [self bloomBoxShowStartupCover:pending];
+        if (self.nikaidoSession.length && self.nikaidoProfileKey.length) {
+            [BloomBoxNikaidoRuntime startGuestWithSession:self.nikaidoSession container:self.dataUUID profileKey:self.nikaidoProfileKey];
+        }
+    }
+}
+
+- (void)bloomBoxFocusNikaidoProfile {
+    if (self.nikaidoSession.length && !self.isAppTerminationCleanUpCalled) {
+        [BloomBoxNikaidoRuntime focusGuestWithSession:self.nikaidoSession];
     }
 }
 
@@ -397,6 +412,7 @@
     UIApplicationSceneTransitionContext *newContext = [context copy];
     newContext.actions = nil;
     [self.delegate appSceneVC:self didUpdateFromSettings:baseSettings transitionContext:newContext lifecycleActionType:actionType];
+    if (self.isNativeWindow && actionType == 2) [self bloomBoxFocusNikaidoProfile];
 }
 
 - (void)viewWillLayoutSubviews {
@@ -519,6 +535,7 @@
         }
         self.presenter = nil;
         
+        if (self.nikaidoSession.length) [BloomBoxNikaidoRuntime endGuestWithSession:self.nikaidoSession];
         [self.delegate appSceneVCAppDidExit:self];
         // Release BloomBox's per-app orientation lock only after the guest
         // process has actually exited, not when the JIT modal is dismissed.
