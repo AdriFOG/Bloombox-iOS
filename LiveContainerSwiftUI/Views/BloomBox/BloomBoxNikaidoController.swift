@@ -234,7 +234,10 @@ private final class NikaidoGameControllerHost: ObservableObject {
                 let background = note.name == UIApplication.didEnterBackgroundNotification
                 Task { @MainActor in
                     guard let self else { return }
-                    if background { self.releaseController() }
+                    if background {
+                        if self.calibrating { self.cancelCalibration() }
+                        self.releaseController()
+                    }
                     else { self.refresh() }
                 }
             })
@@ -305,9 +308,18 @@ private final class NikaidoGameControllerHost: ObservableObject {
     }
 
     func androidDelivered(container: String, gameKey: String) {
-        pendingAndroid.removeValue(forKey: container)
         guard let session = guests.first(where: { $0.value.container == container })?.key,
-              var guest = guests[session] else { return }
+              var guest = guests[session] else {
+            // The PID callback can precede the actual presenter. Keep the
+            // pending profile only for a registered hosted container.
+            if MultitaskManager.isUsing(container: container) {
+                pendingAndroid[container] = gameKey
+            } else {
+                pendingAndroid.removeValue(forKey: container)
+            }
+            return
+        }
+        pendingAndroid.removeValue(forKey: container)
         guest.key = gameKey
         guests[session] = guest
         guestFocused(session: session)

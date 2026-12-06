@@ -237,6 +237,8 @@ jobs:
           key: turbo-xcode-v1-${{ runner.arch }}-${{ steps.xcode.outputs.fingerprint }}-${{ hashFiles('LiveContainer.xcodeproj/project.pbxproj', 'xcconfigs/**', '.github/workflows/build.yml') }}-${{ github.sha }}-${{ github.run_id }}
           restore-keys: |
             turbo-xcode-v1-${{ runner.arch }}-${{ steps.xcode.outputs.fingerprint }}-${{ hashFiles('LiveContainer.xcodeproj/project.pbxproj', 'xcconfigs/**', '.github/workflows/build.yml') }}-
+      - name: Test Nikaido runtime lifetime wiring
+        run: python3 Tests/nikaido-runtime/test_contract.py
       - name: Test IPA extraction, cancellation and write failures
         run: python3 Tests/bloom-scheduler/test_extraction.py
       - name: Test update channel filtering and asset validation
