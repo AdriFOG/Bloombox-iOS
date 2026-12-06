@@ -49,7 +49,6 @@ struct GameBoxMusicCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var command: GameBoxMusicCommand?
     @State private var volumeRequest: GameBoxMusicVolumeRequest?
-    @GestureState private var touchedVolume: Double? = nil
     @State private var controllerVolume: Double?
     @State private var now = Date()
     @State private var sources: [GameBoxMusicSource] = []
@@ -280,39 +279,19 @@ struct GameBoxMusicCard: View {
         }
     }
 
-    private func volumeAt(_ x: CGFloat, width: CGFloat) -> Double {
-        let fraction = min(1, max(0, (x - 8) / max(1, width - 16)))
-        return (Double(fraction) * 100).rounded() / 100
-    }
-
     private func volumeTrack(_ displayed: Double) -> some View {
-        GeometryReader { proxy in
-            let span = max(0, proxy.size.width - 16)
-            let fill = span * CGFloat(displayed)
-            ZStack(alignment: .leading) {
-                Capsule().fill(.secondary.opacity(0.25)).frame(width: span, height: 5).padding(.leading, 8)
-                Capsule().fill(albumTint).frame(width: fill, height: 5).padding(.leading, 8)
-                Circle().fill(Color.primary).frame(width: 16, height: 16).offset(x: fill)
-            }
-            .frame(maxHeight: .infinity)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .updating($touchedVolume) { value, draft, _ in
-                    if volumeStatus != .pending { draft = volumeAt(value.location.x, width: proxy.size.width) }
-                }
-                .onEnded { value in
-                    guard volumeStatus != .pending else { return }
-                    controllerVolume = nil
-                    submitVolume(volumeAt(value.location.x, width: proxy.size.width))
-                })
-        }
+        BloomBoxMusicVolumeTrack(level: displayed, tint: albumTint, vertical: false,
+                                 enabled: volumeStatus != .pending,
+                                 onDrag: { _ in }, onCommit: { level in
+            controllerVolume = nil
+            submitVolume(level)
+        })
         .frame(minWidth: 48, idealWidth: 140, maxWidth: .infinity, minHeight: 44)
     }
 
     @ViewBuilder private var volumeControls: some View {
         if let level = volumeLevel {
-            let displayed = touchedVolume ?? controllerVolume ?? (volumeStatus == .pending ? volumeRequest?.level : nil) ?? level
+            let displayed = controllerVolume ?? (volumeStatus == .pending ? volumeRequest?.level : nil) ?? level
             let name = t("Volumen de música", "Music volume")
             let percent = "\(Int((displayed * 100).rounded()))%"
             HStack(spacing: 6) {
@@ -523,5 +502,149 @@ private enum GameBoxAlbumTint {
               saturation > 0.12, brightness > 0.05 else { return .purple }
         return Color(hue: Double(hue), saturation: Double(min(0.74, max(0.40, saturation))),
                      brightness: Double(min(0.99, max(0.80, brightness))))
+    }
+}
+
+
+// The same compact track is used by GameBox and the fullscreen guest controls.
+@available(iOS 16.0, *)
+struct BloomBoxMusicVolumeTrack: View {
+    let level: Double
+    let tint: Color
+    let vertical: Bool
+    let enabled: Bool
+    let onDrag: (Bool) -> Void
+    let onCommit: (Double) -> Void
+    @GestureState private var draft: Double? = nil
+
+    private func value(_ location: CGPoint, size: CGSize) -> Double {
+        let coordinate = vertical ? size.height - location.y : location.x
+        let length = vertical ? size.height : size.width
+        let fraction = min(1, max(0, (coordinate - 8) / max(1, length - 16)))
+        return (Double(fraction) * 100).rounded() / 100
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let displayed = CGFloat(draft ?? level)
+            let span = max(0, (vertical ? proxy.size.height : proxy.size.width) - 16)
+            let fill = span * displayed
+            ZStack(alignment: .bottomLeading) {
+                if vertical {
+                    Capsule().fill(.secondary.opacity(0.25)).frame(width: 5, height: span).padding(.bottom, 8)
+                    Capsule().fill(tint).frame(width: 5, height: fill).padding(.bottom, 8)
+                    Circle().fill(Color.primary).frame(width: 16, height: 16).offset(x: -5.5, y: -fill)
+                } else {
+                    Capsule().fill(.secondary.opacity(0.25)).frame(width: span, height: 5).padding(.leading, 8)
+                    Capsule().fill(tint).frame(width: fill, height: 5).padding(.leading, 8)
+                    Circle().fill(Color.primary).frame(width: 16, height: 16).offset(y: 5.5).offset(x: fill)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: vertical ? .bottom : .leading)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($draft) { gesture, state, _ in
+                    if enabled { state = value(gesture.location, size: proxy.size) }
+                }
+                .onChanged { _ in if enabled { onDrag(true) } }
+                .onEnded { gesture in
+                    if enabled { onCommit(value(gesture.location, size: proxy.size)) }
+                    onDrag(false)
+                })
+            .onChange(of: draft == nil) { ended in if ended { onDrag(false) } }
+        }
+    }
+}
+
+@available(iOS 16.0, *)
+private struct BloomBoxGuestMusicVolumeView: View {
+    let vertical: Bool
+    let interaction: (Bool) -> Void
+    @State private var bridge: GameBoxMusicBridge?
+    @State private var snapshot: BloomBoxMediaBridgeSnapshot?
+    @State private var request: GameBoxMusicVolumeRequest?
+    @State private var now = Date()
+    @State private var failed = false
+
+    private var level: Double? { snapshot?.controllableVolume(at: now) }
+    private var status: GameBoxMusicCommand.Status? { request?.status(snapshot, at: now) }
+    private var pending: Bool { status == .pending }
+    private var displayed: Double { (pending ? request?.level : nil) ?? level ?? 0 }
+    private var english: Bool { BloomBoxL10n.isEnglish }
+
+    private func refresh() {
+        now = Date()
+        snapshot = bridge?.snapshot
+        request = bridge?.volumeRequest
+    }
+
+    private func submit(_ value: Double) {
+        guard !pending, level != nil else { return }
+        do { try bridge?.setVolume(to: value, at: Date()); failed = false }
+        catch { failed = true }
+        refresh()
+        interaction(false)
+    }
+
+    @ViewBuilder private var controls: some View {
+        Image(systemName: level == nil ? "speaker.slash" : "speaker.wave.2")
+            .font(.system(size: 15, weight: .semibold))
+            .accessibilityHidden(true)
+        BloomBoxMusicVolumeTrack(level: displayed, tint: .purple, vertical: vertical,
+                                 enabled: level != nil && !pending,
+                                 onDrag: interaction, onCommit: submit)
+            .frame(minWidth: vertical ? 34 : 48, minHeight: vertical ? 48 : 34)
+            .opacity(level == nil ? 0.35 : 1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(english ? "MediaBloom music volume" : "Volumen de música de MediaBloom")
+            .accessibilityValue(level == nil ? (english ? "Unavailable" : "No disponible") : "\(Int((displayed * 100).rounded()))%")
+            .accessibilityAdjustableAction { direction in
+                guard let level, !pending else { return }
+                switch direction {
+                case .increment: submit(min(1, level + 0.05))
+                case .decrement: submit(max(0, level - 0.05))
+                @unknown default: break
+                }
+            }
+        if failed || (status == .expired && (request.map { now.timeIntervalSince($0.issuedAt) < 16 } ?? false)) {
+            Image(systemName: "exclamationmark.circle").accessibilityLabel(english ? "Volume not confirmed" : "Volumen sin confirmar")
+        } else if pending {
+            ProgressView().controlSize(.mini).accessibilityLabel(english ? "Applying volume" : "Aplicando volumen")
+        } else {
+            Text(level == nil ? "—" : "\(Int((displayed * 100).rounded()))%")
+                .font(.caption2.monospacedDigit()).accessibilityHidden(true)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if vertical { VStack(spacing: 4) { controls } }
+            else { HStack(spacing: 6) { controls } }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.85))
+        .environment(\.colorScheme, .dark)
+        .task {
+            if let id = LCSharedUtils.appGroupID(), id != "Unknown", !id.isEmpty,
+               let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) {
+                bridge = GameBoxMusicBridge(root: root)
+            }
+            while !Task.isCancelled {
+                refresh()
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+            }
+        }
+    }
+}
+
+@available(iOS 16.0, *)
+@MainActor @objc public final class BloomBoxGuestMusicVolume: NSObject {
+    @objc(makeWithVertical:interaction:)
+    public static func make(vertical: Bool, interaction: @escaping (Bool) -> Void) -> UIViewController {
+        let host = UIHostingController(rootView: BloomBoxGuestMusicVolumeView(vertical: vertical, interaction: interaction))
+        host.view.backgroundColor = .clear
+        return host
     }
 }

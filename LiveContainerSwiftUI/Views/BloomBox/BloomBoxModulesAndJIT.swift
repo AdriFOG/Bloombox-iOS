@@ -75,6 +75,8 @@ struct BloomBoxModulesPanel: View {
         (preferredLanguage == "system" &&
          (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("en"))
     }
+    @AppStorage("BloomBoxImmersiveTipAlways", store: LCUtils.appGroupUserDefault)
+    private var immersiveTipAlways = false
     @AppStorage("BloomBoxRAMPlusExperimentalControls", store: LCUtils.appGroupUserDefault)
     private var ramExperimentalControlsEnabled = false
     @AppStorage("BloomBoxJITTryMeloNXScriptForOtherAppsV2", store: LCUtils.appGroupUserDefault)
@@ -372,6 +374,12 @@ struct BloomBoxModulesPanel: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Experimentos · Funciones avanzadas", systemImage: "flask.fill")
                         .font(.headline)
+                    Toggle(englishUI ? "Always show multitasking tip" : "Mostrar siempre el consejo de multitarea", isOn: $immersiveTipAlways)
+                        .accessibilityIdentifier("bloombox.experiments.immersiveTip.always")
+                    Text(englishUI ? "Show the brief tip each time a fullscreen app is launched. Off by default: it appears only once." : "Muestra el consejo breve cada vez que se abre una app a pantalla completa. Desactivado por defecto: solo aparece una vez.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Divider()
                     Picker("Idioma de BloomBox", selection: $preferredLanguage) {
                         Text("Automático (iPhone)").tag("system")
                         Text("Español").tag("es")

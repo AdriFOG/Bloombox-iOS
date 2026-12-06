@@ -20,6 +20,10 @@
 @property(nonatomic, strong) UIView *immersiveMenuCluster;
 @property(nonatomic, strong) NSArray<UIButton *> *immersiveMenuButtons;
 @property(nonatomic) NSUInteger immersiveMenuGeneration;
+@property(nonatomic, strong) UIViewController *immersiveVolumeController;
+@property(nonatomic, strong) UIVisualEffectView *immersiveTip;
+@property(nonatomic) BOOL immersiveTipShownForLaunch;
+@property(nonatomic) BOOL immersiveVolumeTracking;
 @property(nonatomic, strong) UIView *immersiveHandleMark;
 @property(nonatomic, strong) NSLayoutConstraint *immersiveHandleCenterX;
 @property(nonatomic, strong) NSLayoutConstraint *immersiveHandleCenterY;
@@ -233,6 +237,7 @@
     if (!self.isMaximized || ![self immersiveMenuEnabled] || self.view.hidden) return;
     CGPoint touch = [gesture locationInView:self.view];
     if (gesture.state == UIGestureRecognizerStateBegan) {
+        [self hideImmersiveTip];
         [self hideImmersiveMenuImmediately];
         [self.view layoutIfNeeded];
         self.immersiveHandleDragging = YES;
@@ -298,11 +303,14 @@
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self positionImmersiveHandleAnimated:NO];
+    [self layoutImmersiveVolumeAndTip];
+    [self showImmersiveTipIfNeeded];
 }
 
 - (void)updateImmersiveMenuVisibility {
     BOOL enabled = self.isMaximized && [self immersiveMenuEnabled];
     if (!enabled && self.immersiveMenuBackdrop) [self hideImmersiveMenuImmediately];
+    if (!enabled) [self hideImmersiveTip];
     self.immersiveMenuHandle.hidden = !enabled;
     if (enabled && self.immersiveMenuHandle != nil) {
         [self positionImmersiveHandleAnimated:NO];
@@ -391,6 +399,7 @@
         [self scheduleImmersiveMenuDismissal];
         return;
     }
+    [self hideImmersiveTip];
     [self.view layoutIfNeeded];
     UIControl *backdrop = [[UIControl alloc] initWithFrame:self.view.bounds];
     backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -404,12 +413,12 @@
     UIView *cluster = backdrop;
     self.immersiveMenuCluster = cluster;
     UIButton *home = [self immersiveBubble:@"house.fill" diameter:60 label:@"Escritorio de BloomBox" action:@selector(immersiveGoHome)];
-    UIButton *resize = [self immersiveBubble:@"arrow.up.left.and.arrow.down.right" diameter:62 label:@"Cambiar tamaño" action:@selector(immersiveRestoreWindow)];
+    UIButton *volume = [self immersiveBubble:@"speaker.wave.2.fill" diameter:62 label:[self immersiveEnglish] ? @"Music volume" : @"Volumen de música" action:@selector(showImmersiveVolume)];
     UIButton *apps = [self immersiveBubble:@"square.stack.3d.up.fill" diameter:62 label:@"Apps abiertas" action:NULL];
     apps.menu = [MultitaskDockManager.shared sessionMenu];
     apps.showsMenuAsPrimaryAction = YES;
 
-    self.immersiveMenuButtons = @[home, resize, apps];
+    self.immersiveMenuButtons = @[home, volume, apps];
     CGPoint handle = [backdrop convertPoint:self.immersiveMenuHandle.center fromView:self.view];
     CGFloat maxX = CGRectGetWidth(backdrop.bounds);
     CGFloat maxY = CGRectGetHeight(backdrop.bounds);
@@ -473,6 +482,7 @@
 }
 
 - (void)scheduleImmersiveMenuDismissal {
+    if (self.immersiveVolumeTracking) return;
     NSUInteger generation = ++self.immersiveMenuGeneration;
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -482,6 +492,7 @@
 
 - (void)hideImmersiveMenuImmediately {
     ++self.immersiveMenuGeneration;
+    [self removeImmersiveVolume];
     UIControl *backdrop = self.immersiveMenuBackdrop;
     self.immersiveMenuBackdrop = nil;
     self.immersiveMenuCluster = nil;
@@ -491,6 +502,7 @@
 
 - (void)hideImmersiveMenu {
     ++self.immersiveMenuGeneration;
+    [self removeImmersiveVolume];
     UIControl *backdrop = self.immersiveMenuBackdrop;
     if (!backdrop) return;
     self.immersiveMenuBackdrop = nil;
@@ -520,9 +532,126 @@
     [self returnToLauncher];
 }
 
-- (void)immersiveRestoreWindow {
-    [self hideImmersiveMenuImmediately];
-    if (self.isMaximized) [self maximizeWindow];
+- (BOOL)immersiveEnglish {
+    NSString *language = [NSUserDefaults.lcSharedDefaults stringForKey:@"BloomBoxPreferredLanguage"];
+    if ([language isEqualToString:@"en"]) return YES;
+    if ([language isEqualToString:@"es"]) return NO;
+    return [NSLocale.preferredLanguages.firstObject.lowercaseString hasPrefix:@"en"];
+}
+
+// Place the panel inside the safe bounds, facing inward from the draggable handle.
+- (CGRect)immersivePanelFrame:(CGSize)size {
+    CGRect bounds = self.view.bounds;
+    UIEdgeInsets s = self.view.safeAreaInsets;
+    UIEdgeInsets w = self.view.window.safeAreaInsets;
+    s.top = MAX(s.top, w.top); s.bottom = MAX(s.bottom, w.bottom);
+    s.left = MAX(s.left, w.left); s.right = MAX(s.right, w.right);
+    CGRect safe = UIEdgeInsetsInsetRect(bounds, s);
+    CGFloat width = MAX(1, MIN(size.width, CGRectGetWidth(safe) - 16));
+    CGFloat height = MAX(1, MIN(size.height, CGRectGetHeight(safe) - 16));
+    CGPoint p = self.immersiveMenuHandle.center;
+    switch (self.immersiveHandleEdge) {
+        case 1: p.x -= width / 2 + 34; break;
+        case 2: p.y += height / 2 + 30; break;
+        case 3: p.x += width / 2 + 34; break;
+        default: p.y -= height / 2 + 30; break;
+    }
+    CGFloat x = [self immersiveClamp:p.x - width / 2 minimum:CGRectGetMinX(safe) + 8 maximum:CGRectGetMaxX(safe) - width - 8];
+    CGFloat y = [self immersiveClamp:p.y - height / 2 minimum:CGRectGetMinY(safe) + 8 maximum:CGRectGetMaxY(safe) - height - 8];
+    return CGRectMake(x, y, width, height);
+}
+
+- (void)layoutImmersiveVolumeAndTip {
+    BOOL side = self.immersiveHandleEdge == 1 || self.immersiveHandleEdge == 3;
+    if (self.immersiveVolumeController) {
+        self.immersiveVolumeController.view.frame = [self immersivePanelFrame:side ? CGSizeMake(58, 200) : CGSizeMake(248, 58)];
+    }
+    if (self.immersiveTip) self.immersiveTip.frame = [self immersivePanelFrame:CGSizeMake(246, 58)];
+}
+
+- (void)showImmersiveVolume {
+    if (!self.immersiveMenuBackdrop || self.immersiveVolumeController) return;
+    [self hideImmersiveTip];
+    ++self.immersiveMenuGeneration;
+    for (UIButton *button in self.immersiveMenuButtons) {
+        button.userInteractionEnabled = NO;
+        [button removeFromSuperview];
+    }
+    self.immersiveMenuButtons = nil;
+    BOOL side = self.immersiveHandleEdge == 1 || self.immersiveHandleEdge == 3;
+    __weak typeof(self) weakSelf = self;
+    UIViewController *host = [BloomBoxGuestMusicVolume makeWithVertical:side interaction:^(BOOL tracking) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf.immersiveVolumeController) return;
+        strongSelf.immersiveVolumeTracking = tracking;
+        ++strongSelf.immersiveMenuGeneration;
+        if (!tracking) [strongSelf scheduleImmersiveMenuDismissal];
+    }];
+    self.immersiveVolumeController = host;
+    [self addChildViewController:host];
+    [self.immersiveMenuBackdrop addSubview:host.view];
+    [host didMoveToParentViewController:self];
+    [self layoutImmersiveVolumeAndTip];
+    host.view.alpha = 0;
+    [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? .12 : .22 animations:^{ host.view.alpha = 1; }];
+    [self scheduleImmersiveMenuDismissal];
+}
+
+- (void)removeImmersiveVolume {
+    UIViewController *host = self.immersiveVolumeController;
+    self.immersiveVolumeController = nil;
+    self.immersiveVolumeTracking = NO;
+    if (!host) return;
+    [host willMoveToParentViewController:nil];
+    [host.view removeFromSuperview];
+    [host removeFromParentViewController];
+}
+
+- (void)hideImmersiveTip {
+    [self.immersiveTip removeFromSuperview];
+    self.immersiveTip = nil;
+}
+
+- (void)showImmersiveTipIfNeeded {
+    if (self.immersiveTipShownForLaunch || self.pid <= 0 || self.view.hidden ||
+        !self.view.window || !self.isMaximized || ![self immersiveMenuEnabled] ||
+        self.immersiveMenuBackdrop || CGRectIsEmpty(self.view.bounds)) return;
+    NSUserDefaults *defaults = NSUserDefaults.lcSharedDefaults;
+    if (![defaults boolForKey:@"BloomBoxImmersiveTipAlways"] &&
+        [defaults boolForKey:@"BloomBoxImmersiveTipSeenV1"]) return;
+    self.immersiveTipShownForLaunch = YES;
+    [defaults setBool:YES forKey:@"BloomBoxImmersiveTipSeenV1"];
+    UIVisualEffectView *tip = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+    tip.layer.cornerRadius = 17;
+    tip.clipsToBounds = YES;
+    tip.userInteractionEnabled = NO;
+    UILabel *label = [UILabel new];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.text = [self immersiveEnglish] ? @"Switch apps or return home with this button." : @"Cambia de app o regresa al inicio con este botón.";
+    label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    label.textAlignment = NSTextAlignmentCenter;
+    label.numberOfLines = 2;
+    label.adjustsFontSizeToFitWidth = YES;
+    label.minimumScaleFactor = .8;
+    [tip.contentView addSubview:label];
+    [NSLayoutConstraint activateConstraints:@[
+        [label.leadingAnchor constraintEqualToAnchor:tip.contentView.leadingAnchor constant:10],
+        [label.trailingAnchor constraintEqualToAnchor:tip.contentView.trailingAnchor constant:-10],
+        [label.centerYAnchor constraintEqualToAnchor:tip.contentView.centerYAnchor]
+    ]];
+    self.immersiveTip = tip;
+    [self.view insertSubview:tip belowSubview:self.immersiveMenuHandle];
+    [self layoutImmersiveVolumeAndTip];
+    tip.alpha = 0;
+    [UIView animateWithDuration:.18 animations:^{ tip.alpha = 1; }];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (weakSelf.immersiveTip == tip) {
+            [UIView animateWithDuration:.18 animations:^{ tip.alpha = 0; } completion:^(__unused BOOL done) {
+                if (weakSelf.immersiveTip == tip) [weakSelf hideImmersiveTip];
+            }];
+        }
+    });
 }
 
 - (void)setupDecoratedView {
@@ -687,6 +816,7 @@
 }
 
 - (void)closeWindow {
+    [self hideImmersiveTip];
     [self hideImmersiveMenu];
     _isAppTerminationRequested = true;
     if([_appSceneVC isAppRunning]) {
@@ -697,6 +827,7 @@
 }
 
 - (void)minimizeWindow {
+    [self hideImmersiveTip];
     [self hideImmersiveMenu];
     if (self.view.hidden) return;
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
@@ -711,6 +842,8 @@
 }
 
 - (void)minimizeWindowPiP {
+    [self hideImmersiveTip];
+    [self hideImmersiveMenuImmediately];
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
         self.view.alpha = 0;
     } completion:^(BOOL finished) {
@@ -726,6 +859,7 @@
 }
 
 - (void)maximizeWindow {
+    [self hideImmersiveTip];
     [self hideImmersiveMenu];
     void (^updateSettingsBlock)(UIMutableApplicationSceneSettings *settings);
     
@@ -777,6 +911,7 @@
 }
 
 - (void)appSceneVCAppDidExit:(AppSceneViewController*)vc {
+    [self hideImmersiveTip];
     [self hideImmersiveMenu];
     BOOL skipTerminationScreen = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCSkipTerminatedScreen"];
     BOOL isManual = _isAppTerminationRequested;
@@ -819,6 +954,7 @@
         } else {
             self.pid = vc.pid;
             [self updateOriginalFrame];
+            [self showImmersiveTipIfNeeded];
             if (self.pidAvailableHandler) {
                 self.pidAvailableHandler(@(self.pid), nil);
             }

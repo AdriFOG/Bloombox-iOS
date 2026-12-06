@@ -29,6 +29,7 @@ on:
       - feature/4.2-bloomperformance
       - fix/4.2-visual-polish
       - feature/gamebox-media-bridge
+      - ci/turbo-main-integration
   pull_request:
     branches:
       - main
@@ -75,8 +76,8 @@ jobs:
           fi
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
-    if: github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') || github.head_ref == 'feature/4.2-bloomperformance'
-    runs-on: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
+    if: github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') || github.head_ref == 'feature/4.2-bloomperformance'
+    runs-on: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
     steps:
@@ -189,7 +190,7 @@ jobs:
     needs: [nightly_preflight]
     if: needs.nightly_preflight.outputs.build == 'true'
     name: BloomBox - tests and native archive
-    runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') && 'macos-26-intel' || 'macos-latest' }}
     env:
       scheme: LiveContainer
       archive_path: archive
@@ -762,7 +763,7 @@ jobs:
     needs: [nightly_preflight, archive, bloomsign_source]
     if: always() && needs.nightly_preflight.outputs.build == 'true' && needs.archive.result == 'success' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
     name: Package and verify current IPA
-    runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') && 'macos-26-intel' || 'macos-latest' }}
     env:
       scheme: LiveContainer
       archive_path: archive
@@ -800,7 +801,7 @@ jobs:
           name: BloomSign-source-engine
           path: source-engine
       - name: Require native engine for main and performance builds
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') || github.head_ref == 'feature/4.2-bloomperformance'
+        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/ci/turbo-main-integration') || github.head_ref == 'feature/4.2-bloomperformance'
         run: test "${{ needs.bloomsign_source.result }}" = success
       - name: Check out pinned dylibify source for Intel packaging
         if: runner.arch == 'X64'
