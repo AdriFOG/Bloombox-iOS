@@ -360,7 +360,7 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     if (!LCSharedUtils.certificatePassword && !isSideStore) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
-            return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveContainer settings -> tap \"Import Certificate from SideStore\" / \"Import Certificate\"";
+            return @"JITLess needs a signing certificate on iOS 26 and later. Open BloomBox Settings > Security and import the SideStore certificate or your own P12. Pairing alone does not provide a certificate.";
         }
 #endif
         if (checkJITEnabled()) init_bypassDyldLibValidation();
@@ -402,7 +402,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if (!LCSharedUtils.certificatePassword && !isSideStore) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
-            return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveContainer settings -> tap \"Import Certificate from SideStore\" / \"Import Certificate\"";
+            return @"JITLess needs a signing certificate on iOS 26 and later. Open BloomBox Settings > Security and import the SideStore certificate or your own P12. Pairing alone does not provide a certificate.";
         }
 #endif
         // First of all, let's check if we have JIT

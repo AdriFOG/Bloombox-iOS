@@ -87,7 +87,7 @@ struct LCSettingsView: View {
         self.openPersonalization = openPersonalization
         self.canOpenThemes = canOpenThemes
         self.onClose = onClose
-        _certificateDataFound = State(initialValue: LCSharedUtils.certificatePassword() != nil)
+        _certificateDataFound = State(initialValue: LCUtils.bloomBoxJITLessCertificatePresent)
         _store = State(initialValue: LCUtils.store())
     }
     
@@ -426,16 +426,20 @@ struct LCSettingsView: View {
                                 Text("lc.settings.removeCertificate".loc)
                             }
                         }
-                        if store == .AltStore || store == .SideStore {
+                        if UserDefaults.sideStoreExist() || store == .AltStore || store == .SideStore {
                             Button {
                                 Task{ await importCertificateFromSideStore() }
                             } label: {
-                                if certificateDataFound {
-                                    Text("lc.settings.refreshCertificateFromStore %@".localizeWithFormat(storeName))
-                                } else {
-                                    Text("lc.settings.importCertificateFromStore %@".localizeWithFormat(storeName))
-                                }
+                                let name = UserDefaults.sideStoreExist() ? "SideStore" : storeName
+                                Text(BloomBoxL10n.isEnglish
+                                     ? (certificateDataFound ? "Refresh certificate from " : "Import certificate from ") + name
+                                     : (certificateDataFound ? "Actualizar certificado de " : "Importar certificado de ") + name)
                             }
+                        }
+                        if #available(iOS 26.0, *), !certificateDataFound {
+                            Text(LCUtils.bloomBoxJITLessSetupMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                         }
                         
                         NavigationLink {
@@ -898,6 +902,7 @@ struct LCSettingsView: View {
             BloomBoxLabView(signingTools: accountAvailable ? AnyView(bloomSignLabSettings) : nil)
         }
         .onAppear() {
+            certificateDataFound = LCUtils.bloomBoxJITLessCertificatePresent
             if !isViewAppeared {
                 guard sharedModel.selectedTab == .settings, let link = sharedModel.deepLink else { return }
                 sharedModel.deepLink = nil
@@ -1026,60 +1031,20 @@ struct LCSettingsView: View {
     
     func importCertificateFromSideStore() async {
         if UserDefaults.sideStoreExist() {
-            if let ans = await certificateImportFromBuiltInSideStoreAlert.open(), ans {
-                let query: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrAccount as String: "signingCertificate",
-                    kSecReturnData as String: true,
-                    kSecMatchLimit as String: kSecMatchLimitOne,
-                    kSecAttrService as String: "com.kdt.livecontainer",
-                    kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-                ]
-                
-                var item: CFTypeRef?
-                let status = SecItemCopyMatching(query as CFDictionary, &item)
-                
-                guard status == errSecSuccess else {
-                    if status == errSecItemNotFound {
-                        errorInfo = "lc.settings.importCertFromBuiltinSideStore.certNotFounndErr".loc
-                        errorShow = true
-                    } else {
-                        errorInfo = "Keychain read error: \(status)"
-                        errorShow = true
-                    }
-                    return
-                }
-                
-                guard let data = item as? Data else {
-                    errorInfo = "Failed to decode certificate data"
-                    errorShow = true
-                    return
-                }
-                
-                let passwordQuery: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrAccount as String: "signingCertificatePassword",
-                    kSecReturnData as String: true,
-                    kSecMatchLimit as String: kSecMatchLimitOne,
-                    kSecAttrService as String: "com.kdt.livecontainer",
-                    kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-                ]
-                
-                var passwordItem: CFTypeRef?
-                let passwordStatus = SecItemCopyMatching(passwordQuery as CFDictionary, &passwordItem)
-                var password = ""
-                if passwordStatus == errSecSuccess,
-                   let passwordData = passwordItem as? Data,
-                   let pwd = String(data: passwordData, encoding: .utf8) {
-                    password = pwd
-                }
-                
-                onSideStoreCertificateCallback(certificateData: data, password: password)
-                
-                return
+            guard let confirmed = await certificateImportFromBuiltInSideStoreAlert.open(), confirmed else { return }
+            let imported = await MainActor.run {
+                LCUtils.bloomBoxImportBundledJITLessCertificate(replaceExisting: true)
             }
+            certificateDataFound = LCUtils.bloomBoxJITLessCertificatePresent
+            if !imported {
+                errorInfo = BloomBoxL10n.isEnglish
+                    ? "No usable certificate for this signing team was found in bundled SideStore. Sign in and finish signing setup, or import the P12 used to sign BloomBox. Your existing certificate has not been replaced."
+                    : "No se encontró un certificado utilizable de este equipo de firma en SideStore integrado. Inicia sesión y termina la configuración de firma, o importa el P12 con el que firmaste BloomBox. No se reemplazó tu certificado existente."
+                errorShow = true
+            }
+            return
         }
-        
+
         let storeScheme : String
         if store == .AltStore {
             storeScheme = "altstore-classic"

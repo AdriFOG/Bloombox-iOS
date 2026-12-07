@@ -275,6 +275,19 @@ class LCAppModel: ObservableObject, Hashable {
         if isAppRunning {
             throw "Esta app ya está iniciándose. Si quedó congelada, cierra su ventana de LiveProcess antes de reintentar."
         }
+        // Check before signing, writing launch state or activating JIT.
+        // The bundled signing engine must remain reachable for recovery.
+#if !targetEnvironment(simulator)
+        if #available(iOS 26.0, *), !(appInfo is BuiltInSideStoreAppInfo) {
+            let ready = await MainActor.run {
+                LCUtils.bloomBoxImportBundledJITLessCertificate()
+            }
+            guard ready else {
+                let message = await MainActor.run { LCUtils.bloomBoxJITLessSetupMessage }
+                throw message
+            }
+        }
+#endif
         // Applies to normal launches, library launches, and deep links.
         if await delegate?.approveEmulatorLaunch(app: self, forceJIT: forceJIT) == false { return }
 

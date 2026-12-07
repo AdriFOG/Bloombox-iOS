@@ -116,7 +116,12 @@ struct BloomBoxAppleAccountView: View {
                     }
                     if let failure { Text(failure).font(.footnote).foregroundStyle(.orange) }
                     if let onNext {
-                        Button(action: onNext) {
+                        Button {
+                            if !isPreview, #available(iOS 26.0, *) {
+                                _ = LCUtils.bloomBoxImportBundledJITLessCertificate()
+                            }
+                            onNext()
+                        } label: {
                             Text(state == .saved || state == .unavailable ? t("Continuar", "Continue") : t("Configurar más tarde", "Set up later"))
                                 .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 9)
                         }.buttonStyle(.bordered).disabled(busy)
@@ -368,6 +373,9 @@ struct BloomBoxAppleAccountView: View {
             defer { busy = false; reload() }
             do {
                 try await BloomSignSourceAdapter.login()
+                if #available(iOS 26.0, *) {
+                    _ = LCUtils.bloomBoxImportBundledJITLessCertificate()
+                }
                 if onNext == nil {
                     accountInfo = try? await BloomSignSourceAdapter.accountProfile(verify: false)
                     accountVerified = false
