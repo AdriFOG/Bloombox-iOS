@@ -8,7 +8,7 @@
 
 A personal home for your apps, widgets and files — with room to experiment.
 
-<a href="https://adrifog.github.io/Bloombox-iOS-Installer/"><img src="https://img.shields.io/badge/INSTALL%20BLOOMBOX-NO%20PC-7856D8?style=for-the-badge&logo=apple&logoColor=white" alt="Install BloomBox without a computer"></a>
+**[🌸 Instalar BloomBox sin PC · Install BloomBox without a computer](https://adrifog.github.io/Bloombox-iOS-Installer/)**
 
 [**Download BloomBox 4.0**](https://github.com/AdriFOG/Bloombox-iOS/releases/latest) · [Builds](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml) · [Report an issue](https://github.com/AdriFOG/Bloombox-iOS/issues)
 
