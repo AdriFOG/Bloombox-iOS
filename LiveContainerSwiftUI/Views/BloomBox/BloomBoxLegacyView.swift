@@ -140,7 +140,7 @@ struct BloomBoxLegacyView: View {
                 }
                 Spacer()
                 Image(systemName: "sparkle").font(.system(size: 43, weight: .light)).foregroundStyle(.white.opacity(0.9))
-            }.padding(18).background(gradient.opacity(0.34), in: RoundedRectangle(cornerRadius: 25))
+            }.padding(18).background { RoundedRectangle(cornerRadius: 25).fill(gradient).opacity(0.34) }
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(violet)
                 TextField(tr("Buscar aplicaciones", "Search apps"), text: $query).autocorrectionDisabled()
@@ -203,7 +203,7 @@ struct BloomBoxLegacyView: View {
                     Text(tr("Descubre apps y ports para iPhone.", "Discover iPhone apps and ports.")).font(.subheadline)
                     Label(tr("Explorar catálogo", "Browse catalog"), systemImage: "arrow.right").font(.headline)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
-                    .background(gradient.opacity(0.43), in: RoundedRectangle(cornerRadius: 26))
+                    .background { RoundedRectangle(cornerRadius: 26).fill(gradient).opacity(0.43) }
             }.buttonStyle(.plain).bloomBoxTourAnchor("manzana:appstore")
             Text(tr("Categorías", "Categories")).font(.headline)
             storeRow("App Store", tr("Apps y ports iOS", "iOS apps and ports"), "apple.logo", .blue) { openShortcut(.appStore) }
@@ -317,7 +317,7 @@ struct BloomBoxLegacyView: View {
             Button { updater.panelReleaseTag = nil; updater.showPanel = true } label: {
                 Label(tr("Centro de actualizaciones", "Update center"), systemImage: "arrow.up.circle")
                     .font(.headline).frame(maxWidth: .infinity).padding(14)
-                    .background(gradient.opacity(0.40), in: RoundedRectangle(cornerRadius: 18))
+                    .background { RoundedRectangle(cornerRadius: 18).fill(gradient).opacity(0.40) }
             }.buttonStyle(.plain)
             Text(tr("Aplicaciones instaladas", "Installed apps")).font(.headline)
             storeRow(tr("Administrar aplicaciones", "Manage apps"), tr("Biblioteca y datos de apps", "App library and data"), "square.grid.2x2", .blue, action: openManagement)
