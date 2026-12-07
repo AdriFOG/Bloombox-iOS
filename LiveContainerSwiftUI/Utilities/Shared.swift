@@ -181,7 +181,16 @@ extension String: @retroactive LocalizedError {
         }
         let system = NSLocalizedString(self, comment: "")
         if system != self { return system }
-        return String.enBundle?.localizedString(forKey: self, value: self, table: "Localizable") ?? self
+        let english = String.enBundle?.localizedString(forKey: self, value: self, table: "Localizable") ?? self
+        if english != self { return english }
+        let spanish = choice == "es" || (choice == "system" && (Locale.preferredLanguages.first ?? "en").hasPrefix("es"))
+        switch self {
+        case "lc.common.error": return "Error"
+        case "lc.common.copy": return spanish ? "Copiar" : "Copy"
+        case "lc.common.ok": return spanish ? "Aceptar" : "OK"
+        case "lc.common.cancel": return spanish ? "Cancelar" : "Cancel"
+        default: return self
+        }
     }
     
     func localizeWithFormat(_ arguments: CVarArg...) -> String{

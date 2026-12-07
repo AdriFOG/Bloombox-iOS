@@ -6,10 +6,79 @@
 //
 
 import LocalAuthentication
+import Security
 
 extension LCUtils {
     public static let appGroupUserDefault = UserDefaults.init(suiteName: LCSharedUtils.appGroupID()) ?? UserDefaults.standard
     
+    // A present certificate is not proof of expiry/revocation status; the
+    // existing JITLess diagnostic remains the authoritative signing test.
+    static var bloomBoxJITLessCertificatePresent: Bool {
+        guard let data = LCUtils.certificateData(), !data.isEmpty else { return false }
+        return LCSharedUtils.certificatePassword() != nil
+    }
+
+    static var bloomBoxJITLessSetupMessage: String {
+        BloomBoxL10n.isEnglish
+            ? "JITLess needs a signing certificate on iOS 26 and later, even with JIT enabled. Open BloomBox Settings > Security, then import the SideStore certificate or your own P12. If no certificate exists, set up your Apple account in BloomBox first. Pairing alone does not provide a certificate."
+            : "JITLess necesita un certificado de firma en iOS 26 y posteriores, incluso con JIT activado. Abre Ajustes de BloomBox > Seguridad e importa el certificado de SideStore o tu P12. Si aún no tienes certificado, configura tu cuenta Apple en BloomBox. El pairing por sí solo no proporciona un certificado."
+    }
+
+    // Reuse only the already-authorized bundled SideStore keychain entries.
+    // Automatic recovery never replaces an existing complete certificate,
+    // creates/revokes Apple certificates, exports secrets or contacts a server.
+    @MainActor static func bloomBoxImportBundledJITLessCertificate(replaceExisting: Bool = false) -> Bool {
+        if !replaceExisting && bloomBoxJITLessCertificatePresent { return true }
+        guard UserDefaults.sideStoreExist() else { return false }
+
+        func read(_ account: String) -> (OSStatus, Data?) {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrAccount as String: account,
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne,
+                kSecAttrService as String: "com.kdt.livecontainer",
+                kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+            ]
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &item)
+            return (status, item as? Data)
+        }
+        let (certStatus, certData) = read("signingCertificate")
+        guard certStatus == errSecSuccess, let data = certData, !data.isEmpty else { return false }
+        let (passwordStatus, passwordData) = read("signingCertificatePassword")
+        let password: String
+        if passwordStatus == errSecItemNotFound {
+            password = ""
+        } else {
+            guard passwordStatus == errSecSuccess, let passwordData,
+                  let decoded = String(data: passwordData, encoding: .utf8) else { return false }
+            password = decoded
+        }
+        let task = SecTaskCreateFromSelf(nil)
+        guard let value = SecTaskCopyValueForEntitlement(task, "com.apple.developer.team-identifier" as CFString, nil),
+              let team = value.takeRetainedValue() as? String, !team.isEmpty,
+              let certificateTeam = LCUtils.getCertTeamId(withKeyData: data, password: password),
+              certificateTeam == team else { return false }
+
+        let defaults = LCUtils.appGroupUserDefault
+        let keys = ["LCCertificateData", "LCCertificatePassword", "LCCertificateUpdateDate"]
+        let previous = keys.map { defaults.object(forKey: $0) }
+        defaults.set(data, forKey: "LCCertificateData")
+        defaults.set(password, forKey: "LCCertificatePassword")
+        defaults.set(Date(), forKey: "LCCertificateUpdateDate")
+        // Do not report success or discard a previous certificate if the
+        // host and shared JITLess storage disagree.
+        guard LCUtils.certificateData() == data, LCSharedUtils.certificatePassword() == password else {
+            for (key, value) in zip(keys, previous) { defaults.set(value, forKey: key) }
+            return false
+        }
+        if let group = LCSharedUtils.appGroupID() {
+            UserDefaults.standard.set(group, forKey: "LCAppGroupID")
+        }
+        return true
+    }
+
     public static func signTweaks(tweakFolderUrl: URL, force : Bool = false, progressHandler : ((Progress) -> Void)? = nil) async throws {
         guard LCSharedUtils.certificatePassword() != nil else {
             return

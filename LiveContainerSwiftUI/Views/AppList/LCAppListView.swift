@@ -925,6 +925,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     private var launcherInstallPresentation: some View {
         launcherNavigation
         .alert("lc.common.error".loc, isPresented: $errorShow){
+            if errorInfo == LCUtils.bloomBoxJITLessSetupMessage {
+                Button(BloomBoxL10n.isEnglish ? "Open settings" : "Abrir ajustes") {
+                    sharedModel.selectedTab = .settings
+                }
+            }
             Button("lc.common.ok".loc, action: {
             })
             Button("lc.common.copy".loc, action: {

@@ -27,6 +27,11 @@ struct LCTabView: View {
         .downloadAlert(helper: downloadHelper)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
+            if errorInfo == LCUtils.bloomBoxJITLessSetupMessage {
+                Button(BloomBoxL10n.isEnglish ? "Open settings" : "Abrir ajustes") {
+                    sharedModel.selectedTab = .settings
+                }
+            }
             Button("lc.common.ok".loc, action: {
             })
             Button("lc.common.copy".loc, action: {
@@ -182,6 +187,11 @@ struct LCTabView: View {
             return
         }
         UserDefaults.standard.removeObject(forKey: "error")
+        if errorStr.hasPrefix("JITLess mode is required") || errorStr.hasPrefix("JITLess needs a signing certificate") {
+            errorInfo = LCUtils.bloomBoxJITLessSetupMessage
+            errorShow = true
+            return
+        }
         errorInfo = errorStr
         crashReportShow = true
     }
