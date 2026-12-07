@@ -141,6 +141,7 @@ struct BloomBoxLauncherRootView: View {
                         launcherOption(title: "Nova Launcher",
                                        detail: BloomBoxL10n.isEnglish ? "Android style with app drawer." : "Estilo Android con cajón de apps.",
                                        icon: "circle.grid.3x3.fill", value: "nova")
+                        launcherOption(title: "Bloom Legacy", detail: BloomBoxL10n.isEnglish ? "Apps, news, store and activity." : "Apps, noticias, tienda y actividad.", icon: "sparkles", value: "legacy")
                         if #available(iOS 16.0, *) {
                             launcherOption(title: "GameBox", detail: BloomBoxL10n.isEnglish ? "Console experience with games and glass." : "Interfaz de consola con carátulas y cristal.",
                                            icon: "gamecontroller.fill", value: "gamebox")
@@ -422,6 +423,7 @@ struct BloomBoxLauncherRootView: View {
         if mode == "gamebox" {
             if #available(iOS 16.0, *) { return "gamebox" }
         }
+        if preferredExperience == "legacy" { return "legacy" }
         if preferredExperience == "nova" { return "nova" }
         return "ios"
     }

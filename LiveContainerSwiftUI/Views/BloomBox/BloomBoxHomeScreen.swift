@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct BloomBoxHomeScreen: View {
     @AppStorage(BloomBoxLaunchPreferences.primaryKey, store: LiveContainerPreferencesAdapter.defaults)
     private var launcherPreference = "ios"
-    private var isNova: Bool { launcherPreference == "nova" }
+    private var usesAlternateLauncher: Bool { launcherPreference == "nova" || launcherPreference == "legacy" }
     let apps: [LCAppModel]
     let launch: (LCAppModel) -> Void
     let manage: (LCAppModel) -> Void
@@ -393,7 +393,42 @@ struct BloomBoxHomeScreen: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .top) {
-                if isNova {
+                if launcherPreference == "legacy" {
+                    let legacyApps = appMap
+                    let legacyKeys = Array(Set(appKeys))
+                    let legacyNames = Dictionary(uniqueKeysWithValues: legacyKeys.map {
+                        ($0, BloomBoxL10n.t(title($0, appsByKey: legacyApps)))
+                    })
+                    let sorted = legacyKeys.sorted {
+                        (legacyNames[$0] ?? $0).localizedStandardCompare(legacyNames[$1] ?? $1) == .orderedAscending
+                    }
+                    BloomBoxLegacyView(profileID: themeActiveID,
+                        keys: sorted, names: legacyNames,
+                        icon: { key, size in AnyView(novaIcon(key, size: size, appsByKey: legacyApps)) },
+                        launch: launchLibraryKey,
+                        manage: { key in
+                            if let app = legacyApps[key] { performGuest(.manage(key: key), selected: app) }
+                            else { openManagement() }
+                        },
+                        openShortcut: { shortcut in
+                            switch shortcut {
+                            case .appStore: appStorePresented = true
+                            case .apkStore: portStorePresented = true
+                            case .themes: themesPresented = true
+                            case .modules: modulesPresented = true
+                            case .sideStore: openSideStore()
+                            case .files: newsFilesPresented = true
+                            case .ramPlus: newsRAMPresented = true
+                            case .settings: openTab(.settings)
+                            }
+                        },
+                        openInstall: openInstall, openInterface: openInterface,
+                        openManagement: openManagement, openGameBox: openGameBox,
+                        installInProgress: installInProgress, installProgress: installProgress)
+                        .id(themeActiveID)
+                        .allowsHitTesting(!installInProgress && huskStartingGame == nil)
+                        .accessibilityHidden(installInProgress || huskStartingGame != nil)
+                } else if launcherPreference == "nova" {
                     let novaApps = appMap
                     let novaKeys = Array(Set(appKeys)).sorted()
                     let novaNames = Dictionary(uniqueKeysWithValues: novaKeys.map {
@@ -552,18 +587,18 @@ struct BloomBoxHomeScreen: View {
                         }
                         .padding(28).frame(maxWidth: 310)
                         .background {
-                            if isNova { RoundedRectangle(cornerRadius: 16).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
+                            if usesAlternateLauncher { RoundedRectangle(cornerRadius: 16).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
                             else { RoundedRectangle(cornerRadius: 30).fill(.ultraThinMaterial) }
                         }
                     }
                     .zIndex(40)
                     .transition(.opacity)
                 }
-                if !isNova && aliveEnabled && aliveBooting && aliveStartupPage == page && !reduceMotion {
+                if !usesAlternateLauncher && aliveEnabled && aliveBooting && aliveStartupPage == page && !reduceMotion {
                     BloomBoxHomeWelcome(message: aliveSplashLine, visible: aliveIntroVisible)
                         .zIndex(20)
                 }
-                if !isNova && editing && !searching {
+                if !usesAlternateLauncher && editing && !searching {
                     BloomBoxHomeEditorToolbar(
                         exportURL: $themeExportURL,
                         addWidget: { showWidgetGallery = true },
@@ -587,11 +622,11 @@ struct BloomBoxHomeScreen: View {
                         Button("Aceptar", role: .cancel) { themeExportError = nil }
                     } message: { Text(exportError) }
                 }
-                if !isNova && searching { searchOverlay(height: geometry.size.height) }
-                if !isNova, let id = openFolder, let folder = layout.folders.first(where: { $0.id == id }) {
+                if !usesAlternateLauncher && searching { searchOverlay(height: geometry.size.height) }
+                if !usesAlternateLauncher, let id = openFolder, let folder = layout.folders.first(where: { $0.id == id }) {
                     folderOverlay(folder, width: geometry.size.width)
                 }
-                if !isNova && showGameBoxShortcut && !editing && !searching &&
+                if !usesAlternateLauncher && showGameBoxShortcut && !editing && !searching &&
                     !pageManager && !customizing && !desktopSettings &&
                     openFolder == nil && page > 0 && page < libraryPageIndex {
                     gameBoxShortcut(width: geometry.size.width, height: geometry.size.height)
@@ -616,11 +651,11 @@ struct BloomBoxHomeScreen: View {
             }
             .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { value in
                 stopAlivePlayfulness()
-                if !isNova && !searching && !editing && openFolder == nil && page > 0 && page < libraryPageIndex &&
+                if !usesAlternateLauncher && !searching && !editing && openFolder == nil && page > 0 && page < libraryPageIndex &&
                     value.translation.height > 65 && abs(value.translation.height) > abs(value.translation.width) * 1.4 {
                     beginSearch()
                 }
-            }, including: isNova ? .none : .all)
+            }, including: usesAlternateLauncher ? .none : .all)
             .onChange(of: scenePhase) { phase in
                 stopAlivePlayfulness()
                 if phase == .active { ramPlus.refresh(); refreshHuskGames() }
@@ -628,7 +663,7 @@ struct BloomBoxHomeScreen: View {
                     Task { await ManzanaExpiryReminderCenter.shared.synchronize() }
                 }
             }
-            .onChange(of: isNova) { active in
+            .onChange(of: usesAlternateLauncher) { active in
                 if active {
                     stopAlivePlayfulness()
                     aliveBooting = false
@@ -764,7 +799,7 @@ struct BloomBoxHomeScreen: View {
                     do {
                         try await Task.sleep(nanoseconds: UInt64.random(in: 9...16) * 1_000_000_000)
                     } catch { break }
-                    guard !isNova, scenePhase == .active, aliveEnabled, aliveIdleEnabled,
+                    guard !usesAlternateLauncher, scenePhase == .active, aliveEnabled, aliveIdleEnabled,
                           Date().timeIntervalSince(aliveLastInteraction) >= 5,
                           !reduceMotion, !aliveBooting, !editing, !searching,
                           openFolder == nil, !pageManager, !customizing,
@@ -784,7 +819,7 @@ struct BloomBoxHomeScreen: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.focus)) { note in
-            guard !isNova, let intent = note.object as? String else { return }
+            guard !usesAlternateLauncher, let intent = note.object as? String else { return }
             librarySearchFocused = false
             libraryQuery = ""
             switch intent {
@@ -811,10 +846,10 @@ struct BloomBoxHomeScreen: View {
             case "jit": jitSetup = true
             case "tweaks": storeFocusedApp = nil; tweakStorePresented = true
             case "themes": themesPresented = true
-            case "library": if !isNova { page = libraryPageIndex }
-            case "news": if !isNova { page = 0 }
-            case "desktop": if !isNova { desktopSettings = true }
-            case "widgets": if !isNova { showWidgetGallery = true }
+            case "library": if !usesAlternateLauncher { page = libraryPageIndex }
+            case "news": if !usesAlternateLauncher { page = 0 }
+            case "desktop": if !usesAlternateLauncher { desktopSettings = true }
+            case "widgets": if !usesAlternateLauncher { showWidgetGallery = true }
             default: break
             }
         }
@@ -826,7 +861,7 @@ struct BloomBoxHomeScreen: View {
                         .foregroundStyle(.orange)
                         .padding(14)
                         .background {
-                            if isNova { RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
+                            if usesAlternateLauncher { RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
                             else { RoundedRectangle(cornerRadius: 18).fill(.regularMaterial) }
                         }
                 }
@@ -860,10 +895,10 @@ struct BloomBoxHomeScreen: View {
                 .foregroundStyle(.white)
                 .padding(14)
                 .background {
-                    if isNova { RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
+                    if usesAlternateLauncher { RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
                     else { RoundedRectangle(cornerRadius: 20).fill(.ultraThinMaterial) }
                 }
-                .overlay(RoundedRectangle(cornerRadius: isNova ? 12 : 20).strokeBorder(.white.opacity(0.25)))
+                .overlay(RoundedRectangle(cornerRadius: usesAlternateLauncher ? 12 : 20).strokeBorder(.white.opacity(0.25)))
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -2587,7 +2622,7 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func startBloomBoxAlive() {
-        guard !isNova, !aliveStartupPlayed else { return }
+        guard !usesAlternateLauncher, !aliveStartupPlayed else { return }
         aliveStartupPlayed = true
         guard aliveEnabled, !reduceMotion,
               page > 0, page < libraryPageIndex else { return }

@@ -148,6 +148,15 @@ struct BloomBoxTourTopic: Identifiable {
                      "Tu GameBox está listo. Conservaste tu interfaz; encontrarás más guías en el Centro de aprendizaje.",
                      "GameBox is ready. Your chosen interface stays in place; find more guides in the Learning center.")
             ]
+        case "legacy":
+            var topics = basic
+            topics[0] = Self("library", "square.grid.2x2", "Tus aplicaciones", "Your apps",
+                "En Inicio, toca Ver todas o busca una aplicación. Toca su icono para abrirla.",
+                "On Home, tap See all or search for an app. Tap an icon to open it.", target: "library", destination: "library")
+            topics[2] = Self("context", "hand.tap", "Opciones de aplicaciones", "App options",
+                "Mantén presionado un icono para abrir sus opciones de administración.",
+                "Press and hold an icon to see management options.")
+            return topics
         case "nova":
             var topics = basic
             topics[0] = Self("library", "circle.grid.3x3", "Cajón de aplicaciones", "App drawer",
