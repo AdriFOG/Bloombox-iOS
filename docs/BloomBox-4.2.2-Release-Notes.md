@@ -16,3 +16,7 @@ Automated build and IPA validation are required for publication. Certificate rec
 - Official BloomBox catalog icon assets and packaging dependency fixes.
 
 The integration branch produces a verified test IPA without publishing a stable release. Physical-device verification of JITLess, MediaBloom and Nikaido is still required.
+
+## Simplified guest setup
+
+The Set up apps action opens Security directly, attempts automatic recovery, and guides the user to the original signing account or file only when necessary. The account screen uses the host adapter boundary. No certificate is generated or revoked silently.

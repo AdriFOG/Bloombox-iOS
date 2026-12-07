@@ -4,6 +4,20 @@ import Darwin
 import UIKit
 import Security
 
+/// The UI receives a readiness result; signing material stays in local storage.
+@MainActor
+enum BloomBoxGuestSigningSetupAdapter {
+    @discardableResult
+    static func prepareIfNeeded() -> Bool {
+#if targetEnvironment(simulator)
+        return true
+#else
+        guard #available(iOS 26.0, *) else { return true }
+        return LCUtils.bloomBoxImportBundledJITLessCertificate()
+#endif
+    }
+}
+
 /// Check existence only, never retrieve credential values or query passwords.
 @MainActor
 enum BloomBoxAppleAccount {

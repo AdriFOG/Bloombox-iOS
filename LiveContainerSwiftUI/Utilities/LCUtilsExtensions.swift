@@ -20,8 +20,8 @@ extension LCUtils {
 
     static var bloomBoxJITLessSetupMessage: String {
         BloomBoxL10n.isEnglish
-            ? "JITLess needs a signing certificate on iOS 26 and later, even with JIT enabled. Open BloomBox Settings > Security, then import the SideStore certificate or your own P12. If no certificate exists, set up your Apple account in BloomBox first. Pairing alone does not provide a certificate."
-            : "JITLess necesita un certificado de firma en iOS 26 y posteriores, incluso con JIT activado. Abre Ajustes de BloomBox > Seguridad e importa el certificado de SideStore o tu P12. Si aún no tienes certificado, configura tu cuenta Apple en BloomBox. El pairing por sí solo no proporciona un certificado."
+            ? "BloomBox could not automatically finish app signing setup. Tap Set up apps to continue."
+            : "BloomBox no pudo terminar de configurar tus apps automáticamente. Toca Configurar apps para continuar."
     }
 
     // Reuse only the already-authorized bundled SideStore keychain entries.

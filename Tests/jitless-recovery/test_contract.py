@@ -24,6 +24,18 @@ assert "guard ready else" in model
 assert "UserDefaults.sideStoreExist() || store == .AltStore || store == .SideStore" in settings
 assert "guard let confirmed = await certificateImportFromBuiltInSideStoreAlert.open(), confirmed else { return }" in settings
 assert "if !isPreview, #available(iOS 26.0, *)" in account
+adapter = read("LiveContainerSwiftUI/Views/BloomBoxAdapters/BloomBoxAppleAccountAdapter.swift")
+assert "enum BloomBoxGuestSigningSetupAdapter" in adapter
+assert "return LCUtils.bloomBoxImportBundledJITLessCertificate()" in adapter
+assert "LCUtils" not in account
+assert account.count("BloomBoxGuestSigningSetupAdapter.prepareIfNeeded()") >= 3
+assert "Configurar automáticamente" in settings
+assert 'if url.host == "jitless-setup"' in settings
+assert "settingsCategory = .security" in settings
+for p in ("LiveContainerSwiftUI/Views/AppList/LCAppListView.swift", "LiveContainerSwiftUI/Views/LCTabView.swift"):
+    view = read(p)
+    assert "Configurar apps" in view
+    assert 'URL(string: "livecontainer://jitless-setup")' in view
 assert boot.count("JITLess needs a signing certificate on iOS 26 and later") == 2
 assert boot.count("if (!LCSharedUtils.certificatePassword && !isSideStore)") >= 2
 for key in ("lc.common.error", "lc.common.ok", "lc.common.copy"):

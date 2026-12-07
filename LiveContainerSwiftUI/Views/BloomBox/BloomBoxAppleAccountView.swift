@@ -118,7 +118,7 @@ struct BloomBoxAppleAccountView: View {
                     if let onNext {
                         Button {
                             if !isPreview, #available(iOS 26.0, *) {
-                                _ = LCUtils.bloomBoxImportBundledJITLessCertificate()
+                                _ = BloomBoxGuestSigningSetupAdapter.prepareIfNeeded()
                             }
                             onNext()
                         } label: {
@@ -374,7 +374,7 @@ struct BloomBoxAppleAccountView: View {
             do {
                 try await BloomSignSourceAdapter.login()
                 if #available(iOS 26.0, *) {
-                    _ = LCUtils.bloomBoxImportBundledJITLessCertificate()
+                    _ = BloomBoxGuestSigningSetupAdapter.prepareIfNeeded()
                 }
                 if onNext == nil {
                     accountInfo = try? await BloomSignSourceAdapter.accountProfile(verify: false)
@@ -400,6 +400,9 @@ struct BloomBoxAppleAccountView: View {
                     accountInfo = try await BloomSignSourceAdapter.accountProfile(verify: true)
                     accountVerified = accountInfo?.validatedAt != nil
                 } else { try await BloomSignSourceAdapter.checkAccount(); accountVerified = true }
+                if !signOut {
+                    _ = BloomBoxGuestSigningSetupAdapter.prepareIfNeeded()
+                }
             } catch { failure = t("No se confirmó la operación. Revisa la conexión y la cuenta.", "Operation not confirmed. Check connection and account.") }
         }
     }

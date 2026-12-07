@@ -41,6 +41,7 @@ struct LCSettingsView: View {
     @State var successInfo = ""
 
     @State private var certificateDataFound = false
+    @State private var guestSigningRecoveryAttempted = false
     
     @StateObject private var certificateImportAlert = YesNoHelper()
     @StateObject private var certificateImportFromBuiltInSideStoreAlert = YesNoHelper()
@@ -396,7 +397,40 @@ struct LCSettingsView: View {
         }
     }
 
+    private var guestSigningSetupSection: some View {
+        Section(BloomBoxL10n.isEnglish ? "Open your apps" : "Abre tus apps") {
+            if certificateDataFound {
+                Label(BloomBoxL10n.isEnglish ? "Signing certificate configured" : "Certificado configurado", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text(BloomBoxL10n.isEnglish ? "Return to your game. If it needs JIT, finish JIT setup separately." : "Vuelve a tu juego. Si necesita JIT, configura JIT por separado.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Label(BloomBoxL10n.isEnglish ? "One setup step left" : "Falta un paso de configuración", systemImage: "exclamationmark.circle")
+                    .foregroundStyle(.orange)
+                Button {
+                    Task { @MainActor in refreshGuestSigningSetup(force: true) }
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Try automatic setup" : "Configurar automáticamente", systemImage: "wand.and.stars")
+                }
+                if guestSigningRecoveryAttempted {
+                    Text(BloomBoxL10n.isEnglish ? "No compatible certificate was found. If you used an Apple account to install BloomBox, set up that same account. If you have the original signing file, import it below instead." : "No encontramos un certificado compatible. Si instalaste BloomBox con una cuenta Apple, configura esa misma cuenta. Si tienes el archivo de firma original, puedes importarlo abajo.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if accountAvailable {
+                        NavigationLink {
+                            BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex, isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Set up Apple account" : "Configurar cuenta Apple", systemImage: "person.crop.circle")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var securitySettings: some View {
+                if #available(iOS 26.0, *), sharedModel.multiLCStatus != 2 {
+                    guestSigningSetupSection
+                }
                 if accountAvailable {
                     Section("BloomSign") {
                         NavigationLink {
@@ -435,11 +469,6 @@ struct LCSettingsView: View {
                                      ? (certificateDataFound ? "Refresh certificate from " : "Import certificate from ") + name
                                      : (certificateDataFound ? "Actualizar certificado de " : "Importar certificado de ") + name)
                             }
-                        }
-                        if #available(iOS 26.0, *), !certificateDataFound {
-                            Text(LCUtils.bloomBoxJITLessSetupMessage)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
                         }
                         
                         NavigationLink {
@@ -787,7 +816,8 @@ struct LCSettingsView: View {
         case .appearance: return AnyView(Form { appearanceSettings })
         case .applications: return AnyView(BloomSignNativeAppsView(dashboard: true, guestContent: AnyView(installedBloomBoxApps), accentHex: settingsProfile.accentHex))
         case .updates: return AnyView(BloomBoxUpdateView(ownsBackdrop: false))
-        case .security: return AnyView(Form { securitySettings })
+        case .security: return AnyView(Form { securitySettings }
+            .onAppear { Task { @MainActor in refreshGuestSigningSetup(force: true) } })
         case .advanced: return AnyView(Form { advancedSettings })
         case .diagnostics: return AnyView(Form { diagnosticSettings })
         case .about: return AnyView(Form { aboutSettings })
@@ -908,6 +938,11 @@ struct LCSettingsView: View {
                 sharedModel.deepLink = nil
                 handleURL(url: link)
                 isViewAppeared = true
+            }
+        }
+        .onChange(of: performancePhase) { phase in
+            if phase == .active, settingsCategory == .security {
+                Task { @MainActor in refreshGuestSigningSetup(force: true) }
             }
         }
         .onChange(of: sharedModel.deepLink) { link in
@@ -1106,7 +1141,23 @@ struct LCSettingsView: View {
         }
     }
     
+    @MainActor private func refreshGuestSigningSetup(force: Bool = false) {
+        guard sharedModel.multiLCStatus != 2 else { return }
+        certificateDataFound = LCUtils.bloomBoxJITLessCertificatePresent
+        guard #available(iOS 26.0, *), !certificateDataFound,
+              force || !guestSigningRecoveryAttempted else { return }
+#if !targetEnvironment(simulator)
+        _ = BloomBoxGuestSigningSetupAdapter.prepareIfNeeded()
+        certificateDataFound = LCUtils.bloomBoxJITLessCertificatePresent
+        guestSigningRecoveryAttempted = true
+#endif
+    }
+
     func handleURL(url: URL) {
+        if url.host == "jitless-setup" {
+            settingsCategory = .security
+            return
+        }
         if url.host == "certificate" {
             if let components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
                 let queryItems = components.queryItems?.reduce(into: [String: String]()) { $0[$1.name.lowercased()] = $1.value } ?? [:]

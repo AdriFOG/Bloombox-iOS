@@ -926,8 +926,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         launcherNavigation
         .alert("lc.common.error".loc, isPresented: $errorShow){
             if errorInfo == LCUtils.bloomBoxJITLessSetupMessage {
-                Button(BloomBoxL10n.isEnglish ? "Open settings" : "Abrir ajustes") {
+                Button(BloomBoxL10n.isEnglish ? "Set up apps" : "Configurar apps") {
                     sharedModel.selectedTab = .settings
+                    sharedModel.deepLink = URL(string: "livecontainer://jitless-setup")
                 }
             }
             Button("lc.common.ok".loc, action: {
