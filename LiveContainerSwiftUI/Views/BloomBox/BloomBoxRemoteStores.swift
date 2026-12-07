@@ -260,7 +260,16 @@ private actor BloomBoxAppStoreArtwork {
     static func isTrustedArtwork(_ url: URL) -> Bool {
         guard url.scheme == "https", url.user == nil, url.password == nil,
               let host = url.host?.lowercased() else { return false }
-        return host == "mzstatic.com" || host.hasSuffix(".mzstatic.com")
+        if host == "mzstatic.com" || host.hasSuffix(".mzstatic.com") { return true }
+        // Do not trust arbitrary GitHub repositories or user-supplied image hosts.
+        guard host == "raw.githubusercontent.com", url.port == nil,
+              url.query == nil, url.fragment == nil,
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath
+        else { return false }
+        return path.range(
+            of: #"^/AdriFOG/Bloombox-Remote-Systems/main/catalog/icons/[a-z0-9][a-z0-9-]{0,79}\.png$"#,
+            options: .regularExpression
+        ) != nil
     }
 
     private struct Lookup: Decodable {
