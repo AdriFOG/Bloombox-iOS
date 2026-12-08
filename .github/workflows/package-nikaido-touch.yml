@@ -1,0 +1,301 @@
+# One-off packaging recovery. Uses a newly built archive from the Nikaido branch
+# and an already verified BloomSign source build with identical pinned source blobs.
+name: BloomBox - Nikaido Touch Persistence IPA
+
+on:
+  push:
+    branches:
+      - ci/nikaido-touch-persistence-package
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  preflight:
+    name: Validate current archive and engine readiness
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - name: Track source jobs until both are successful
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 100); do
+            results=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/48008878196/jobs?per_page=100" --jq '.jobs[] | select(.name == "Compile and test current BloomBox code" or .name == "Compile pinned BloomSign engine from source") | .name + "|" + (.conclusion // "pending")')
+            echo "$results"
+            if grep -Fxq 'Compile and test current BloomBox code|success' <<< "$results" && grep -Fxq 'Compile pinned BloomSign engine from source|success' <<< "$results"; then
+              echo 'Fresh archive and verified source engine ready.'
+              exit 0
+            fi
+            if grep -Eq '\|(failure|cancelled|timed_out)
+    name: Package Nikaido fix using verified source artifacts
+    needs: preflight
+    runs-on: macos-26-intel
+    timeout-minutes: 35
+    env:
+      scheme: LiveContainer
+      archive_path: archive
+    steps:
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.2'
+
+      - name: Checkout the exact Nikaido fix source commit
+        uses: actions/checkout@v6
+        with:
+          ref: 8f17d5a1bd02db40976855bf80e488dd936c261b
+          persist-credentials: false
+
+      - name: Verify source commits and source-engine equivalence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 8f17d5a1bd02db40976855bf80e488dd936c261b
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48008878196" --jq '.head_sha + " " + .head_branch' |
+            grep -Fx '8f17d5a1bd02db40976855bf80e488dd936c261b feature/bloombox-next-20261207'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48008878196/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "Compile and test current BloomBox code") | .conclusion' | grep -Fx success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48008878196/jobs?per_page=100" --jq '.jobs[] | select(.name == "Compile pinned BloomSign engine from source") | .conclusion' | grep -Fx success
+          test "$(git hash-object Vendor/BloomSign/BloomSignEngineV1.swift)" = 7f4c41c782523415c0c962cdd4c6cb7e6a90e836
+          test "$(git hash-object Vendor/BloomSign/BloomSignAuthHandler.swift)" = 586f1b78a2a61ed6bb369da958425ed12d5e3c82
+          test "$(git hash-object Vendor/BloomSign/BloomSignInstallHandler.swift)" = 4e34f856f824cd71c8fe0443ea9d461e5d6ae278
+
+      - name: Download newly compiled Nikaido app
+        uses: actions/download-artifact@v4
+        with:
+          name: BloomBox-FastFix-native-archive
+          run-id: 48008878196
+          github-token: ${{ github.token }}
+
+      - name: Verify and extract fresh native app
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c archive.sha256
+          tar -xf archive.xcarchive.tar
+          test -s archive.xcarchive/Products/Applications/LiveContainer.app/LiveContainer
+
+      - name: Download source-built BloomSign from verified prior successful build
+        uses: actions/download-artifact@v4
+        with:
+          name: BloomSign-source-engine
+          run-id: 48008878196
+          github-token: ${{ github.token }}
+          path: source-engine
+
+      - name: Verify BloomSign SHA-256 and embedded engine source API
+        run: |
+          set -euo pipefail
+          (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
+          python3 - <<'PY'
+          import plistlib,zipfile
+          with zipfile.ZipFile("source-engine/SideStore.ipa") as z:
+              assert z.testzip() is None
+              root="Payload/SideStore.app/"
+              info=plistlib.loads(z.read(root+"Info.plist"))
+              assert info.get("BloomSignSourceAPIVersion")==1
+              assert b"BloomSignEngineV1" in z.read(root+"SideStore")
+          PY
+
+      - name: Checkout pinned dylibify native source
+        uses: actions/checkout@v6
+        with:
+          repository: LiveContainer/dylibify
+          ref: 5daf713df9fb07724510490c88aa8e00061be14a
+          path: dylibify-source
+          persist-credentials: false
+
+      - name: Compile and verify Intel dylibify
+        run: |
+          set -euo pipefail
+          test "$(git -C dylibify-source rev-parse HEAD)" = 5daf713df9fb07724510490c88aa8e00061be14a
+          bash Scripts/build-intel-dylibify.sh dylibify-source "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/dylibify-intel" dylibify
+
+      - name: Render matching BloomBox icons
+        run: swift Scripts/generate-bloombox-icon.swift
+
+      - name: Package fresh native archive with verified source-built engine
+        run: |
+          set -euo pipefail
+          mkdir -p tmp
+          cp source-engine/SideStore.ipa tmp/SideStore.ipa
+          export GITHUB_SHA="$(git rev-parse HEAD)"
+          sh .github/build_github.sh
+          test -s Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
+          test -s LiveContainer+SideStore.ipa
+          python3 Scripts/brand-bloombox-final-ipa.py LiveContainer+SideStore.ipa
+          python3 Scripts/brand-bloombox-final-ipa.py LiveContainer.ipa
+          python3 Scripts/verify-bloombox-ipa.py LiveContainer+SideStore.ipa
+          python3 Scripts/verify-ramplus-ipa.py LiveContainer+SideStore.ipa
+          python3 Scripts/verify-ramplus-ipa.py LiveContainer.ipa
+          python3 Tests/english-localization/test_packaged_english.py LiveContainer+SideStore.ipa
+          python3 - <<'PY'
+          import plistlib,zipfile
+          sha="8f17d5a1bd02db40976855bf80e488dd936c261b"
+          with zipfile.ZipFile("LiveContainer+SideStore.ipa") as z:
+              root="Payload/LiveContainer.app/"
+              info=plistlib.loads(z.read(root+"Info.plist"))
+              assert info.get("BloomBoxBuildCommit")==sha
+              base=root+"Frameworks/SideStoreApp.framework/"
+              engine=plistlib.loads(z.read(base+"Info.plist"))
+              assert engine.get("BloomSignSourceAPIVersion")==1
+              assert b"BloomSignEngineV1" in z.read(base+"SideStore")
+          PY
+          shasum -a 256 LiveContainer+SideStore.ipa LiveContainer.ipa > fast-ipa.sha256
+          echo "### Fresh Nikaido fix IPA (8f17d5a1bd02db40976855bf80e488dd936c261b)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Packed from a freshly compiled Nikaido archive and verified source-built BloomSign." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload finished unsigned Nikaido test IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomBox-NikaidoTouchFix-IPAs
+          path: |
+            LiveContainer+SideStore.ipa
+            LiveContainer.ipa
+            fast-ipa.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+ <<< "$results"; then
+              echo '::error::The source compilation failed or was cancelled.'
+              exit 1
+            fi
+            sleep 30
+          done
+          echo '::error::Source compilation exceeded the verification window.'
+          exit 1
+  package:
+    name: Package Nikaido fix using verified source artifacts
+    needs: preflight
+    runs-on: macos-26-intel
+    timeout-minutes: 35
+    env:
+      scheme: LiveContainer
+      archive_path: archive
+    steps:
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.2'
+
+      - name: Checkout the exact Nikaido fix source commit
+        uses: actions/checkout@v6
+        with:
+          ref: 8f17d5a1bd02db40976855bf80e488dd936c261b
+          persist-credentials: false
+
+      - name: Verify source commits and source-engine equivalence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 8f17d5a1bd02db40976855bf80e488dd936c261b
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48008878196" --jq '.head_sha + " " + .head_branch' |
+            grep -Fx '8f17d5a1bd02db40976855bf80e488dd936c261b feature/bloombox-next-20261207'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48008878196/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "Compile and test current BloomBox code") | .conclusion' | grep -Fx success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48008878196/jobs?per_page=100" --jq '.jobs[] | select(.name == "Compile pinned BloomSign engine from source") | .conclusion' | grep -Fx success
+          test "$(git hash-object Vendor/BloomSign/BloomSignEngineV1.swift)" = 7f4c41c782523415c0c962cdd4c6cb7e6a90e836
+          test "$(git hash-object Vendor/BloomSign/BloomSignAuthHandler.swift)" = 586f1b78a2a61ed6bb369da958425ed12d5e3c82
+          test "$(git hash-object Vendor/BloomSign/BloomSignInstallHandler.swift)" = 4e34f856f824cd71c8fe0443ea9d461e5d6ae278
+
+      - name: Download newly compiled Nikaido app
+        uses: actions/download-artifact@v4
+        with:
+          name: BloomBox-FastFix-native-archive
+          run-id: 48008878196
+          github-token: ${{ github.token }}
+
+      - name: Verify and extract fresh native app
+        run: |
+          set -euo pipefail
+          shasum -a 256 -c archive.sha256
+          tar -xf archive.xcarchive.tar
+          test -s archive.xcarchive/Products/Applications/LiveContainer.app/LiveContainer
+
+      - name: Download source-built BloomSign from verified prior successful build
+        uses: actions/download-artifact@v4
+        with:
+          name: BloomSign-source-engine
+          run-id: 48008878196
+          github-token: ${{ github.token }}
+          path: source-engine
+
+      - name: Verify BloomSign SHA-256 and embedded engine source API
+        run: |
+          set -euo pipefail
+          (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
+          python3 - <<'PY'
+          import plistlib,zipfile
+          with zipfile.ZipFile("source-engine/SideStore.ipa") as z:
+              assert z.testzip() is None
+              root="Payload/SideStore.app/"
+              info=plistlib.loads(z.read(root+"Info.plist"))
+              assert info.get("BloomSignSourceAPIVersion")==1
+              assert b"BloomSignEngineV1" in z.read(root+"SideStore")
+          PY
+
+      - name: Checkout pinned dylibify native source
+        uses: actions/checkout@v6
+        with:
+          repository: LiveContainer/dylibify
+          ref: 5daf713df9fb07724510490c88aa8e00061be14a
+          path: dylibify-source
+          persist-credentials: false
+
+      - name: Compile and verify Intel dylibify
+        run: |
+          set -euo pipefail
+          test "$(git -C dylibify-source rev-parse HEAD)" = 5daf713df9fb07724510490c88aa8e00061be14a
+          bash Scripts/build-intel-dylibify.sh dylibify-source "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/dylibify-intel" dylibify
+
+      - name: Render matching BloomBox icons
+        run: swift Scripts/generate-bloombox-icon.swift
+
+      - name: Package fresh native archive with verified source-built engine
+        run: |
+          set -euo pipefail
+          mkdir -p tmp
+          cp source-engine/SideStore.ipa tmp/SideStore.ipa
+          export GITHUB_SHA="$(git rev-parse HEAD)"
+          sh .github/build_github.sh
+          test -s Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
+          test -s LiveContainer+SideStore.ipa
+          python3 Scripts/brand-bloombox-final-ipa.py LiveContainer+SideStore.ipa
+          python3 Scripts/brand-bloombox-final-ipa.py LiveContainer.ipa
+          python3 Scripts/verify-bloombox-ipa.py LiveContainer+SideStore.ipa
+          python3 Scripts/verify-ramplus-ipa.py LiveContainer+SideStore.ipa
+          python3 Scripts/verify-ramplus-ipa.py LiveContainer.ipa
+          python3 Tests/english-localization/test_packaged_english.py LiveContainer+SideStore.ipa
+          python3 - <<'PY'
+          import plistlib,zipfile
+          sha="8f17d5a1bd02db40976855bf80e488dd936c261b"
+          with zipfile.ZipFile("LiveContainer+SideStore.ipa") as z:
+              root="Payload/LiveContainer.app/"
+              info=plistlib.loads(z.read(root+"Info.plist"))
+              assert info.get("BloomBoxBuildCommit")==sha
+              base=root+"Frameworks/SideStoreApp.framework/"
+              engine=plistlib.loads(z.read(base+"Info.plist"))
+              assert engine.get("BloomSignSourceAPIVersion")==1
+              assert b"BloomSignEngineV1" in z.read(base+"SideStore")
+          PY
+          shasum -a 256 LiveContainer+SideStore.ipa LiveContainer.ipa > fast-ipa.sha256
+          echo "### Fresh Nikaido fix IPA (8f17d5a1bd02db40976855bf80e488dd936c261b)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Packed from a freshly compiled Nikaido archive and verified source-built BloomSign." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload finished unsigned Nikaido test IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomBox-NikaidoTouchFix-IPAs
+          path: |
+            LiveContainer+SideStore.ipa
+            LiveContainer.ipa
+            fast-ipa.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
