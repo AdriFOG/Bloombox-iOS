@@ -463,7 +463,12 @@ struct BloomBoxGameBoxNewsView: View {
     var body: some View { VStack(spacing: 12) { BloomBoxUpdateNewsCard(); BloomBoxRemoteNewsSection() } }
 }
 
-struct BloomBoxRemoteNewsSection: View {
+/// Shared, read-only news presentation for alternate launchers.
+struct BloomBoxLegacyNewsCard: View {
+    var body: some View { BloomBoxRemoteNewsSection() }
+}
+
+private struct BloomBoxRemoteNewsSection: View {
     @AppStorage("BloomBoxNewsFeedURL", store: LCUtils.appGroupUserDefault)
     private var feedAddress = ""
     @AppStorage("BloomBoxPreferredLanguage", store: LCUtils.appGroupUserDefault)

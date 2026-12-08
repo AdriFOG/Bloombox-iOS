@@ -261,7 +261,7 @@ struct BloomBoxLegacyView: View {
                 if liveActivityCount > 0 || updateID != nil {
                     storeRow(tr("Actividad de BloomBox", "BloomBox activity"), liveActivityCount > 0 ? tr("Descargas e instalaciones en curso", "Downloads and installations in progress") : tr("Actualización disponible", "Update available"), "arrow.down.circle.fill", violet) { select(.downloads) }
                 }
-                BloomBoxRemoteNewsSection().padding(14).legacySurface().bloomBoxTourAnchor("news")
+                BloomBoxLegacyNewsCard().padding(14).legacySurface().bloomBoxTourAnchor("news")
             }
         }
     }

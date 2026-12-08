@@ -72,3 +72,14 @@ BloomBoxLaunchPreferences.setPreferredMode("ios", profileID: firstProfile, defau
 precondition(BloomBoxLaunchPreferences.shouldAutoGameBox(defaults: defaults, profileID: firstProfile))
 precondition(!BloomBoxLaunchPreferences.autoGameBox(defaults: defaults, profileID: novaProfile))
 print("PASS: automatic GameBox is independent, profile-scoped and only applies to iOS Home.")
+
+let legacyProfile = "legacy-" + UUID().uuidString
+BloomBoxLaunchPreferences.setPreferredMode("legacy", profileID: legacyProfile, defaults: defaults)
+precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: legacyProfile) == "legacy")
+precondition(BloomBoxLaunchPreferences.resetForNewProcess(defaults: defaults, profileID: legacyProfile) == "ios")
+precondition(defaults.string(forKey: BloomBoxLaunchPreferences.primaryKey) == "legacy")
+precondition(defaults.string(forKey: BloomBoxLaunchPreferences.sessionKey) == "ios")
+precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: novaProfile) == "nova")
+precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: gamesProfile) == "gamebox")
+precondition(defaults.string(forKey: "LiveBoardHomeLayout") == "keep-home-layout")
+print("PASS: Legacy persists independently and preserves the shared guest runtime.")
