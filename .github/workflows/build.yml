@@ -2637,3 +2637,93 @@ jobs:
               ["BloomBox-SideStore-unsigned.ipa","SHA256SUMS.txt"]
             '
           gh release edit v4.2.2 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+  release__v423:
+    name: Publish BloomBox v4.2.3 stable release
+    if: >-
+      ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: BloomBox v4.2.3 — Nikaido controller hotfix' }}
+    needs: [build, bloomsign_source]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-v423
+      cancel-in-progress: false
+    steps:
+      - name: Checkout exact tested source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download tested unsigned BloomBox IPA
+        uses: actions/download-artifact@v8
+        with:
+          name: BloomBox-SideStore-unsigned.ipa
+          path: release
+      - name: Validate Nikaido hotfix and published IPA
+        run: |
+          set -euo pipefail
+          test "${{ needs.bloomsign_source.result }}" = success
+          test "$(cat BLOOMBOX_VERSION)" = v4.2.3
+          test -s release/BloomBox-SideStore-unsigned.ipa
+          python3 Scripts/verify-bloombox-ipa.py release/BloomBox-SideStore-unsigned.ipa
+          python3 Tests/english-localization/test_packaged_english.py release/BloomBox-SideStore-unsigned.ipa
+          python3 - <<'PY'
+          import os, plistlib, zipfile
+          root = "Payload/LiveContainer.app/"
+          with zipfile.ZipFile("release/BloomBox-SideStore-unsigned.ipa") as z:
+              assert z.testzip() is None, "Damaged IPA"
+              host = plistlib.loads(z.read(root + "Info.plist"))
+              assert host.get("BloomBoxReleaseTag") == "v4.2.3"
+              assert host.get("CFBundleShortVersionString") == "4.2.3"
+              assert str(host.get("CFBundleVersion")) == "42300"
+              assert host.get("BloomBoxBuildCommit") == os.environ["GITHUB_SHA"]
+              assert host.get("CFBundleDisplayName") == "BloomBox"
+              schemes = {scheme for entry in host.get("CFBundleURLTypes", [])
+                         for scheme in entry.get("CFBundleURLSchemes", [])}
+              assert "bloombox" in schemes, "Missing BloomBox web installation link"
+              engine = root + "Frameworks/SideStoreApp.framework/"
+              assert plistlib.loads(z.read(engine + "Info.plist")).get("BloomSignSourceAPIVersion") == 1
+              assert b"BloomSignEngineV1" in z.read(engine + "SideStore")
+              guest = z.read(root + "PlugIns/LiveProcess.appex/LiveProcess")
+              assert b"com.bloombox.nikaido.guest-leds" in guest, "Guest LED queue missing"
+              assert b"light.animation.started" in guest, "Guest animation telemetry missing"
+          print("Verified stable version, source, Nikaido LiveProcess and BloomSign")
+          PY
+          (cd release && sha256sum BloomBox-SideStore-unsigned.ipa > SHA256SUMS.txt)
+      - name: Ensure this tag has not already been published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v4.2.3" --jq '.[].ref')
+          if grep -Fxq 'refs/tags/v4.2.3' <<< "$tags"; then
+            echo "::error::The v4.2.3 tag already exists; refusing to overwrite it."
+            exit 1
+          fi
+      - name: Stage verified BloomBox 4.2.3
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v4.2.3
+          name: "BloomBox 4.2.3 — Nikaido controller hotfix"
+          target_commitish: ${{ github.sha }}
+          draft: true
+          prerelease: false
+          make_latest: false
+          generate_release_notes: false
+          fail_on_unmatched_files: true
+          files: |
+            release/BloomBox-SideStore-unsigned.ipa
+            release/SHA256SUMS.txt
+          body_path: docs/BloomBox-4.2.3-Release-Notes.md
+      - name: Confirm release assets are present and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view v4.2.3 --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets |
+            jq -e --arg sha "$GITHUB_SHA" '
+              .isDraft and .targetCommitish == $sha and
+              ([.assets[] | select(.size > 0) | .name] | sort) ==
+              ["BloomBox-SideStore-unsigned.ipa","SHA256SUMS.txt"]
+            '
+          gh release edit v4.2.3 --repo "$GITHUB_REPOSITORY" --draft=false --latest
