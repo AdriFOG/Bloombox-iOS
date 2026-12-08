@@ -80,6 +80,25 @@ class RuntimeWiring(unittest.TestCase):
         self.assertIn("Copiar diagnóstico Nikaido", studio)
         self.assertNotIn("setModeOff", agent)
 
+
+    def test_guest_light_animation_is_independent_of_busy_game_main_queue(self):
+        s = self.source("LiveProcess/BloomBoxNikaidoGuest.m")
+        self.assertIn('dispatch_queue_create("com.bloombox.nikaido.guest-leds", DISPATCH_QUEUE_SERIAL)', s)
+        self.assertIn('NikaidoGuestLightTimer', s)
+        self.assertIn('120 * NSEC_PER_MSEC', s)
+        self.assertIn('light.animation.started', s)
+        self.assertIn('light.animation.heartbeat', s)
+        self.assertIn('profile.lightStyle.', s)
+        self.assertIn('NikaidoGuestWriteLight(preferred)', s)
+        self.assertIn('if ([style isEqualToString:@"fixed"] && NikaidoGuestTicks % 3 == 0)', s)
+
+    def test_host_does_not_override_animated_guest_leds(self):
+        s = self.source("LiveContainerSwiftUI/Views/BloomBox/BloomBoxNikaidoController.swift")
+        self.assertIn("activeSession == nil || previewOpen else { return }", s)
+        self.assertIn("lightTimer?.invalidate()", s)
+        self.assertIn("func endPreview()", s)
+        self.assertIn("private func applyEffects()", s)
+
     def test_android_profile_is_not_the_husk_bundle_id(self):
         home = self.source("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeScreen.swift")
         gamebox = self.source("LiveContainerSwiftUI/Views/BloomBox/BloomBoxGameBoxV2Screen.swift")

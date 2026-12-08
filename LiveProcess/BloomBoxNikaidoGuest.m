@@ -13,6 +13,7 @@
 
 static NSDictionary<NSString *, id> *NikaidoGuestProfile = nil;
 static dispatch_source_t NikaidoGuestTimer = nil;
+static dispatch_source_t NikaidoGuestLightTimer = nil;
 static NSUInteger NikaidoGuestTicks = 0;
 static GCController *NikaidoGuestController = nil;
 
@@ -166,8 +167,11 @@ static void NikaidoGuestTick(void) {
         NikaidoGuestLog(preferred ? @"controller.available" : @"controller.unavailable");
     }
     if (preferred) {
+        // The foreground game may monopolize its main queue while rendering.
+        // Fixed colors only need periodic reassertion; animated effects are
+        // deliberately handled by an independent serial queue below.
         NSString *style = NikaidoGuestString(@"lightStyle", @"fixed");
-        if (![style isEqualToString:@"fixed"] || NikaidoGuestTicks % 3 == 0)
+        if ([style isEqualToString:@"fixed"] && NikaidoGuestTicks % 3 == 0)
             NikaidoGuestWriteLight(preferred);
         if (NikaidoGuestTicks % 3 == 0) {
             GCDualSenseGamepad *pad = (GCDualSenseGamepad *)preferred.extendedGamepad;
@@ -187,6 +191,13 @@ void BloomBoxNikaidoGuestStart(NSDictionary *profile) {
         NikaidoGuestTimer) return;
     NikaidoGuestProfile = [profile copy];
     NikaidoGuestLog(@"agent.started");
+    NSString *style = NikaidoGuestString(@"lightStyle", @"fixed");
+    NSSet<NSString *> *allowed = [NSSet setWithArray:@[
+        @"fixed", @"breathe", @"rainbow", @"pulse", @"heartbeat", @"wave",
+        @"comet", @"aurora", @"fire", @"police", @"sparkle", @"sunset"
+    ]];
+    if (![allowed containsObject:style]) style = @"fixed";
+    NikaidoGuestLog([@"profile.lightStyle." stringByAppendingString:style]);
     dispatch_queue_t queue = dispatch_get_main_queue();
     NikaidoGuestTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
     dispatch_source_set_timer(NikaidoGuestTimer,
@@ -196,4 +207,43 @@ void BloomBoxNikaidoGuestStart(NSDictionary *profile) {
         NikaidoGuestTick();
     });
     dispatch_resume(NikaidoGuestTimer);
+
+    // The main-queue heartbeat maintains the already-working adaptive triggers.
+    // Give animated LEDs their own serial queue: game UI, touches, scene focus,
+    // and a busy main thread must not freeze the selected lighting pattern.
+    if (![style isEqualToString:@"fixed"]) {
+        dispatch_queue_t lightQueue =
+            dispatch_queue_create("com.bloombox.nikaido.guest-leds", DISPATCH_QUEUE_SERIAL);
+        NikaidoGuestLightTimer =
+            dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, lightQueue);
+        dispatch_source_set_timer(NikaidoGuestLightTimer,
+                                  dispatch_time(DISPATCH_TIME_NOW, 0),
+                                  120 * NSEC_PER_MSEC, 30 * NSEC_PER_MSEC);
+        __block NSUInteger animationTicks = 0;
+        __block BOOL didFindLight = NO;
+        dispatch_source_set_event_handler(NikaidoGuestLightTimer, ^{
+            ++animationTicks;
+            GCController *preferred = nil;
+            for (GCController *candidate in GCController.controllers) {
+                if ([candidate.extendedGamepad isKindOfClass:GCDualSenseGamepad.class]) {
+                    preferred = candidate;
+                    break;
+                }
+            }
+            if (preferred.light) {
+                NikaidoGuestWriteLight(preferred);
+                if (!didFindLight) {
+                    didFindLight = YES;
+                    NikaidoGuestLog(@"light.animation.started");
+                }
+                if (animationTicks % 50 == 0) NikaidoGuestLog(@"light.animation.heartbeat");
+            } else if (didFindLight) {
+                didFindLight = NO;
+                NikaidoGuestLog(@"light.animation.lost-controller");
+            } else if (animationTicks == 50) {
+                NikaidoGuestLog(@"light.animation.no-controller");
+            }
+        });
+        dispatch_resume(NikaidoGuestLightTimer);
+    }
 }

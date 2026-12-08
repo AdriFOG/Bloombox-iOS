@@ -278,7 +278,12 @@ private final class NikaidoGameControllerHost: ObservableObject {
     func endPreview() {
         previewOpen = false
         if calibrating { cancelCalibration() }
-        // Closing the configuration sheet must not stop hardware effects.
+        // Give lighting ownership back to LiveProcess when a guest is active.
+        // Do not leave Studio's animation timer competing with the game.
+        if activeSession != nil {
+            lightTimer?.invalidate()
+            lightTimer = nil
+        }
         if let activeSession, let guest = guests[activeSession] { selectGuest(guest) }
         else if !gameKey.isEmpty { restartGuestKeepAlive() }
     }
@@ -341,7 +346,10 @@ private final class NikaidoGameControllerHost: ObservableObject {
 
     private func reassertGuestEffects() {
         guard !gameKey.isEmpty,
-              UIApplication.shared.applicationState != .background else { return }
+              UIApplication.shared.applicationState != .background,
+              // LiveProcess owns controller effects while its game is frontmost.
+              // Reasserting the host's fixed light fought against guest animation.
+              activeSession == nil || previewOpen else { return }
         let connected = GCController.controllers()
         let preferred = connected.first(where: { $0.extendedGamepad is GCDualSenseGamepad }) ?? connected.first
         if let preferred, controller !== preferred {
@@ -533,6 +541,10 @@ private final class NikaidoGameControllerHost: ObservableObject {
     private func applyEffects() {
         lightTimer?.invalidate()
         lightTimer = nil
+        // Guest process maintains effects when its own app is in the foreground.
+        // Host writes here can overwrite the selected LED animation with a
+        // static color at each scene focus event.
+        guard activeSession == nil || previewOpen else { return }
         applyTrigger(profile.leftTriggerStyle, strength: profile.leftStrength,
                      start: profile.leftStart, left: true)
         applyTrigger(profile.rightTriggerStyle, strength: profile.rightStrength,
