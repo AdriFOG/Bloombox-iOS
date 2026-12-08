@@ -485,8 +485,21 @@ jobs:
           plutil -lint Resources/en.lproj/Localizable.strings
       - name: Test direct-upstream dependency validation (offline)
         run: python3 -m unittest discover -s Tests/dependency-source-tests -p 'test_*.py' -v
+      - name: Retrieve compiled BloomSign source engine
+        if: needs.bloomsign_source.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: BloomSign-source-engine
+          path: source-engine
       - name: Restore pinned StikJIT and runtime dependencies
-        run: python3 Scripts/fetch-bundled-dependencies.py
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.bloomsign_source.result }}" = success ]; then
+            (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
+            python3 Scripts/fetch-bundled-dependencies.py --source-engine source-engine/SideStore.ipa
+          else
+            python3 Scripts/fetch-bundled-dependencies.py
+          fi
       - name: Test JIT debugger protocol and MeloNX 2.6 profile
         run: |
           swiftc ShareExtension/BloomBoxJITScriptSafety.swift LiveContainerSwiftUI/Utilities/BloomBoxMeloNXProfile.swift Tests/jit-script-tests/main.swift -o "$RUNNER_TEMP/jit-script-tests"
@@ -618,12 +631,6 @@ jobs:
         with:
           name: ${{ env.archive_path }}.xcarchive.tar
           path: ${{ env.archive_path }}.xcarchive.tar
-      - name: Retrieve compiled BloomSign source engine
-        if: needs.bloomsign_source.result == 'success'
-        uses: actions/download-artifact@v4
-        with:
-          name: BloomSign-source-engine
-          path: source-engine
       - name: Require native engine for performance builds
         if: (github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/bloom-legacy-launcher') || (github.head_ref == 'feature/4.2-bloomperformance' || github.head_ref == 'feature/bloom-legacy-launcher')
         run: test "${{ needs.bloomsign_source.result }}" = success

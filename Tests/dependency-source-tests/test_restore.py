@@ -60,6 +60,18 @@ class RestoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsafe"):
             upstream.restore(self.root, {"../secret": self.entry}, self.source)
 
+    def test_compiled_source_engine_replaces_only_nightly(self):
+        source = self.root / "SideStore.ipa"
+        source.write_bytes(self.good)
+        digest = source.with_name("SideStore.ipa.sha256")
+        digest.write_text(hashlib.sha256(self.good).hexdigest() + "  SideStore.ipa\n")
+        manifest = {self.relative: self.entry, "tmp/SideStore.ipa": self.entry}
+        self.assertEqual(upstream.source_engine_manifest(manifest, source), {self.relative: self.entry})
+        digest.write_text("0" * 64 + "  SideStore.ipa\n")
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            upstream.source_engine_manifest(manifest, source)
+        self.assertIn("tmp/SideStore.ipa", manifest)
+
     def test_download_size_limit(self):
         entry = dict(self.entry, max_bytes=10)
         with self.assertRaisesRegex(ValueError, "size limit"):

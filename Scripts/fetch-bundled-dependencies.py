@@ -7,6 +7,7 @@ asset changes, the digest check fails closed instead of silently upgrading.
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+import argparse
 import hashlib
 import json
 import os
@@ -24,6 +25,19 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def source_engine_manifest(manifest: dict, source: Path) -> dict:
+    """Only omit the nightly IPA when a verified same-run source artifact exists."""
+    if not source.is_file() or source.stat().st_size <= 0 or source.stat().st_size > 150_000_000:
+        raise ValueError("Missing or invalid compiled source engine")
+    digest_file = source.with_name(source.name + ".sha256")
+    fields = digest_file.read_text(encoding="ascii").split()
+    if len(fields) != 2 or fields[1].lstrip("*") != source.name or fields[0].lower() != sha256(source):
+        raise ValueError("Compiled source engine checksum mismatch")
+    if not zipfile.is_zipfile(source):
+        raise ValueError("Invalid compiled source engine archive")
+    return {name: entry for name, entry in manifest.items() if name != "tmp/SideStore.ipa"}
 
 
 def restore(root: Path, manifest: dict, opener=urlopen) -> list[str]:
@@ -74,5 +88,12 @@ def restore(root: Path, manifest: dict, opener=urlopen) -> list[str]:
 
 
 if __name__ == "__main__":
-    restore(ROOT, json.loads(MANIFEST.read_text(encoding="utf-8")))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source-engine", type=Path)
+    args = parser.parse_args()
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if args.source_engine is not None:
+        manifest = source_engine_manifest(manifest, args.source_engine)
+        print("Verified compiled BloomSign engine; pinned nightly download not required.")
+    restore(ROOT, manifest)
     print("Original-source dependencies ready.")
