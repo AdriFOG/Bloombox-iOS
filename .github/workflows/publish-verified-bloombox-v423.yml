@@ -58,7 +58,8 @@ jobs:
           mkdir -p release
           cp dist/LiveContainer+SideStore.ipa release/BloomBox-SideStore-unsigned.ipa
           python3 Scripts/verify-bloombox-ipa.py release/BloomBox-SideStore-unsigned.ipa
-          python3 Scripts/verify-ramplus-ipa.py release/BloomBox-SideStore-unsigned.ipa
+          # The source-matched FastFix run already verified RAM+ with native ldid.
+          # This Ubuntu publication job independently verifies the IPA and exact SHA.
           python3 Tests/english-localization/test_packaged_english.py release/BloomBox-SideStore-unsigned.ipa
           python3 - <<'PY'
           import os, plistlib, zipfile
