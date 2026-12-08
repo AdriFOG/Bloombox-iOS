@@ -1,0 +1,68 @@
+"""Small, dependency-free contract tests: keep Nikaido demo isolated from BloomBox."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parents[1]
+
+class NikaidoDemoContract(unittest.TestCase):
+    def source(self, path):
+        return (ROOT / path).read_text()
+
+    def test_standalone_package_and_demo_app(self):
+        pkg = self.source("Package.swift")
+        demo = self.source("App/NikaidoStudioDemoApp.swift")
+        project = self.source("project.yml")
+        self.assertIn('name: "NikaidoKit"', pkg)
+        self.assertIn("NikaidoStudioView()", demo)
+        self.assertIn("NikaidoKit:", project)
+        self.assertIn("path: .", project)
+        self.assertIn("CODE_SIGNING_ALLOWED: NO", project)
+
+    def test_profile_ids_reuse_bloombox_raw_values(self):
+        source = self.source("Sources/NikaidoKit/NikaidoProfile.swift")
+        original = (REPO / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxNikaidoController.swift").read_text()
+        for effect in ("fixed", "breathe", "rainbow", "pulse", "heartbeat",
+                       "wave", "comet", "aurora", "fire", "police", "sparkle", "sunset"):
+            self.assertIn(effect, source)
+            self.assertIn(effect, original)
+        for effect in ("off", "resistance", "weapon", "vibration", "soft",
+                       "heavy", "sniper", "bow", "recoil", "rapid", "ramp"):
+            self.assertIn(effect, source)
+            self.assertIn(effect, original)
+        for key in ("lightStyle", "lightBrightness", "lightSpeed", "leftTriggerStyle", "rightTriggerStyle"):
+            self.assertIn(key, source)
+            self.assertIn(key, original)
+        self.assertIn('NikaidoStudio3D:demoProfile:v1', source)
+        self.assertNotIn('BloomBoxNikaido:', source)
+
+    def test_genuine_3d_view_and_camera_states(self):
+        s = self.source("Sources/NikaidoKit/NikaidoScene.swift")
+        self.assertIn("import SceneKit", s)
+        self.assertIn("SCNShape", s)
+        self.assertIn("SCNScene()", s)
+        self.assertIn("SCNView", s)
+        self.assertIn("SCNTransaction.animationDuration = reducedMotion ? 0 : 0.65", s)
+        self.assertIn("case .lights:", s)
+        self.assertIn("case .triggers:", s)
+        self.assertIn("model.eulerAngles = SCNVector3(0.42", s)
+        self.assertIn('name: "lights"', s)
+        self.assertIn('name: "triggers"', s)
+        self.assertIn("30", s)
+        self.assertNotIn("setModeWeapon", s)
+        self.assertNotIn("GCController", s)
+
+    def test_psp_layout_adapts_to_portrait_and_landscape(self):
+        s = self.source("Sources/NikaidoKit/NikaidoStudioView.swift")
+        self.assertIn("PSPWaves", s)
+        self.assertIn("let landscape = geometry.size.width >= 690", s)
+        self.assertIn("navigationRail", s)
+        self.assertIn("compactNavigation", s)
+        self.assertIn("controllerStage", s)
+        self.assertIn("options", s)
+        self.assertIn("accessibilityReduceMotion", s)
+        self.assertIn("renderer.focus", s)
+        self.assertIn("profile.save()", s)
+
+if __name__ == "__main__":
+    unittest.main()

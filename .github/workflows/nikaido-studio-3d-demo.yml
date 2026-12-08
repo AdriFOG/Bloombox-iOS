@@ -1,0 +1,97 @@
+name: Nikaido Studio 3D — Lightweight Demo IPA
+
+on:
+  push:
+    branches:
+      - experimental/nikaido-studio-3d
+    paths:
+      - 'Experimental/NikaidoStudio3D/**'
+      - '.github/workflows/nikaido-studio-3d-demo.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nikaido-studio-3d-demo
+  cancel-in-progress: true
+
+jobs:
+  compile_demo:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run isolation and design contract tests
+        run: python3 Experimental/NikaidoStudio3D/Tests/test_contract.py
+
+      - name: Select Xcode and generate small standalone project
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          cd Experimental/NikaidoStudio3D
+          xcodegen generate --spec project.yml
+          xcodebuild -list -project NikaidoStudioDemo.xcodeproj
+
+      - name: Compile independent iPhone demo
+        run: |
+          set -euo pipefail
+          cd Experimental/NikaidoStudio3D
+          xcodebuild -project NikaidoStudioDemo.xcodeproj \
+            -scheme NikaidoStudioDemo \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/Nikaido3DDerived" \
+            CODE_SIGNING_ALLOWED=NO \
+            build > "$RUNNER_TEMP/nikaido3d-build.log" 2>&1 || {
+              grep -nE 'error:|fatal error:|BUILD FAILED|SwiftCompile|CompileSwift' "$RUNNER_TEMP/nikaido3d-build.log" | tail -70 || true
+              tail -n 110 "$RUNNER_TEMP/nikaido3d-build.log"
+              exit 1
+            }
+
+      - name: Pack and verify tiny unsigned IPA
+        run: |
+          set -euo pipefail
+          source_app="$RUNNER_TEMP/Nikaido3DDerived/Build/Products/Release-iphoneos/NikaidoStudioDemo.app"
+          test -s "$source_app/NikaidoStudioDemo"
+          mkdir -p dist/Payload
+          cp -R "$source_app" dist/Payload/
+          (cd dist && zip -Xqry NikaidoStudio3D-Demo-unsigned.ipa Payload)
+          python3 - <<'PY'
+          import os, plistlib, zipfile
+          path = "dist/NikaidoStudio3D-Demo-unsigned.ipa"
+          with zipfile.ZipFile(path) as z:
+              assert z.testzip() is None
+              root = "Payload/NikaidoStudioDemo.app/"
+              info = plistlib.loads(z.read(root + "Info.plist"))
+              assert info["CFBundleIdentifier"] == "com.nikaidoteam.nikaidostudio.demo"
+              assert info["CFBundleShortVersionString"] == "0.1.0"
+              assert len(z.read(root + "NikaidoStudioDemo")) > 20000
+              print("Validated independent Nikaido Studio demo", os.path.getsize(path))
+          PY
+          (cd dist && shasum -a 256 NikaidoStudio3D-Demo-unsigned.ipa > SHA256SUMS.txt)
+
+      - name: Upload independent demo IPA only
+        uses: actions/upload-artifact@v4
+        with:
+          name: NikaidoStudio3D-Demo-IPA
+          path: |
+            dist/NikaidoStudio3D-Demo-unsigned.ipa
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Preserve useful compiler errors
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NikaidoStudio3D-Compiler-Logs
+          path: ${{ runner.temp }}/nikaido3d-build.log
+          if-no-files-found: ignore
+          retention-days: 3
