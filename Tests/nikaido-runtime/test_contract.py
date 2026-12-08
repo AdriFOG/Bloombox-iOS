@@ -61,6 +61,25 @@ class RuntimeWiring(unittest.TestCase):
         self.assertNotIn("releaseController()", refresh)
 
 
+
+    def test_liveprocess_owns_guest_side_effects(self):
+        host = self.source("MultitaskSupport/AppSceneViewController.m")
+        extension = self.source("LiveProcess/main.m")
+        agent = self.source("LiveProcess/BloomBoxNikaidoGuest.m")
+        studio = self.source("LiveContainerSwiftUI/Views/BloomBox/BloomBoxNikaidoController.swift")
+        self.assertIn("guestSnapshotForKey:self.nikaidoProfileKey", host)
+        self.assertIn('userInfo[@"bloomBoxNikaidoGuestV1"] = guestEffects;', host)
+        self.assertIn('appInfo[@"bloomBoxNikaidoGuestV1"]', extension)
+        self.assertIn("BloomBoxNikaidoGuestStart((NSDictionary *)nikaidoGuestProfile);", extension)
+        self.assertIn("dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER", agent)
+        self.assertIn("GCDualSenseGamepad", agent)
+        self.assertIn("setModeFeedbackWithStartPosition:", agent)
+        self.assertIn("setModeWeaponWithStartPosition:", agent)
+        self.assertIn("controller.unavailable", agent)
+        self.assertIn("heartbeat.dualsense", agent)
+        self.assertIn("Copiar diagnóstico Nikaido", studio)
+        self.assertNotIn("setModeOff", agent)
+
     def test_android_profile_is_not_the_husk_bundle_id(self):
         home = self.source("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeScreen.swift")
         gamebox = self.source("LiveContainerSwiftUI/Views/BloomBox/BloomBoxGameBoxV2Screen.swift")

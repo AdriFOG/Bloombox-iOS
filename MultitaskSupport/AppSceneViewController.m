@@ -183,6 +183,10 @@
     NSDictionary *guestInfo = guestBundle ? [NSDictionary dictionaryWithContentsOfURL:[guestBundle.bundleURL URLByAppendingPathComponent:@"LCAppInfo.plist"]] : nil;
     NSString *originalID = guestInfo[@"LCOrignalBundleIdentifier"];
     self.nikaidoProfileKey = ([guestInfo[@"doUseLCBundleId"] boolValue] && originalID.length) ? originalID : (guestBundle.bundleIdentifier ?: bundleId);
+    // The GameController foreground owner changes when LiveProcess starts.
+    // Transfer only the selected, validated Nikaido effects to that process.
+    NSDictionary *guestEffects = [BloomBoxNikaidoRuntime guestSnapshotForKey:self.nikaidoProfileKey];
+    if (guestEffects.count) userInfo[@"bloomBoxNikaidoGuestV1"] = guestEffects;
     userInfo[@"privateGuest"] = @(!isSharedApp);
     if (!isSharedApp) {
         if (!guestBundle || !docURL || !dataUUID.length) {
@@ -391,6 +395,17 @@
     if (self.nikaidoSession.length && !self.isAppTerminationCleanUpCalled) {
         [BloomBoxNikaidoRuntime focusGuestWithSession:self.nikaidoSession];
     }
+}
+
++ (NSString *)bloomBoxNikaidoGuestLog {
+    NSURL *root = [LCSharedUtils appGroupPath];
+    if (!root) return @"Nikaido: no se pudo acceder al contenedor compartido.";
+    NSURL *file = [root URLByAppendingPathComponent:@"Library/BloomBoxDiagnostics/nikaido-guest.log"];
+    NSString *content = [NSString stringWithContentsOfURL:file
+                                    encoding:NSUTF8StringEncoding error:nil];
+    if (!content.length) return @"Nikaido: sin eventos de LiveProcess. Abre primero un juego y vuelve a intentar.";
+    if (content.length > 12000) content = [content substringFromIndex:content.length - 12000];
+    return [@"Nikaido LiveProcess - registros sin nombres de apps\n" stringByAppendingString:content];
 }
 
 - (void)terminate {

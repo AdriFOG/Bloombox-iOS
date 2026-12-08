@@ -106,6 +106,7 @@ static int BloomBoxFailRequest(NSString *phase, NSString *detail) {
 }
 
 extern int LiveContainerMain(int argc, char *argv[]);
+extern void BloomBoxNikaidoGuestStart(NSDictionary *profile);
 static char **_envp, **_apple = NULL;
 int LiveProcessMain(int argc, char *argv[]) {
     BloomBoxRecordLiveProcessPhase(@"liveprocess.started");
@@ -251,6 +252,13 @@ int LiveProcessMain(int argc, char *argv[]) {
     }
 
     
+    // Unlike the SwiftUI host, this extension continues in the guest's
+    // foreground process, where GameController effects may be allowed.
+    // Do not enable the agent without an explicit validated profile snapshot.
+    id nikaidoGuestProfile = appInfo[@"bloomBoxNikaidoGuestV1"];
+    if ([nikaidoGuestProfile isKindOfClass:NSDictionary.class]) {
+        BloomBoxNikaidoGuestStart((NSDictionary *)nikaidoGuestProfile);
+    }
     BloomBoxRecordLiveProcessPhase(@"liveprocess.guest_boot.started");
     int exitCode = LiveContainerMain(argc, argv);
     BloomBoxRecordLiveProcessPhase(@"liveprocess.guest_boot.returned");

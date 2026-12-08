@@ -514,6 +514,22 @@ private final class NikaidoGameControllerHost: ObservableObject {
         applyEffects()
     }
 
+    // A hosted game is a distinct LiveProcess process. Give it only a
+    // sanitized snapshot of the selected controller effects at launch;
+    // never send the user's whole profile store or guest data.
+    func guestEffectSnapshot(for key: String) -> NSDictionary? {
+        let hasSavedProfile = !key.isEmpty &&
+            LiveContainerPreferencesAdapter.defaults.data(forKey: "BloomBoxNikaido:" + key) != nil
+        guard hasSavedProfile || !gameKey.isEmpty else { return nil }
+        let selected: NikaidoGameProfile = hasSavedProfile ? .load(for: key) : profile
+        guard let encoded = try? JSONEncoder().encode(selected),
+              encoded.count < 16_384,
+              let snapshot = try? JSONSerialization.jsonObject(with: encoded) as? NSDictionary else {
+            return nil
+        }
+        return snapshot
+    }
+
     private func applyEffects() {
         lightTimer?.invalidate()
         lightTimer = nil
@@ -655,6 +671,10 @@ private final class NikaidoGameControllerHost: ObservableObject {
 
 @available(iOS 16.0, *)
 @MainActor @objc public final class BloomBoxNikaidoRuntime: NSObject {
+    @objc(guestSnapshotForKey:)
+    public static func guestSnapshot(forKey key: String) -> NSDictionary? {
+        NikaidoGameControllerHost.shared.guestEffectSnapshot(for: key)
+    }
     @objc(startGuestWithSession:container:profileKey:)
     public static func startGuest(session: String, container: String, profileKey: String) {
         NikaidoGameControllerHost.shared.guestStarted(session: session, container: container, key: profileKey)
@@ -709,6 +729,7 @@ struct BloomBoxNikaidoControllerView: View {
     @State private var selectedTrigger: NikaidoTriggerSide = .right
     @State private var demoPlayback = true
     @State private var selectedPreset = "custom"
+    @State private var copiedGuestDiagnostics = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -729,7 +750,18 @@ struct BloomBoxNikaidoControllerView: View {
                     }
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: page)
 
-                    Text("GameBox controla y previsualiza las funciones compatibles del DualSense. Algunos emuladores pueden sobrescribir luces y gatillos. El remapeo y drift todavía no modifican la entrada de los juegos invitados.")
+                    Button {
+                        let report = AppSceneViewController.bloomBoxNikaidoGuestLog()
+                        UIPasteboard.general.string = report
+                        copiedGuestDiagnostics = true
+                    } label: {
+                        Label(copiedGuestDiagnostics ? "Registro copiado" : "Copiar diagnóstico Nikaido", systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.cyan)
+
+                    Text("El modo LiveProcess intenta mantener luces y gatillos desde el proceso del juego. El registro permite verificar si iOS entrega el DualSense a ese proceso. El remapeo y drift todavía no modifican la entrada de los juegos invitados.")
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.48))
                         .padding(.horizontal, 5)
