@@ -69,6 +69,7 @@ struct BloomBoxLegacyView: View {
     }
     private func togglePin(_ key: String) {
         guard installedKeys.contains(key) else { return }
+        pins = Array(pinnedKeys.prefix(8))
         if pins.contains(key) { pins.removeAll { $0 == key } }
         else if pins.count < 8 { pins.append(key) }
         UserDefaults.standard.set(pins, forKey: pinsKey)
@@ -121,7 +122,7 @@ struct BloomBoxLegacyView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .id(tab)
-                .scrollDismissesKeyboard(.interactively)
+                .legacyKeyboardDismissal()
                 bottomBar
             }
         }
@@ -157,6 +158,7 @@ struct BloomBoxLegacyView: View {
             switch note.object as? String {
             case "library": select(.home); allApps = true
             case "news": select(.home); allApps = false; query = ""
+            case "appstore", "apkstore", "themes": select(.store)
             default: break
             }
         }
@@ -240,7 +242,7 @@ struct BloomBoxLegacyView: View {
                             Button { launch(key) } label: { Label(tr("Abrir", "Open"), systemImage: "arrow.up.right") }
                             if installedKeys.contains(key) {
                                 Button { togglePin(key) } label: { Label(pins.contains(key) ? tr("Desfijar", "Unpin") : tr("Fijar en inicio", "Pin to Home"), systemImage: pins.contains(key) ? "pin.slash" : "pin") }
-                                    .disabled(!pins.contains(key) && pins.count >= 8)
+                                    .disabled(!pins.contains(key) && pinnedKeys.count >= 8)
                             }
                             Button { manage(key) } label: { Label(tr("Administrar apps", "Manage apps"), systemImage: "gearshape") }
                         }
@@ -498,6 +500,10 @@ struct BloomBoxLegacyView: View {
     }
 }
 private extension View {
+    @ViewBuilder func legacyKeyboardDismissal() -> some View {
+        if #available(iOS 16.0, *) { self.scrollDismissesKeyboard(.interactively) }
+        else { self }
+    }
     func legacySurface() -> some View {
         self.background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
             .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.10), lineWidth: 1))
