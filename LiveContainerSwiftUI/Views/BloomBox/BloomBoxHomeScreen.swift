@@ -404,6 +404,7 @@ struct BloomBoxHomeScreen: View {
                     }
                     BloomBoxLegacyView(profileID: themeActiveID,
                         keys: sorted, names: legacyNames,
+                        installedKeys: sorted.filter { key in legacyApps[key] != nil || huskGames.contains { $0.key == key } },
                         icon: { key, size in AnyView(novaIcon(key, size: size, appsByKey: legacyApps)) },
                         launch: launchLibraryKey,
                         manage: { key in
@@ -424,7 +425,8 @@ struct BloomBoxHomeScreen: View {
                         },
                         openInstall: openInstall, openInterface: openInterface,
                         openManagement: openManagement, openGameBox: openGameBox,
-                        installInProgress: installInProgress, installProgress: installProgress)
+                        installInProgress: installInProgress, installProgress: installProgress,
+                        installCompleted: installCompleted)
                         .id(themeActiveID)
                         .allowsHitTesting(!installInProgress && huskStartingGame == nil)
                         .accessibilityHidden(installInProgress || huskStartingGame != nil)
