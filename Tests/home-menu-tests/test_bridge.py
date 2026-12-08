@@ -97,7 +97,12 @@ assert 'selectedLauncher = "ios"' in wizard_flow
 assert 'title: "Híbrido"' not in wizard_flow
 assert 'setAutoGameBox' in wizard_flow
 assert "BloomBoxLaunchPreferences.setPreferredMode(" in wizard_flow
-assert 'validModes: Set<String> = ["ios", "gamebox", "nova"]' in launcher_prefs
+# Legacy is an explicit fourth presentation; no arbitrary runtime modes are allowed.
+assert 'validModes: Set<String> = ["ios", "gamebox", "nova", "legacy"]' in launcher_prefs
+assert 'value: "legacy"' in launcher_root
+assert 'if launcherPreference == "legacy"' in home
+assert "BloomBoxLegacyView(" in home
+assert 'preference == "gamebox" ? "gamebox" : "ios"' in launcher_prefs
 assert 'value: "nova"' in launcher_root
 assert 'option("nova",' in wizard_flow
 assert "profileModesKey" in launcher_prefs
