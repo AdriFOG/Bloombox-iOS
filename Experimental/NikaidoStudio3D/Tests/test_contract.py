@@ -62,7 +62,7 @@ class NikaidoDemoContract(unittest.TestCase):
         self.assertIn("options", s)
         self.assertIn("accessibilityReduceMotion", s)
         self.assertIn("renderer.focus", s)
-        self.assertIn("profile.save()", s)
+        self.assertIn("value.save()", s)
 
 if __name__ == "__main__":
     unittest.main()
