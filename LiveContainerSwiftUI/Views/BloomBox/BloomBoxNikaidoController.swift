@@ -400,10 +400,11 @@ private final class NikaidoGameControllerHost: ObservableObject {
         let current = GCController.controllers()
         let preferred = current.first(where: { $0.extendedGamepad is GCDualSenseGamepad }) ?? current.first
         if let preferred, controller !== preferred {
-            releaseController()
-            if calibrating { cancelCalibration("El control se desconectó. Intenta de nuevo.") }
+            // GameController may recreate its wrapper after guest focus/touch.
+            // Treat it as a handoff; do not setModeOff() on the old wrapper,
+            // since it may still refer to the exact same physical DualSense.
+            if controller == nil { originalLightColor = preferred.light?.color }
             controller = preferred
-            originalLightColor = preferred.light?.color
         } else if controller == nil {
             // No real controller present.
             controllerName = "Sin control conectado"
