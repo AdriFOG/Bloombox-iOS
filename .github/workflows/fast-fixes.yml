@@ -9,6 +9,7 @@ on:
       - '**/*.md'
       - 'docs/**'
       - 'screenshots/**'
+      - '.github/workflows/fast-fixes.yml'
   workflow_dispatch:
     inputs:
       clean:
@@ -378,6 +379,13 @@ jobs:
           test "$(git -C dylibify-source rev-parse HEAD)" = 5daf713df9fb07724510490c88aa8e00061be14a
           bash Scripts/build-intel-dylibify.sh dylibify-source "$RUNNER_TEMP"
           install -m 0755 "$RUNNER_TEMP/dylibify-intel" dylibify
+
+      - name: Render matching icons in packaging job
+        run: |
+          set -euo pipefail
+          swift Scripts/generate-bloombox-icon.swift
+          test -s Resources/Branding/AppIcon60x60@2x.png
+          test -s 'Resources/Branding/AppIcon76x76@2x~ipad.png'
 
       - name: Package and verify the fresh IPA
         run: |
