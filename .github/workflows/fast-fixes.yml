@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bloombox-fast-${ github.ref }}
+  group: bloombox-fast-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -51,7 +51,7 @@ jobs:
           python3 Tests/jitless-recovery/test_contract.py
 
       - name: Restore SHA-256 pinned binaries
-        if: ${ inputs.clean != true }}
+        if: ${{ inputs.clean != true }}
         uses: actions/cache@v4
         with:
           path: |
@@ -59,7 +59,7 @@ jobs:
             Resources/BundledRuntime/LiveExec32.ipa
             tmp/SideStore.ipa
             dylibify
-          key: bloom-fast-deps-v1-${ hashFiles('Scripts/bundled-dependencies.json') }}
+          key: bloom-fast-deps-v1-${{ hashFiles('Scripts/bundled-dependencies.json') }}
 
       - name: Validate and restore pinned upstream binaries
         run: python3 Scripts/fetch-bundled-dependencies.py
@@ -76,14 +76,14 @@ jobs:
           { rustc -vV; cargo -V; xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | awk '{print "fingerprint=" $1}' >> "$GITHUB_OUTPUT"
 
       - name: Restore exact pairing library
-        if: ${ inputs.clean != true }}
+        if: ${{ inputs.clean != true }}
         id: pairing
         uses: actions/cache/restore@v4
         with:
           path: |
             Vendor/HuskRPPairing/libhusk_rppairing.a
             Vendor/HuskRPPairing/libhusk_rppairing.a.sha256
-          key: bloom-fast-pair-v1-${ runner.arch }}-${ steps.rust.outputs.fingerprint }}-${ hashFiles('Vendor/HuskRPPairing/Cargo.toml', 'Vendor/HuskRPPairing/Cargo.lock', 'Vendor/HuskRPPairing/src/**', 'Vendor/HuskRPPairing/build.rs', 'Vendor/HuskRPPairing/.cargo/**', 'Scripts/build-ondevice-pairing.sh') }}
+          key: bloom-fast-pair-v1-${{ runner.arch }}-${{ steps.rust.outputs.fingerprint }}-${{ hashFiles('Vendor/HuskRPPairing/Cargo.toml', 'Vendor/HuskRPPairing/Cargo.lock', 'Vendor/HuskRPPairing/src/**', 'Vendor/HuskRPPairing/build.rs', 'Vendor/HuskRPPairing/.cargo/**', 'Scripts/build-ondevice-pairing.sh') }}
 
       - name: Compile pairing only on a cache miss
         if: steps.pairing.outputs.cache-hit != 'true'
@@ -99,13 +99,13 @@ jobs:
           xcrun lipo Vendor/HuskRPPairing/libhusk_rppairing.a -verify_arch arm64
 
       - name: Save verified pairing library
-        if: ${ inputs.clean != true && steps.pairing.outputs.cache-hit != 'true' }}
+        if: ${{ inputs.clean != true && steps.pairing.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
             Vendor/HuskRPPairing/libhusk_rppairing.a
             Vendor/HuskRPPairing/libhusk_rppairing.a.sha256
-          key: ${ steps.pairing.outputs.cache-primary-key }}
+          key: ${{ steps.pairing.outputs.cache-primary-key }}
 
       - name: Render BloomBox icon
         run: swift Scripts/generate-bloombox-icon.swift
@@ -117,16 +117,16 @@ jobs:
           { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | awk '{print "fingerprint=" $1}' >> "$GITHUB_OUTPUT"
 
       - name: Restore verified Xcode compiler cache
-        if: ${ inputs.clean != true }}
+        if: ${{ inputs.clean != true }}
         id: compilation_cache
         uses: actions/cache/restore@v4
         with:
           path: |
             ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
-            ${ runner.temp }}/BloomBoxDerivedData/CompilationCache.noindex
-          key: bloom-fast-xcode-v1-${ runner.arch }}-${ steps.xcode.outputs.fingerprint }}-${ hashFiles('LiveContainer.xcodeproj/project.pbxproj', 'xcconfigs/**') }}-${ github.run_id }}
+            ${{ runner.temp }}/BloomBoxDerivedData/CompilationCache.noindex
+          key: bloom-fast-xcode-v1-${{ runner.arch }}-${{ steps.xcode.outputs.fingerprint }}-${{ hashFiles('LiveContainer.xcodeproj/project.pbxproj', 'xcconfigs/**') }}-${{ github.run_id }}
           restore-keys: |
-            bloom-fast-xcode-v1-${ runner.arch }}-${ steps.xcode.outputs.fingerprint }}-${ hashFiles('LiveContainer.xcodeproj/project.pbxproj', 'xcconfigs/**') }}-
+            bloom-fast-xcode-v1-${{ runner.arch }}-${{ steps.xcode.outputs.fingerprint }}-${{ hashFiles('LiveContainer.xcodeproj/project.pbxproj', 'xcconfigs/**') }}-
 
       - name: Archive fresh Release iOS arm64 app
         run: |
@@ -135,7 +135,7 @@ jobs:
           if [ -d LiveContainer.xcworkspace ]; then target=(-workspace LiveContainer.xcworkspace); fi
           log="$RUNNER_TEMP/bloombox-fast-archive.log"
           caching=YES
-          if [ "${ inputs.clean }}" = true ]; then caching=NO; fi
+          if [ "${{ inputs.clean }}" = true ]; then caching=NO; fi
           if xcodebuild archive "${target[@]}" -scheme "$scheme" -archivePath "$archive_path" \
              -derivedDataPath "$RUNNER_TEMP/BloomBoxDerivedData" -sdk iphoneos -arch arm64 -configuration Release \
              COMPILATION_CACHE_ENABLE_CACHING="$caching" -showBuildTimingSummary > "$log" 2>&1; then
@@ -150,7 +150,7 @@ jobs:
           fi
 
       - name: Check Xcode cache size
-        if: ${ inputs.clean != true }}
+        if: ${{ inputs.clean != true }}
         id: cache_size
         run: |
           set -euo pipefail
@@ -169,13 +169,13 @@ jobs:
           fi
 
       - name: Save Xcode cache for subsequent fixes
-        if: ${ inputs.clean != true && steps.cache_size.outputs.save == 'true' && steps.compilation_cache.outputs.cache-hit != 'true' }}
+        if: ${{ inputs.clean != true && steps.cache_size.outputs.save == 'true' && steps.compilation_cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
             ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
-            ${ runner.temp }}/BloomBoxDerivedData/CompilationCache.noindex
-          key: ${ steps.compilation_cache.outputs.cache-primary-key }}
+            ${{ runner.temp }}/BloomBoxDerivedData/CompilationCache.noindex
+          key: ${{ steps.compilation_cache.outputs.cache-primary-key }}
 
       - name: Checkout pinned dylibify source for Intel packaging
         uses: actions/checkout@v6
@@ -226,6 +226,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BloomBox-FastFix-compiler-errors
-          path: ${ runner.temp }}/bloombox-fast-archive.log
+          path: ${{ runner.temp }}/bloombox-fast-archive.log
           if-no-files-found: ignore
           retention-days: 3
