@@ -25,7 +25,7 @@ struct BloomBoxLegacyView: View {
     @ObservedObject private var updater = BloomBoxUpdater.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("BloomBoxPreferredLanguage", store: LCUtils.appGroupUserDefault) private var language = "system"
+    @AppStorage("BloomBoxPreferredLanguage", store: LiveContainerPreferencesAdapter.defaults) private var language = "system"
     @State private var tab: Page = .home
     @State private var query = ""
     @State private var delivered: [UNNotification] = []
