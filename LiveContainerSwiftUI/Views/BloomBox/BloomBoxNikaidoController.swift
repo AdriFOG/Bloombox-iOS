@@ -232,14 +232,23 @@ private final class NikaidoGameControllerHost: ObservableObject {
         for name in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect,
                      UIApplication.didBecomeActiveNotification, UIApplication.didEnterBackgroundNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                let background = note.name == UIApplication.didEnterBackgroundNotification
                 Task { @MainActor in
                     guard let self else { return }
-                    if background {
+                    if note.name == UIApplication.didEnterBackgroundNotification {
+                        // Hosted guest scene transitions can produce lifecycle events.
+                        // Never send setModeOff or restore the old LED merely because
+                        // a game takes focus. iOS will suspend timers in background.
                         if self.calibrating { self.cancelCalibration() }
+                        return
+                    }
+                    if note.name == .GCControllerDidDisconnect,
+                       let disconnected = note.object as? GCController,
+                       self.controller === disconnected {
+                        // A genuine physical disconnect is different from a
+                        // transient controllers() enumeration gap.
                         self.releaseController()
                     }
-                    else { self.refresh() }
+                    self.refresh()
                 }
             })
         }
@@ -247,11 +256,13 @@ private final class NikaidoGameControllerHost: ObservableObject {
 
     private func select(_ key: String) {
         if gameKey != key {
-            stopEffects()
+            // Switching from Studio to a hosted view is not a reason to
+            // shut down the DualSense between two valid profiles.
             gameKey = key
             profile = .load(for: key)
         }
         refresh()
+        restartGuestKeepAlive()
     }
 
     func beginPreview(gameKey: String, legacyKey: String?) {
@@ -269,15 +280,18 @@ private final class NikaidoGameControllerHost: ObservableObject {
         if calibrating { cancelCalibration() }
         // Closing the configuration sheet must not stop hardware effects.
         if let activeSession, let guest = guests[activeSession] { selectGuest(guest) }
-        else if controller == nil { stopEffects() }
+        else if !gameKey.isEmpty { restartGuestKeepAlive() }
     }
 
     private func selectGuest(_ guest: Guest) {
         if LiveContainerPreferencesAdapter.defaults.data(forKey: "BloomBoxNikaido:" + guest.key) != nil {
             select(guest.key)
         } else {
-            gameKey = ""
-            releaseController()
+            // An app without a saved Nikaido profile inherits the currently
+            // selected profile. Never turn off LEDs/triggers just for launching
+            // a new guest that has not been configured yet.
+            refresh()
+            restartGuestKeepAlive()
         }
     }
 
@@ -299,22 +313,25 @@ private final class NikaidoGameControllerHost: ObservableObject {
         pendingAndroid.removeValue(forKey: guest.container)
         guard activeSession == session else { return }
         activeSession = nil
-        stopGuestKeepAlive()
-        if !previewOpen {
-            gameKey = ""
-            releaseController()
-        }
+        // Keep the last configured profile while returning to GameBox.
+        // Opening another app must not reset the controller.
+        if !previewOpen && !gameKey.isEmpty { refresh() }
+        restartGuestKeepAlive()
     }
 
-    // Keep Studio's configuration active when a hosted game takes ownership
-    // of the same controller. The guest may reset a fixed LED or adaptive
-    // trigger *after* its scene has already started.
+    // Any hosted app or touch interaction can temporarily override
+    // GameController effects. Keep the last selected profile alive across
+    // guest focus, normal GameBox navigation and touch tracking.
     private func restartGuestKeepAlive() {
         stopGuestKeepAlive()
-        guard activeSession != nil, !gameKey.isEmpty else { return }
-        guestKeepAliveTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+        guard !gameKey.isEmpty else { return }
+        let timer = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.reassertGuestEffects() }
         }
+        // A default-mode timer stops firing while UIKit tracks a touch/scroll.
+        // Common mode runs during those interactions as well.
+        RunLoop.main.add(timer, forMode: .common)
+        guestKeepAliveTimer = timer
     }
 
     private func stopGuestKeepAlive() {
@@ -323,21 +340,28 @@ private final class NikaidoGameControllerHost: ObservableObject {
     }
 
     private func reassertGuestEffects() {
-        guard activeSession != nil, !gameKey.isEmpty, !previewOpen,
+        guard !gameKey.isEmpty,
               UIApplication.shared.applicationState != .background else { return }
         let connected = GCController.controllers()
         let preferred = connected.first(where: { $0.extendedGamepad is GCDualSenseGamepad }) ?? connected.first
-        if controller !== preferred {
+        if let preferred, controller !== preferred {
             refresh()
             return
         }
+        // A hosted scene can temporarily report an empty controllers() list.
+        // Preserve our strong reference until a true disconnect notification.
         guard controller != nil else { return }
-        // Animated LEDs already refresh every 120ms; don't restart that timer.
-        if !profile.lightStyle.animated { updateLight() }
-        applyTrigger(profile.leftTriggerStyle, strength: profile.leftStrength,
-                     start: profile.leftStart, left: true)
-        applyTrigger(profile.rightTriggerStyle, strength: profile.rightStrength,
-                     start: profile.rightStart, left: false)
+        // Animated LEDs refresh themselves, but fixed colors must be
+        // reasserted after other views or games modify the hardware.
+        if !profile.lightStyle.animated || lightTimer == nil { updateLight() }
+        if profile.leftTriggerStyle != .off && profile.leftStrength > 0 {
+            applyTrigger(profile.leftTriggerStyle, strength: profile.leftStrength,
+                         start: profile.leftStart, left: true)
+        }
+        if profile.rightTriggerStyle != .off && profile.rightStrength > 0 {
+            applyTrigger(profile.rightTriggerStyle, strength: profile.rightStrength,
+                         start: profile.rightStart, left: false)
+        }
     }
 
     func prepareAndroid(container: String, gameKey: String) {
@@ -375,11 +399,19 @@ private final class NikaidoGameControllerHost: ObservableObject {
         guard !gameKey.isEmpty, UIApplication.shared.applicationState != .background else { return }
         let current = GCController.controllers()
         let preferred = current.first(where: { $0.extendedGamepad is GCDualSenseGamepad }) ?? current.first
-        if controller !== preferred {
+        if let preferred, controller !== preferred {
             releaseController()
             if calibrating { cancelCalibration("El control se desconectó. Intenta de nuevo.") }
             controller = preferred
-            originalLightColor = preferred?.light?.color
+            originalLightColor = preferred.light?.color
+        } else if controller == nil {
+            // No real controller present.
+            controllerName = "Sin control conectado"
+            isDualSense = false
+            supportsLight = false
+            supportsHaptics = false
+            batteryText = "No disponible"
+            return
         }
         controllerName = preferred?.vendorName ?? "Sin control conectado"
         isDualSense = preferred?.extendedGamepad is GCDualSenseGamepad
@@ -492,9 +524,11 @@ private final class NikaidoGameControllerHost: ObservableObject {
         // Preview continues while disconnected. Hardware updates remain gated
         // by controller.light; no simulated device is reported as connected.
         if profile.lightStyle.animated && (controller?.light != nil || previewOpen) {
-            lightTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.updateLight() }
+            let timer = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.updateLight() }
             }
+            RunLoop.main.add(timer, forMode: .common)
+            lightTimer = timer
         }
     }
 
