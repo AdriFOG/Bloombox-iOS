@@ -719,8 +719,9 @@ struct BloomBoxGameBoxV2Screen: View {
             NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "controller")
         }) {
             BloomBoxNikaidoControllerView(
-                gameID: selectedApp?.bundleID ?? selectedApp?.id ?? "gamebox",
-                gameName: selectedApp?.name ?? "GameBox"
+                gameID: selectedApp.map { $0.id.hasPrefix("husk/") ? $0.id : ($0.bundleID ?? $0.id) } ?? "gamebox",
+                gameName: selectedApp?.name ?? "GameBox",
+                legacyGameID: selectedApp?.id.hasPrefix("husk/") == true ? selectedApp?.bundleID : nil
             )
         }
         .confirmationDialog("GameBox", isPresented: $quickMenu) {

@@ -191,6 +191,7 @@ private struct NikaidoGameProfile: Codable, Equatable {
 
 @MainActor
 private final class NikaidoGameControllerHost: ObservableObject {
+    static let shared = NikaidoGameControllerHost()
     @Published var profile = NikaidoGameProfile()
     @Published private(set) var controllerName = "Sin control conectado"
     @Published private(set) var isDualSense = false
@@ -207,28 +208,179 @@ private final class NikaidoGameControllerHost: ObservableObject {
     @Published private(set) var calibrationMessage = "Sin calibrar"
 
     private var gameKey = ""
+    private var previewOpen = false
+    private var activeSession: String?
+    private struct Guest {
+        let container: String
+        let nativeKey: String
+        var key: String
+    }
+    private var guests: [String: Guest] = [:]
+    private var pendingAndroid: [String: String] = [:]
+    private var observers: [NSObjectProtocol] = []
     private var controller: GCController?
+    private var originalLightColor: GCColor?
     private var lightTimer: Timer?
+    private var guestKeepAliveTimer: Timer?
     private var appliedTriggers = false
     private var calibrationSamples: [(Double, Double, Double, Double)] = []
     private let sampleTarget = 60
     private var lastInputSampleUptime: TimeInterval = 0
 
-    func activate(gameKey: String) {
-        stopEffects()
-        self.gameKey = gameKey
-        profile = .load(for: gameKey)
+    private init() {
+        let center = NotificationCenter.default
+        for name in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect,
+                     UIApplication.didBecomeActiveNotification, UIApplication.didEnterBackgroundNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let background = note.name == UIApplication.didEnterBackgroundNotification
+                Task { @MainActor in
+                    guard let self else { return }
+                    if background {
+                        if self.calibrating { self.cancelCalibration() }
+                        self.releaseController()
+                    }
+                    else { self.refresh() }
+                }
+            })
+        }
+    }
+
+    private func select(_ key: String) {
+        if gameKey != key {
+            stopEffects()
+            gameKey = key
+            profile = .load(for: key)
+        }
         refresh()
     }
 
+    func beginPreview(gameKey: String, legacyKey: String?) {
+        previewOpen = true
+        if let legacyKey, legacyKey != gameKey, !legacyKey.isEmpty,
+           LiveContainerPreferencesAdapter.defaults.data(forKey: "BloomBoxNikaido:" + gameKey) == nil,
+           LiveContainerPreferencesAdapter.defaults.data(forKey: "BloomBoxNikaido:" + legacyKey) != nil {
+            NikaidoGameProfile.load(for: legacyKey).save(for: gameKey)
+        }
+        select(gameKey)
+    }
+
+    func endPreview() {
+        previewOpen = false
+        if calibrating { cancelCalibration() }
+        // Closing the configuration sheet must not stop hardware effects.
+        if let activeSession, let guest = guests[activeSession] { selectGuest(guest) }
+        else if controller == nil { stopEffects() }
+    }
+
+    private func selectGuest(_ guest: Guest) {
+        if LiveContainerPreferencesAdapter.defaults.data(forKey: "BloomBoxNikaido:" + guest.key) != nil {
+            select(guest.key)
+        } else {
+            gameKey = ""
+            releaseController()
+        }
+    }
+
+    func guestStarted(session: String, container: String, key: String) {
+        let effectiveKey = pendingAndroid.removeValue(forKey: container) ?? key
+        guests[session] = Guest(container: container, nativeKey: key, key: effectiveKey)
+        guestFocused(session: session)
+    }
+
+    func guestFocused(session: String) {
+        guard let guest = guests[session] else { return }
+        activeSession = session
+        if !previewOpen { selectGuest(guest) }
+        restartGuestKeepAlive()
+    }
+
+    func guestEnded(session: String) {
+        guard let guest = guests.removeValue(forKey: session) else { return }
+        pendingAndroid.removeValue(forKey: guest.container)
+        guard activeSession == session else { return }
+        activeSession = nil
+        stopGuestKeepAlive()
+        if !previewOpen {
+            gameKey = ""
+            releaseController()
+        }
+    }
+
+    // Keep Studio's configuration active when a hosted game takes ownership
+    // of the same controller. The guest may reset a fixed LED or adaptive
+    // trigger *after* its scene has already started.
+    private func restartGuestKeepAlive() {
+        stopGuestKeepAlive()
+        guard activeSession != nil, !gameKey.isEmpty else { return }
+        guestKeepAliveTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.reassertGuestEffects() }
+        }
+    }
+
+    private func stopGuestKeepAlive() {
+        guestKeepAliveTimer?.invalidate()
+        guestKeepAliveTimer = nil
+    }
+
+    private func reassertGuestEffects() {
+        guard activeSession != nil, !gameKey.isEmpty, !previewOpen,
+              UIApplication.shared.applicationState != .background else { return }
+        let connected = GCController.controllers()
+        let preferred = connected.first(where: { $0.extendedGamepad is GCDualSenseGamepad }) ?? connected.first
+        if controller !== preferred {
+            refresh()
+            return
+        }
+        guard controller != nil else { return }
+        // Animated LEDs already refresh every 120ms; don't restart that timer.
+        if !profile.lightStyle.animated { updateLight() }
+        applyTrigger(profile.leftTriggerStyle, strength: profile.leftStrength,
+                     start: profile.leftStart, left: true)
+        applyTrigger(profile.rightTriggerStyle, strength: profile.rightStrength,
+                     start: profile.rightStart, left: false)
+    }
+
+    func prepareAndroid(container: String, gameKey: String) {
+        pendingAndroid[container] = gameKey
+    }
+
+    func androidDelivered(container: String, gameKey: String) {
+        guard let session = guests.first(where: { $0.value.container == container })?.key,
+              var guest = guests[session] else {
+            // The PID callback can precede the actual presenter. Keep the
+            // pending profile only for a registered hosted container.
+            if MultitaskManager.isUsing(container: container) {
+                pendingAndroid[container] = gameKey
+            } else {
+                pendingAndroid.removeValue(forKey: container)
+            }
+            return
+        }
+        pendingAndroid.removeValue(forKey: container)
+        guest.key = gameKey
+        guests[session] = guest
+        guestFocused(session: session)
+    }
+
+    func cancelAndroid(container: String, gameKey: String) {
+        if pendingAndroid[container] == gameKey { pendingAndroid.removeValue(forKey: container) }
+        guard let session = guests.first(where: { $0.value.container == container && $0.value.key == gameKey })?.key,
+              var guest = guests[session] else { return }
+        guest.key = guest.nativeKey
+        guests[session] = guest
+        if activeSession == session && !previewOpen { selectGuest(guest) }
+    }
+
     func refresh() {
+        guard !gameKey.isEmpty, UIApplication.shared.applicationState != .background else { return }
         let current = GCController.controllers()
         let preferred = current.first(where: { $0.extendedGamepad is GCDualSenseGamepad }) ?? current.first
         if controller !== preferred {
-            stopEffects()
+            releaseController()
             if calibrating { cancelCalibration("El control se desconectó. Intenta de nuevo.") }
+            controller = preferred
+            originalLightColor = preferred?.light?.color
         }
-        controller = preferred
         controllerName = preferred?.vendorName ?? "Sin control conectado"
         isDualSense = preferred?.extendedGamepad is GCDualSenseGamepad
         supportsLight = preferred?.light != nil
@@ -339,7 +491,7 @@ private final class NikaidoGameControllerHost: ObservableObject {
         updateLight()
         // Preview continues while disconnected. Hardware updates remain gated
         // by controller.light; no simulated device is reported as connected.
-        if profile.lightStyle.animated {
+        if profile.lightStyle.animated && (controller?.light != nil || previewOpen) {
             lightTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.updateLight() }
             }
@@ -445,7 +597,7 @@ private final class NikaidoGameControllerHost: ObservableObject {
         let g = min(1, max(0, rgb[1] * brightness))
         let b = min(1, max(0, rgb[2] * brightness))
         controller?.light?.color = GCColor(red: Float(r), green: Float(g), blue: Float(b))
-        previewLightColor = Color(red: r, green: g, blue: b)
+        if previewOpen { previewLightColor = Color(red: r, green: g, blue: b) }
     }
 
     func stopEffects() {
@@ -458,10 +610,36 @@ private final class NikaidoGameControllerHost: ObservableObject {
         appliedTriggers = false
     }
 
-    func deactivate() {
-        cancelCalibration()
+    private func releaseController() {
         stopEffects()
+        if let originalLightColor { controller?.light?.color = originalLightColor }
+        originalLightColor = nil
         controller = nil
+    }
+}
+
+@available(iOS 16.0, *)
+@MainActor @objc public final class BloomBoxNikaidoRuntime: NSObject {
+    @objc(startGuestWithSession:container:profileKey:)
+    public static func startGuest(session: String, container: String, profileKey: String) {
+        NikaidoGameControllerHost.shared.guestStarted(session: session, container: container, key: profileKey)
+    }
+    @objc(focusGuestWithSession:)
+    public static func focusGuest(session: String) {
+        NikaidoGameControllerHost.shared.guestFocused(session: session)
+    }
+    @objc(endGuestWithSession:)
+    public static func endGuest(session: String) {
+        NikaidoGameControllerHost.shared.guestEnded(session: session)
+    }
+    static func prepareAndroid(container: String, gameKey: String) {
+        NikaidoGameControllerHost.shared.prepareAndroid(container: container, gameKey: gameKey)
+    }
+    static func androidDelivered(container: String, gameKey: String) {
+        NikaidoGameControllerHost.shared.androidDelivered(container: container, gameKey: gameKey)
+    }
+    static func cancelAndroid(container: String, gameKey: String) {
+        NikaidoGameControllerHost.shared.cancelAndroid(container: container, gameKey: gameKey)
     }
 }
 
@@ -489,8 +667,9 @@ private enum NikaidoTriggerSide {
 struct BloomBoxNikaidoControllerView: View {
     let gameID: String
     let gameName: String
+    var legacyGameID: String? = nil
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var host = NikaidoGameControllerHost()
+    @StateObject private var host = NikaidoGameControllerHost.shared
     @State private var page: NikaidoStudioPage = .lights
     @State private var selectedTrigger: NikaidoTriggerSide = .right
     @State private var demoPlayback = true
@@ -542,16 +721,8 @@ struct BloomBoxNikaidoControllerView: View {
                 }
             }
             .preferredColorScheme(.dark)
-            .onAppear { host.activate(gameKey: gameID) }
-            .onDisappear { host.deactivate() }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-                host.deactivate()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                host.refresh()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in host.refresh() }
-            .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in host.refresh() }
+            .onAppear { host.beginPreview(gameKey: gameID, legacyKey: legacyGameID) }
+            .onDisappear { host.endPreview() }
             .onReceive(Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()) { _ in
                 host.sampleInput()
             }

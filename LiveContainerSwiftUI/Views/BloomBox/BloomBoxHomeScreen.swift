@@ -1826,6 +1826,7 @@ struct BloomBoxHomeScreen: View {
                             : "Husk está ocupado. Cierra su ventana y vuelve a intentarlo."
                     }
                 } else if stagedJIT, #available(iOS 16.1, *) {
+                    BloomBoxNikaidoRuntime.prepareAndroid(container: game.containerFolder, gameKey: game.key)
                     huskStartingNote = englishUI ? "Starting the JIT debugger…" : "Activando el depurador JIT…"
                     // Start Husk WITHOUT the game link so the debugger can
                     // attach first. Then forward the link on the first attach
@@ -1859,13 +1860,22 @@ struct BloomBoxHomeScreen: View {
                 } else {
                     // External JIT providers do not offer a reliable local
                     // attachment signal. Preserve the existing launch path.
+                    if #available(iOS 16.0, *) {
+                        BloomBoxNikaidoRuntime.prepareAndroid(container: game.containerFolder, gameKey: game.key)
+                    }
                     try await host.runApp(urlStr: game.launchURL.absoluteString)
+                }
+                if #available(iOS 16.0, *) {
+                    BloomBoxNikaidoRuntime.androidDelivered(container: game.containerFolder, gameKey: game.key)
                 }
                 let remaining = max(0, 3 - Date().timeIntervalSince(started))
                 if remaining > 0 {
                     try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
                 }
             } catch {
+                if #available(iOS 16.0, *) {
+                    BloomBoxNikaidoRuntime.cancelAndroid(container: game.containerFolder, gameKey: game.key)
+                }
                 LiveBoardOrientation.endGuest(appKey: appKey, window: window)
                 huskError = error.localizedDescription
             }
