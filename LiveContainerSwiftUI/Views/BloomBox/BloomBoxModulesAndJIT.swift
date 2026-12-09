@@ -90,6 +90,8 @@ struct BloomBoxModulesPanel: View {
     }
     @State private var showWizardPreview = false
     @State private var showJITDemo = false
+    @State private var showNativeSettings = false
+    @State private var showNativeTweaks = false
     @AppStorage("BloomBoxJITDemoUnconfigured", store: LCUtils.appGroupUserDefault)
     private var jitDemoUnconfigured = false
     @AppStorage("BloomBoxWizardPreviewAppearanceV1", store: LCUtils.appGroupUserDefault)
@@ -191,7 +193,17 @@ struct BloomBoxModulesPanel: View {
                             .accessibilityIdentifier("bloombox.modules.\(module.rawValue)")
                         }
                     }
-                    Button { onSelect(.settings) } label: {
+                    Button { onSelect(.tweaks) } label: {
+                        moduleShortcut("Tweak Store", subtitle: englishUI ? "Catalog and downloads" : "Catálogo y descargas", symbol: "storefront.fill", color: .purple)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("bloombox.modules.tweakstore")
+                    Button { showNativeTweaks = true } label: {
+                        moduleShortcut(englishUI ? "Tweak Manager" : "Administrador de tweaks", subtitle: englishUI ? "Import dylibs and manage folders" : "Importar dylib y gestionar carpetas", symbol: "puzzlepiece.extension.fill", color: .purple)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("bloombox.modules.livecontainer.tweaks")
+                    Button { showNativeSettings = true } label: {
                         moduleShortcut(englishUI ? "LiveContainer Settings" : "Ajustes de LiveContainer",
                                        subtitle: englishUI ? "App and container preferences" : "Configuración de apps y contenedores",
                                        symbol: "gearshape.fill", color: .gray)
@@ -217,6 +229,20 @@ struct BloomBoxModulesPanel: View {
         }
         .navigationViewStyle(.stack)
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showNativeTweaks) {
+            NavigationView {
+                LCTweakFolderView(baseUrl: LCPath.tweakPath, isRoot: true)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(englishUI ? "Done" : "Listo") { showNativeTweaks = false }
+                        }
+                    }
+            }
+            .navigationViewStyle(.stack)
+        }
+        .sheet(isPresented: $showNativeSettings) {
+            LCSettingsView(onClose: { showNativeSettings = false }, startInAdvanced: true)
+        }
         .fullScreenCover(isPresented: $showWizardPreview) {
             BloomBoxWizardFlowView(isPreview: true) {
                 showWizardPreview = false
