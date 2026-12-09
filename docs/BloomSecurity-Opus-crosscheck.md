@@ -1,5 +1,7 @@
 # Cotejo de auditoría Opus — BloomSecurity
 
+Actualización posterior: [incremento de fases 2 y 3](BloomSecurity-phase-2-3.md). Mitiga BB-08 y BB-14 y cierra fallbacks de BB-18; esos hallazgos no se dan por cerrados. La tabla siguiente conserva la evidencia del código originalmente cotejado.
+
 Código revisado: `87d5ed5c8e393b48cad9236300f38795fe45d4b6`, rama `integration/bloomsecurity-livecontainer-tools-20261209`.
 Informe aportado por el usuario sobre `4c9e45677767e4838a9d027cc5b8d45b7d363b5a`.
 Revisión estática; no explotación, reproducción de vulnerabilidades ni prueba de aislamiento dinámico.

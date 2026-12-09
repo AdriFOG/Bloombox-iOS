@@ -8,7 +8,11 @@ Referencia: [cotejo de los 19 hallazgos de Opus](BloomSecurity-Opus-crosscheck.m
 
 Iniciadas con [inventario e incremento inicial](BloomSecurity-phase-0-1.md). Código: 89052c1db586b0fe8b0622cb64bab435a69d0d42. Consentimiento de exportación de pairing, validación de rutas y protección local de backup implementados; cifrado, migración y pruebas de dispositivo pendientes. Ninguna de las dos fases está cerrada.
 
-## Objetivo
+## Avance de fases 2 y 3
+
+[Primer incremento y matriz de verificación](BloomSecurity-phase-2-3.md): cerrados los reintentos sin grupo, validación de contexto y atributos de claves; Share limitada a un enlace/archivo con validación; contrato v1 del universal y parches exactos. Pruebas portables ejecutadas; pruebas nativas incorporadas al próximo CI, aún sin ejecutar. Ambas fases siguen abiertas por asignación global/migración de grupos, staging y pruebas de dispositivo.
+
+## Objetivo del roadmap
 
 Reducir exposición de secretos y reforzar controles verificables sin romper los accesos restaurados, JIT, SideStore o datos existentes.
 BloomSecurity debe distinguir con claridad entre controles implementados, limitaciones y trabajo pendiente. No presentar hooks dentro del mismo proceso como aislamiento completo frente a código invitado arbitrario.
@@ -64,9 +68,10 @@ Aceptación: exportación y restauración completas; no perder pairing operativo
 ## Fase 2 — Keychain (BB-18)
 
 - [ ] Clasificar los errores de SecItem/SecKey y los casos legítimos que motivaron fallbacks.
-- [ ] Eliminar reintentos que abandonen el grupo permitido; manejar explícitamente operaciones no compatibles.
+- [x] Eliminar reintentos que abandonen el grupo permitido; devolver errores explícitos de operaciones no compatibles (pendiente validar compatibilidad nativa).
 - [ ] Validar grupo asignado y ausencia de metadatos antes de instalar/iniciar el entorno invitado.
-- [ ] Definir comportamiento seguro si falta un entitlement; no continuar suponiendo aislamiento.
+- [x] Definir comportamiento seguro si falta un entitlement: instalar hooks que deniegan, sin continuar con las llamadas originales.
+- [ ] Evitar colisiones de grupo entre apps y migrar registros existentes de forma recuperable; la asignación actual solo evita colisiones dentro de una app.
 - [ ] Probar lectura, alta, actualización y borrado de registros ficticios entre dos apps y dos perfiles.
 - [ ] Verificar que el host y sus funciones autorizadas siguen operando y que los datos existentes siguen accesibles.
 
@@ -74,12 +79,12 @@ Aceptación: ninguna operación del broker amplía el grupo tras un error; docum
 
 ## Fase 3 — Share Extension, importación y scripts (BB-08, BB-10, BB-14)
 
-- [ ] Sustituir TRUEPREDICATE por reglas que preserven enlaces web, archivos admitidos y el helper JIT.
+- [x] Sustituir TRUEPREDICATE por reglas de enlace web/archivo; ruta del helper conservada en código, pendiente verificar activación real en iOS.
 - [ ] Separar validación y autorización de la petición JIT del tratamiento de contenido compartido.
 - [ ] Acotar número de elementos, tamaño y tipos; validar URLs/bookmarks y copiar a staging protegido cuando proceda.
 - [ ] Preservar originales de proveedores externos; comprobar Files/iCloud, cancelación y errores de acceso.
-- [ ] Versionar el contrato del script universal y exigir aplicación exacta de sus parches.
-- [ ] Mantener un contrato separado para scripts personalizados; no rechazarlos solo por carecer de anclas del universal.
+- [x] Versionar el contrato del script universal y exigir aplicación exacta de sus parches.
+- [x] Mantener un contrato separado para scripts personalizados; no rechazarlos solo por carecer de anclas del universal.
 - [ ] Verificar el bridge y el manejo de errores con fixtures benignos, sin ejecutar exploits ni reproducir vulnerabilidades.
 
 Aceptación: enlaces y archivos legítimos siguen llegando al destino correcto; formatos/versiones no admitidos fallan con mensaje claro y sin efectos parciales.
@@ -135,4 +140,4 @@ Una compilación exitosa no cierra hallazgos de seguridad. El cierre exige evide
 
 ## Siguiente entrega concreta
 
-Completar fase 0 y convertir sus decisiones en el primer cambio pequeño verificable de las fases 1 o 2. Actualizar esta lista con enlaces a commits y pruebas, sin dar por terminadas fases enteras por una corrección parcial.
+Ejecutar los gates nativos del incremento 2/3 y preparar asignación global/migración de grupos y staging de archivos. Continúan pendientes el inventario completo de fase 0 y el cifrado/migración de fase 1. Ver [límites y pruebas exactas](BloomSecurity-phase-2-3.md); no cerrar fases por una corrección parcial.
