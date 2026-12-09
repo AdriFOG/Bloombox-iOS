@@ -25,6 +25,28 @@ struct BloomBoxJITSetup: View {
     @AppStorage("LCSharePrivateDataWithLiveProcess") private var sharePrivateDataWithLiveProcess = false
     @State private var importing = false
     @State private var exportingPairing = false
+    @State private var confirmingPairingExport = false
+    @State private var pendingPairingExport: PairingExportSource?
+
+    private enum PairingExportSource {
+        case installer, jit, sideStore
+
+        var filename: String {
+            switch self {
+            case .installer: return "BloomBox-Siboot-SECRET-DoNotShare"
+            case .jit: return "BloomBox-JIT-SECRET-DoNotShare"
+            case .sideStore: return "BloomBox-SideStore-SECRET-DoNotShare"
+            }
+        }
+
+        func read(from storage: BloomBoxJITPairingStorage) throws -> Data {
+            switch self {
+            case .installer: return try storage.readInstallerSeed()
+            case .jit: return try storage.readCurrentPairing()
+            case .sideStore: return try storage.readSideStoreRemote()
+            }
+        }
+    }
     @State private var exportDocument: BloomBoxPairingExportDocument?
     @State private var exportName = "BloomBox-Pairing"
     @State private var exportStatus: String?
@@ -123,6 +145,21 @@ struct BloomBoxJITSetup: View {
             case .success: exportStatus = words("Copia guardada en Archivos.", "Copy saved to Files.")
             case .failure: exportStatus = words("No se pudo exportar la copia.", "Could not export the copy.")
             }
+        }
+        .alert(words("Exportar clave privada", "Export private key"), isPresented: $confirmingPairingExport) {
+            Button(words("Exportar sin cifrar", "Export unencrypted"), role: .destructive) {
+                guard let source = pendingPairingExport else { return }
+                pendingPairingExport = nil
+                exportPairing(source.filename) { try source.read(from: $0) }
+            }
+            Button(words("Cancelar", "Cancel"), role: .cancel) {
+                pendingPairingExport = nil
+            }
+        } message: {
+            Text(words(
+                "Esta copia contiene una clave privada de confianza del dispositivo y NO está cifrada. Cualquier persona con acceso al archivo podrá copiarla. Guárdala solo en una ubicación local de confianza; no la envíes ni la subas a la nube.",
+                "This copy contains a device trust private key and is NOT encrypted. Anyone with access to the file can copy it. Save it only to a trusted local location; do not send it or upload it to cloud storage."
+            ))
         }
         .onAppear { refreshPairing() }
         .onChange(of: demoUnconfigured) { enabled in
@@ -374,6 +411,12 @@ struct BloomBoxJITSetup: View {
         }
     }
 
+    private func requestPairingExport(_ source: PairingExportSource) {
+        guard !demoUnconfigured else { return }
+        pendingPairingExport = source
+        confirmingPairingExport = true
+    }
+
     private func exportPairing(_ name: String, read: (BloomBoxJITPairingStorage) throws -> Data) {
         guard !demoUnconfigured else { return }
         do {
@@ -488,13 +531,13 @@ struct BloomBoxJITSetup: View {
                             Text(pairingSourceSummary[index]).font(.footnote)
                         }
                         Button(words("Exportar original de siboot", "Export original siboot pairing")) {
-                            exportPairing("BloomBox-Siboot-Pairing") { try $0.readInstallerSeed() }
+                            requestPairingExport(.installer)
                         }
                         Button(words("Exportar pairing de JIT", "Export JIT pairing")) {
-                            exportPairing("BloomBox-JIT-Pairing") { try $0.readCurrentPairing() }
+                            requestPairingExport(.jit)
                         }
                         Button(words("Exportar pairing de SideStore", "Export SideStore pairing")) {
-                            exportPairing("BloomBox-SideStore-Pairing") { try $0.readSideStoreRemote() }
+                            requestPairingExport(.sideStore)
                         }
                         Button(words("Actualizar diagnóstico", "Refresh diagnostics")) { updatePairingSources() }
                         if let exportStatus { Text(exportStatus).font(.footnote) }

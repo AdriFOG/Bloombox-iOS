@@ -310,6 +310,13 @@ struct BloomBoxJITPairingStorage {
 
     func save(_ data: Data) throws {
         try BloomBoxRemotePairingRecord.validate(data)
+        guard isLocal(pairingURL) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
+        if exists(pairingURL) {
+            let values = try pairingURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values.isRegularFile == true, values.isSymbolicLink == false else {
+                throw BloomBoxRemotePairingRecord.PairingError.invalid
+            }
+        }
         try FileManager.default.createDirectory(at: pairingURL.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         try data.write(to: pairingURL, options: [.atomic, .completeFileProtection])
@@ -329,7 +336,7 @@ struct BloomBoxJITPairingStorage {
         } else {
             throw BloomBoxRemotePairingRecord.PairingError.missing
         }
-        let data = try Data(contentsOf: source)
+        let data = try readLocal(source)
         try BloomBoxRemotePairingRecord.validate(data)
         if source != pairingURL { try save(data) }
         return data

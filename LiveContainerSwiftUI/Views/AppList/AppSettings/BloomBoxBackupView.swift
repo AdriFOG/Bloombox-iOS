@@ -53,7 +53,7 @@ struct BloomBoxBackupView: View {
             Button("Exportar") { Task { await exportBackup() } }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("La copia incluirá archivos y credenciales que BloomBox pueda leer. No tiene contraseña. Compártela únicamente con personas de confianza.")
+            Text("La copia incluirá archivos y credenciales que BloomBox pueda leer. NO está cifrada: quien tenga el archivo podrá acceder a su contenido. Guárdala en una ubicación local de confianza; no la envíes ni la subas a la nube.")
         }
         .alert("Copia de datos", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("Aceptar", role: .cancel) { notice = nil }

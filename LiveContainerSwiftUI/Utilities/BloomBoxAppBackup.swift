@@ -103,7 +103,7 @@ enum BloomBoxAppBackup {
             let credentials = try exportCredentials(folder: source.folder, warnings: &warnings)
             let bytes = try PropertyListSerialization.data(fromPropertyList: credentials, format: .binary, options: 0)
             try require(credentials.count <= 20000 && bytes.count <= 32 * 1024 * 1024, "Las credenciales exceden el tamaño admitido por esta versión.")
-            try bytes.write(to: target.appendingPathComponent("credentials.plist"), options: .atomic)
+            try bytes.write(to: target.appendingPathComponent("credentials.plist"), options: [.atomic, .completeFileProtection])
         }
         try require(!running(request.sources), "La app se abrió durante la copia. Ciérrala y vuelve a intentarlo.")
         let manifest = Manifest(format: "BloomBox.AppData", version: 1, bundleID: request.bundleID,
@@ -112,6 +112,9 @@ enum BloomBoxAppBackup {
         try JSONEncoder().encode(manifest).write(to: payload.appendingPathComponent("manifest.json"), options: .atomic)
         let output = root.appendingPathComponent("BloomBox-\(UUID().uuidString.prefix(8)).bloomboxbackup")
         try BloomBoxArchive.pack(source: payload, destination: output)
+        // Protect the local archive before exposing it to the share sheet.
+        // This is device file protection, not encryption of an exported copy.
+        try fm.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: output.path)
         try fm.removeItem(at: payload)
         finished = true
         return output
