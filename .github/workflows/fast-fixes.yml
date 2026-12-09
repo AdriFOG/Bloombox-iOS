@@ -5,11 +5,11 @@ on:
   push:
     branches:
       - feature/bloombox-next-20261207
+      - fix/restore-livecontainer-tools
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
       - 'screenshots/**'
-      - '.github/workflows/fast-fixes.yml'
   workflow_dispatch:
     inputs:
       clean:
