@@ -58,17 +58,28 @@ private struct PSPWaves: View {
     }
 }
 
+@MainActor
 public struct NikaidoStudioView: View {
     @StateObject private var renderer = NikaidoSceneController()
-    @StateObject private var driver = NikaidoControllerDriver()
-    @State private var savedProfiles = NikaidoSavedProfile.loadAll()
+    @StateObject private var bridge: NikaidoStudioBridge
+    @State private var savedProfiles: [NikaidoSavedProfile]
     @State private var newProfileName = ""
     @State private var page: NikaidoStudioSection = .home
-    @State private var profile = NikaidoStudioProfile.load()
+    @State private var profile: NikaidoStudioProfile
     @State private var editingLeft = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init() {}
+    // BloomBox passes its own bridge here; the UI doesn't know which engine
+    // is underneath. The default initializer keeps our standalone demo.
+    public init(bridge: NikaidoStudioBridge) {
+        _bridge = StateObject(wrappedValue: bridge)
+        _profile = State(initialValue: bridge.initialProfile)
+        _savedProfiles = State(initialValue: bridge.loadProfiles())
+    }
+
+    public init() {
+        self.init(bridge: .demo())
+    }
 
     public var body: some View {
         GeometryReader { geometry in
@@ -107,21 +118,20 @@ public struct NikaidoStudioView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear {
-            driver.start()
-            driver.setProfile(profile)
+            bridge.start()
             renderer.apply(profile)
             renderer.focus(page, reducedMotion: reduceMotion)
         }
         .onDisappear {
-            driver.close()
+            bridge.stop()
         }
         .onChange(of: page) { _, value in
             renderer.focus(value, reducedMotion: reduceMotion)
         }
         .onChange(of: profile) { _, value in
-            value.save()
+            if bridge.usesDemoStorage { value.save() }
             renderer.apply(value)
-            driver.setProfile(value)
+            bridge.apply(value)
         }
         .onChange(of: reduceMotion) { _, value in
             renderer.focus(page, reducedMotion: value)
@@ -146,17 +156,19 @@ public struct NikaidoStudioView: View {
             }
             Spacer(minLength: 2)
             Button {
-                driver.toggleActive()
+                bridge.toggleActive()
             } label: {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(driver.active && driver.connected ? .green : .orange)
+                        .fill(bridge.device.effectsActive && bridge.device.connected ? .green : .orange)
                         .frame(width: 7, height: 7)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(driver.active ? "Desactivar" : (driver.connected ? "Activar" : "Sin control"))
+                        Text(bridge.hasActivationButton
+                             ? (bridge.device.effectsActive ? "Desactivar" : (bridge.device.connected ? "Activar" : "Sin control"))
+                             : (bridge.device.connected ? "Conectado" : "Sin control"))
                             .font(.system(size: 11, weight: .semibold))
-                        if driver.connected {
-                            Text("DualSense · \(driver.battery)")
+                        if bridge.device.connected {
+                            Text("DualSense · \(bridge.device.battery)")
                                 .font(.system(size: 9))
                                 .foregroundStyle(.white.opacity(0.67))
                         }
@@ -164,11 +176,11 @@ public struct NikaidoStudioView: View {
                 }
                 .padding(.horizontal, 11)
                 .padding(.vertical, 7)
-                .background(driver.active && driver.connected
+                .background(bridge.device.effectsActive && bridge.device.connected
                             ? Color.green.opacity(0.15) : Color.white.opacity(0.095),
                             in: Capsule())
             }
-            .disabled(!driver.connected)
+            .disabled(!bridge.hasActivationButton || !bridge.device.connected)
             .buttonStyle(.plain)
             .accessibilityIdentifier("nikaido.hardware.toggle")
         }
@@ -312,10 +324,10 @@ public struct NikaidoStudioView: View {
 
     private var homePanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(driver.status, systemImage: driver.active && driver.connected
+            Label(bridge.device.message, systemImage: bridge.device.effectsActive && bridge.device.connected
                   ? "checkmark.circle.fill" : "gamecontroller")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(driver.active && driver.connected ? .green : .orange)
+                .foregroundStyle(bridge.device.effectsActive && bridge.device.connected ? .green : .orange)
                 .fixedSize(horizontal: false, vertical: true)
             Text("TU CONTROL, TU ESTILO")
                 .font(.system(size: 17, weight: .bold, design: .rounded))
@@ -356,10 +368,12 @@ public struct NikaidoStudioView: View {
 
     private var lightsPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(driver.active && driver.connected
-                 ? "CONTROL REAL: LUCES ACTIVAS" : "Pulsa Activar arriba para enviar luces")
+            Text(bridge.hasActivationButton
+                 ? (bridge.device.effectsActive && bridge.device.connected
+                    ? "CONTROL REAL: LUCES ACTIVAS" : "Pulsa Activar arriba para enviar luces")
+                 : "LUCES CONTROLADAS POR BLOOMBOX")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(driver.active && driver.connected ? .green : .orange)
+                .foregroundStyle(bridge.device.effectsActive && bridge.device.connected ? .green : .orange)
                 .fixedSize(horizontal: false, vertical: true)
             Text("EFECTOS RGB")
                 .font(.system(size: 10, weight: .semibold))
@@ -437,9 +451,11 @@ public struct NikaidoStudioView: View {
                             range: 0...1, suffix: "\(Int(selectedStrengthValue * 100))%")
             parameterSlider("Inicio", value: selectedTriggerStart,
                             range: 0.05...0.65, suffix: "\(Int(selectedStartValue * 100))%")
-            Text(driver.active && driver.connected
-                 ? "L2 y R2 se aplican al control conectado."
-                 : "Pulsa Activar arriba para probar L2/R2 en el control.")
+            Text(bridge.hasActivationButton
+                 ? (bridge.device.effectsActive && bridge.device.connected
+                    ? "L2 y R2 se aplican al control conectado."
+                    : "Pulsa Activar arriba para probar L2/R2 en el control.")
+                 : "L2 y R2 se aplican mediante el motor de BloomBox.")
                 .font(.system(size: 10))
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
@@ -504,7 +520,7 @@ public struct NikaidoStudioView: View {
                     let title = trimmed.isEmpty ? "Perfil \(savedProfiles.count + 1)" : String(trimmed.prefix(40))
                     savedProfiles.insert(NikaidoSavedProfile(name: title, profile: profile), at: 0)
                     savedProfiles = Array(savedProfiles.prefix(20))
-                    NikaidoSavedProfile.saveAll(savedProfiles)
+                    bridge.saveProfiles(savedProfiles)
                     newProfileName = ""
                 } label: {
                     Image(systemName: "square.and.arrow.down.fill")
@@ -537,7 +553,7 @@ public struct NikaidoStudioView: View {
                     .buttonStyle(.plain)
                     Button(role: .destructive) {
                         savedProfiles.removeAll { $0.id == stored.id }
-                        NikaidoSavedProfile.saveAll(savedProfiles)
+                        bridge.saveProfiles(savedProfiles)
                     } label: {
                         Image(systemName: "trash")
                             .frame(width: 30, height: 38)
@@ -545,7 +561,9 @@ public struct NikaidoStudioView: View {
                     .buttonStyle(.plain)
                 }
             }
-            Text("Los perfiles se guardan en esta demo. BloomBox permanece intacto.")
+            Text(bridge.usesDemoStorage
+                 ? "Los perfiles se guardan en esta demo. BloomBox permanece intacto."
+                 : "Los perfiles se guardan mediante BloomBox.")
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
@@ -614,9 +632,11 @@ public struct NikaidoStudioView: View {
             Image(systemName: "shield.lefthalf.filled")
                 .font(.system(size: 10))
                 .foregroundStyle(.green)
-            Text(driver.active && driver.connected
-                 ? "DualSense activo · Ajustes enviados al mando real"
-                 : "Modo seguro · Sin efectos físicos hasta activar")
+            Text(bridge.hasActivationButton
+                 ? (bridge.device.effectsActive && bridge.device.connected
+                    ? "DualSense activo · Ajustes enviados al mando real"
+                    : "Modo seguro · Sin efectos físicos hasta activar")
+                 : "Interfaz compartida · Motor original de BloomBox")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.white.opacity(0.68))
                 .lineLimit(1)

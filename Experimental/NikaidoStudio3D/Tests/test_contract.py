@@ -77,11 +77,28 @@ class NikaidoDemoContract(unittest.TestCase):
         self.assertIn("didEnterBackgroundNotification", s)
         self.assertIn("active = true", s)
         self.assertIn("guard active, foreground", s)
-        self.assertIn("driver.start()", ui)
-        self.assertIn("driver.toggleActive()", ui)
-        self.assertIn("driver.setProfile(value)", ui)
-        self.assertIn("NikaidoSavedProfile.saveAll", ui)
+        # Only the adapter knows the physical device. The UI is engine-neutral.
+        self.assertNotIn("NikaidoControllerDriver()", ui)
+        self.assertNotIn("driver.", ui)
+        self.assertIn("bridge.start()", ui)
+        self.assertIn("bridge.toggleActive()", ui)
+        self.assertIn("bridge.apply(value)", ui)
+        self.assertIn("bridge.saveProfiles(savedProfiles)", ui)
         self.assertIn("guestEffectSnapshot()", self.source("Sources/NikaidoKit/NikaidoProfile.swift"))
+
+    def test_nikaido_engine_bridge_supports_external_bloombox_engine(self):
+        s = self.source("Sources/NikaidoKit/NikaidoStudioBridge.swift")
+        ui = self.source("Sources/NikaidoKit/NikaidoStudioView.swift")
+        self.assertIn("public init(bridge: NikaidoStudioBridge)", ui)
+        self.assertIn("public init()", ui)
+        self.assertIn("self.init(bridge: .demo())", ui)
+        self.assertIn("onApply: @escaping (NikaidoStudioProfile) -> Void", s)
+        self.assertIn("onStart: @escaping () -> Void", s)
+        self.assertIn("onStop: @escaping () -> Void", s)
+        self.assertIn("loadProfiles: @escaping () -> [NikaidoSavedProfile]", s)
+        self.assertIn("updateDeviceState", s)
+        self.assertIn("bridge.hasActivationButton", ui)
+        self.assertIn("if bridge.usesDemoStorage { value.save() }", ui)
 
     def test_psp_layout_adapts_to_portrait_and_landscape(self):
         s = self.source("Sources/NikaidoKit/NikaidoStudioView.swift")

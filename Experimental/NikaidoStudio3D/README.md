@@ -67,6 +67,33 @@ The demo matches the production raw-value names for \`lightStyle\` and trigger m
   the existing NikaidoGameControllerHost. Do **not** start the standalone
   NikaidoControllerDriver in BloomBox or run competing LED timers.
 
+## UI/engine split — NikaidoKit bridge
+
+Nikaido Studio no longer constructs a hardware driver inside its SwiftUI view.
+All UI updates go through **NikaidoStudioBridge** (in
+`Sources/NikaidoKit/NikaidoStudioBridge.swift`).
+
+- Demo app: `NikaidoStudioView()` selects `.demo()` automatically. It can
+  still activate the real DualSense in foreground for testing.
+- BloomBox: construct `NikaidoStudioBridge(initialProfile: ..., onStart: ...,
+  onStop: ..., onApply: ..., loadProfiles: ..., saveProfiles: ...)` using the
+  **existing** NikaidoGameControllerHost and pass it to
+  `NikaidoStudioView(bridge: bridge)`.
+- Host adapter must use `hasActivationButton: false`, so no second hardware
+  owner is started and BloomBox retains controller/guest ownership.
+- Host adapter should call `bridge.updateDeviceState(...)` whenever its
+  existing published connection/battery/lighting status changes. The
+  connection badge is driven entirely by this state.
+- On change, `onApply` should map the new `NikaidoStudioProfile` fields
+  into the **current game's existing NikaidoGameProfile** via
+  `NikaidoGameControllerHost.change`, preserving stick and remap fields.
+- Do not install the demo driver in LiveProcess and do not run a second LED
+  timer. The existing guest snapshot and persistence remain in BloomBox.
+
+**No edits to the production Nikaido controller or LiveProcess in this
+experimental step.** Integrating the new view into BloomBox is a separate
+build/test once this shared UI is approved.
+
 This is the functionality-first build. The GLB imported earlier is **not yet
 packaged in the demo**; the current white procedural controller remains until
 its model conversion is validated.
