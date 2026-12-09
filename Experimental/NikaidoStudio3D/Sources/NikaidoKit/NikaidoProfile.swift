@@ -93,10 +93,75 @@ public struct NikaidoStudioProfile: Codable, Equatable {
               bytes.count < 16_384,
               let profile = try? JSONDecoder().decode(Self.self, from: bytes)
         else { return .init() }
-        return profile
+        return profile.sanitized()
     }
+
+    public func sanitized() -> Self {
+        var p = self
+        func clamp(_ value: Double, _ lower: Double, _ upper: Double, _ fallback: Double) -> Double {
+            value.isFinite ? min(max(value, lower), upper) : fallback
+        }
+        p.red = clamp(red, 0, 1, 0.25)
+        p.green = clamp(green, 0, 1, 0.57)
+        p.blue = clamp(blue, 0, 1, 1)
+        p.secondaryRed = clamp(secondaryRed, 0, 1, 0.98)
+        p.secondaryGreen = clamp(secondaryGreen, 0, 1, 0.29)
+        p.secondaryBlue = clamp(secondaryBlue, 0, 1, 0.65)
+        p.lightBrightness = clamp(lightBrightness, 0, 1, 0.8)
+        p.lightSpeed = clamp(lightSpeed, 0.25, 3, 1)
+        p.leftStrength = clamp(leftStrength, 0, 1, 0.45)
+        p.rightStrength = clamp(rightStrength, 0, 1, 0.45)
+        p.leftStart = clamp(leftStart, 0.05, 0.65, 0.25)
+        p.rightStart = clamp(rightStart, 0.05, 0.65, 0.25)
+        return p
+    }
+
+    // The production LiveProcess accepts this exact key naming scheme
+    // after BloomBox has selected a game. This demo does NOT launch games.
+    public func guestEffectSnapshot() -> [String: Any]? {
+        guard let encoded = try? JSONEncoder().encode(sanitized()),
+              encoded.count < 16_384,
+              let dict = try? JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
+            return nil
+        }
+        return dict
+    }
+
     public func save() {
         guard let bytes = try? JSONEncoder().encode(self) else { return }
         UserDefaults.standard.set(bytes, forKey: Self.demoKey)
+    }
+}
+
+
+public struct NikaidoSavedProfile: Codable, Identifiable, Equatable {
+    public let id: UUID
+    public var name: String
+    public var profile: NikaidoStudioProfile
+
+    public init(name: String, profile: NikaidoStudioProfile) {
+        id = UUID()
+        self.name = String(name.prefix(40))
+        self.profile = profile.sanitized()
+    }
+
+    private static let storageKey = "NikaidoStudio3D:savedProfiles:v1"
+
+    public static func loadAll() -> [Self] {
+        guard let bytes = UserDefaults.standard.data(forKey: storageKey),
+              bytes.count < 256_000,
+              let profiles = try? JSONDecoder().decode([Self].self, from: bytes)
+        else { return [] }
+        return profiles.prefix(20).map { saved in
+            var copy = saved
+            copy.profile = saved.profile.sanitized()
+            return copy
+        }
+    }
+
+    public static func saveAll(_ profiles: [Self]) {
+        let safe = Array(profiles.prefix(20))
+        guard let bytes = try? JSONEncoder().encode(safe), bytes.count < 256_000 else { return }
+        UserDefaults.standard.set(bytes, forKey: storageKey)
     }
 }

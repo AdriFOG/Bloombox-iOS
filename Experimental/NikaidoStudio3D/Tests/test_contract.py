@@ -64,6 +64,25 @@ class NikaidoDemoContract(unittest.TestCase):
         self.assertIn("property.mipFilter = .none", source)
         self.assertNotIn("retroModeEnabled", source)
 
+    def test_real_hardware_driver_wired_to_ui_without_touching_host(self):
+        s = self.source("Sources/NikaidoKit/NikaidoControllerDriver.swift")
+        ui = self.source("Sources/NikaidoKit/NikaidoStudioView.swift")
+        self.assertIn("import GameController", s)
+        self.assertIn("GCController.controllers()", s)
+        self.assertIn("GCDualSenseAdaptiveTrigger", s)
+        self.assertIn("setModeWeaponWithStartPosition", s)
+        self.assertIn("setModeVibrationWithStartPosition", s)
+        self.assertIn("GCControllerDidConnect", s)
+        self.assertIn("GCControllerDidDisconnect", s)
+        self.assertIn("didEnterBackgroundNotification", s)
+        self.assertIn("active = true", s)
+        self.assertIn("guard active, foreground", s)
+        self.assertIn("driver.start()", ui)
+        self.assertIn("driver.toggleActive()", ui)
+        self.assertIn("driver.setProfile(value)", ui)
+        self.assertIn("NikaidoSavedProfile.saveAll", ui)
+        self.assertIn("guestEffectSnapshot()", self.source("Sources/NikaidoKit/NikaidoProfile.swift"))
+
     def test_psp_layout_adapts_to_portrait_and_landscape(self):
         s = self.source("Sources/NikaidoKit/NikaidoStudioView.swift")
         self.assertIn("PSPWaves", s)

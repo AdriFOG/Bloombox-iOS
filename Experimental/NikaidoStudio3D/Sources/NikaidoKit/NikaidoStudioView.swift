@@ -60,6 +60,9 @@ private struct PSPWaves: View {
 
 public struct NikaidoStudioView: View {
     @StateObject private var renderer = NikaidoSceneController()
+    @StateObject private var driver = NikaidoControllerDriver()
+    @State private var savedProfiles = NikaidoSavedProfile.loadAll()
+    @State private var newProfileName = ""
     @State private var page: NikaidoStudioSection = .home
     @State private var profile = NikaidoStudioProfile.load()
     @State private var editingLeft = false
@@ -104,8 +107,13 @@ public struct NikaidoStudioView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear {
+            driver.start()
+            driver.setProfile(profile)
             renderer.apply(profile)
             renderer.focus(page, reducedMotion: reduceMotion)
+        }
+        .onDisappear {
+            driver.close()
         }
         .onChange(of: page) { _, value in
             renderer.focus(value, reducedMotion: reduceMotion)
@@ -113,6 +121,7 @@ public struct NikaidoStudioView: View {
         .onChange(of: profile) { _, value in
             value.save()
             renderer.apply(value)
+            driver.setProfile(value)
         }
         .onChange(of: reduceMotion) { _, value in
             renderer.focus(page, reducedMotion: value)
@@ -136,14 +145,32 @@ public struct NikaidoStudioView: View {
                     .foregroundStyle(.white.opacity(0.55))
             }
             Spacer(minLength: 2)
-            HStack(spacing: 6) {
-                Circle().fill(.orange).frame(width: 6, height: 6)
-                Text("Demo 3D")
-                    .font(.system(size: 11, weight: .semibold))
+            Button {
+                driver.toggleActive()
+            } label: {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(driver.active && driver.connected ? .green : .orange)
+                        .frame(width: 7, height: 7)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(driver.active ? "Desactivar" : (driver.connected ? "Activar" : "Sin control"))
+                            .font(.system(size: 11, weight: .semibold))
+                        if driver.connected {
+                            Text("DualSense · \(driver.battery)")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.white.opacity(0.67))
+                        }
+                    }
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(driver.active && driver.connected
+                            ? Color.green.opacity(0.15) : Color.white.opacity(0.095),
+                            in: Capsule())
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
-            .background(.white.opacity(0.095), in: Capsule())
+            .disabled(!driver.connected)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("nikaido.hardware.toggle")
         }
         .accessibilityElement(children: .combine)
     }
@@ -285,6 +312,11 @@ public struct NikaidoStudioView: View {
 
     private var homePanel: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Label(driver.status, systemImage: driver.active && driver.connected
+                  ? "checkmark.circle.fill" : "gamecontroller")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(driver.active && driver.connected ? .green : .orange)
+                .fixedSize(horizontal: false, vertical: true)
             Text("TU CONTROL, TU ESTILO")
                 .font(.system(size: 17, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
@@ -324,6 +356,11 @@ public struct NikaidoStudioView: View {
 
     private var lightsPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Text(driver.active && driver.connected
+                 ? "CONTROL REAL: LUCES ACTIVAS" : "Pulsa Activar arriba para enviar luces")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(driver.active && driver.connected ? .green : .orange)
+                .fixedSize(horizontal: false, vertical: true)
             Text("EFECTOS RGB")
                 .font(.system(size: 10, weight: .semibold))
                 .tracking(1)
@@ -400,7 +437,9 @@ public struct NikaidoStudioView: View {
                             range: 0...1, suffix: "\(Int(selectedStrengthValue * 100))%")
             parameterSlider("Inicio", value: selectedTriggerStart,
                             range: 0.05...0.65, suffix: "\(Int(selectedStartValue * 100))%")
-            Text("Vista previa: todavía no modifica el hardware físico.")
+            Text(driver.active && driver.connected
+                 ? "L2 y R2 se aplican al control conectado."
+                 : "Pulsa Activar arriba para probar L2/R2 en el control.")
                 .font(.system(size: 10))
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
@@ -447,7 +486,66 @@ public struct NikaidoStudioView: View {
                 profile.leftStrength = 0.75
                 profile.rightStrength = 0.75
             }
-            Text("Los perfiles de esta demo se guardan solo aquí. BloomBox permanece intacto.")
+            Divider().overlay(.white.opacity(0.12))
+            Text("MIS PERFILES")
+                .font(.system(size: 12, weight: .heavy))
+            HStack(spacing: 7) {
+                TextField("Nombre del perfil", text: $newProfileName)
+                    .font(.system(size: 12))
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 9)
+                    .frame(height: 38)
+                    .background(.white.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityIdentifier("nikaido.profile.name")
+                Button {
+                    let trimmed = newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let title = trimmed.isEmpty ? "Perfil \(savedProfiles.count + 1)" : String(trimmed.prefix(40))
+                    savedProfiles.insert(NikaidoSavedProfile(name: title, profile: profile), at: 0)
+                    savedProfiles = Array(savedProfiles.prefix(20))
+                    NikaidoSavedProfile.saveAll(savedProfiles)
+                    newProfileName = ""
+                } label: {
+                    Image(systemName: "square.and.arrow.down.fill")
+                        .font(.system(size: 15))
+                        .frame(width: 40, height: 38)
+                        .background(.cyan.opacity(0.20), in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("nikaido.profile.save")
+            }
+            ForEach(savedProfiles) { stored in
+                HStack(spacing: 8) {
+                    Button {
+                        profile = stored.profile
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "square.stack.fill")
+                                .foregroundStyle(.cyan)
+                            Text(stored.name)
+                                .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.down.to.line.compact")
+                                .foregroundStyle(.white.opacity(0.6))
+                        }
+                        .padding(10)
+                        .background(.white.opacity(0.07),
+                                    in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                    Button(role: .destructive) {
+                        savedProfiles.removeAll { $0.id == stored.id }
+                        NikaidoSavedProfile.saveAll(savedProfiles)
+                    } label: {
+                        Image(systemName: "trash")
+                            .frame(width: 30, height: 38)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text("Los perfiles se guardan en esta demo. BloomBox permanece intacto.")
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
@@ -516,7 +614,9 @@ public struct NikaidoStudioView: View {
             Image(systemName: "shield.lefthalf.filled")
                 .font(.system(size: 10))
                 .foregroundStyle(.green)
-            Text("Demo visual • sin interferir con BloomBox ni LiveProcess")
+            Text(driver.active && driver.connected
+                 ? "DualSense activo · Ajustes enviados al mando real"
+                 : "Modo seguro · Sin efectos físicos hasta activar")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.white.opacity(0.68))
                 .lineLimit(1)

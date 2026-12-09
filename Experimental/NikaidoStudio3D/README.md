@@ -44,3 +44,29 @@ real iPhone, since layer scale behavior varies across GPU backends.
 Landscape shows categories on the left, model center, options on the right. Portrait stacks these regions at readable sizes. Reduced Motion disables idle movement and camera transitions.
 
 The demo matches the production raw-value names for \`lightStyle\` and trigger modes, but **physical effects and game launch stay in BloomBox** until we explicitly integrate the shared module. Do not claim that the standalone app maintains effects during guest launch.
+
+
+## Real DualSense hardware bridge (experimental)
+
+- Uses the **same supported GameController adaptive trigger modes** as the
+  existing BloomBox Nikaido host. This demo does not have to be running during a
+  guest session: **the production BloomBox + LiveProcess bridge stays unchanged**.
+- Paired DualSense is detected in foreground, with battery and light capability.
+  The app begins in **safe visual mode**; tap **Activar** to drive the hardware.
+- Both triggers, all 12 light styles, color pickers, brightness and speed are now
+  connected to the actual controller (where supported by iOS).
+- Profiles can be saved, reloaded and deleted locally in the demo.
+- Bluetooth disconnect keeps the desired active state and reasserts the profile
+  upon reconnection while the demo is foreground; moving to background suspends
+  its timers **without disabling the controller**, so another app can own effects.
+- Explicit **Desactivar** stops this demo's effects; no automatic reset on guest
+  or app scene transitions. Verify behavior on real DualSense hardware.
+- **No promise of system-wide control**: the standalone demo is foreground-only.
+  It cannot maintain continuous effects while a separate game takes over.
+- When integrating this UI into BloomBox, it must use an injected adapter to
+  the existing NikaidoGameControllerHost. Do **not** start the standalone
+  NikaidoControllerDriver in BloomBox or run competing LED timers.
+
+This is the functionality-first build. The GLB imported earlier is **not yet
+packaged in the demo**; the current white procedural controller remains until
+its model conversion is validated.
