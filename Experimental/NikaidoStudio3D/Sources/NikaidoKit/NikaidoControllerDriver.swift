@@ -141,7 +141,8 @@ public final class NikaidoControllerDriver: ObservableObject {
                 writeTriggers()
                 writeLight()
             }
-            if !active { status = "Conectado · Toca Activar" }
+            if active && foreground { status = "Efectos activos en el DualSense" }
+            else if !active { status = "Conectado · Toca Activar" }
         } else if hadDevice || connected {
             // Do not send setModeOff to a stale wrapper on real disconnect.
             device = nil
