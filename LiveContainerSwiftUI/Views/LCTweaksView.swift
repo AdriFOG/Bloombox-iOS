@@ -104,7 +104,7 @@ struct LCTweakFolderView : View {
                         }
                         .opacity(tweakItem.isEnabled ? 1 : 0.4)
                         if tweakItem.displayName != "TweakLoader.dylib" {
-                            Toggle("", isOn: Binding(
+                            Toggle(tweakItem.displayName, isOn: Binding(
                                 get: { tweakItem.isEnabled },
                                 set: { setTweakEnabled(tweakItem: tweakItem, enabled: $0) }
                             ))
@@ -379,6 +379,17 @@ struct LCTweakFolderView : View {
                 let isTweak = fileName.lowercased().hasSuffix(".dylib")
                 guard isFramework || isTweak else {
                     throw "Solo se pueden importar archivos .dylib o carpetas .framework."
+                }
+                // Validate the selected resource before copying or parsing it.
+                // Frameworks may contain internal links; only the selected root
+                // must be a real directory, and dylibs must be regular files.
+                let values = try fileUrl.resourceValues(forKeys: [
+                    .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey
+                ])
+                guard values.isSymbolicLink != true,
+                      (isFramework && values.isDirectory == true) ||
+                      (isTweak && values.isRegularFile == true) else {
+                    throw "Selecciona un archivo dylib regular o una carpeta framework."
                 }
                 let destination = baseUrl.appendingPathComponent(fileName)
                 guard !fm.fileExists(atPath: destination.path) else {
