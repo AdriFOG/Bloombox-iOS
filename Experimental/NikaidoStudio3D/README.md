@@ -1,4 +1,4 @@
-# Nikaido Studio 3D — experimental (demo 0.2)
+# Nikaido Studio 3D — experimental (demo 0.3)
 
 Independent **lightweight iOS app** and reusable Swift module within the existing BloomBox repository.
 
@@ -102,3 +102,29 @@ build/test once this shared UI is approved.
 This is the functionality-first build. The GLB imported earlier is **not yet
 packaged in the demo**; the current white procedural controller remains until
 its model conversion is validated.
+
+
+## Concept-style XMB layout (0.3)
+The previous 3-column gray cards have been replaced with the requested
+PlayStation-inspired screen built from native SwiftUI controls:
+
+- Landscape: gradient Nikaido Studio title + live controller/battery status,
+  five glowing category buttons at left, a larger 3D center controller, RGB
+  effects at right and an interactive bottom configuration bar.
+- Lights: twelve real RGB styles, intensity and animation speed, primary
+  and secondary color swatches. The white 3D controller zooms in smoothly.
+- Triggers: horizontal effect picker, upper-facing L2/R2 camera, orange
+  labels, force and start-point sliders, L2/R2 selection and an actual
+  Apply-to-both binding that writes BOTH trigger settings.
+- Profile save/load/delete is unchanged and uses the injected bridge.
+- Vibration: **explicitly labelled pending**, not represented as a working
+  feature. Advanced shows actual bridge state, not fake connection data.
+- Portrait uses a vertically scrollable stack with a horizontal menu.
+- Accessible identifiers for navigation, effect selectors, both-side switch
+  and hardware activation; Reduced Motion freezes the moving background.
+- Original GameController guest and host remain untouched. The package
+  still requires the production adapter before integrating into BloomBox.
+
+Note: this version still uses the procedural DualSense. The separately
+downloaded GLB has **not** been packaged into NikaidoKit. The model upgrade is
+a subsequent asset step; do not mistake the concept renders for app assets.

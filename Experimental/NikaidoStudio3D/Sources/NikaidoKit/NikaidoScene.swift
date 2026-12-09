@@ -254,17 +254,18 @@ public final class NikaidoSceneController: ObservableObject {
         SCNTransaction.animationDuration = reducedMotion ? 0 : 0.65
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         switch section {
-        case .home, .profiles:
-            camera.position = SCNVector3(0, 0.10, 10.5)
+        case .home, .profiles, .vibration, .advanced:
+            camera.position = SCNVector3(0, 0.10, 7.3)
             model.eulerAngles = SCNVector3(0, 0, 0)
         case .lights:
-            // Camera approaches the top center without snapping or clipping.
-            camera.position = SCNVector3(0, 0.62, 8.4)
-            model.eulerAngles = SCNVector3(-0.06, 0, 0)
+            // Bring the white controller forward; keep LED strips visible.
+            camera.position = SCNVector3(0, 0.38, 6.9)
+            model.eulerAngles = SCNVector3(-0.04, 0, 0)
         case .triggers:
-            // Camera looks higher: model visually descends; top L2/R2 tilt forward.
-            camera.position = SCNVector3(0, 0.96, 9.1)
-            model.eulerAngles = SCNVector3(0.42, 0, 0)
+            // Tilt towards the upper/rear L2/R2 with a smooth camera move.
+            // UI highlights are only visual; the separate bridge owns effects.
+            camera.position = SCNVector3(0, 1.33, 6.7)
+            model.eulerAngles = SCNVector3(0.82, 0, 0)
         }
         SCNTransaction.commit()
         setFloating(!reducedMotion)

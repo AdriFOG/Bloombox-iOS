@@ -45,7 +45,7 @@ class NikaidoDemoContract(unittest.TestCase):
         self.assertIn("SCNTransaction.animationDuration = reducedMotion ? 0 : 0.65", s)
         self.assertIn("case .lights:", s)
         self.assertIn("case .triggers:", s)
-        self.assertIn("model.eulerAngles = SCNVector3(0.42", s)
+        self.assertIn("model.eulerAngles = SCNVector3(0.82", s)
         self.assertIn('name: "lights"', s)
         self.assertIn('name: "triggers"', s)
         self.assertIn("30", s)
@@ -106,15 +106,34 @@ class NikaidoDemoContract(unittest.TestCase):
 
     def test_psp_layout_adapts_to_portrait_and_landscape(self):
         s = self.source("Sources/NikaidoKit/NikaidoStudioView.swift")
-        self.assertIn("PSPWaves", s)
+        theme = self.source("Sources/NikaidoKit/NikaidoStudioTheme.swift")
+        self.assertIn("struct PSPWaves", theme)
+        self.assertIn("NikaidoGlass", theme)
+        self.assertIn("NikaidoColorSwatches", theme)
         self.assertIn("let landscape = geometry.size.width >= 690", s)
+        self.assertIn("landscapeLayout", s)
+        self.assertIn("portraitLayout", s)
         self.assertIn("navigationRail", s)
         self.assertIn("compactNavigation", s)
         self.assertIn("controllerStage", s)
-        self.assertIn("options", s)
+        self.assertIn("lightingOptions", s)
+        self.assertIn("triggerEffectsStrip", s)
+        self.assertIn("triggerControlBar", s)
+        self.assertIn("applyToBoth", s)
+        self.assertIn("if editingLeft || applyToBoth", s)
+        self.assertIn("NikaidoSavedProfile(name: title", s)
+        self.assertIn("bridge.saveProfiles(savedProfiles)", s)
         self.assertIn("accessibilityReduceMotion", s)
         self.assertIn("renderer.focus", s)
         self.assertIn("value.save()", s)
+
+    def test_ui_does_not_claim_unsupported_vibration(self):
+        s = self.source("Sources/NikaidoKit/NikaidoStudioView.swift")
+        self.assertIn("No activaremos efectos de vibración", s)
+        self.assertIn("bridge.device.connected", s)
+        self.assertIn("bridge.hasActivationButton", s)
+        self.assertIn("NikaidoStudioView(bridge: provider.bridge)",
+                      self.source("App/NikaidoStudioDemoApp.swift"))
 
 if __name__ == "__main__":
     unittest.main()

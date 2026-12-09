@@ -1,76 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// Nikaido XMB Studio: presentational SwiftUI only.
+// Hardware and persistence always travel through NikaidoStudioBridge.
 import SwiftUI
-
-private struct PSPWaves: View {
-    let active: NikaidoStudioSection
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.035, green: 0.070, blue: 0.18),
-                        Color(red: 0.035, green: 0.11, blue: 0.29),
-                        Color(red: 0.016, green: 0.025, blue: 0.08)
-                    ], startPoint: .topLeading, endPoint: .bottomTrailing
-                )
-                RadialGradient(
-                    colors: [accent.opacity(0.25), .clear],
-                    center: .init(x: 0.70, y: 0.60),
-                    startRadius: 25, endRadius: max(geo.size.width, geo.size.height) * 0.9
-                )
-                TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
-                    Canvas { context, size in
-                        let t = timeline.date.timeIntervalSinceReferenceDate
-                        for index in 0..<4 {
-                            var path = Path()
-                            let shift = Double(index) * 0.57
-                            let base = size.height * (0.53 + CGFloat(index) * 0.09)
-                            for x in stride(from: CGFloat.zero, through: size.width, by: CGFloat(9)) {
-                                let ratio = Double(x / max(size.width, 1))
-                                let y = base
-                                    + CGFloat(sin(ratio * 7.8 - t * 0.22 + shift) * 23.0)
-                                    + CGFloat(sin(ratio * 3.4 + t * 0.13 + shift) * 17.0)
-                                if x == 0 { path.move(to: CGPoint(x: x, y: y)) }
-                                else { path.addLine(to: CGPoint(x: x, y: y)) }
-                            }
-                            context.stroke(path,
-                                           with: .color(accent.opacity(0.19 - Double(index) * 0.035)),
-                                           style: StrokeStyle(lineWidth: CGFloat(15 - index * 3),
-                                                              lineCap: .round))
-                        }
-                    }
-                    .blur(radius: 8)
-                    .allowsHitTesting(false)
-                }
-            }
-        }
-        .ignoresSafeArea()
-    }
-
-    private var accent: Color {
-        switch active {
-        case .home: .cyan
-        case .lights: .purple
-        case .triggers: .orange
-        case .profiles: .blue
-        }
-    }
-}
 
 @MainActor
 public struct NikaidoStudioView: View {
-    @StateObject private var renderer = NikaidoSceneController()
     @StateObject private var bridge: NikaidoStudioBridge
-    @State private var savedProfiles: [NikaidoSavedProfile]
-    @State private var newProfileName = ""
-    @State private var page: NikaidoStudioSection = .home
+    @StateObject private var renderer = NikaidoSceneController()
+    @State private var page: NikaidoStudioSection = .lights
     @State private var profile: NikaidoStudioProfile
+    @State private var savedProfiles: [NikaidoSavedProfile]
     @State private var editingLeft = false
+    @State private var applyToBoth = false
+    @State private var showSaveAlert = false
+    @State private var newProfileName = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // BloomBox passes its own bridge here; the UI doesn't know which engine
-    // is underneath. The default initializer keeps our standalone demo.
     public init(bridge: NikaidoStudioBridge) {
         _bridge = StateObject(wrappedValue: bridge)
         _profile = State(initialValue: bridge.initialProfile)
@@ -81,35 +26,12 @@ public struct NikaidoStudioView: View {
         GeometryReader { geometry in
             let landscape = geometry.size.width >= 690
             ZStack {
-                PSPWaves(active: page)
-                VStack(spacing: landscape ? 8 : 10) {
-                    header
-                    if landscape {
-                        HStack(spacing: 11) {
-                            navigationRail
-                                .frame(width: 122)
-                            controllerStage
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            options
-                                .frame(width: min(244, geometry.size.width * 0.31))
-                        }
-                        .frame(maxHeight: .infinity)
-                    } else {
-                        ScrollView {
-                            VStack(spacing: 12) {
-                                compactNavigation
-                                controllerStage
-                                    .frame(height: min(275, geometry.size.height * 0.38))
-                                options
-                            }
-                            .padding(.bottom, 16)
-                        }
-                        .scrollIndicators(.hidden)
-                    }
-                    footer
+                PSPWaves(active: page, reducedMotion: reduceMotion)
+                if landscape {
+                    landscapeLayout(width: geometry.size.width)
+                } else {
+                    portraitLayout
                 }
-                .padding(.horizontal, landscape ? 11 : 17)
-                .padding(.vertical, landscape ? 6 : 12)
             }
         }
         .preferredColorScheme(.dark)
@@ -118,529 +40,793 @@ public struct NikaidoStudioView: View {
             renderer.apply(profile)
             renderer.focus(page, reducedMotion: reduceMotion)
         }
-        .onDisappear {
-            bridge.stop()
-        }
-        .onChange(of: page) { _, value in
-            renderer.focus(value, reducedMotion: reduceMotion)
-        }
+        .onDisappear { bridge.stop() }
         .onChange(of: profile) { _, value in
             if bridge.usesDemoStorage { value.save() }
             renderer.apply(value)
             bridge.apply(value)
         }
+        .onChange(of: page) { _, value in
+            renderer.focus(value, reducedMotion: reduceMotion)
+        }
         .onChange(of: reduceMotion) { _, value in
             renderer.focus(page, reducedMotion: value)
         }
+        .alert("Guardar perfil", isPresented: $showSaveAlert) {
+            TextField("Nombre", text: $newProfileName)
+            Button("Guardar") { storeCurrentProfile() }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Guarda los colores, efectos RGB y la configuración de L2/R2.")
+        }
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "gamecontroller.fill")
-                .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(.cyan)
-                .frame(width: 34, height: 34)
-                .background(.cyan.opacity(0.13), in: RoundedRectangle(cornerRadius: 11))
-            VStack(alignment: .leading, spacing: 2) {
-                Text("NIKAIDO STUDIO")
-                    .font(.system(size: 17, weight: .heavy, design: .rounded))
-                    .tracking(1.5)
-                Text("XMB LAB  ·  LOW POLY")
-                    .font(.system(size: 9, weight: .medium))
-                    .tracking(1.3)
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            Spacer(minLength: 2)
-            Button {
-                bridge.toggleActive()
-            } label: {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(bridge.device.effectsActive && bridge.device.connected ? .green : .orange)
-                        .frame(width: 7, height: 7)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(bridge.hasActivationButton
-                             ? (bridge.device.effectsActive ? "Desactivar" : (bridge.device.connected ? "Activar" : "Sin control"))
-                             : (bridge.device.connected ? "Conectado" : "Sin control"))
-                            .font(.system(size: 11, weight: .semibold))
-                        if bridge.device.connected {
-                            Text("DualSense · \(bridge.device.battery)")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white.opacity(0.67))
-                        }
-                    }
+    private func landscapeLayout(width: CGFloat) -> some View {
+        VStack(spacing: 8) {
+            studioHeader
+                .frame(height: 57)
+            HStack(alignment: .top, spacing: 12) {
+                navigationRail
+                    .frame(width: max(133, min(185, width * 0.205)))
+                VStack(spacing: 7) {
+                    if page == .triggers { triggerEffectsStrip }
+                    controllerStage
+                        .frame(maxHeight: .infinity)
+                    if page == .lights { pageIndicator }
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
-                .background(bridge.device.effectsActive && bridge.device.connected
-                            ? Color.green.opacity(0.15) : Color.white.opacity(0.095),
-                            in: Capsule())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if page != .triggers {
+                    optionsRail
+                        .frame(width: max(180, min(229, width * 0.267)))
+                }
+            }
+            .frame(maxHeight: .infinity)
+            bottomControls
+                .frame(height: page == .triggers ? 82 : 89)
+            if page == .triggers {
+                HStack(spacing: 18) {
+                    Label("Seleccionar", systemImage: "xmark.circle")
+                    Label("Regresar", systemImage: "circle")
+                    Label("Vista previa del control", systemImage: "triangle")
+                    Spacer()
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.64))
+                .frame(height: 12)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 5)
+    }
+
+    private var portraitLayout: some View {
+        VStack(spacing: 8) {
+            studioHeader.frame(height: 62)
+            ScrollView(.vertical) {
+                VStack(spacing: 12) {
+                    compactNavigation
+                    if page == .triggers { triggerEffectsStrip }
+                    controllerStage
+                        .frame(height: 286)
+                    if page == .lights { pageIndicator }
+                    if page != .triggers { optionsRail }
+                    bottomControls
+                }
+                .padding(.bottom, 16)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 5)
+    }
+
+    private var studioHeader: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "gamecontroller.fill")
+                .font(.system(size: 26, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44)
+            Rectangle()
+                .fill(.white.opacity(0.53))
+                .frame(width: 1, height: 37)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text("Nikaido")
+                        .foregroundStyle(.white)
+                    Text("Studio")
+                        .foregroundStyle(LinearGradient(colors: [
+                            NikaidoPalette.cyan, NikaidoPalette.blue,
+                            NikaidoPalette.pink], startPoint: .leading, endPoint: .trailing))
+                }
+                .font(.system(size: 25, weight: .black, design: .rounded))
+                .italic()
+                .minimumScaleFactor(0.65)
+                .lineLimit(1)
+                Text("Personaliza tu DualSense")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
+            }
+            Spacer(minLength: 4)
+            Button {
+                if bridge.hasActivationButton { bridge.toggleActive() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "gamecontroller")
+                    Circle()
+                        .fill(bridge.device.connected ? Color.green : Color.orange)
+                        .frame(width: 7, height: 7)
+                    Text(bridge.device.connected
+                         ? (bridge.device.effectsActive ? "DualSense activo" : "DualSense conectado")
+                         : "Sin DualSense")
+                        .lineLimit(1)
+                    Rectangle()
+                        .fill(.white.opacity(0.34))
+                        .frame(width: 1, height: 18)
+                    Image(systemName: batterySymbol)
+                        .foregroundStyle(bridge.device.connected ? .green : .white.opacity(0.62))
+                    Text(bridge.device.connected ? bridge.device.battery : "—")
+                }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .nikaidoGlass(radius: 18)
             }
             .disabled(!bridge.hasActivationButton || !bridge.device.connected)
             .buttonStyle(.plain)
             .accessibilityIdentifier("nikaido.hardware.toggle")
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private var batterySymbol: String {
+        if !bridge.device.connected { return "battery.0percent" }
+        return "battery.100percent"
+    }
+
+    private var menuSections: [NikaidoStudioSection] {
+        [.lights, .triggers, .vibration, .profiles, .advanced]
     }
 
     private var navigationRail: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text("CATEGORÍAS")
-                .font(.system(size: 9, weight: .bold))
-                .tracking(1.6)
-                .foregroundStyle(.white.opacity(0.44))
-                .padding(.leading, 8)
-                .padding(.bottom, 4)
-            ForEach(NikaidoStudioSection.allCases) { section in
-                categoryButton(section, compact: false)
+        ScrollView(.vertical) {
+            VStack(spacing: 8) {
+                ForEach(menuSections) { section in
+                    menuButton(section, compact: false)
+                }
             }
-            Spacer(minLength: 0)
-            Text("PSP / PS1\nConcepto v0.1")
-                .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(.white.opacity(0.36))
-                .padding(.leading, 7)
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 3)
         }
-        .padding(.vertical, 17)
+        .scrollIndicators(.hidden)
     }
 
     private var compactNavigation: some View {
-        HStack(spacing: 6) {
-            ForEach(NikaidoStudioSection.allCases) { section in
-                categoryButton(section, compact: true)
-            }
-        }
-    }
-
-    private func categoryButton(_ section: NikaidoStudioSection, compact: Bool) -> some View {
-        Button {
-            page = section
-        } label: {
-            Group {
-                if compact {
-                    VStack(spacing: 5) {
-                        Image(systemName: section.symbol)
-                            .font(.system(size: 18, weight: .medium))
-                        Text(section.title).font(.system(size: 11, weight: .bold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 61)
-                } else {
-                    HStack(spacing: 9) {
-                        Image(systemName: section.symbol).frame(width: 22)
-                        Text(section.title)
-                            .font(.system(size: 12, weight: .semibold))
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 9)
-                    .frame(height: 45)
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(menuSections) { section in
+                    menuButton(section, compact: true)
+                        .frame(width: 104)
                 }
             }
-            .foregroundStyle(page == section ? .white : .white.opacity(0.63))
-            .background(page == section ? Color.cyan.opacity(0.20) : Color.white.opacity(0.065),
-                        in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13)
-                .strokeBorder(page == section ? Color.cyan.opacity(0.55) : .clear, lineWidth: 1))
+            .padding(4)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func menuButton(_ section: NikaidoStudioSection, compact: Bool) -> some View {
+        let selected = page == section
+        let tint = NikaidoPalette.accent(for: section)
+        return Button {
+            withAnimation(.easeInOut(duration: reduceMotion ? 0 : 0.32)) {
+                page = section
+            }
+        } label: {
+            HStack(spacing: 11) {
+                Image(systemName: section.symbol)
+                    .font(.system(size: compact ? 17 : 19, weight: .semibold))
+                    .frame(width: compact ? 22 : 29)
+                    .foregroundStyle(selected ? tint : .white.opacity(0.78))
+                Text(section.title)
+                    .font(.system(size: compact ? 11 : 14, weight: selected ? .bold : .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if !compact {
+                    Spacer(minLength: 1)
+                    if selected {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .bold))
+                    }
+                }
+            }
+            .padding(.horizontal, compact ? 9 : 14)
+            .frame(maxWidth: .infinity)
+            .frame(height: compact ? 47 : 49)
+            .nikaidoGlass(tint: tint, selected: selected, radius: 15)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("nikaido.section.\(section.rawValue)")
     }
 
     private var controllerStage: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 23, style: .continuous)
-                .fill(.white.opacity(0.025))
-                .overlay(RoundedRectangle(cornerRadius: 23)
-                    .strokeBorder(.white.opacity(0.07), lineWidth: 1))
-            NikaidoModelView(renderer: renderer) { selected in
-                page = selected
-            }
-            .padding(.horizontal, 2)
-            VStack {
-                HStack {
-                    Label("DUALSENSE · PS1", systemImage: "cube.transparent")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(1)
-                        .foregroundStyle(.white.opacity(0.66))
-                    Spacer()
-                    Image(systemName: "rotate.3d")
-                        .foregroundStyle(.white.opacity(0.4))
+        GeometryReader { geo in
+            ZStack {
+                NikaidoModelView(renderer: renderer) { selected in
+                    guard selected == .lights || selected == .triggers else { return }
+                    withAnimation(.easeInOut(duration: 0.35)) { page = selected }
                 }
-                Spacer()
-                Text(stageTitle)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.77))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(.black.opacity(0.29), in: Capsule())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(true)
+                if page == .triggers {
+                    VStack {
+                        HStack {
+                            triggerGlow("L2")
+                            Spacer(minLength: 20)
+                            triggerGlow("R2")
+                        }
+                        .padding(.horizontal, max(9, geo.size.width * 0.10))
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                }
+                VStack {
+                    Spacer()
+                    if page == .vibration || page == .advanced {
+                        Text(page == .vibration
+                             ? "Vibración: por integrar al motor"
+                             : bridge.device.message)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.83))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 8)
+                            .background(.black.opacity(0.45), in: Capsule())
+                    }
+                }
             }
-            .padding(12)
-            .allowsHitTesting(false)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 23))
         .accessibilityIdentifier("nikaido.stage.dualsense")
     }
 
-    private var stageTitle: String {
+    private func triggerGlow(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 17, weight: .black, design: .rounded))
+            .foregroundStyle(NikaidoPalette.orange)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .nikaidoGlass(tint: NikaidoPalette.orange, selected: true, radius: 11)
+            .shadow(color: NikaidoPalette.orange.opacity(0.45), radius: 11)
+    }
+
+    private var pageIndicator: some View {
+        HStack(spacing: 7) {
+            ForEach(0..<4) { index in
+                Circle()
+                    .fill(index == 0 ? NikaidoPalette.cyan : .white.opacity(0.35))
+                    .frame(width: index == 0 ? 7 : 6, height: index == 0 ? 7 : 6)
+            }
+        }
+        .frame(height: 9)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var optionsRail: some View {
         switch page {
-        case .home: "Toca las luces o gatillos"
-        case .lights: "Enfoque suave · Barra LED"
-        case .triggers: "Enfoque superior · L2 / R2"
-        case .profiles: "Vista completa"
+        case .lights:
+            lightingOptions
+        case .profiles:
+            profilesOptions
+        case .vibration:
+            informationalPanel(title: "Vibración", systemName: "waveform",
+                               body: "El motor actual mantiene luces y gatillos. No activaremos efectos de vibración hasta tener el puente físico probado.")
+        case .advanced:
+            advancedOptions
+        case .home:
+            informationalPanel(title: "Nikaido Studio", systemName: "gamecontroller",
+                               body: "Selecciona Luces o Gatillos para personalizar tu DualSense.")
+        case .triggers:
+            EmptyView()
         }
     }
 
-    private var options: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 11) {
-                HStack {
-                    Image(systemName: page.symbol)
-                        .foregroundStyle(page == .triggers ? .orange : .cyan)
-                    Text(page.title.uppercased())
-                        .font(.system(size: 12, weight: .heavy))
-                        .tracking(1.3)
-                    Spacer()
-                }
-                .padding(.bottom, 3)
-                switch page {
-                case .home: homePanel
-                case .lights: lightsPanel
-                case .triggers: triggersPanel
-                case .profiles: profilesPanel
-                }
-            }
-            .padding(14)
-        }
-        .scrollIndicators(.hidden)
-        .background(.ultraThinMaterial,
-                    in: RoundedRectangle(cornerRadius: 21))
-        .overlay(RoundedRectangle(cornerRadius: 21)
-            .strokeBorder(.white.opacity(0.13), lineWidth: 1))
-    }
-
-    private var homePanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(bridge.device.message, systemImage: bridge.device.effectsActive && bridge.device.connected
-                  ? "checkmark.circle.fill" : "gamecontroller")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(bridge.device.effectsActive && bridge.device.connected ? .green : .orange)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("TU CONTROL, TU ESTILO")
-                .font(.system(size: 17, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-            Text("El DualSense blanco de la era PS1. Selecciona una categoría para acercar la cámara sin cortes.")
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.65))
-                .fixedSize(horizontal: false, vertical: true)
-            infoTile("Luces", detail: profile.lightStyle.title, icon: "lightspectrum.horizontal",
-                     tint: .cyan) { page = .lights }
-            infoTile("L2 / R2", detail: "Resistencia", icon: "hand.point.up.left.fill",
-                     tint: .orange) { page = .triggers }
-            infoTile("Perfiles", detail: "Guardado en la demo", icon: "square.stack.3d.up.fill",
-                     tint: .purple) { page = .profiles }
-        }
-    }
-
-    private func infoTile(_ title: String, detail: String, icon: String,
-                          tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon).foregroundStyle(tint).frame(width: 22)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 13, weight: .semibold))
-                    Text(detail).font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.60))
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.45))
-            }
-            .padding(11)
-            .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var lightsPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(bridge.hasActivationButton
-                 ? (bridge.device.effectsActive && bridge.device.connected
-                    ? "CONTROL REAL: LUCES ACTIVAS" : "Pulsa Activar arriba para enviar luces")
-                 : "LUCES CONTROLADAS POR BLOOMBOX")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(bridge.device.effectsActive && bridge.device.connected ? .green : .orange)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("EFECTOS RGB")
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(1)
-                .foregroundStyle(.white.opacity(0.55))
-            ForEach(NikaidoLightEffect.allCases) { effect in
-                Button {
-                    profile.lightStyle = effect
-                } label: {
-                    HStack(spacing: 9) {
-                        Circle()
-                            .fill(effect == .rainbow ? .purple : .cyan)
-                            .frame(width: 9, height: 9)
-                        Text(effect.title).font(.system(size: 12, weight: .semibold))
-                        Spacer()
-                        if profile.lightStyle == effect {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 13))
-                                .foregroundStyle(.cyan)
+    private var lightingOptions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Efecto de luces", systemImage: "bolt.fill")
+                .font(.system(size: 14, weight: .bold))
+                .padding(.horizontal, 4)
+            ScrollView(.vertical) {
+                VStack(spacing: 7) {
+                    ForEach(NikaidoLightEffect.allCases) { effect in
+                        Button {
+                            profile.lightStyle = effect
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: lightSymbol(effect))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(effect == .fire ? NikaidoPalette.orange
+                                                     : NikaidoPalette.cyan)
+                                    .frame(width: 24)
+                                Text(effect.title)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Spacer(minLength: 0)
+                                if profile.lightStyle == effect {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(NikaidoPalette.cyan)
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 36)
+                            .nikaidoGlass(tint: NikaidoPalette.cyan,
+                                          selected: profile.lightStyle == effect, radius: 12)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("nikaido.light.\(effect.rawValue)")
                     }
-                    .padding(.horizontal, 11)
-                    .frame(height: 38)
-                    .background(profile.lightStyle == effect
-                                ? Color.cyan.opacity(0.18) : Color.white.opacity(0.07),
-                                in: RoundedRectangle(cornerRadius: 11))
                 }
-                .buttonStyle(.plain)
+                .padding(4)
             }
-            parameterSlider("Brillo", value: $profile.lightBrightness,
-                            range: 0...1, suffix: "\(Int(profile.lightBrightness * 100))%")
-            parameterSlider("Velocidad", value: $profile.lightSpeed,
-                            range: 0.25...3, suffix: String(format: "%.1fx", profile.lightSpeed))
-                .disabled(!profile.lightStyle.isAnimated)
-            ColorPicker("Color principal", selection: primaryColor, supportsOpacity: false)
-                .font(.system(size: 12, weight: .semibold))
-            ColorPicker("Color secundario", selection: secondaryColor, supportsOpacity: false)
-                .font(.system(size: 12, weight: .semibold))
+            .scrollIndicators(.hidden)
+        }
+        .padding(12)
+        .nikaidoGlass(tint: NikaidoPalette.violet, radius: 20)
+    }
+
+    private func lightSymbol(_ effect: NikaidoLightEffect) -> String {
+        switch effect {
+        case .fixed: return "circle"
+        case .breathe: return "waveform"
+        case .rainbow: return "rainbow"
+        case .pulse: return "bolt.fill"
+        case .heartbeat: return "heart.fill"
+        case .wave: return "water.waves"
+        case .comet: return "sparkle"
+        case .aurora: return "sparkles"
+        case .fire: return "flame.fill"
+        case .police: return "light.beacon.max.fill"
+        case .sparkle: return "star.fill"
+        case .sunset: return "sunset.fill"
         }
     }
 
-    private var triggersPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 7) {
-                triggerSideButton("L2", isLeft: true)
-                triggerSideButton("R2", isLeft: false)
-            }
-            Text("SENSACIONES")
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(1)
-                .foregroundStyle(.white.opacity(0.55))
-            ForEach(NikaidoTriggerEffect.allCases) { effect in
-                Button {
-                    if editingLeft { profile.leftTriggerStyle = effect }
-                    else { profile.rightTriggerStyle = effect }
-                } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: "bolt.horizontal.circle")
-                            .foregroundStyle(.orange.opacity(0.8))
-                        Text(effect.title).font(.system(size: 12, weight: .semibold))
-                        Spacer()
-                        if selectedTriggerEffect == effect {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.orange)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 38)
-                    .background(selectedTriggerEffect == effect
-                                ? Color.orange.opacity(0.20) : Color.white.opacity(0.07),
-                                in: RoundedRectangle(cornerRadius: 11))
-                }
-                .buttonStyle(.plain)
-            }
-            parameterSlider("Resistencia", value: selectedTriggerStrength,
-                            range: 0...1, suffix: "\(Int(selectedStrengthValue * 100))%")
-            parameterSlider("Inicio", value: selectedTriggerStart,
-                            range: 0.05...0.65, suffix: "\(Int(selectedStartValue * 100))%")
-            Text(bridge.hasActivationButton
-                 ? (bridge.device.effectsActive && bridge.device.connected
-                    ? "L2 y R2 se aplican al control conectado."
-                    : "Pulsa Activar arriba para probar L2/R2 en el control.")
-                 : "L2 y R2 se aplican mediante el motor de BloomBox.")
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.55))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func triggerSideButton(_ title: String, isLeft: Bool) -> some View {
-        Button {
-            editingLeft = isLeft
-        } label: {
-            Text(title)
-                .font(.system(size: 16, weight: .black, design: .rounded))
-                .frame(maxWidth: .infinity)
-                .frame(height: 42)
-                .background(editingLeft == isLeft ? Color.orange.opacity(0.28) : .white.opacity(0.075),
-                            in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(editingLeft == isLeft ? Color.orange.opacity(0.65) : .clear))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var profilesPanel: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text("ESTILOS RÁPIDOS")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.65))
-            infoTile("Retro clásico", detail: "Azul frío y resistencia ligera",
-                     icon: "square.grid.2x2.fill", tint: .cyan) {
-                profile = NikaidoStudioProfile()
-                profile.lightStyle = .fixed
-            }
-            infoTile("Neón", detail: "Arcoíris y gatillos táctiles",
-                     icon: "sparkles", tint: .purple) {
-                profile = NikaidoStudioProfile()
-                profile.lightStyle = .rainbow
-            }
-            infoTile("Acción", detail: "Fuego y gatillos intensos",
-                     icon: "flame.fill", tint: .orange) {
-                profile = NikaidoStudioProfile()
-                profile.lightStyle = .fire
-                profile.leftTriggerStyle = .heavy
-                profile.rightTriggerStyle = .weapon
-                profile.leftStrength = 0.75
-                profile.rightStrength = 0.75
-            }
-            Divider().overlay(.white.opacity(0.12))
-            Text("MIS PERFILES")
-                .font(.system(size: 12, weight: .heavy))
-            HStack(spacing: 7) {
-                TextField("Nombre del perfil", text: $newProfileName)
-                    .font(.system(size: 12))
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .padding(.horizontal, 9)
-                    .frame(height: 38)
-                    .background(.white.opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityIdentifier("nikaido.profile.name")
-                Button {
-                    let trimmed = newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let title = trimmed.isEmpty ? "Perfil \(savedProfiles.count + 1)" : String(trimmed.prefix(40))
-                    savedProfiles.insert(NikaidoSavedProfile(name: title, profile: profile), at: 0)
-                    savedProfiles = Array(savedProfiles.prefix(20))
-                    bridge.saveProfiles(savedProfiles)
-                    newProfileName = ""
-                } label: {
-                    Image(systemName: "square.and.arrow.down.fill")
-                        .font(.system(size: 15))
-                        .frame(width: 40, height: 38)
-                        .background(.cyan.opacity(0.20), in: RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("nikaido.profile.save")
-            }
-            ForEach(savedProfiles) { stored in
-                HStack(spacing: 8) {
-                    Button {
-                        profile = stored.profile
-                    } label: {
-                        HStack(spacing: 7) {
-                            Image(systemName: "square.stack.fill")
-                                .foregroundStyle(.cyan)
-                            Text(stored.name)
-                                .font(.system(size: 12, weight: .medium))
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                            Image(systemName: "arrow.down.to.line.compact")
-                                .foregroundStyle(.white.opacity(0.6))
-                        }
-                        .padding(10)
-                        .background(.white.opacity(0.07),
-                                    in: RoundedRectangle(cornerRadius: 10))
-                    }
-                    .buttonStyle(.plain)
-                    Button(role: .destructive) {
-                        savedProfiles.removeAll { $0.id == stored.id }
-                        bridge.saveProfiles(savedProfiles)
-                    } label: {
-                        Image(systemName: "trash")
-                            .frame(width: 30, height: 38)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            Text(bridge.usesDemoStorage
-                 ? "Los perfiles se guardan en esta demo. BloomBox permanece intacto."
-                 : "Los perfiles se guardan mediante BloomBox.")
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.55))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func parameterSlider(_ label: String, value: Binding<Double>,
-                                 range: ClosedRange<Double>, suffix: String) -> some View {
+    private var triggerEffectsStrip: some View {
         VStack(spacing: 5) {
-            HStack {
-                Text(label).font(.system(size: 12, weight: .semibold))
-                Spacer()
-                Text(suffix).font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.8))
+            HStack(spacing: 7) {
+                Image(systemName: "gamecontroller")
+                    .foregroundStyle(NikaidoPalette.orange)
+                Text("Configuración de Gatillos")
+                    .font(.system(size: 14, weight: .bold))
+                Spacer(minLength: 4)
+                Text("L2 / R2")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.62))
             }
-            Slider(value: value, in: range).tint(page == .triggers ? .orange : .cyan)
+            ScrollView(.horizontal) {
+                HStack(spacing: 7) {
+                    ForEach(NikaidoTriggerEffect.allCases) { effect in
+                        Button {
+                            setTriggerEffect(effect)
+                        } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: triggerSymbol(effect))
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .frame(height: 22)
+                                Text(effect.title)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.white)
+                            .frame(width: 77, height: 49)
+                            .nikaidoGlass(tint: NikaidoPalette.orange,
+                                          selected: currentTriggerEffect == effect,
+                                          radius: 10)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("nikaido.trigger.\(effect.rawValue)")
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 3)
+            }
+            .scrollIndicators(.hidden)
         }
-        .padding(.top, 6)
     }
 
-    private var selectedTriggerEffect: NikaidoTriggerEffect {
+    private func triggerSymbol(_ effect: NikaidoTriggerEffect) -> String {
+        switch effect {
+        case .off: "nosign"
+        case .soft: "feather.fill"
+        case .heavy: "square.3.layers.3d"
+        case .weapon: "scope"
+        case .bow: "arrow.up.forward"
+        case .vibration: "waveform"
+        case .recoil: "bolt.fill"
+        case .sniper: "scope"
+        case .rapid: "bolt.horizontal.fill"
+        case .ramp: "chart.line.uptrend.xyaxis"
+        case .resistance: "hand.raised.fill"
+        }
+    }
+
+    private var profilesOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Mis perfiles", systemImage: "square.stack.3d.up.fill")
+                .font(.system(size: 14, weight: .bold))
+            Button {
+                showSaveAlert = true
+            } label: {
+                Label("Guardar configuración", systemImage: "square.and.arrow.down")
+                    .frame(maxWidth: .infinity)
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.vertical, 10)
+            }
+            .nikaidoGlass(tint: NikaidoPalette.cyan, selected: true, radius: 12)
+            .buttonStyle(.plain)
+            ScrollView {
+                VStack(spacing: 7) {
+                    ForEach(savedProfiles) { item in
+                        HStack(spacing: 5) {
+                            Button {
+                                profile = item.profile
+                            } label: {
+                                HStack {
+                                    Image(systemName: "square.stack.fill")
+                                    Text(item.name).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(10)
+                            }
+                            .buttonStyle(.plain)
+                            Button(role: .destructive) {
+                                savedProfiles.removeAll { $0.id == item.id }
+                                bridge.saveProfiles(savedProfiles)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .frame(width: 30, height: 35)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .font(.system(size: 11))
+                        .nikaidoGlass(radius: 10)
+                    }
+                    if savedProfiles.isEmpty {
+                        Text("Aún no tienes perfiles guardados.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.64))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+        .padding(12)
+        .nikaidoGlass(tint: NikaidoPalette.violet, radius: 20)
+    }
+
+    private func informationalPanel(title: String, systemName: String, body: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(title, systemImage: systemName)
+                .font(.system(size: 15, weight: .bold))
+            Text(body)
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.78))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(14)
+        .nikaidoGlass(tint: NikaidoPalette.blue, radius: 20)
+    }
+
+    private var advancedOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Diagnóstico", systemImage: "gearshape.fill")
+                .font(.system(size: 15, weight: .bold))
+            Text(bridge.device.message)
+                .foregroundStyle(.white.opacity(0.75))
+                .font(.system(size: 11))
+            detail("Conexión", bridge.device.connected ? "Conectado" : "Sin control")
+            detail("Batería", bridge.device.battery)
+            detail("Luz", bridge.device.supportsLight ? "Disponible" : "No detectada")
+            detail("Efectos", bridge.device.effectsActive ? "Activos" : "Inactivos")
+            if bridge.hasActivationButton {
+                Button {
+                    bridge.toggleActive()
+                } label: {
+                    Text(bridge.device.effectsActive ? "Desactivar efectos" : "Activar efectos")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(10)
+                }
+                .buttonStyle(.plain)
+                .nikaidoGlass(selected: bridge.device.effectsActive)
+                .disabled(!bridge.device.connected)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(13)
+        .nikaidoGlass(radius: 18)
+    }
+
+    private func detail(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.white.opacity(0.55))
+            Spacer(minLength: 0)
+            Text(value).fontWeight(.semibold)
+        }
+        .font(.system(size: 11))
+    }
+
+    @ViewBuilder
+    private var bottomControls: some View {
+        switch page {
+        case .triggers:
+            triggerControlBar
+        case .lights, .home:
+            lightingControlBar
+        case .profiles:
+            profileControlBar
+        case .vibration, .advanced:
+            HStack {
+                Text(bridge.device.message)
+                    .font(.system(size: 12))
+                Spacer()
+                Button("Volver a luces") { page = .lights }
+                    .font(.system(size: 12, weight: .bold))
+            }
+            .padding(18)
+            .nikaidoGlass(radius: 20)
+        }
+    }
+
+    private var lightingControlBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 11) {
+                brightnessControl
+                    .frame(maxWidth: 150)
+                separator
+                speedControl
+                    .frame(maxWidth: 150)
+                separator
+                colorControl(isSecondary: false, compact: true)
+                separator
+                colorControl(isSecondary: true, compact: true)
+                separator
+                lightingActions
+            }
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity)
+            .frame(height: 89)
+            .nikaidoGlass(tint: NikaidoPalette.blue, radius: 19)
+            VStack(spacing: 10) {
+                HStack(spacing: 14) {
+                    brightnessControl
+                    speedControl
+                }
+                HStack(spacing: 16) {
+                    colorControl(isSecondary: false, compact: true)
+                    colorControl(isSecondary: true, compact: true)
+                }
+                lightingActions
+            }
+            .padding(12)
+            .nikaidoGlass(radius: 19)
+        }
+    }
+
+    private var brightnessControl: some View {
+        percentSlider("Brillo", icon: "sun.max.fill", value: $profile.lightBrightness,
+                      range: 0...1, tint: NikaidoPalette.cyan)
+    }
+
+    private var speedControl: some View {
+        percentSlider("Velocidad", icon: "speedometer", value: $profile.lightSpeed,
+                      range: 0.25...3, tint: NikaidoPalette.violet)
+            .disabled(!profile.lightStyle.isAnimated)
+    }
+
+    private func colorControl(isSecondary: Bool, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(isSecondary ? "Color secundario" : "Color primario")
+                .font(.system(size: 10, weight: .semibold))
+                .lineLimit(1)
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(isSecondary
+                          ? Color(red: profile.secondaryRed, green: profile.secondaryGreen, blue: profile.secondaryBlue)
+                          : Color(red: profile.red, green: profile.green, blue: profile.blue))
+                    .frame(width: 13, height: 13)
+                    .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1))
+                NikaidoColorSwatches(selection: isSecondary
+                    ? Color(red: profile.secondaryRed, green: profile.secondaryGreen, blue: profile.secondaryBlue)
+                    : Color(red: profile.red, green: profile.green, blue: profile.blue),
+                    compact: compact) { r, g, b in
+                    if isSecondary {
+                        profile.secondaryRed = r
+                        profile.secondaryGreen = g
+                        profile.secondaryBlue = b
+                    } else {
+                        profile.red = r
+                        profile.green = g
+                        profile.blue = b
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: 160, alignment: .leading)
+    }
+
+    private var lightingActions: some View {
+        HStack(spacing: 7) {
+            Button {
+                profile = NikaidoStudioProfile()
+            } label: {
+                Label("Restablecer", systemImage: "arrow.counterclockwise")
+                    .font(.system(size: 10, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .frame(height: 35)
+            }
+            .buttonStyle(.plain)
+            .nikaidoGlass(radius: 12)
+            Button {
+                showSaveAlert = true
+            } label: {
+                Label("Guardar perfil", systemImage: "square.and.arrow.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .frame(height: 35)
+            }
+            .buttonStyle(.plain)
+            .nikaidoGlass(tint: NikaidoPalette.cyan, selected: true, radius: 12)
+        }
+    }
+
+    private var triggerControlBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                percentSlider("Fuerza", icon: "bolt.fill", value: triggerStrength,
+                              range: 0...1, tint: NikaidoPalette.orange)
+                    .frame(maxWidth: 168)
+                separator
+                percentSlider("Inicio", icon: "play.circle", value: triggerStart,
+                              range: 0.05...0.65, tint: NikaidoPalette.cyan)
+                    .frame(maxWidth: 168)
+                separator
+                triggerSides
+                separator
+                bothControl
+            }
+            .padding(.horizontal, 15)
+            .frame(maxWidth: .infinity)
+            .frame(height: 82)
+            .nikaidoGlass(tint: NikaidoPalette.blue, radius: 19)
+            VStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    percentSlider("Fuerza", icon: "bolt.fill", value: triggerStrength,
+                                  range: 0...1, tint: NikaidoPalette.orange)
+                    percentSlider("Inicio", icon: "play.circle", value: triggerStart,
+                                  range: 0.05...0.65, tint: NikaidoPalette.cyan)
+                }
+                HStack {
+                    triggerSides
+                    Spacer()
+                    bothControl
+                }
+            }
+            .padding(13)
+            .nikaidoGlass(radius: 19)
+        }
+    }
+
+    private var triggerSides: some View {
+        HStack(spacing: 6) {
+            ForEach([true, false], id: \.self) { left in
+                Button {
+                    editingLeft = left
+                } label: {
+                    Text(left ? "L2" : "R2")
+                        .font(.system(size: 12, weight: .bold))
+                        .frame(width: 38, height: 32)
+                        .nikaidoGlass(tint: NikaidoPalette.cyan,
+                                      selected: editingLeft == left, radius: 10)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(left ? "nikaido.side.L2" : "nikaido.side.R2")
+            }
+        }
+    }
+
+    private var bothControl: some View {
+        Toggle("Ambos", isOn: $applyToBoth)
+            .toggleStyle(.switch)
+            .tint(NikaidoPalette.cyan)
+            .font(.system(size: 11, weight: .semibold))
+            .fixedSize(horizontal: true, vertical: false)
+            .onChange(of: applyToBoth) { _, enabled in
+                if enabled {
+                    // Mirror the selected trigger now; then maintain sync on changes.
+                    if editingLeft {
+                        profile.rightTriggerStyle = profile.leftTriggerStyle
+                        profile.rightStrength = profile.leftStrength
+                        profile.rightStart = profile.leftStart
+                    } else {
+                        profile.leftTriggerStyle = profile.rightTriggerStyle
+                        profile.leftStrength = profile.rightStrength
+                        profile.leftStart = profile.rightStart
+                    }
+                }
+            }
+            .accessibilityIdentifier("nikaido.trigger.both")
+    }
+
+    private var currentTriggerEffect: NikaidoTriggerEffect {
         editingLeft ? profile.leftTriggerStyle : profile.rightTriggerStyle
     }
-    private var selectedStrengthValue: Double {
-        editingLeft ? profile.leftStrength : profile.rightStrength
+
+    private func setTriggerEffect(_ effect: NikaidoTriggerEffect) {
+        if editingLeft || applyToBoth { profile.leftTriggerStyle = effect }
+        if !editingLeft || applyToBoth { profile.rightTriggerStyle = effect }
     }
-    private var selectedStartValue: Double {
-        editingLeft ? profile.leftStart : profile.rightStart
-    }
-    private var selectedTriggerStrength: Binding<Double> {
-        Binding(get: { selectedStrengthValue }, set: {
-            if editingLeft { profile.leftStrength = $0 } else { profile.rightStrength = $0 }
-        })
-    }
-    private var selectedTriggerStart: Binding<Double> {
-        Binding(get: { selectedStartValue }, set: {
-            if editingLeft { profile.leftStart = $0 } else { profile.rightStart = $0 }
+
+    private var triggerStrength: Binding<Double> {
+        Binding(get: { editingLeft ? profile.leftStrength : profile.rightStrength },
+                set: { amount in
+            if editingLeft || applyToBoth { profile.leftStrength = amount }
+            if !editingLeft || applyToBoth { profile.rightStrength = amount }
         })
     }
 
-    private var primaryColor: Binding<Color> {
-        Binding(get: { Color(red: profile.red, green: profile.green, blue: profile.blue) },
-                set: { chosen in
-            let ui = UIColor(chosen)
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            if ui.getRed(&r, green: &g, blue: &b, alpha: &a) {
-                profile.red = Double(r); profile.green = Double(g); profile.blue = Double(b)
-            }
-        })
-    }
-    private var secondaryColor: Binding<Color> {
-        Binding(get: { Color(red: profile.secondaryRed, green: profile.secondaryGreen, blue: profile.secondaryBlue) },
-                set: { chosen in
-            let ui = UIColor(chosen)
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            if ui.getRed(&r, green: &g, blue: &b, alpha: &a) {
-                profile.secondaryRed = Double(r)
-                profile.secondaryGreen = Double(g)
-                profile.secondaryBlue = Double(b)
-            }
+    private var triggerStart: Binding<Double> {
+        Binding(get: { editingLeft ? profile.leftStart : profile.rightStart },
+                set: { amount in
+            if editingLeft || applyToBoth { profile.leftStart = amount }
+            if !editingLeft || applyToBoth { profile.rightStart = amount }
         })
     }
 
-    private var footer: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "shield.lefthalf.filled")
-                .font(.system(size: 10))
-                .foregroundStyle(.green)
-            Text(bridge.hasActivationButton
-                 ? (bridge.device.effectsActive && bridge.device.connected
-                    ? "DualSense activo · Ajustes enviados al mando real"
-                    : "Modo seguro · Sin efectos físicos hasta activar")
-                 : "Interfaz compartida · Motor original de BloomBox")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.white.opacity(0.68))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Spacer(minLength: 0)
-            Text("v0.2")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.45))
+    private func percentSlider(_ title: String, icon: String, value: Binding<Double>,
+                               range: ClosedRange<Double>, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                Spacer(minLength: 1)
+                Text("\(Int((value.wrappedValue / range.upperBound) * 100)) %")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(tint)
+            }
+            Slider(value: value, in: range)
+                .tint(tint)
         }
+    }
+
+    private var profileControlBar: some View {
+        HStack(spacing: 12) {
+            Label("\(savedProfiles.count) perfiles guardados", systemImage: "square.stack.fill")
+            Spacer(minLength: 4)
+            Button("Restablecer") { profile = NikaidoStudioProfile() }
+            Button("Guardar perfil") { showSaveAlert = true }
+                .fontWeight(.bold)
+                .foregroundStyle(NikaidoPalette.cyan)
+        }
+        .font(.system(size: 12))
+        .padding(18)
+        .nikaidoGlass(tint: NikaidoPalette.violet, radius: 19)
+    }
+
+    private var separator: some View {
+        Rectangle().fill(.white.opacity(0.24)).frame(width: 1, height: 43)
+    }
+
+    private func storeCurrentProfile() {
+        let trimmed = newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed.isEmpty ? "Perfil \(savedProfiles.count + 1)" : String(trimmed.prefix(40))
+        savedProfiles.insert(NikaidoSavedProfile(name: title, profile: profile), at: 0)
+        savedProfiles = Array(savedProfiles.prefix(20))
+        bridge.saveProfiles(savedProfiles)
+        newProfileName = ""
     }
 }

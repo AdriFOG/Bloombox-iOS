@@ -47,22 +47,26 @@ public enum NikaidoTriggerEffect: String, CaseIterable, Codable, Identifiable {
 }
 
 public enum NikaidoStudioSection: String, CaseIterable, Identifiable {
-    case home, lights, triggers, profiles
+    case home, lights, triggers, vibration, profiles, advanced
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .home: "Inicio"
         case .lights: "Luces"
         case .triggers: "Gatillos"
+        case .vibration: "Vibración"
         case .profiles: "Perfiles"
+        case .advanced: "Avanzado"
         }
     }
     public var symbol: String {
         switch self {
         case .home: "gamecontroller.fill"
         case .lights: "lightspectrum.horizontal"
-        case .triggers: "hand.point.up.left.fill"
+        case .triggers: "gamecontroller.fill"
+        case .vibration: "waveform"
         case .profiles: "square.stack.3d.up.fill"
+        case .advanced: "gearshape"
         }
     }
 }
