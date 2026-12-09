@@ -23,10 +23,9 @@
 6. Subir `BloomBox-Reliable-IPAs` solo cuando todas las verificaciones pasen.
 
 ## Cómo ejecutar **después** de integrar este workflow en main
-GitHub > Actions > **BloomBox - Reliable IPA (verified signer)** > **Run workflow**:
+GitHub > Actions > **BloomBox - Reliable IPA (verified signer)** > **Run workflow** (solo por acción manual autorizada):
 - Branch del workflow: `main`.
 - `source_ref`: nombre exacto de la rama autorizada (por ejemplo, la rama de seguridad que Astra haya terminado).
-- Si es una compilación de diagnóstico limpia, marcar `clean`; normalmente dejarlo sin marcar.
 
 La función manual `workflow_dispatch` se habilita cuando el archivo de workflow está en la rama predeterminada. Antes de integrar el PR, no anunciar que Astra puede dispararlo manualmente desde GitHub Actions.
 
@@ -36,3 +35,8 @@ La función manual `workflow_dispatch` se habilita cuando el archivo de workflow
 - Solo ejecutar ramas de confianza en los runners con acceso a compiladores y herramientas.
 - No generar una publicación/releases desde este workflow.
 - La IPA es sin firmar. Validar instalación real, login, renovación, pairing, JIT, firmas, extensiones y manejo de errores antes de distribución.
+
+### Bloqueo de compilación de Astra
+- Solo se ejecuta con `workflow_dispatch`; no responde a `push` ni `pull_request` en ninguna rama.
+- La rama de seguridad permanece sin compilar hasta que el usuario autorice el primer build con el workflow integrado.
+- No iniciar una construcción de la rama experimental de Nikaido; su implementación anterior se descarta y se replantea desde cero.
