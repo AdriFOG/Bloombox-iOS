@@ -4,6 +4,10 @@ Estado inicial: 7d31cfbb137baf731bb8640e2b895a67a497dd74.
 Rama de trabajo: integration/bloomsecurity-livecontainer-tools-20261209.
 Referencia: [cotejo de los 19 hallazgos de Opus](BloomSecurity-Opus-crosscheck.md).
 
+## Avance de fases 0 y 1
+
+Iniciadas con [inventario e incremento inicial](BloomSecurity-phase-0-1.md). Código: 89052c1db586b0fe8b0622cb64bab435a69d0d42. Consentimiento de exportación de pairing, validación de rutas y protección local de backup implementados; cifrado, migración y pruebas de dispositivo pendientes. Ninguna de las dos fases está cerrada.
+
 ## Objetivo
 
 Reducir exposición de secretos y reforzar controles verificables sin romper los accesos restaurados, JIT, SideStore o datos existentes.
