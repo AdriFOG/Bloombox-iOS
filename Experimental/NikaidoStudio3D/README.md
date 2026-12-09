@@ -1,4 +1,4 @@
-# Nikaido Studio 3D — experimental
+# Nikaido Studio 3D — experimental (demo 0.2)
 
 Independent **lightweight iOS app** and reusable Swift module within the existing BloomBox repository.
 

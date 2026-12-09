@@ -622,7 +622,7 @@ public struct NikaidoStudioView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Spacer(minLength: 0)
-            Text("v0.1")
+            Text("v0.2")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.45))
         }

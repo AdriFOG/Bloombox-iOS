@@ -71,7 +71,7 @@ jobs:
               root = "Payload/NikaidoStudioDemo.app/"
               info = plistlib.loads(z.read(root + "Info.plist"))
               assert info["CFBundleIdentifier"] == "com.nikaidoteam.nikaidostudio.demo"
-              assert info["CFBundleShortVersionString"] == "0.1.0"
+              assert info["CFBundleShortVersionString"] == "0.2.0"
               assert len(z.read(root + "NikaidoStudioDemo")) > 20000
               print("Validated independent Nikaido Studio demo", os.path.getsize(path))
           PY
