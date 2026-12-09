@@ -37,7 +37,6 @@ public final class NikaidoStudioBridge: ObservableObject {
     private let onActivationChange: (Bool) -> Void
     private let loadProfilesAction: () -> [NikaidoSavedProfile]
     private let saveProfilesAction: ([NikaidoSavedProfile]) -> Void
-    private var demoSubscription: AnyCancellable?
 
     // For BloomBox: pass engine adapters here, with NO second GameController
     // instance/timer. Call updateDeviceState when the host's status changes.
@@ -81,48 +80,4 @@ public final class NikaidoStudioBridge: ObservableObject {
         saveProfilesAction(Array(list.prefix(20)))
     }
 
-    // Standalone testing factory. This is NOT used by BloomBox.
-    public static func demo() -> NikaidoStudioBridge {
-        let driver = NikaidoControllerDriver()
-        let bridge = NikaidoStudioBridge(
-            initialProfile: NikaidoStudioProfile.load(),
-            usesDemoStorage: true,
-            hasActivationButton: true,
-            onStart: { driver.start() },
-            onStop: { driver.close() },
-            onApply: { driver.setProfile($0) },
-            onActivationChange: { enabled in
-                if enabled { driver.activate() } else { driver.deactivate() }
-            },
-            loadProfiles: { NikaidoSavedProfile.loadAll() },
-            saveProfiles: { NikaidoSavedProfile.saveAll($0) }
-        )
-        func currentStatus() -> NikaidoStudioDeviceState {
-            NikaidoStudioDeviceState(
-                connected: driver.connected,
-                name: driver.name,
-                battery: driver.battery,
-                effectsActive: driver.active && driver.connected,
-                supportsLight: driver.supportsLight,
-                message: driver.status
-            )
-        }
-        bridge.updateDeviceState(currentStatus())
-        bridge.demoSubscription = driver.objectWillChange.sink { [weak bridge, weak driver] _ in
-            // @Published sends willChange before setting a new value.
-            // Read after the notification to avoid displaying stale status.
-            Task { @MainActor [weak bridge, weak driver] in
-                guard let driver else { return }
-                bridge?.updateDeviceState(NikaidoStudioDeviceState(
-                    connected: driver.connected,
-                    name: driver.name,
-                    battery: driver.battery,
-                    effectsActive: driver.active && driver.connected,
-                    supportsLight: driver.supportsLight,
-                    message: driver.status
-                ))
-            }
-        }
-        return bridge
-    }
 }

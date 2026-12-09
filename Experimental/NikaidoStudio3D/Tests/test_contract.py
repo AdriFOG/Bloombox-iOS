@@ -14,7 +14,7 @@ class NikaidoDemoContract(unittest.TestCase):
         demo = self.source("App/NikaidoStudioDemoApp.swift")
         project = self.source("project.yml")
         self.assertIn('name: "NikaidoKit"', pkg)
-        self.assertIn("NikaidoStudioView()", demo)
+        self.assertIn("NikaidoStudioView(bridge: provider.bridge)", demo)
         self.assertIn("NikaidoKit:", project)
         self.assertIn("path: .", project)
         self.assertIn("CODE_SIGNING_ALLOWED: NO", project)
@@ -65,7 +65,7 @@ class NikaidoDemoContract(unittest.TestCase):
         self.assertNotIn("retroModeEnabled", source)
 
     def test_real_hardware_driver_wired_to_ui_without_touching_host(self):
-        s = self.source("Sources/NikaidoKit/NikaidoControllerDriver.swift")
+        s = self.source("App/NikaidoControllerDriver.swift")
         ui = self.source("Sources/NikaidoKit/NikaidoStudioView.swift")
         self.assertIn("import GameController", s)
         self.assertIn("GCController.controllers()", s)
@@ -90,14 +90,18 @@ class NikaidoDemoContract(unittest.TestCase):
         s = self.source("Sources/NikaidoKit/NikaidoStudioBridge.swift")
         ui = self.source("Sources/NikaidoKit/NikaidoStudioView.swift")
         self.assertIn("public init(bridge: NikaidoStudioBridge)", ui)
-        self.assertIn("public init()", ui)
-        self.assertIn("self.init(bridge: .demo())", ui)
+        self.assertNotIn("public init()", ui)
+        self.assertIn("NikaidoDemoProvider", self.source("App/NikaidoDemoProvider.swift"))
+        self.assertIn("hasActivationButton: true", self.source("App/NikaidoDemoProvider.swift"))
         self.assertIn("onApply: @escaping (NikaidoStudioProfile) -> Void", s)
         self.assertIn("onStart: @escaping () -> Void", s)
         self.assertIn("onStop: @escaping () -> Void", s)
         self.assertIn("loadProfiles: @escaping () -> [NikaidoSavedProfile]", s)
         self.assertIn("updateDeviceState", s)
         self.assertIn("bridge.hasActivationButton", ui)
+        self.assertNotIn("NikaidoControllerDriver", self.source("Sources/NikaidoKit/NikaidoStudioBridge.swift"))
+        for source in ["NikaidoStudioView.swift", "NikaidoStudioBridge.swift", "NikaidoScene.swift"]:
+            self.assertNotIn("import GameController", self.source("Sources/NikaidoKit/" + source))
         self.assertIn("if bridge.usesDemoStorage { value.save() }", ui)
 
     def test_psp_layout_adapts_to_portrait_and_landscape(self):

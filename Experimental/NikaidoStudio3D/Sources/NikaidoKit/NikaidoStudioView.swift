@@ -77,10 +77,6 @@ public struct NikaidoStudioView: View {
         _savedProfiles = State(initialValue: bridge.loadProfiles())
     }
 
-    public init() {
-        self.init(bridge: .demo())
-    }
-
     public var body: some View {
         GeometryReader { geometry in
             let landscape = geometry.size.width >= 690

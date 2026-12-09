@@ -4,9 +4,11 @@ import NikaidoKit
 
 @main
 struct NikaidoStudioDemoApp: App {
+    @StateObject private var provider = NikaidoDemoProvider()
+
     var body: some Scene {
         WindowGroup {
-            NikaidoStudioView()
+            NikaidoStudioView(bridge: provider.bridge)
                 .preferredColorScheme(.dark)
         }
     }

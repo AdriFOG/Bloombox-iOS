@@ -73,8 +73,13 @@ Nikaido Studio no longer constructs a hardware driver inside its SwiftUI view.
 All UI updates go through **NikaidoStudioBridge** (in
 `Sources/NikaidoKit/NikaidoStudioBridge.swift`).
 
-- Demo app: `NikaidoStudioView()` selects `.demo()` automatically. It can
-  still activate the real DualSense in foreground for testing.
+- `NikaidoKit` is UI-only: no GameController imports, Bluetooth listeners or
+  physical trigger writers in the package. The 3D renderer is also UI-only.
+- Standalone app: `App/NikaidoDemoProvider.swift` creates the real-device
+  testing driver from `App/NikaidoControllerDriver.swift` and injects its
+  `NikaidoStudioBridge` into `NikaidoStudioView(bridge: provider.bridge)`.
+- BloomBox: pass the **existing** host adapter into the same initializer;
+  the test app's driver is never linked into the NikaidoKit package.
 - BloomBox: construct `NikaidoStudioBridge(initialProfile: ..., onStart: ...,
   onStop: ..., onApply: ..., loadProfiles: ..., saveProfiles: ...)` using the
   **existing** NikaidoGameControllerHost and pass it to
