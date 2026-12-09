@@ -25,20 +25,22 @@ final class SharePayload: ObservableObject {
             return .empty
         }
 
-        let providers = items.flatMap { $0.attachments ?? [] }
+        guard items.count <= 1 else { throw ShareExtensionError("Share one link or file at a time.") }
+        let providers = items.first?.attachments ?? []
+        guard providers.count <= 1 else { throw ShareExtensionError("Share one link or file at a time.") }
         for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                let item = try await provider.loadItem(forTypeIdentifier: UTType.url.identifier)
-                if let url = item as? URL {
-                    return url.isFileURL ? .file(url) : .url(url)
-                }
-                if let data = item as? Data, let string = String(data: data, encoding: .utf8), let url = URL(string: string) {
-                    return url.isFileURL ? .file(url) : .url(url)
-                }
-                if let string = item as? String, let url = URL(string: string) {
-                    return url.isFileURL ? .file(url) : .url(url)
-                }
+            let type = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+                ? UTType.fileURL.identifier : UTType.url.identifier
+            guard provider.hasItemConformingToTypeIdentifier(type) else {
+                throw ShareExtensionError("This shared content is not a link or file URL.")
             }
+            let item = try await provider.loadItem(forTypeIdentifier: type)
+            let url = try ShareInputPolicy.url(from: item)
+            if url.isFileURL {
+                try ShareInputPolicy.validateFile(url)
+                return .file(url)
+            }
+            return .url(url)
         }
         return .empty
     }

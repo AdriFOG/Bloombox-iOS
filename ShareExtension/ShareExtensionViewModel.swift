@@ -525,6 +525,7 @@ final class ShareExtensionViewModel: ObservableObject {
             }
         }
 
+        try ShareInputPolicy.validateFile(fileURL)
         let bookmark = try fileURL.bookmarkData(
             options: URL.BookmarkCreationOptions(rawValue: 1 << 11),
             includingResourceValuesForKeys: nil,

@@ -28,7 +28,9 @@ final class ScriptRunner {
     }
 
     func run() throws {
-        let source = BloomBoxJITScriptSafety.harden(try BundledScript.source(for: script))
+        let requireUniversal: Bool
+        if case .universal = script { requireUniversal = true } else { requireUniversal = false }
+        let source = try BloomBoxJITScriptSafety.harden(BundledScript.source(for: script), requireUniversal: requireUniversal)
 
         guard let context = JSContext() else { throw StikJITError.scriptUnavailable }
         self.context = context
