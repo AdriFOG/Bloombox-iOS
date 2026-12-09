@@ -1,32 +1,14 @@
 # Reproducible main/branch builds; no signer rebuild, no releases, no main writes.
 name: BloomBox - Reliable IPA (verified signer)
 
+# Manual only. Security and experimental branches must NEVER build on push.
 on:
-  push:
-    branches:
-      - ci/reliable-main-ipa-20261209
-      - 'feature/**'
-      - 'fix/**'
-      - 'experimental/**'
-      - 'refactor/**'
-    paths:
-      - '.github/workflows/reliable-ipa.yml'
-      - 'Scripts/**'
-      - 'docs/ci-reliable-build.md'
-      - 'LiveContainer/**'
-      - 'LiveContainerSwiftUI/**'
-      - 'LiveProcess/**'
-      - 'SideStoreSupport/**'
-      - 'Vendor/**'
-      - 'Resources/**'
-      - 'LiveContainer.xcodeproj/**'
-      - 'xcconfigs/**'
   workflow_dispatch:
     inputs:
       source_ref:
-        description: Source branch, tag or SHA (defaults to main)
+        description: Exact approved branch/tag/SHA to compile (default main)
         type: string
-        required: false
+        required: true
         default: main
 
 permissions:
@@ -46,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.source_ref || (github.ref_name == 'ci/reliable-main-ipa-20261209' && 'main' || github.ref_name) }}
+          ref: ${{ inputs.source_ref }}
           persist-credentials: false
       - name: Lock source revision
         id: pin
