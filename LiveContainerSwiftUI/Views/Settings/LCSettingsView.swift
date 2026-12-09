@@ -83,10 +83,11 @@ struct LCSettingsView: View {
     private let openPersonalization: ((String) -> Void)?
     private let canOpenThemes: Bool
     private let onClose: (() -> Void)?
-    init(openPersonalization: ((String) -> Void)? = nil, canOpenThemes: Bool = false, onClose: (() -> Void)? = nil) {
+    init(openPersonalization: ((String) -> Void)? = nil, canOpenThemes: Bool = false, onClose: (() -> Void)? = nil, startInAdvanced: Bool = false) {
         self.openPersonalization = openPersonalization
         self.canOpenThemes = canOpenThemes
         self.onClose = onClose
+        _settingsCategory = State(initialValue: startInAdvanced ? .advanced : nil)
         _certificateDataFound = State(initialValue: LCUtils.bloomBoxJITLessCertificatePresent)
         _store = State(initialValue: LCUtils.store())
     }
