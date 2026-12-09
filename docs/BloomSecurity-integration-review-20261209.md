@@ -2,7 +2,7 @@
 
 Base: cd894fb7a3ee6f0b460f22c01cc589236e5ac009.
 Referencia de auditoría indicada: 4c9e45677767e4838a9d027cc5b8d45b7d363b5a.
-El mensaje privado de Opus no estuvo disponible; esta matriz refleja revisión propia, no un cotejo completo de esa auditoría.
+La revisión inicial no disponía del mensaje de Opus. El usuario aportó después el informe completo; véase [cotejo de los 19 hallazgos](BloomSecurity-Opus-crosscheck.md), sobre el commit 87d5ed5c8e393b48cad9236300f38795fe45d4b6.
 
 | Área | Evidencia | Resultado |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ El mensaje privado de Opus no estuvo disponible; esta matriz refleja revisión p
 | Permisos | entitlements.xml contiene get-task-allow, grupos compartidos y HealthKit | Sin retirar permisos: falta verificar uso y compatibilidad de invitados/JIT/SideStore |
 | Almacenamiento de credenciales | LCCertificatePassword en preferencias compartidas | Pendiente: migración requiere análisis de consumidores; BloomSign sin cambios |
 | Controles de acceso | Selección de pestaña limita procesamiento de deep links de ajustes | Revisión parcial; no se realizaron pruebas ofensivas ni se certifica aislamiento |
-| Opus | Mensaje Sentinel indicado temporalmente no disponible | Pendiente recibir informe y cotejar cada hallazgo |
+| Opus | Informe completo aportado por el usuario | Cotejo estático de BB-01 a BB-19 documentado; correcciones abiertas |
 
 ## Verificación y límites
 
@@ -23,7 +23,7 @@ Revisión estática de diff, inicializador startInAdvanced y callbacks de cierre
 Comprobaciones de texto: toggle etiquetado, validación anterior a copia, ausencia de escritura pass.txt y ausencia de índice directo del selector.
 Los cambios no validan toda la estructura Mach-O ni enlaces internos de frameworks.
 No compilación, ejecución de Swift, pruebas ofensivas, Actions, PR ni release.
-Workflows de main y base: mismos seis blobs; filtros de push excluyen esta rama. Commits con [skip ci].
+En la revisión inicial los workflows excluían esta rama. Después se autorizó el build: 87d5ed5c añadió reliable-ipa.yml, ejecutado con éxito en 48350957385. El cotejo documental posterior usa [skip ci] y docs/** está excluido por el workflow.
 
 ## Pendiente en iPhone
 
