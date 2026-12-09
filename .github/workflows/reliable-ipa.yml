@@ -211,6 +211,9 @@ jobs:
           path: |
             archive.xcarchive.tar
             archive.sha256
+            Resources/Branding/AppIcon60x60@2x.png
+            Resources/Branding/AppIcon76x76@2x~ipad.png
+            Resources/Branding/BloomBox1024.png
           if-no-files-found: error
           compression-level: 0
           retention-days: 2
@@ -271,12 +274,13 @@ jobs:
           gh release download v4.2.3 --repo "$GITHUB_REPOSITORY" --pattern BloomBox-SideStore-unsigned.ipa --dir "$RUNNER_TEMP" --clobber
           printf '%s  %s\n' 'c09d07d9a496e57f578ffec03362e532265b65bc3fc9f730dc69981471d3a02a' "$RUNNER_TEMP/BloomBox-SideStore-unsigned.ipa" | shasum -a 256 -c -
           echo 'Reused exactly verified SideStore from v4.2.3 (SHA256 pinned)' >> "$GITHUB_STEP_SUMMARY"
-      - name: Render matching icons in packaging job
+      - name: Verify reuse of exact branded PNGs from native archive
         run: |
           set -euo pipefail
-          swift Scripts/generate-bloombox-icon.swift
           test -s Resources/Branding/AppIcon60x60@2x.png
           test -s 'Resources/Branding/AppIcon76x76@2x~ipad.png'
+          test -s Resources/Branding/BloomBox1024.png
+          echo 'Reusing generated icons; no second Swift icon compiler' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Package new app with pinned unchanged signer
         env:
