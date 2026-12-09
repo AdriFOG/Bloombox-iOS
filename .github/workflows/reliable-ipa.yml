@@ -5,10 +5,22 @@ on:
   push:
     branches:
       - ci/reliable-main-ipa-20261209
+      - 'feature/**'
+      - 'fix/**'
+      - 'experimental/**'
+      - 'refactor/**'
     paths:
-      - .github/workflows/reliable-ipa.yml
-      - Scripts/package-reused-signer.sh
-      - docs/ci-reliable-build.md
+      - '.github/workflows/reliable-ipa.yml'
+      - 'Scripts/**'
+      - 'docs/ci-reliable-build.md'
+      - 'LiveContainer/**'
+      - 'LiveContainerSwiftUI/**'
+      - 'LiveProcess/**'
+      - 'SideStoreSupport/**'
+      - 'Vendor/**'
+      - 'Resources/**'
+      - 'LiveContainer.xcodeproj/**'
+      - 'xcconfigs/**'
   workflow_dispatch:
     inputs:
       source_ref:
@@ -34,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.source_ref || 'main' }}
+          ref: ${{ inputs.source_ref || (github.ref_name == 'ci/reliable-main-ipa-20261209' && 'main' || github.ref_name) }}
           persist-credentials: false
       - name: Lock source revision
         id: pin
