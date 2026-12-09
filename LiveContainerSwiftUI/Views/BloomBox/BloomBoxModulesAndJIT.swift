@@ -283,9 +283,137 @@ struct BloomBoxModulesPanel: View {
             desktopDetail
         case .connectivity:
             BloomBoxConnectivityModule(apps: apps)
-        case .privacy, .experimental:
+        case .privacy:
+            privacyDetail
+        case .experimental:
             moduleDetail(module)
         }
+    }
+
+    // BloomSecurity is a status and navigation surface. Pending controls are
+    // intentionally not toggles: they must not imply enforcement before it exists.
+    private var privacyDetail: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .center, spacing: 14) {
+                    Image(systemName: "shield.lefthalf.filled")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(Module.privacy.tint)
+                        .frame(width: 62, height: 62)
+                        .background(Module.privacy.tint.opacity(0.16),
+                                    in: RoundedRectangle(cornerRadius: 18))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("BloomSecurity")
+                            .font(.system(.title2, design: .rounded).weight(.bold))
+                        Text(englishUI ? "Privacy and security" : "Privacidad y seguridad")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.72))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(englishUI ? "Alpha 1 · In development" : "Alpha 1 · En desarrollo",
+                          systemImage: "wrench.and.screwdriver")
+                        .font(.headline)
+                        .foregroundStyle(.orange)
+                    Text(englishUI
+                         ? "This panel does not enable new protections yet. Guest apps may share the host's permissions and data access; only run apps you trust."
+                         : "Este panel aún no activa nuevas protecciones. Las apps invitadas pueden compartir permisos y acceso a datos del contenedor. Ejecuta solo apps de confianza.")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.78))
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.orange.opacity(0.30)))
+                .accessibilityIdentifier("bloombox.security.status")
+
+                Text(englishUI ? "Available controls" : "Controles disponibles")
+                    .font(.headline)
+                Button { onSelect(.apps) } label: {
+                    moduleShortcut(englishUI ? "Manage apps" : "Administrar aplicaciones",
+                                   subtitle: englishUI ? "Review existing app and container settings" : "Revisa los ajustes existentes de apps y contenedores",
+                                   symbol: "square.grid.2x2", color: .cyan)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bloombox.security.apps")
+                NavigationLink {
+                    BloomBoxConnectivityModule(apps: apps)
+                } label: {
+                    moduleShortcut(englishUI ? "Connectivity" : "Conectividad",
+                                   subtitle: englishUI ? "Existing per-app internet settings" : "Ajustes existentes de internet por app",
+                                   symbol: "wifi", color: .green)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bloombox.security.connectivity")
+
+                Text(englishUI ? "Planned protections" : "Protecciones en desarrollo")
+                    .font(.headline)
+                    .padding(.top, 6)
+                VStack(spacing: 0) {
+                    securityPendingRow("permissions", title: englishUI ? "App permissions" : "Permisos por aplicación",
+                                       subtitle: englishUI ? "Review sensitive host permissions" : "Revisión de permisos sensibles del contenedor",
+                                       symbol: "hand.raised.fill")
+                    Divider()
+                    securityPendingRow("credentials", title: englishUI ? "Credentials and backups" : "Credenciales y respaldos",
+                                       subtitle: englishUI ? "Protected storage and encrypted exports" : "Almacenamiento protegido y exportación cifrada",
+                                       symbol: "lock.fill")
+                    Divider()
+                    securityPendingRow("network", title: englishUI ? "Secure connections" : "Conexiones seguras",
+                                       subtitle: englishUI ? "HTTPS and internal connection validation" : "HTTPS y validación de conexiones internas",
+                                       symbol: "network")
+                    Divider()
+                    securityPendingRow("pairing", title: englishUI ? "Pairing protection" : "Protección del pairing",
+                                       subtitle: englishUI ? "Safer imports and exports" : "Importaciones y exportaciones más seguras",
+                                       symbol: "key.fill")
+                    Divider()
+                    securityPendingRow("isolation", title: englishUI ? "Guest data separation" : "Separación de datos",
+                                       subtitle: englishUI ? "Review guest and profile boundaries" : "Revisión de límites entre apps y perfiles",
+                                       symbol: "square.stack.3d.up")
+                    Divider()
+                    securityPendingRow("activity", title: englishUI ? "Security activity" : "Actividad de seguridad",
+                                       subtitle: englishUI ? "Local events without sensitive data" : "Eventos locales sin datos sensibles",
+                                       symbol: "list.bullet.rectangle")
+                }
+                .padding(.horizontal, 14)
+                .background(Color(white: 0.18).opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
+
+                Text(englishUI
+                     ? "Security changes will be tested with JIT, RAM+ and SideStore before being marked available."
+                     : "Los cambios de seguridad se probarán con JIT, RAM+ y SideStore antes de marcarlos como disponibles.")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.68))
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(moduleBackdrop)
+        .foregroundStyle(.white)
+        .navigationTitle(englishUI ? "Privacy" : "Privacidad")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func securityPendingRow(_ id: String, title: String, subtitle: String, symbol: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Module.privacy.tint)
+                .frame(width: 38, height: 38)
+                .background(Module.privacy.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.68))
+                Text(englishUI ? "Pending" : "Pendiente")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.orange)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("bloombox.security.pending." + id)
     }
 
     private var moduleBackdrop: some View {
