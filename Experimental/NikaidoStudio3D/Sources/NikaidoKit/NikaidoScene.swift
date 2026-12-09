@@ -69,6 +69,15 @@ public final class NikaidoSceneController: ObservableObject {
         m.lightingModel = .blinn
         m.shininess = 0.18
         m.isDoubleSided = true
+        // Nearest-neighbor texture sampling for the retro PS1 look.
+        // The current procedural model uses solid colors; this will also
+        // cover diffuse maps if we import the optimized GLB in a later build.
+        for property in [m.diffuse, m.specular, m.emission, m.normal,
+                         m.roughness, m.metalness, m.ambientOcclusion] {
+            property.magnificationFilter = .nearest
+            property.minificationFilter = .nearest
+            property.mipFilter = .none
+        }
         return m
     }
 
@@ -297,7 +306,16 @@ public struct NikaidoModelView: UIViewRepresentable {
         view.autoenablesDefaultLighting = false
         view.allowsCameraControl = false
         view.preferredFramesPerSecond = 30
-        view.antialiasingMode = .multisampling2X
+        // Render ONLY this 3D surface at 1 pixel per logical point.
+        // Retina devices otherwise render it at 2x/3x; the rest of
+        // SwiftUI (text, tabs, sliders) stays perfectly sharp.
+        view.contentScaleFactor = 1.0
+        view.layer.contentsScale = 1.0
+        // Avoid blurring when iOS scales the lower-resolution surface up.
+        view.layer.magnificationFilter = .nearest
+        view.layer.minificationFilter = .nearest
+        // Permanent retro choice: no AA and no user-facing toggle.
+        view.antialiasingMode = .none
         view.isPlaying = true
         view.addGestureRecognizer(UITapGestureRecognizer(
             target: context.coordinator, action: #selector(Coordinator.didTap(_:))

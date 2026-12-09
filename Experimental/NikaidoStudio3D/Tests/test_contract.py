@@ -52,6 +52,18 @@ class NikaidoDemoContract(unittest.TestCase):
         self.assertNotIn("setModeWeapon", s)
         self.assertNotIn("GCController", s)
 
+    def test_ps1_resolution_and_pixel_filter_are_always_on(self):
+        source = self.source("Sources/NikaidoKit/NikaidoScene.swift")
+        self.assertIn("view.antialiasingMode = .none", source)
+        self.assertNotIn("view.antialiasingMode = .multisampling2X", source)
+        self.assertIn("view.contentScaleFactor = 1.0", source)
+        self.assertIn("view.layer.contentsScale = 1.0", source)
+        self.assertIn("view.layer.magnificationFilter = .nearest", source)
+        self.assertIn("property.magnificationFilter = .nearest", source)
+        self.assertIn("property.minificationFilter = .nearest", source)
+        self.assertIn("property.mipFilter = .none", source)
+        self.assertNotIn("retroModeEnabled", source)
+
     def test_psp_layout_adapts_to_portrait_and_landscape(self):
         s = self.source("Sources/NikaidoKit/NikaidoStudioView.swift")
         self.assertIn("PSPWaves", s)

@@ -19,6 +19,21 @@ xcodebuild -project NikaidoStudioDemo.xcodeproj -scheme NikaidoStudioDemo \
 
 For signing and on-device install, sign the demo build with your compatible iOS signer. CI packs a separate unsigned demo IPA. It **does not install** or modify BloomBox, or launch guests.
 
+## PS1 retro rendering (always on)
+
+The 3D SCNView is deliberately rendered at **1x logical pixel density**
+instead of the iPhone Retina display scale (2x/3x). Its backing layer
+uses **nearest-neighbor scaling** and SceneKit **disables multisample
+antialiasing**. Materials use nearest-neighbor min/mag filtering and
+disable mipmapping, ready for optional future textures. This makes the
+3D controller jaggier and more pixelated, while the SwiftUI controls and
+text retain their normal sharpness.
+
+No switch and no changes to BloomBox's production renderer. This demo
+uses a procedural controller today; texture filtering will be more
+visible when we import a textured model. Verify the final effect on a
+real iPhone, since layer scale behavior varies across GPU backends.
+
 ## Navigation
 
 - **Inicio**: complete white low-poly model, slow float.
