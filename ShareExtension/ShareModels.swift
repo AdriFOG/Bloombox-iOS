@@ -38,7 +38,7 @@ final class SharePayload: ObservableObject {
             let url = try ShareInputPolicy.url(from: item)
             if url.isFileURL {
                 try ShareInputPolicy.validateFile(url)
-                return .file(url)
+                return .file(try ShareStaging.copy(url))
             }
             return .url(url)
         }

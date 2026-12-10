@@ -17,6 +17,8 @@ final class ShareExtensionViewModel: ObservableObject {
     var privateDocURL: URL?
     var privateDocAccessing = false
     var appGroupRootURL: URL?
+    private var payloadTask: Task<Void, Never>?
+    private var payloadHandedOff = false
     weak var currentContext: NSExtensionContext?
 
     init() {
@@ -34,12 +36,21 @@ final class ShareExtensionViewModel: ObservableObject {
     }
 
     func loadPayload(from context: NSExtensionContext?) {
+        if let context, currentContext === context, payloadTask != nil { return }
+        payloadTask?.cancel()
+        if !payloadHandedOff, case .file(let file) = payload.kind { ShareStaging.discard(file) }
+        payloadHandedOff = false
+        payload.kind = .loading
         if let context {
             currentContext = context
         }
-        Task {
+        payloadTask = Task {
             do {
                 let loaded = try await SharePayload.load(from: context)
+                if Task.isCancelled {
+                    if case .file(let file) = loaded { ShareStaging.discard(file) }
+                    return
+                }
                 await MainActor.run {
                     self.payload.kind = loaded
                 }
@@ -51,6 +62,7 @@ final class ShareExtensionViewModel: ObservableObject {
                     }
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 await MainActor.run {
                     self.payload.kind = .failed(error.localizedDescription)
                 }
@@ -59,6 +71,9 @@ final class ShareExtensionViewModel: ObservableObject {
     }
 
     func cancelRequest() {
+        payloadTask?.cancel()
+        if !payloadHandedOff, case .file(let file) = payload.kind { ShareStaging.discard(file) }
+        payload.kind = .empty
         currentContext?.cancelRequest(withError: ShareExtensionError("Cancelled"))
     }
 
@@ -429,6 +444,7 @@ final class ShareExtensionViewModel: ObservableObject {
                 throw ShareExtensionError("Unable to build launch URL.")
             }
 
+            payloadHandedOff = true
             LCShareExtensionLauncher.openURL(fromShareExtension: launchURL)
             (context ?? currentContext)?.completeRequest(returningItems: nil, completionHandler: nil)
         } catch {
@@ -466,6 +482,7 @@ final class ShareExtensionViewModel: ObservableObject {
                 throw ShareExtensionError("Unable to build install URL.")
             }
 
+            payloadHandedOff = true
             LCShareExtensionLauncher.openURL(fromShareExtension: installURL)
             (context ?? currentContext)?.completeRequest(returningItems: nil, completionHandler: nil)
         } catch {
@@ -513,6 +530,7 @@ final class ShareExtensionViewModel: ObservableObject {
             throw ShareExtensionError("Unable to build SideStore launch URL.")
         }
 
+        payloadHandedOff = true
         LCShareExtensionLauncher.openURL(fromShareExtension: launchURL)
         (context ?? currentContext)?.completeRequest(returningItems: nil, completionHandler: nil)
     }

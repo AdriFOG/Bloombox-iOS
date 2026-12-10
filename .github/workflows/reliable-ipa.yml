@@ -76,6 +76,7 @@ jobs:
           python3 Tests/husk-apk/test_husk_launch.py
           python3 Tests/jitless-recovery/test_contract.py
           python3 Tests/security-phase23/test_portable.py
+          python3 Tests/security-phase23/test_staging.py
           bash Tests/security-phase23/run-macos.sh
 
       - name: Restore SHA-256 pinned binaries
