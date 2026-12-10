@@ -470,6 +470,26 @@ struct BloomBoxTweakStore: View {
                         accent: profileAccent,
                         symbolInk: BloomBoxProfileTheme.ink(for: profileAccentHex)
                     )
+                    NavigationLink {
+                        BloomBoxMyTweaksView()
+                    } label: {
+                        HStack(spacing: 13) {
+                            Image(systemName: "square.grid.2x2.fill")
+                                .font(.title3)
+                                .foregroundStyle(profileAccent)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Mis tweaks").font(.headline)
+                                Text("Ver y administrar tweaks descargados")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                        }
+                        .padding(15)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("bloombox.tweakstore.my-tweaks")
                     HStack {
                         Label(englishUI ? "\(catalog.entries.count) tweaks in catalog" : "\(catalog.entries.count) tweaks en catálogo", systemImage: "arrow.triangle.2.circlepath")
                             .font(.caption).foregroundStyle(.secondary)
@@ -821,6 +841,13 @@ struct BloomBoxTweakStore: View {
                     sharedModel.tweakFolderNames.append(folderName)
                 }
                 if hadPrevious { try? fm.removeItem(at: backup) }
+                // Store the verified installed version and a master copy so
+                // "Mis tweaks" can unlink/reapply without losing the download.
+                do {
+                    try BloomBoxInstalledTweaks.recordInstalled(entry, from: dest)
+                } catch {
+                    NSLog("[BloomBox] No se pudo guardar el tweak en Mis tweaks: %@", error.localizedDescription)
+                }
                 notice = "\(entry.name) v\(entry.version) instalado para \(app.displayName). Reinicia la app."
             } catch {
                 try? fm.removeItem(at: dest)
