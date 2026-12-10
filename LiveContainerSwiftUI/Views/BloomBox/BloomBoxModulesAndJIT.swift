@@ -149,7 +149,23 @@ struct BloomBoxModulesPanel: View {
     let apps: [LCAppModel]
     let onSelect: (Destination) -> Void
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var sharedModel: SharedModel
     @ObservedObject private var ramPlus = BloomBoxRAMPlus.shared
+
+    // Keep host-side discovery inside this established compatibility view.
+    // Do not disclose controls for a protected guest until it is unlocked.
+    private var specialHusk: LCAppModel? {
+        let guests = apps + sharedModel.apps +
+            (sharedModel.isHiddenAppUnlocked ? sharedModel.hiddenApps : [])
+        return guests.first {
+            $0.bundleIdentifier.caseInsensitiveCompare("com.husk.app") == .orderedSame
+        }
+    }
+
+    private var specialHuskStatus: BloomBoxSpecialAppsModule.HuskStatus {
+        guard let husk = specialHusk else { return .missing }
+        return husk.uiIsLocked && !sharedModel.isHiddenAppUnlocked ? .locked : .available
+    }
     var body: some View {
         NavigationView {
             ScrollView {
@@ -287,7 +303,32 @@ struct BloomBoxModulesPanel: View {
         case .connectivity:
             BloomBoxConnectivityModule(apps: apps)
         case .specialApps:
-            BloomBoxSpecialAppsModule(apps: apps) { onSelect(.sidestore) }
+            BloomBoxSpecialAppsModule(
+                sideStoreAvailable: UserDefaults.sideStoreExist(),
+                signingToolsAvailable: UserDefaults.sideStoreExist() && sharedModel.multiLCStatus != 2,
+                huskStatus: specialHuskStatus,
+                openSideStore: { onSelect(.sidestore) },
+                sideStoreConnection: {
+                    AnyView(BloomSignNativePreferencesView(
+                        keys: [.localVPN],
+                        heading: "Conexión de SideStore",
+                        showPairing: true
+                    ))
+                },
+                sideStoreCertificates: {
+                    AnyView(BloomSignManagementView(certificates: true))
+                },
+                jitlessDiagnostics: {
+                    AnyView(LCJITLessDiagnoseView())
+                },
+                huskSettings: {
+                    if let husk = specialHusk {
+                        return AnyView(LCAppSettingsView(model: husk))
+                    }
+                    return AnyView(Text("Husk no está disponible en este perfil.")
+                        .foregroundStyle(.secondary))
+                }
+            )
         case .privacy, .experimental:
             moduleDetail(module)
         }
