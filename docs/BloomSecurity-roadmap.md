@@ -10,6 +10,8 @@ Iniciadas con [inventario e incremento inicial](BloomSecurity-phase-0-1.md). Có
 
 ## Avance de fases 2 y 3
 
+Continuación: [staging implementado, pruebas y bloqueo de migración](BloomSecurity-staging.md). El loader entrega copias protegidas; limpieza al cancelar y caducidad en usos posteriores. Validación nativa y migración de llavero aún pendientes.
+
 [Primer incremento y matriz de verificación](BloomSecurity-phase-2-3.md): cerrados los reintentos sin grupo, validación de contexto y atributos de claves; Share limitada a un enlace/archivo con validación; contrato v1 del universal y parches exactos. Pruebas portables ejecutadas; pruebas nativas incorporadas al próximo CI, aún sin ejecutar. Ambas fases siguen abiertas por asignación global/migración de grupos, staging y pruebas de dispositivo.
 
 ## Objetivo del roadmap
