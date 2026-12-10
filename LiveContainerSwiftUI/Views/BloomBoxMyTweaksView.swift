@@ -482,7 +482,7 @@ struct BloomBoxMyTweaksView: View {
                                         .font(.title2.bold())
                                         .foregroundStyle(.white)
                                         .frame(width: 53, height: 53)
-                                        .background(tweak.tint.gradient, in: RoundedRectangle(cornerRadius: 16))
+                                        .background(tweak.tint, in: RoundedRectangle(cornerRadius: 16))
                                     Text(tweak.name).font(.headline).foregroundStyle(.primary)
                                         .lineLimit(2)
                                     Text("Aplicado a \(tweak.linkedAppIDs.count) apps")
@@ -562,7 +562,7 @@ private struct BloomBoxMyTweakDetail: View {
                         Image(systemName: tweak.symbol)
                             .font(.title.bold()).foregroundStyle(.white)
                             .frame(width: 65, height: 65)
-                            .background(tweak.tint.gradient, in: RoundedRectangle(cornerRadius: 19))
+                            .background(tweak.tint, in: RoundedRectangle(cornerRadius: 19))
                         VStack(alignment: .leading, spacing: 5) {
                             Text(tweak.name).font(.title2.bold())
                             Text("Nivel \(tweak.level)")
