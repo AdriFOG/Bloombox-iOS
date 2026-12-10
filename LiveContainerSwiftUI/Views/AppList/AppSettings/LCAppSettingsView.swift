@@ -11,6 +11,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct LCAppSettingsView: View {
+    @State private var keychainReviewMessage: String?
     @State private var documentPickerCoordinator = DocumentPickerCoordinator()
 
     private class DocumentPickerCoordinator: NSObject, UIDocumentPickerDelegate {
@@ -49,6 +50,18 @@ struct LCAppSettingsView: View {
     
     var body: some View {
         Form {
+            Section("Revisión del llavero") {
+                Button("Registrar revisión pendiente") {
+                    do {
+                        let saved = try BloomBoxKeychainReviewAdapter.record(app: appInfo, containers: model.uiContainers)
+                        keychainReviewMessage = saved == nil ? "SideStore queda fuera de esta revisión." : "Pendiente: comprobar propiedad de grupos y claves no exportables. No se modificaron credenciales."
+                    } catch {
+                        keychainReviewMessage = "No se pudo guardar la revisión: \(error.localizedDescription)"
+                    }
+                }
+                .accessibilityIdentifier("bloombox.security.keychainReview")
+                if let keychainReviewMessage { Text(keychainReviewMessage).font(.footnote) }
+            }
             Section {
                 HStack {
                     Text("lc.appSettings.bundleId".loc)

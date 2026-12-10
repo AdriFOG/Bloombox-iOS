@@ -306,6 +306,9 @@ class LCAppModel: ObservableObject, Hashable {
             } ?? uiSelectedContainer
         }
         let currentDataFolder = resolvedContainerName ?? uiSelectedContainer?.folderName
+        // Persist pending review before handing execution to a guest. This does
+        // not read keychain items, change group IDs or authorize extra access.
+        try BloomBoxKeychainReviewAdapter.record(app: appInfo, containers: uiContainers)
         
         // The profile is selected from the installed guest, never its display name.
         let guestBundle = Bundle(path: appInfo.bundlePath())

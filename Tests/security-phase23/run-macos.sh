@@ -13,3 +13,5 @@ xcrun swiftc ShareExtension/BloomBoxJITScriptSafety.swift Tests/security-phase23
 "$test_dir/script"
 xcrun swiftc -import-objc-header ShareExtension/ShareStagingCopy.h ShareExtension/ShareInputPolicy.swift ShareExtension/ShareStaging.swift Tests/security-phase23/staging/main.swift -o "$test_dir/staging"
 "$test_dir/staging"
+xcrun swiftc LiveContainerSwiftUI/Utilities/BloomBoxKeychainReview.swift Tests/security-phase23/keychain-review/main.swift -o "$test_dir/keychain-review"
+"$test_dir/keychain-review"
