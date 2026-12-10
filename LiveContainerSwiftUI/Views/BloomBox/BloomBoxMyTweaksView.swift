@@ -3,7 +3,7 @@ import CryptoKit
 
 // Installed-tweak management. The catalogue is used only for metadata and
 // verified updates; the list itself is built from files already on this iPhone.
-private struct BloomBoxInstalledTweak: Identifiable {
+struct BloomBoxInstalledTweak: Identifiable {
     let id: String  // exact filename, including extension
     let name: String
     let version: String
@@ -247,19 +247,24 @@ enum BloomBoxInstalledTweaks {
                 }
                 try await LCUtils.signTweaks(tweakFolderUrl: next.url, force: true) { _ in }
                 let old = folder(app)
+                var updated = applied
+                if desired.contains(appID(app)) {
+                    updated.insert(appID(app))
+                } else {
+                    updated.remove(appID(app))
+                }
+                associations[tweak.id] = Array(updated).sorted()
+                // Persist first. If this fails, leave the old app folder intact.
+                try writeAssociations(associations)
                 app.uiTweakFolder = next.name
                 if desired.contains(appID(app)) {
                     app.uiDontInjectTweakLoader = false
                     app.uiDontLoadTweakLoader = false
-                    applied.insert(appID(app))
-                } else {
-                    applied.remove(appID(app))
                 }
+                applied = updated
                 if !app.uiIsShared && !sharedModel.tweakFolderNames.contains(next.name) {
                     sharedModel.tweakFolderNames.append(next.name)
                 }
-                associations[tweak.id] = Array(applied).sorted()
-                try writeAssociations(associations)
                 // Only our own former managed folders are cleaned up; never
                 // remove a user-created or a shared folder.
                 if let old, old.lastPathComponent.hasPrefix("BloomBoxManaged-"),
@@ -560,7 +565,7 @@ private struct BloomBoxMyTweakDetail: View {
                                         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 11))
                                     Text(app.displayName).foregroundStyle(.primary)
                                     Spacer(minLength: 5)
-                                    Circle().fill(enabled ? .green : .red)
+                                    Circle().fill(enabled ? Color.green : Color.red)
                                         .frame(width: 9, height: 9)
                                     Text(enabled ? "Activo" : "Inactivo")
                                         .font(.caption.bold())
