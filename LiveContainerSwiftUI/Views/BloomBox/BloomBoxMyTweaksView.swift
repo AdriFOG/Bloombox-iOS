@@ -519,6 +519,8 @@ private struct BloomBoxMyTweakDetail: View {
     @State private var error: String?
     @State private var pendingRequiredApp: String?
     @State private var showRequiredWarning = false
+    @State private var pendingLevel2App: String?
+    @State private var showLevel2Warning = false
     @State private var showDelete = false
 
     private var activeNames: String {
@@ -555,6 +557,9 @@ private struct BloomBoxMyTweakDetail: View {
                                    tweak.catalogueEntry?.applies(to: app) == true {
                                     pendingRequiredApp = id
                                     showRequiredWarning = true
+                                } else if !enabled && tweak.level == 2 {
+                                    pendingLevel2App = id
+                                    showLevel2Warning = true
                                 } else {
                                     if enabled { draft.remove(id) } else { draft.insert(id) }
                                 }
@@ -632,6 +637,15 @@ private struct BloomBoxMyTweakDetail: View {
                 Button("Cancelar", role: .cancel) { pendingRequiredApp = nil }
             } message: {
                 Text("Esta app requiere el tweak de nivel 3. Si lo quitas podría dejar de funcionar.")
+            }
+            .confirmationDialog("Parche de nivel 2", isPresented: $showLevel2Warning, titleVisibility: .visible) {
+                Button("Aplicar parche") {
+                    if let id = pendingLevel2App { draft.insert(id) }
+                    pendingLevel2App = nil
+                }
+                Button("Cancelar", role: .cancel) { pendingLevel2App = nil }
+            } message: {
+                Text("Este parche puede modificar el comportamiento de la aplicación. ¿Quieres activarlo?")
             }
             .confirmationDialog("Eliminar \(tweak.name)", isPresented: $showDelete, titleVisibility: .visible) {
                 Button("Eliminar tweak y sus archivos", role: .destructive) {
