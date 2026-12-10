@@ -47,6 +47,13 @@ for required in (
 ):
     assert required in HOST, required
 
+assert "private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps]" in HOST
+assert "ForEach(visibleModules)" in HOST
+assert "if let initialModule" in HOST
+SETTINGS = (ROOT / "LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift").read_text(encoding="utf-8")
+assert 'accessibilityIdentifier("bloombox.settings.experimental.open")' in SETTINGS
+assert "initialModule: .experimental" in SETTINGS
+assert '"Seguridad y privacidad"' in SETTINGS
 assert "LazyVGrid(columns: columns" not in HOST, "Old large module tiles returned"
 assert 'case .specialApps: break' in HOST, "Switch exhaustiveness for future module detail"
 assert 'func appHeading(' in UI and 'func specialRow(' in UI
