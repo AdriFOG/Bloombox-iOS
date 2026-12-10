@@ -31,7 +31,7 @@ private struct BloomBoxInstalledTweak: Identifiable {
 }
 
 @MainActor
-private enum BloomBoxInstalledTweaks {
+enum BloomBoxInstalledTweaks {
     private static let fm = FileManager.default
 
     // This is outside LCPath.tweakPath: the legacy loader traverses tweak
@@ -42,6 +42,46 @@ private enum BloomBoxInstalledTweaks {
     }
     private static var associationsURL: URL {
         library.appendingPathComponent("associations.json")
+    }
+    private static var versionsURL: URL {
+        library.appendingPathComponent("installed-versions.json")
+    }
+    private static func readVersions() -> [String: String] {
+        guard let data = try? Data(contentsOf: versionsURL) else { return [:] }
+        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    }
+    private static func recordVersion(_ entry: BloomBoxTweakEntry) throws {
+        var versions = readVersions()
+        versions[entry.assetName] = entry.version
+        try JSONEncoder().encode(versions).write(to: versionsURL, options: .atomic)
+    }
+
+    // Called only after TweakStore has verified SHA-256 and signed the guest.
+    static func recordInstalled(_ entry: BloomBoxTweakEntry, from file: URL) throws {
+        guard entry.isInstallable, isValidName(entry.assetName), normalFile(file) else {
+            throw "No se puede archivar este tweak."
+        }
+        try fm.createDirectory(at: library, withIntermediateDirectories: true)
+        let staging = library.appendingPathComponent(UUID().uuidString)
+        try fm.copyItem(at: file, to: staging)
+        let master = library.appendingPathComponent(entry.assetName)
+        let backup = library.appendingPathComponent(entry.assetName + ".install-backup")
+        do {
+            guard !fm.fileExists(atPath: backup.path) else {
+                throw "Existe un respaldo pendiente de la biblioteca."
+            }
+            if fm.fileExists(atPath: master.path) { try fm.moveItem(at: master, to: backup) }
+            try fm.moveItem(at: staging, to: master)
+            try recordVersion(entry)
+            if fm.fileExists(atPath: backup.path) { try? fm.removeItem(at: backup) }
+        } catch {
+            try? fm.removeItem(at: staging)
+            if fm.fileExists(atPath: backup.path) {
+                try? fm.removeItem(at: master)
+                try? fm.moveItem(at: backup, to: master)
+            }
+            throw error
+        }
     }
 
     static func appID(_ app: LCAppModel) -> String {
@@ -111,6 +151,7 @@ private enum BloomBoxInstalledTweaks {
         try? fm.createDirectory(at: library, withIntermediateDirectories: true)
         var linked: [String: Set<String>] = [:]
         let associations = readAssociations()
+        let versions = readVersions()
         let known = Set(associations.keys)
         var candidates = Set<String>()
 
@@ -141,21 +182,18 @@ private enum BloomBoxInstalledTweaks {
             guard let source else { return nil }
             let entry = catalogue.first(where: { $0.assetName == name && $0.isInstallable })
             let savedIDs = known.contains(name) ? Set(associations[name] ?? []) : (linked[name] ?? [])
-            let hash: String?
-            if source.pathExtension.lowercased() == "dylib",
-               let data = try? Data(contentsOf: source, options: .mappedIfSafe) {
-                hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            } else { hash = nil }
             let level = min(3, max(1, entry?.alertLevel ?? 1))
             return BloomBoxInstalledTweak(
                 id: name,
                 name: entry?.name ?? URL(fileURLWithPath: name).deletingPathExtension().lastPathComponent,
-                version: entry?.version ?? "—",
+                version: versions[name] ?? "—",
                 bytes: size(of: source),
                 level: level,
                 description: entry?.localizedDescription(english: false) ?? "Tweak descargado para tus aplicaciones.",
                 linkedAppIDs: savedIDs,
-                updateAvailable: hash != nil && entry != nil && hash != entry?.sha256,
+                updateAvailable: entry.map { published in
+                    versions[name].map { $0.compare(published.version, options: .numeric) == .orderedAscending } ?? false
+                } ?? false,
                 catalogueEntry: entry
             )
         }
@@ -299,6 +337,7 @@ private enum BloomBoxInstalledTweaks {
                 LCPatchAddRPath(path, header)
             }
             _ = try await reapply(tweak, apps: apps, sharedModel: sharedModel)
+            try recordVersion(entry)
             try? fm.removeItem(at: backup)
         } catch {
             try? fm.removeItem(at: master)
@@ -340,6 +379,9 @@ private enum BloomBoxInstalledTweaks {
         var associations = readAssociations()
         associations.removeValue(forKey: tweak.id)
         try writeAssociations(associations)
+        var versions = readVersions()
+        versions.removeValue(forKey: tweak.id)
+        try JSONEncoder().encode(versions).write(to: versionsURL, options: .atomic)
     }
 }
 
