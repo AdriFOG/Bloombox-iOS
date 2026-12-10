@@ -251,6 +251,15 @@ struct LCSettingsView: View {
                         settingsDivider
                         categoryRow(.applications, "square.stack", "Apps instaladas, firma y renovación", "Installed apps, signing and renewal")
                         settingsDivider
+                        NavigationLink {
+                            BloomBoxMyTweaksView()
+                        } label: {
+                            settingsRow("Mis tweaks", icon: "puzzlepiece.extension.fill",
+                                        subtitle: "Administrar tweaks instalados por aplicación")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("bloombox.settings.my-tweaks")
+                        settingsDivider
                         categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta y Nightly", "Stable, Beta and Nightly")
                         settingsDivider
                         categoryRow(.security, "checkmark.shield", "Certificados y permisos", "Certificates and permissions")
