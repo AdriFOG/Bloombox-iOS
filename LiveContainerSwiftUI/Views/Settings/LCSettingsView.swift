@@ -263,7 +263,7 @@ struct LCSettingsView: View {
                         settingsDivider
                         categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta y Nightly", "Stable, Beta and Nightly")
                         settingsDivider
-                        categoryRow(.security, "checkmark.shield", "Certificados y permisos", "Certificates and permissions")
+                        categoryRow(.security, "checkmark.shield", "Seguridad y privacidad", "Security and privacy")
                         settingsDivider
                         categoryRow(.advanced, "cpu", "JIT, contenedores y almacenamiento", "JIT, containers and storage")
                         settingsDivider
