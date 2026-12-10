@@ -157,6 +157,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      - name: Verify special-app module routes and host boundary
+        run: python3 Tests/special-apps/test_contract.py
+
       - name: Fast regression checks
         run: |
           set -euo pipefail
