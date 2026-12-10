@@ -76,6 +76,7 @@ struct LCSettingsView: View {
     @State private var labTaps = 0
     @State private var lastLabTap = Date.distantPast
     @State private var showBloomBoxLab = false
+    @State private var showExperimentalSettings = false
     @State private var bloomSignOpening = false
     
     let storeName = LCUtils.getStoreName()
@@ -604,6 +605,15 @@ struct LCSettingsView: View {
                         Text("lc.settings.dataManagement".loc)
                     }
                 }
+                Section(BloomBoxL10n.isEnglish ? "Experimental" : "Experimental") {
+                    Button {
+                        showExperimentalSettings = true
+                    } label: {
+                        Label(BloomBoxL10n.isEnglish ? "Experimental tools" : "Herramientas experimentales",
+                              systemImage: "flask.fill")
+                    }
+                    .accessibilityIdentifier("bloombox.settings.experimental.open")
+                }
     }
     // Only injected into the existing BloomBox Lab sheet; never part of normal settings.
     private var bloomSignLabSettings: some View {
@@ -909,6 +919,27 @@ struct LCSettingsView: View {
         .navigationViewStyle(StackNavigationViewStyle())
         .sheet(isPresented: $showBloomBoxLab) {
             BloomBoxLabView(signingTools: accountAvailable ? AnyView(bloomSignLabSettings) : nil)
+        }
+        .sheet(isPresented: $showExperimentalSettings) {
+            BloomBoxModulesPanel(
+                apps: LiveContainerHomeAdapter.moduleGuests(sharedModel.apps, sharedModel: sharedModel),
+                initialModule: .experimental
+            ) { destination in
+                showExperimentalSettings = false
+                switch destination {
+                case .tweaks: sharedModel.selectedTab = .tweaks
+                case .apps: settingsCategory = .applications
+                case .interface, .desktop, .wallpaper:
+                    if let openPersonalization { openPersonalization("interface") }
+                    else { settingsCategory = .appearance }
+                case .sidestore:
+                    if UserDefaults.sideStoreExist() { LCUtils.openSideStore() }
+                case .jit, .settings:
+                    settingsCategory = .advanced
+                }
+            }
+            .environmentObject(sharedModel)
+            .modifier(BloomBoxModulesSheetBackground())
         }
         .onAppear() {
             certificateDataFound = LCUtils.bloomBoxJITLessCertificatePresent
