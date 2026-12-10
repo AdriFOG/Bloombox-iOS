@@ -24,6 +24,7 @@ for required in (
     "BloomBoxAndroidFilesView()",
     "if signingToolsAvailable",
     "if huskStatus == .available",
+    ".disabled(huskStatus == .locked)",
     "NavigationLink(destination: huskSettings())",
     'accessibilityIdentifier("bloombox.modules.special.husk.files")',
 ):
