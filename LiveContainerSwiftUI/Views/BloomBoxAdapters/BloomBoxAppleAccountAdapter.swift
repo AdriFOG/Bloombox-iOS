@@ -25,6 +25,13 @@ enum BloomBoxAppleAccount {
         }
     }
 
+    // Host-only JIT-less setup; keep the SwiftUI account screen independent
+    // from LCUtils, as required by the module boundary checks.
+    @discardableResult
+    static func importBundledJITLessCertificate() -> Bool {
+        LCUtils.bloomBoxImportBundledJITLessCertificate()
+    }
+
     static func state() -> BloomBoxAccountPolicy.State {
         guard UserDefaults.sideStoreExist() else { return .unavailable }
         return BloomBoxAccountPolicy.state(available: true,
