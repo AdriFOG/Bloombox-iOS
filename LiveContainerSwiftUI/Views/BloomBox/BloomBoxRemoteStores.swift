@@ -470,6 +470,26 @@ struct BloomBoxTweakStore: View {
                         accent: profileAccent,
                         symbolInk: BloomBoxProfileTheme.ink(for: profileAccentHex)
                     )
+                    NavigationLink {
+                        BloomBoxMyTweaksView()
+                    } label: {
+                        HStack(spacing: 13) {
+                            Image(systemName: "square.grid.2x2.fill")
+                                .font(.title3)
+                                .foregroundStyle(profileAccent)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Mis tweaks").font(.headline)
+                                Text("Ver y administrar tweaks descargados")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                        }
+                        .padding(15)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("bloombox.tweakstore.my-tweaks")
                     HStack {
                         Label(englishUI ? "\(catalog.entries.count) tweaks in catalog" : "\(catalog.entries.count) tweaks en catálogo", systemImage: "arrow.triangle.2.circlepath")
                             .font(.caption).foregroundStyle(.secondary)
@@ -821,7 +841,14 @@ struct BloomBoxTweakStore: View {
                     sharedModel.tweakFolderNames.append(folderName)
                 }
                 if hadPrevious { try? fm.removeItem(at: backup) }
-                notice = "\(entry.name) v\(entry.version) instalado para \(app.displayName). Reinicia la app."
+                // Keep a verified master copy and version metadata for Mis tweaks.
+                // An archive failure must be visible, not silently hidden.
+                do {
+                    try BloomBoxInstalledTweaks.recordInstalled(entry, from: dest)
+                    notice = "\(entry.name) v\(entry.version) instalado para \(app.displayName). Reinicia la app."
+                } catch {
+                    notice = "\(entry.name) instalado para \(app.displayName). No se pudo guardar una copia para Mis tweaks: \(error.localizedDescription)"
+                }
             } catch {
                 try? fm.removeItem(at: dest)
                 if hadPrevious { try? fm.moveItem(at: backup, to: dest) }
