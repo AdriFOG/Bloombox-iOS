@@ -159,6 +159,8 @@ jobs:
 
       - name: Verify special-app module routes and host boundary
         run: python3 Tests/special-apps/test_contract.py
+      - name: Verify installed tweaks manager integration
+        run: python3 Tests/tweaks-manager/test_contract.py
 
       - name: Fast regression checks
         run: |
