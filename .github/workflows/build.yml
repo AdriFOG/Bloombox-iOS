@@ -396,6 +396,8 @@ jobs:
           assert "StrataJIT/jit-history.json" in (root/"BloomBox/BloomBoxJITCoordinator.swift").read_text()
           print("BloomBox JIT and pairing components migrated with saved JIT history support")
           PY
+      - name: Verify special-app module routes and host boundary
+        run: python3 Tests/special-apps/test_contract.py
       - name: Check isolated BloomBox Modules and JIT UI
         run: |
           python3 - <<'PY'
