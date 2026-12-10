@@ -147,6 +147,7 @@ struct BloomBoxModulesPanel: View {
     }
 
     let apps: [LCAppModel]
+    var initialModule: Module? = nil
     let onSelect: (Destination) -> Void
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sharedModel: SharedModel
@@ -166,10 +167,15 @@ struct BloomBoxModulesPanel: View {
         guard let husk = specialHusk else { return .missing }
         return husk.uiIsLocked && !sharedModel.isHiddenAppUnlocked ? .locked : .available
     }
+    private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps]
     var body: some View {
         NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 23) {
+            Group {
+                if let initialModule {
+                    detail(for: initialModule)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 23) {
                     HStack(spacing: 16) {
                         BloomBoxModulesIcon(size: 55)
                             .shadow(color: profileAccent.opacity(0.32), radius: 18)
@@ -184,7 +190,7 @@ struct BloomBoxModulesPanel: View {
                     }
                     .padding(.top, 16)
                     HStack(spacing: 10) {
-                        Label("\(Module.allCases.count) herramientas", systemImage: "square.grid.2x2.fill")
+                        Label("\(visibleModules.count) herramientas", systemImage: "list.bullet")
                             .foregroundStyle(.white.opacity(0.72))
                         Spacer()
                         Label(ramPlus.validation.confirmed ? "RAM+ activa" :
@@ -197,13 +203,13 @@ struct BloomBoxModulesPanel: View {
                     .accessibilityElement(children: .combine)
                     // Compact settings-style list: no individual module cards.
                     LazyVStack(spacing: 0) {
-                        ForEach(Module.allCases) { module in
+                        ForEach(visibleModules) { module in
                             NavigationLink(destination: detail(for: module)) {
                                 moduleRow(module)
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("bloombox.modules.\(module.rawValue)")
-                            if module != Module.allCases.last {
+                            if module != visibleModules.last {
                                 Divider()
                                     .overlay(Color.white.opacity(0.12))
                                     .padding(.leading, 59)
@@ -241,7 +247,9 @@ struct BloomBoxModulesPanel: View {
                         .foregroundStyle(.white.opacity(0.66))
                         .padding(.horizontal, 4)
                 }
-                .padding(18)
+                        .padding(18)
+                    }
+                }
             }
             .background(moduleBackdrop)
             .foregroundStyle(.white)
