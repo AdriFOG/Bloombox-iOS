@@ -195,9 +195,28 @@ struct BloomBoxModulesPanel: View {
                         }
                     }
                     Button { onSelect(.settings) } label: {
-                        moduleShortcut(englishUI ? "LiveContainer Settings" : "Ajustes de LiveContainer",
-                                       subtitle: englishUI ? "App and container preferences" : "Configuración de apps y contenedores",
-                                       symbol: "gearshape.fill", color: .gray)
+                        HStack(spacing: 14) {
+                            Image(systemName: "gearshape.fill")
+                                .font(.title3)
+                                .foregroundStyle(.white.opacity(0.72))
+                                .frame(width: 45, height: 45)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(englishUI ? "LiveContainer Settings" : "Ajustes de LiveContainer")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                Text(englishUI ? "Apps and containers" : "Apps y contenedores")
+                                    .font(.footnote)
+                                    .foregroundStyle(.white.opacity(0.68))
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.52))
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("bloombox.modules.livecontainer.settings")
