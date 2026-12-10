@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/bloombox-next-20261207
+      - feature/modules-special-apps
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
