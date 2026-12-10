@@ -87,6 +87,10 @@ struct BloomBoxSpecialAppsModule: View {
                     ) {
                         showingHuskFiles = true
                     }
+                    .disabled(huskStatus == .locked)
+                    .accessibilityHint(huskStatus == .locked
+                                       ? "Desbloquea Husk en BloomBox para acceder a sus archivos"
+                                       : "Abre el administrador de archivos de Husk")
                     .accessibilityIdentifier("bloombox.modules.special.husk.files")
 
                     if huskStatus == .available {
@@ -99,7 +103,7 @@ struct BloomBoxSpecialAppsModule: View {
                         .accessibilityIdentifier("bloombox.modules.special.husk.settings")
                     } else {
                         Text(huskStatus == .locked
-                             ? "Desbloquea Husk en Bloombox para cambiar sus ajustes."
+                             ? "Desbloquea Husk en BloomBox para administrar sus archivos y ajustes."
                              : "El administrador te mostrará cómo instalar Husk si aún no lo tienes.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
