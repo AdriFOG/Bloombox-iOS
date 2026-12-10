@@ -3,28 +3,22 @@ import SwiftUI
 /// Entry points for guest apps that BloomBox already integrates with.
 /// Do not create a second Android filesystem, signing engine, or guest launcher.
 struct BloomBoxSpecialAppsModule: View {
-    let apps: [LCAppModel]
+    // Host-specific checks and destinations arrive from the existing
+    // Modules panel. This view never reads a guest, signer or its files.
+    enum HuskStatus {
+        case missing, locked, available
+    }
+
+    let sideStoreAvailable: Bool
+    let signingToolsAvailable: Bool
+    let huskStatus: HuskStatus
     let openSideStore: () -> Void
+    let sideStoreConnection: () -> AnyView
+    let sideStoreCertificates: () -> AnyView
+    let jitlessDiagnostics: () -> AnyView
+    let huskSettings: () -> AnyView
 
-    @EnvironmentObject private var sharedModel: SharedModel
     @State private var showingHuskFiles = false
-
-    private var sideStoreAvailable: Bool {
-        UserDefaults.sideStoreExist()
-    }
-
-    private var husk: LCAppModel? {
-        let guests = apps + sharedModel.apps +
-            (sharedModel.isHiddenAppUnlocked ? sharedModel.hiddenApps : [])
-        return guests.first {
-            $0.bundleIdentifier.caseInsensitiveCompare("com.husk.app") == .orderedSame
-        }
-    }
-
-    private var huskIsLocked: Bool {
-        guard let husk else { return false }
-        return husk.uiIsLocked && !sharedModel.isHiddenAppUnlocked
-    }
 
     var body: some View {
         ScrollView {
@@ -48,30 +42,27 @@ struct BloomBoxSpecialAppsModule: View {
                         ) {
                             openSideStore()
                         }
-                        separator
-                        NavigationLink {
-                            BloomSignNativePreferencesView(
-                                keys: [.localVPN],
-                                heading: "Conexión de SideStore",
-                                showPairing: true
-                            )
-                        } label: {
-                            specialRow("Conexión y pairing",
-                                       subtitle: "LocalDevVPN y emparejamiento",
-                                       symbol: "network")
+                        if signingToolsAvailable {
+                            separator
+                            NavigationLink(destination: sideStoreConnection()) {
+                                specialRow("Conexión y pairing",
+                                           subtitle: "LocalDevVPN y emparejamiento",
+                                           symbol: "network")
+                            }
+                            separator
+                            NavigationLink(destination: sideStoreCertificates()) {
+                                specialRow("Certificados y firma",
+                                           subtitle: "Certificados administrados por BloomBox",
+                                           symbol: "checkmark.seal")
+                            }
+                        } else {
+                            Text("La configuración de firma no está disponible en esta instalación.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 7)
                         }
                         separator
-                        NavigationLink {
-                            BloomSignManagementView(certificates: true)
-                        } label: {
-                            specialRow("Certificados y firma",
-                                       subtitle: "Ver certificados administrados por BloomBox",
-                                       symbol: "checkmark.seal")
-                        }
-                        separator
-                        NavigationLink {
-                            LCJITLessDiagnoseView()
-                        } label: {
+                        NavigationLink(destination: jitlessDiagnostics()) {
                             specialRow("Diagnóstico JIT-less",
                                        subtitle: "Comprobar instalación y permisos",
                                        symbol: "waveform.path.ecg")
@@ -86,8 +77,8 @@ struct BloomBoxSpecialAppsModule: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     appHeading("Husk", symbol: "gamecontroller.fill", tint: .green,
-                               status: husk == nil ? "No instalado" :
-                                        (huskIsLocked ? "Bloqueado" : "Detectado"))
+                               status: huskStatus == .missing ? "No instalado" :
+                                        (huskStatus == .locked ? "Bloqueado" : "Detectado"))
 
                     specialButton(
                         "Administrador de archivos Android",
@@ -98,18 +89,16 @@ struct BloomBoxSpecialAppsModule: View {
                     }
                     .accessibilityIdentifier("bloombox.modules.special.husk.files")
 
-                    if let husk, !huskIsLocked {
+                    if huskStatus == .available {
                         separator
-                        NavigationLink {
-                            LCAppSettingsView(model: husk)
-                        } label: {
+                        NavigationLink(destination: huskSettings()) {
                             specialRow("Ajustes de Husk",
                                        subtitle: "Contenedores, JIT, orientación y permisos",
                                        symbol: "slider.horizontal.3")
                         }
                         .accessibilityIdentifier("bloombox.modules.special.husk.settings")
                     } else {
-                        Text(huskIsLocked
+                        Text(huskStatus == .locked
                              ? "Desbloquea Husk en Bloombox para cambiar sus ajustes."
                              : "El administrador te mostrará cómo instalar Husk si aún no lo tienes.")
                             .font(.footnote)
@@ -131,7 +120,6 @@ struct BloomBoxSpecialAppsModule: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingHuskFiles) {
             BloomBoxAndroidFilesView()
-                .environmentObject(sharedModel)
         }
     }
 
