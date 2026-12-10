@@ -1,0 +1,3 @@
+BloomSecurity phases 2 and 3: verification IPA requested 2026-12-10.
+Source checkpoint: e4d478d52633099c2533f664b1d9a26f87add6e5.
+This marker triggers branch CI only; no app sources, signer inputs, or workflow definitions changed.
