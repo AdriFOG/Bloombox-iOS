@@ -165,7 +165,7 @@ struct BloomBoxModulesPanel: View {
 
     private var specialHuskStatus: BloomBoxSpecialAppsModule.HuskStatus {
         guard let husk = specialHusk else { return .missing }
-        return husk.uiIsLocked && !sharedModel.isHiddenAppUnlocked ? .locked : .available
+        return husk.uiIsLocked ? .locked : .available
     }
     private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps]
     var body: some View {
