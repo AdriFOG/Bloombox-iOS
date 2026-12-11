@@ -670,6 +670,7 @@ jobs:
           if [ "${{ needs.bloomsign_source.result }}" = success ]; then
             (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
             test -s source-engine/SideStore.ipa
+            mkdir -p tmp
             cp source-engine/SideStore.ipa tmp/SideStore.ipa
           fi
           sh .github/build_github.sh
