@@ -10,6 +10,7 @@ enum BloomBoxAppDataReset {
     }
 
     struct Plan: Sendable {
+        let bundleID: String
         let targets: [Target]
     }
 
@@ -70,7 +71,7 @@ enum BloomBoxAppDataReset {
             }
             targets.append(Target(folderName: folder, url: actual))
         }
-        return Plan(targets: targets)
+        return Plan(bundleID: app.bundleIdentifier, targets: targets)
     }
 
     /// Move data into a private staging folder, preserving LCContainerInfo.plist.
@@ -100,9 +101,16 @@ enum BloomBoxAppDataReset {
 
         do {
             for target in plan.targets {
+                // Recheck ownership and canonical path immediately before the
+                // operation, not only when the confirmation dialog was opened.
+                guard target.url.resolvingSymlinksInPath() == target.url else {
+                    throw Failure(reason: "La ruta del contenedor cambió. No se borraron los datos.")
+                }
                 let infoURL = target.url.appendingPathComponent("LCContainerInfo.plist")
+                let values = try infoURL.resourceValues(forKeys: [.isSymbolicLinkKey])
                 let metadata = NSDictionary(contentsOf: infoURL) as? [String: Any]
-                guard (metadata?["appIdentifier"] as? String) != nil else {
+                guard values.isSymbolicLink != true,
+                      (metadata?["appIdentifier"] as? String) == plan.bundleID else {
                     throw Failure(reason: "No se pudo volver a validar el contenedor \(target.folderName).")
                 }
                 let stage = target.url.appendingPathComponent(".BloomBoxReset-" + UUID().uuidString,
