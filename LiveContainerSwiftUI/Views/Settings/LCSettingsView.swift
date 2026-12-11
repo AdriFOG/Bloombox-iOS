@@ -71,6 +71,7 @@ struct LCSettingsView: View {
     @AppStorage("BKNoWatchdogs") var disableLiveProcessWatchdog = false
     
     @EnvironmentObject private var sharedModel : SharedModel
+    @ObservedObject private var updater = BloomBoxUpdater.shared
     
     @State private var isViewAppeared = false
     @State private var labTaps = 0
@@ -231,6 +232,50 @@ struct LCSettingsView: View {
         .accessibilityIdentifier("bloombox.settings.credits")
     }
 
+    private var releaseDetailsFooter: some View {
+        let english = BloomBoxL10n.isEnglish
+        let releaseTag = updater.installedTag.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bundleVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
+        let version = !releaseTag.isEmpty ? releaseTag : (bundleVersion.isEmpty ? "—" : "v" + bundleVersion)
+        let releaseDate = updater.releases.first { $0.id == releaseTag }?.published_at
+        let date = releaseDate ?? updater.installedDate
+        let dateLabel = releaseDate != nil
+            ? (english ? "Released" : "Lanzamiento")
+            : (english ? "Built" : "Compilación")
+
+        return VStack(spacing: 4) {
+            Text("BloomBox " + version)
+                .font(.footnote.weight(.medium))
+            if let date {
+                Text(dateLabel + ": " + date.formatted(date: .abbreviated, time: .omitted))
+                    .font(.caption)
+            } else {
+                Text(english ? "Release date unavailable" : "Fecha de lanzamiento no disponible")
+                    .font(.caption)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("bloombox.settings.version-release")
+        // Preserve the existing five-tap Lab entry without an About button.
+        .onTapGesture {
+            let now = Date()
+            if now.timeIntervalSince(lastLabTap) > 1.5 { labTaps = 0 }
+            lastLabTap = now
+            labTaps += 1
+            if labTaps >= 5 {
+                sharedModel.developerMode = true
+                labTaps = 0
+                settingsCategory = .about
+                showBloomBoxLab = true
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            }
+        }
+    }
+
     private var mainSettings: some View {
         ScrollView {
             VStack(spacing: 16) {
@@ -277,9 +322,7 @@ struct LCSettingsView: View {
                     }
                 }
                 creditsCard
-                glassCard {
-                    categoryRow(.about, "info.circle", "Versión, créditos y términos", "Version, credits and terms")
-                }
+                releaseDetailsFooter
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
