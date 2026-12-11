@@ -39,6 +39,9 @@ struct LCAppSettingsView: View {
     @State private var networkNoticeVisible = false
     @State private var networkNoticeText = ""
     @State private var selectUnusedContainerSheetShow = false
+    @State private var resetDataConfirmation = false
+    @State private var resetInProgress = false
+    @State private var resetResult: String?
     
     @EnvironmentObject private var sharedModel : SharedModel
     
@@ -470,6 +473,34 @@ struct LCAppSettingsView: View {
                 Text("lc.appSettings.forceSignDesc".loc)
             }
             
+            if !(appInfo is BuiltInSideStoreAppInfo) {
+                Section {
+                    Button(role: .destructive) {
+                        resetDataConfirmation = true
+                    } label: {
+                        Label(BloomBoxL10n.isEnglish ? "Erase app data and cache" : "Borrar datos y caché",
+                              systemImage: "trash")
+                    }
+                    .disabled(resetInProgress || model.isAppRunning ||
+                              model.isSigningInProgress || model.isDataBackupInProgress ||
+                              model.uiContainers.isEmpty)
+                    .accessibilityIdentifier("bloombox.app-settings.reset-data")
+                    if resetInProgress {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text(BloomBoxL10n.isEnglish ? "Resetting app data…" : "Restableciendo datos…")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text(BloomBoxL10n.isEnglish ? "App data" : "Datos de la app")
+                } footer: {
+                    Text(BloomBoxL10n.isEnglish
+                         ? "Erases files, caches, saved games and accessible credentials in all this app's LiveContainer profiles. The IPA, BloomBox settings, shared App Groups, external files and cloud data are not erased."
+                         : "Borra archivos, caché, partidas y credenciales accesibles de todos los perfiles de esta app. Conserva la IPA y los ajustes de BloomBox. No borra grupos compartidos, archivos externos ni datos de la nube.")
+                }
+            }
+
             Section {
                 HStack {
                     Text("lc.appList.sort.lastLaunched".loc)
@@ -490,6 +521,23 @@ struct LCAppSettingsView: View {
         }
         .navigationTitle(appInfo.displayName())
         .navigationBarTitleDisplayMode(.inline)
+        .alert(BloomBoxL10n.isEnglish ? "Erase data for this app?" : "¿Borrar todos los datos de esta app?",
+               isPresented: $resetDataConfirmation) {
+            Button(BloomBoxL10n.isEnglish ? "Erase everything" : "Borrar datos", role: .destructive) {
+                Task { await resetAppData() }
+            }
+            Button(BloomBoxL10n.isEnglish ? "Cancel" : "Cancelar", role: .cancel) {}
+        } message: {
+            Text(BloomBoxL10n.isEnglish
+                 ? "All LiveContainer profiles for \(model.displayName) will lose their files, caches, local saved games and accessible keychain sessions. This cannot be undone. Back up anything important first. Shared App Groups and cloud data are not included."
+                 : "Todos los perfiles de \(model.displayName) perderán sus archivos, caché, partidas locales y sesiones accesibles de Keychain. No se puede deshacer. Haz una copia antes. Los App Groups compartidos y la nube no están incluidos.")
+        }
+        .alert(BloomBoxL10n.isEnglish ? "App data" : "Datos de la app",
+               isPresented: Binding(get: { resetResult != nil }, set: { if !$0 { resetResult = nil } })) {
+            Button(BloomBoxL10n.isEnglish ? "OK" : "Aceptar", role: .cancel) { resetResult = nil }
+        } message: {
+            Text(resetResult ?? "")
+        }
         .alert("Acceso a Internet actualizado", isPresented: $networkNoticeVisible) {
             Button("Entendido", role: .cancel) { }
         } message: {
@@ -567,6 +615,33 @@ struct LCAppSettingsView: View {
         }
         .fileImporter(isPresented: $choosingStorage, allowedContentTypes: [.folder]) { result in
             Task { await importDataStorage(result: result) }
+        }
+    }
+
+    @MainActor
+    private func resetAppData() async {
+        guard !resetInProgress else { return }
+        do {
+            // Validate every linked profile before touching any user data.
+            // This includes hidden guest apps, to prevent shared-folder wipes.
+            let plan = try BloomBoxAppDataReset.plan(
+                for: model, installedApps: sharedModel.apps + sharedModel.hiddenApps
+            )
+            resetInProgress = true
+            model.isDataBackupInProgress = true
+            defer {
+                model.isDataBackupInProgress = false
+                resetInProgress = false
+            }
+            try await Task.detached(priority: .utility) {
+                try BloomBoxAppDataReset.perform(plan)
+            }.value
+            resetResult = BloomBoxL10n.isEnglish
+                ? "Local data and accessible credentials were erased from \(plan.targets.count) profile(s). The app stays installed. Shared App Groups and cloud data may remain."
+                : "Se borraron datos locales y credenciales accesibles de \(plan.targets.count) perfil(es). La app sigue instalada. Los App Groups compartidos y datos en la nube pueden permanecer."
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
         }
     }
 
