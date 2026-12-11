@@ -199,6 +199,31 @@ struct LCSettingsView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Matches Credits' 8-second rainbow border, including reduced-motion
+    /// and background pausing. Keep the existing account destinations intact.
+    private var accountCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        return TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion || performancePhase == .background)) { context in
+            let angle = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 8) * 45
+            let rainbow = AngularGradient(colors: [.pink, .purple, .blue, .cyan, .green, .yellow, .pink],
+                                          center: .center, angle: .degrees(angle))
+            glassCard {
+                if accountAvailable {
+                    NavigationLink {
+                        BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex,
+                            isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
+                    } label: { profileRow }
+                    .buttonStyle(.plain)
+                } else {
+                    Button { settingsCategory = .security } label: { profileRow }
+                        .buttonStyle(.plain)
+                }
+            }
+            .overlay(shape.strokeBorder(rainbow, lineWidth: 1.5).allowsHitTesting(false))
+        }
+        .accessibilityIdentifier("bloombox.settings.account.rgb")
+    }
+
     private var creditsCard: some View {
         let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
         return NavigationLink {
@@ -279,18 +304,7 @@ struct LCSettingsView: View {
     private var mainSettings: some View {
         ScrollView {
             VStack(spacing: 16) {
-                glassCard {
-                    if accountAvailable {
-                        NavigationLink {
-                            BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex,
-                                isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
-                        } label: { profileRow }
-                        .buttonStyle(.plain)
-                    } else {
-                        Button { settingsCategory = .security } label: { profileRow }
-                            .buttonStyle(.plain)
-                    }
-                }
+                accountCard
                 glassCard {
                     VStack(spacing: 0) {
                         categoryRow(.appearance, "paintpalette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")
