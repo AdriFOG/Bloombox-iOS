@@ -80,7 +80,7 @@ struct BloomBoxLauncherRootView: View {
                     .environment(\.bloomBoxTourCollect, tourBlocksInput && !tourCenter)
                     .allowsHitTesting(!tourBlocksInput)
                     .accessibilityHidden(tourBlocksInput)
-                    .preferredColorScheme(.dark)
+                    .preferredColorScheme(preferredExperience == "minimal" ? nil : .dark)
             } else {
                 Color.black.ignoresSafeArea()
             }
@@ -141,6 +141,9 @@ struct BloomBoxLauncherRootView: View {
                         launcherOption(title: "Nova Launcher",
                                        detail: BloomBoxL10n.isEnglish ? "Android style with app drawer." : "Estilo Android con cajón de apps.",
                                        icon: "circle.grid.3x3.fill", value: "nova")
+                        launcherOption(title: "Minimal",
+                                       detail: BloomBoxL10n.isEnglish ? "Compact launcher with sample apps and news." : "Escritorio compacto con aplicaciones y noticias de ejemplo.",
+                                       icon: "rectangle.grid.1x2", value: "minimal")
                         if #available(iOS 16.0, *) {
                             launcherOption(title: "GameBox", detail: BloomBoxL10n.isEnglish ? "Console experience with games and glass." : "Interfaz de consola con carátulas y cristal.",
                                            icon: "gamecontroller.fill", value: "gamebox")
