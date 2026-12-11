@@ -3,6 +3,10 @@
 name: Publish verified BloomBox v4.2.4 IPA without recompiling
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/release/v4.2.4-prebuilt-publish.txt'
   issues:
     types: [opened]
 
@@ -14,7 +18,7 @@ permissions:
 jobs:
   publish:
     if: >-
-      ${{ github.repository == 'AdriFOG/Bloombox-iOS' && github.event.issue.title == 'release: publish verified BloomBox IPA run 48856112512' && github.event.issue.user.login == 'AdriFOG' && github.event.issue.user.id == 280544834 }}
+      ${{ github.repository == 'AdriFOG/Bloombox-iOS' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[prebuilt-release]')) || (github.event_name == 'issues' && github.event.issue.title == 'release: publish verified BloomBox IPA run 48856112512' && github.event.issue.user.login == 'AdriFOG' && github.event.issue.user.id == 280544834)) }}
     runs-on: ubuntu-latest
     concurrency:
       group: bloombox-publish-verified-v424
