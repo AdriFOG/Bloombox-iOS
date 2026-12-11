@@ -37,7 +37,7 @@ for required in (
     "case .specialApps:",
     "BloomBoxSpecialAppsModule(",
     "specialHuskStatus",
-    "husk.uiIsLocked && !sharedModel.isHiddenAppUnlocked",
+    "return husk.uiIsLocked ? .locked : .available",
     "UserDefaults.sideStoreExist() && sharedModel.multiLCStatus != 2",
     "LCAppSettingsView(model: husk)",
     "BloomSignNativePreferencesView(",
