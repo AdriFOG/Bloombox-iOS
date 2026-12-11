@@ -785,8 +785,9 @@ struct BloomBoxTweakStore: View {
         defer { installingID = nil }
         do {
             let app = match.app, entry = match.entry
-            guard entry.isInstallable, entry.applies(to: app), !app.isAppRunning else {
-                throw "La app no coincide con el tweak o está en ejecución."
+            guard entry.isInstallable, entry.applies(to: app),
+                  !app.isAppRunning, !app.uiIsLocked else {
+                throw "La app no coincide con el tweak, está bloqueada o está en ejecución."
             }
             let data: Data
             if let localData {
@@ -810,37 +811,26 @@ struct BloomBoxTweakStore: View {
             guard digest == entry.sha256 else {
                 throw "SHA-256 no coincide con la versión aprobada en el catálogo."
             }
-            let previousFolder = app.uiTweakFolder
-            let folderName = previousFolder ?? ("BloomBoxTweak-" + UUID().uuidString.prefix(12))
-            guard !folderName.contains("/"), folderName != ".", folderName != ".." else {
-                throw "La carpeta de tweaks tiene una ruta inválida."
-            }
-            let root = app.uiIsShared ? LCPath.lcGroupTweakPath : LCPath.tweakPath
-            let folder = root.appendingPathComponent(folderName, isDirectory: true)
+            // Always work in a fresh, isolated copy. The old folder may
+            // belong to another guest, so never modify or re-sign it in place.
+            let next = try BloomBoxInstalledTweaks.isolatedFolder(for: app)
+            let folder = next.url
             let dest = folder.appendingPathComponent(entry.assetName)
-            let backup = folder.appendingPathComponent(entry.assetName + ".bloombox-backup")
             let fm = FileManager.default
-            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-            let hadPrevious = fm.fileExists(atPath: dest.path)
-            if hadPrevious {
-                if fm.fileExists(atPath: backup.path) {
-                    throw "Existe un respaldo pendiente de una instalación anterior."
-                }
-                try fm.moveItem(at: dest, to: backup)
-            }
             do {
                 try data.write(to: dest, options: .atomic)
                 LCParseMachO((dest.path as NSString).utf8String, false) { path, header, _, _ in
                     LCPatchAddRPath(path, header)
                 }
                 try await LCUtils.signTweaks(tweakFolderUrl: folder, force: true) { _ in }
-                app.uiTweakFolder = folderName
+                // Commit the guest's folder pointer only after signing
+                // succeeds. Keep the old folder for other apps and recovery.
+                app.uiTweakFolder = next.name
                 app.uiDontInjectTweakLoader = false
                 app.uiDontLoadTweakLoader = false
-                if !app.uiIsShared && !sharedModel.tweakFolderNames.contains(folderName) {
-                    sharedModel.tweakFolderNames.append(folderName)
+                if !app.uiIsShared && !sharedModel.tweakFolderNames.contains(next.name) {
+                    sharedModel.tweakFolderNames.append(next.name)
                 }
-                if hadPrevious { try? fm.removeItem(at: backup) }
                 // Keep a verified master copy and version metadata for Mis tweaks.
                 // An archive failure must be visible, not silently hidden.
                 do {
@@ -850,8 +840,8 @@ struct BloomBoxTweakStore: View {
                     notice = "\(entry.name) instalado para \(app.displayName). No se pudo guardar una copia para Mis tweaks: \(error.localizedDescription)"
                 }
             } catch {
-                try? fm.removeItem(at: dest)
-                if hadPrevious { try? fm.moveItem(at: backup, to: dest) }
+                // No active guest points to the staged directory on failure.
+                try? fm.removeItem(at: folder)
                 throw error
             }
         } catch { errorText = error.localizedDescription }
