@@ -1009,3 +1009,26 @@
 "Este parche puede modificar el comportamiento de la aplicación. ¿Quieres activarlo?" = "This patch may change how the app behaves. Do you want to enable it?";
 "Eliminar tweak y sus archivos" = "Delete tweak and its files";
 "No se pudo completar" = "Could not complete the action";
+
+/* Special Apps dynamic destinations and Installed Tweaks controls */
+"Apps especiales" = "Special apps";
+"Mis tweaks" = "My tweaks";
+"Ir a TweakStore" = "Open TweakStore";
+"Aplicando cambios…" = "Applying changes…";
+"Reaplicar en apps activas" = "Reapply to active apps";
+"Tweak requerido" = "Required tweak";
+"Aplicar parche" = "Apply patch";
+"Disponible" = "Available";
+"No instalado" = "Not installed";
+"Bloqueado" = "Locked";
+"Detectado" = "Detected";
+"Instalaciones, certificados y renovación" = "Installations, certificates and renewal";
+"Conexión y pairing" = "Connection and pairing";
+"LocalDevVPN y emparejamiento" = "LocalDevVPN and pairing";
+"Certificados y firma" = "Certificates and signing";
+"Certificados administrados por BloomBox" = "Certificates managed by BloomBox";
+"Diagnóstico JIT-less" = "JIT-less diagnostics";
+"Comprobar instalación y permisos" = "Check installation and permissions";
+"Juegos, carpetas compartidas, datos y OBB" = "Games, shared folders, data and OBB";
+"Ajustes de Husk" = "Husk settings";
+"Contenedores, JIT, orientación y permisos" = "Containers, JIT, orientation and permissions";
