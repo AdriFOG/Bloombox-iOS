@@ -43,4 +43,15 @@ assert 'accessibilityIdentifier("bloombox.tweakstore.my-tweaks")' in STORE
 assert 'accessibilityIdentifier("bloombox.settings.my-tweaks")' in SETTINGS
 assert "BloomBoxMyTweaksView()" in STORE and "BloomBoxMyTweaksView()" in SETTINGS
 assert "TweakStore" in MANAGER
-print("Installed tweaks manager: native routes, per-app backups and deletion protections present")
+# A guest can share a legacy tweak directory with another app. The store
+# must never modify that directory or its signed files in place.
+assert "BloomBoxInstalledTweaks.isolatedFolder(for: app)" in STORE
+assert "app.uiTweakFolder = next.name" in STORE
+assert "let folderName = previousFolder" not in STORE
+assert "let backup = folder.appendingPathComponent(entry.assetName" not in STORE
+assert "!app.isAppRunning, !app.uiIsLocked" in STORE
+assert "!app.uiIsLocked" in MANAGER
+assert "active.isSubset(of: Set(targets.map(appID)))" in MANAGER
+assert "let missing = changed.subtracting(Set(affected.map(appID)))" in MANAGER
+assert "static func isolatedFolder(for app: LCAppModel)" in MANAGER
+print("Installed tweaks manager: native routes, isolation, guest locks and rollback checks passed")
