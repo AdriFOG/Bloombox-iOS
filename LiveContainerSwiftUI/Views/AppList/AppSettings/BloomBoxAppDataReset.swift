@@ -89,13 +89,19 @@ enum BloomBoxAppDataReset {
                 guard let contents = try? fm.contentsOfDirectory(at: stage.url,
                                                                   includingPropertiesForKeys: nil,
                                                                   options: []) else { continue }
+                var fullyRestored = true
                 for item in contents {
                     let original = stage.target.url.appendingPathComponent(item.lastPathComponent)
-                    if !fm.fileExists(atPath: original.path) {
-                        try? fm.moveItem(at: item, to: original)
+                    guard !fm.fileExists(atPath: original.path) else {
+                        fullyRestored = false
+                        continue
                     }
+                    do { try fm.moveItem(at: item, to: original) }
+                    catch { fullyRestored = false }
                 }
-                try? fm.removeItem(at: stage.url)
+                // Never delete staged user files if restoring them fails.
+                // Leaving them under the container permits manual recovery.
+                if fullyRestored { try? fm.removeItem(at: stage.url) }
             }
         }
 
