@@ -986,3 +986,26 @@
 "Controles aún no disponibles" = "Playback controls are not available yet";
 "Fuentes de prueba; abrir y controlar aún no están validados." = "Test sources; opening tracks and playback controls have not been verified.";
 "Reproduce una canción en MediaBloom y regresa aquí. La información se queda en el App Group; no se reinicia el reproductor." = "Play a song in MediaBloom and return here. Playback information stays in the shared app group; the player does not restart.";
+
+/* Modules, GameBox Nikaido and installed tweaks · December 2026 */
+"Husk no está disponible en este perfil." = "Husk is not available in this profile.";
+"El modo LiveProcess intenta mantener luces y gatillos desde el proceso del juego. El registro permite verificar si iOS entrega el DualSense a ese proceso. El remapeo y drift todavía no modifican la entrada de los juegos invitados." = "LiveProcess mode attempts to keep lights and triggers active from the game process. The log helps verify whether iOS provides the DualSense to that process. Remapping and drift calibration do not yet modify input in guest games.";
+"Ver y administrar tweaks descargados" = "View and manage downloaded tweaks";
+"Herramientas para apps con integración propia en BloomBox." = "Tools for apps with their own BloomBox integration.";
+"La configuración de firma no está disponible en esta instalación." = "Signing settings are not available in this installation.";
+"SideStore no está integrado en esta instalación de BloomBox." = "SideStore is not included in this BloomBox installation.";
+"Administrador de archivos Android" = "Android file manager";
+"Estas opciones reutilizan los gestores existentes. Solo se muestran archivos y funciones a los que Bloombox tiene acceso." = "These options reuse existing tools. Only files and features accessible to BloomBox are shown.";
+"Buscar por nombre o nivel" = "Search by name or level";
+"Limpiar búsqueda" = "Clear search";
+"Actualización" = "Update";
+"Aplicar a aplicaciones" = "Apply to apps";
+"Los cambios se aplican juntos al tocar Listo. Cierra las apps que vayas a modificar." = "Changes are applied together when you tap Done. Close the apps you want to modify.";
+"Actualizar tweak" = "Update tweak";
+"Eliminar tweak" = "Delete tweak";
+"Desactivar de todos modos" = "Disable anyway";
+"Esta app requiere el tweak de nivel 3. Si lo quitas podría dejar de funcionar." = "This app requires the level 3 tweak. Removing it may prevent the app from working.";
+"Parche de nivel 2" = "Level 2 patch";
+"Este parche puede modificar el comportamiento de la aplicación. ¿Quieres activarlo?" = "This patch may change how the app behaves. Do you want to enable it?";
+"Eliminar tweak y sus archivos" = "Delete tweak and its files";
+"No se pudo completar" = "Could not complete the action";
