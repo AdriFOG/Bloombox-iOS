@@ -33,6 +33,7 @@ struct BloomBoxHomeScreen: View {
     @State private var appearanceApp: LiveBoardAppearanceSelection?
     @State private var jitSetup = false
     @State private var tweakStorePresented = false
+    @State private var myTweaksPresented = false
     @State private var appStorePresented = false
     @State private var portStorePresented = false
     @State private var androidFilesPresented = false
@@ -380,6 +381,8 @@ struct BloomBoxHomeScreen: View {
                                          switch shortcut {
                                          case .apkStore: portStorePresented = true
                                          case .appStore: appStorePresented = true
+                                         case .tweakStore: storeFocusedApp = nil; tweakStorePresented = true
+                                         case .myTweaks: myTweaksPresented = true
                                          case .themes: themesPresented = true
                                          case .modules: modulesPresented = true
                                          case .sideStore: openSideStore()
@@ -1142,6 +1145,17 @@ struct BloomBoxHomeScreen: View {
         }) { LiveBoardJITSetup() }
         .sheet(isPresented: $tweakStorePresented, onDismiss: { storeFocusedApp = nil }) {
             BloomBoxTweakStore(apps: currentGuests, focusedApp: storeFocusedApp)
+        }
+        .sheet(isPresented: $myTweaksPresented) {
+            NavigationView {
+                BloomBoxMyTweaksView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(englishUI ? "Done" : "Listo") { myTweaksPresented = false }
+                        }
+                    }
+            }
+            .navigationViewStyle(.stack)
         }
         .sheet(isPresented: $appStorePresented) {
             BloomBoxAppStore(apps: currentGuests, openSources: {

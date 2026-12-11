@@ -381,7 +381,7 @@ private final class NikaidoGameControllerHost: ObservableObject {
               var guest = guests[session] else {
             // The PID callback can precede the actual presenter. Keep the
             // pending profile only for a registered hosted container.
-            if MultitaskManager.isUsing(container: container) {
+            if BloomBoxNikaidoGuestWindowAdapter.isUsing(container: container) {
                 pendingAndroid[container] = gameKey
             } else {
                 pendingAndroid.removeValue(forKey: container)

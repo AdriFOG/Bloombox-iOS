@@ -99,7 +99,7 @@ typealias ManzanaDesktopView = BloomBoxNewsPage
 
 /// Stable IDs are used for saved order/visibility, independent of translated labels.
 enum BloomBoxNewsShortcut: String, CaseIterable, Identifiable {
-    case apkStore, appStore, themes, modules, sideStore, files, ramPlus, settings
+    case apkStore, appStore, tweakStore, myTweaks, themes, modules, sideStore, files, ramPlus, settings
 
     var id: String { rawValue }
 
@@ -107,6 +107,8 @@ enum BloomBoxNewsShortcut: String, CaseIterable, Identifiable {
         switch self {
         case .apkStore: return "APK Store"
         case .appStore: return "App Store"
+        case .tweakStore: return english ? "Tweak Store" : "Tienda de tweaks"
+        case .myTweaks: return english ? "My tweaks" : "Mis tweaks"
         case .themes: return english ? "Themes" : "Temas"
         case .modules: return english ? "Modules" : "Módulos"
         case .sideStore: return "SideStore"
@@ -120,6 +122,8 @@ enum BloomBoxNewsShortcut: String, CaseIterable, Identifiable {
         switch self {
         case .apkStore: return "cube"
         case .appStore: return "a"
+        case .tweakStore: return "puzzlepiece.extension.fill"
+        case .myTweaks: return "slider.horizontal.3"
         case .themes: return "paintpalette"
         case .modules: return "puzzlepiece"
         case .sideStore: return "square.and.arrow.down"
@@ -133,6 +137,8 @@ enum BloomBoxNewsShortcut: String, CaseIterable, Identifiable {
         switch self {
         case .apkStore: return Color(red: 0.51, green: 0.30, blue: 0.81)
         case .appStore: return Color(red: 0.19, green: 0.42, blue: 0.87)
+        case .tweakStore: return Color(red: 0.59, green: 0.34, blue: 0.90)
+        case .myTweaks: return Color(red: 0.33, green: 0.53, blue: 0.86)
         case .themes: return Color(red: 0.62, green: 0.26, blue: 0.88)
         case .modules: return Color(red: 0.91, green: 0.60, blue: 0.25)
         case .sideStore: return Color(red: 0.12, green: 0.66, blue: 0.82)

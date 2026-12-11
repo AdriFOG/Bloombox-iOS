@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/bloombox-next-20261207
+      - feature/modules-special-apps
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
@@ -156,6 +157,17 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      - name: Verify special-app module routes and host boundary
+        run: python3 Tests/special-apps/test_contract.py
+      - name: Verify installed tweaks manager integration
+        run: python3 Tests/tweaks-manager/test_contract.py
+      - name: Verify app-data factory reset isolation
+        run: python3 Tests/app-data-reset/test_contract.py
+      - name: Verify fast-build archive safety
+        run: python3 Tests/fast-build/test_contract.py
+      - name: Verify GameBox orientation recovery after portrait guests
+        run: python3 Tests/orientation-tests/test_gamebox_resume.py
+
       - name: Fast regression checks
         run: |
           set -euo pipefail
@@ -221,35 +233,22 @@ jobs:
       - name: Render BloomBox icon
         run: swift Scripts/generate-bloombox-icon.swift
 
-      - name: Fingerprint Xcode toolchain
-        id: xcode
-        run: |
-          set -euo pipefail
-          { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | awk '{print "fingerprint=" $1}' >> "$GITHUB_OUTPUT"
-
-      - name: Restore verified Xcode compiler cache
-        if: ${{ inputs.clean != true }}
-        id: compilation_cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
-            ${{ runner.temp }}/BloomBoxDerivedData/CompilationCache.noindex
-          key: bloom-fast-xcode-v1-${{ runner.arch }}-${{ steps.xcode.outputs.fingerprint }}-${{ hashFiles('LiveContainer.xcodeproj/project.pbxproj', 'xcconfigs/**') }}-${{ github.run_id }}
-          restore-keys: |
-            bloom-fast-xcode-v1-${{ runner.arch }}-${{ steps.xcode.outputs.fingerprint }}-${{ hashFiles('LiveContainer.xcodeproj/project.pbxproj', 'xcconfigs/**') }}-
-
+      # The previous fast job stalled inside Xcode's restored CompilationCache,
+      # while the same commit compiled in the full workflow without that cache.
+      # Use a fresh, bounded archive and stream compiler diagnostics to Actions.
       - name: Archive fresh Release iOS arm64 app
+        timeout-minutes: 70
         run: |
           set -euo pipefail
           target=(-project LiveContainer.xcodeproj)
           if [ -d LiveContainer.xcworkspace ]; then target=(-workspace LiveContainer.xcworkspace); fi
           log="$RUNNER_TEMP/bloombox-fast-archive.log"
-          caching=YES
-          if [ "${{ inputs.clean }}" = true ]; then caching=NO; fi
+          echo "Archive source: $GITHUB_SHA (Xcode compilation cache disabled; at most 4 parallel jobs)"
           if xcodebuild archive "${target[@]}" -scheme "$scheme" -archivePath "$archive_path" \
-             -derivedDataPath "$RUNNER_TEMP/BloomBoxDerivedData" -sdk iphoneos -arch arm64 -configuration Release \
-             COMPILATION_CACHE_ENABLE_CACHING="$caching" -showBuildTimingSummary > "$log" 2>&1; then
+             -sdk iphoneos -arch arm64 -configuration Release -jobs 4 \
+             COMPILATION_CACHE_ENABLE_CACHING=NO -showBuildTimingSummary 2>&1 \
+             | tee "$log" \
+             | awk '/error:|fatal error|BUILD FAILED|BUILD SUCCEEDED|^SwiftCompile|^CompileSwift|^Ld / {print; fflush()}'; then
             test -s "$archive_path.xcarchive/Products/Applications/LiveContainer.app/LiveContainer"
             grep -A 18 'Build Timing Summary' "$log" | tail -n 20 || true
             echo "Compiled fresh archive for $GITHUB_SHA"
@@ -259,34 +258,6 @@ jobs:
             tail -n 120 "$log"
             exit 1
           fi
-
-      - name: Check Xcode cache size
-        if: ${{ inputs.clean != true }}
-        id: cache_size
-        run: |
-          set -euo pipefail
-          total=0
-          for dir in "$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex" "$RUNNER_TEMP/BloomBoxDerivedData/CompilationCache.noindex"; do
-            if [ -d "$dir" ]; then
-              kb=$(du -sk "$dir" | cut -f1)
-              total=$((total + kb))
-            fi
-          done
-          echo "Xcode cache size: $total KiB"
-          if [ "$total" -gt 0 ] && [ "$total" -le 2097152 ]; then
-            echo 'save=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'save=false' >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Save Xcode cache for subsequent fixes
-        if: ${{ inputs.clean != true && steps.cache_size.outputs.save == 'true' && steps.compilation_cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
-            ${{ runner.temp }}/BloomBoxDerivedData/CompilationCache.noindex
-          key: ${{ steps.compilation_cache.outputs.cache-primary-key }}
 
       - name: Pack native archive and checksum
         run: |

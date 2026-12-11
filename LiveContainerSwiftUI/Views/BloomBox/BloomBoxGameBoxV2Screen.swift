@@ -156,6 +156,9 @@ struct BloomBoxGameBoxV2Screen: View {
         nativeFooterFocus == nil && nativeHeaderFocus == nil
     }
     @Environment(\.scenePhase) private var nativeScenePhase
+    // Host can stay mounted while a guest switches the iPhone to portrait.
+    // Refresh the landscape request and geometry on returning to GameBox.
+    @State private var orientationRecoveryID = 0
     private var nativeSwitch: Bool { selectedThemeID == "switch-home" }
     private var switchInk: Color { nativeSwitchLight ? Color(white: 0.17) : Color(white: 0.95) }
     private var switchPaper: Color { nativeSwitchLight ? Color(white: 0.92) : Color(white: 0.16) }
@@ -418,9 +421,10 @@ struct BloomBoxGameBoxV2Screen: View {
 
     private var gameBoxBody: some View {
         GeometryReader { geometry in
-            // Geometry may briefly be zero during LiveProcess orientation changes.
-            let safeWidth = geometry.size.width.isFinite && geometry.size.width > 0 ? geometry.size.width : 844
-            let safeHeight = geometry.size.height.isFinite && geometry.size.height > 0 ? geometry.size.height : 390
+            // Never substitute a hard-coded landscape viewport while the
+            // returning guest is still transitioning from portrait.
+            let safeWidth = geometry.size.width.isFinite && geometry.size.width > 0 ? geometry.size.width : 1
+            let safeHeight = geometry.size.height.isFinite && geometry.size.height > 0 ? geometry.size.height : 1
             // iPhone landscape can report 375-450 points after safe areas.
             // Its original noncompact sizes exceeded the available height.
             let compact = safeHeight < 520
@@ -499,8 +503,10 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .frame(width: safeWidth, height: safeHeight)
         }
+        .id(orientationRecoveryID)
         .background((nativeSwitch ? switchPaper : Color.black).ignoresSafeArea())
-        .background(BloomBoxOrientationLock(mask: .landscape).frame(width: 0, height: 0))
+        .background(BloomBoxOrientationLock(mask: .landscape, recoveryID: orientationRecoveryID)
+            .frame(width: 0, height: 0))
         .navigationBarHidden(true)
         .preferredColorScheme(nativeSwitch && nativeSwitchLight ? .light : .dark)
         .photosPicker(isPresented: $photoPickerPresented, selection: $selectedPhoto, matching: .images)
@@ -583,6 +589,21 @@ struct BloomBoxGameBoxV2Screen: View {
             switchFocusPulse = animateSwitchFocus
         }
         .onChange(of: animateSwitchFocus) { switchFocusPulse = $0 }
+        .onChange(of: nativeScenePhase) { phase in
+            if phase == .active { orientationRecoveryID &+= 1 }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            guard nativeScenePhase == .active else { return }
+            orientationRecoveryID &+= 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) { notification in
+            // Guest and host may own different scenes in LiveContainer.
+            // Do not fight a portrait guest while its scene is foreground.
+            guard nativeScenePhase == .active,
+                  let activated = notification.object as? UIScene,
+                  activated.activationState == .foregroundActive else { return }
+            orientationRecoveryID &+= 1
+        }
         .onDisappear {
             switchFocusPulse = false
             BloomBoxCrashJournal.shared.leaveGameBox()

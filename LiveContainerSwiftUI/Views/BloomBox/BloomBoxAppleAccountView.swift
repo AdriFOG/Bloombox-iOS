@@ -118,7 +118,7 @@ struct BloomBoxAppleAccountView: View {
                     if let onNext {
                         Button {
                             if !isPreview, #available(iOS 26.0, *) {
-                                _ = LCUtils.bloomBoxImportBundledJITLessCertificate()
+                                _ = BloomBoxAppleAccount.importBundledJITLessCertificate()
                             }
                             onNext()
                         } label: {
@@ -374,7 +374,7 @@ struct BloomBoxAppleAccountView: View {
             do {
                 try await BloomSignSourceAdapter.login()
                 if #available(iOS 26.0, *) {
-                    _ = LCUtils.bloomBoxImportBundledJITLessCertificate()
+                    _ = BloomBoxAppleAccount.importBundledJITLessCertificate()
                 }
                 if onNext == nil {
                     accountInfo = try? await BloomSignSourceAdapter.accountProfile(verify: false)
