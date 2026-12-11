@@ -97,6 +97,7 @@ enum BloomBoxInstalledTweaks {
         var seen = Set<String>()
         return all.filter { app in
             !(app.appInfo is BuiltInSideStoreAppInfo) &&
+            !app.uiIsLocked &&
             seen.insert(appID(app)).inserted
         }.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
     }
@@ -204,7 +205,9 @@ enum BloomBoxInstalledTweaks {
 
     // A guest's tweakFolder may also belong to another guest. Copy it before
     // editing, then change only this guest's pointer after successful signing.
-    private static func isolatedFolder(for app: LCAppModel) throws -> (url: URL, name: String) {
+    // Shared with the real TweakStore installer so it never mutates a legacy
+    // tweak directory that could belong to another guest.
+    static func isolatedFolder(for app: LCAppModel) throws -> (url: URL, name: String) {
         let root = app.uiIsShared ? LCPath.lcGroupTweakPath : LCPath.tweakPath
         let name = "BloomBoxManaged-" + UUID().uuidString
         let destination = root.appendingPathComponent(name, isDirectory: true)
@@ -229,6 +232,10 @@ enum BloomBoxInstalledTweaks {
         let current = tweak.linkedAppIDs
         let changed = current.symmetricDifference(desired)
         let affected = apps.filter { changed.contains(appID($0)) }
+        let missing = changed.subtracting(Set(affected.map(appID)))
+        guard missing.isEmpty else {
+            throw "Desbloquea las aplicaciones protegidas antes de modificar sus tweaks."
+        }
         guard !affected.contains(where: { $0.isAppRunning }) else {
             throw "Cierra las aplicaciones afectadas antes de cambiar sus tweaks."
         }
@@ -292,6 +299,9 @@ enum BloomBoxInstalledTweaks {
         let master = library.appendingPathComponent(tweak.id)
         guard normalFile(master) else { throw "No existe el archivo descargado del tweak." }
         let targets = apps.filter { active.contains(appID($0)) }
+        guard active.isSubset(of: Set(targets.map(appID))) else {
+            throw "Desbloquea las apps ocultas o protegidas que usan este tweak antes de reaplicarlo o actualizarlo."
+        }
         guard !targets.contains(where: { $0.isAppRunning }) else {
             throw "Cierra las aplicaciones afectadas antes de reaplicar."
         }
