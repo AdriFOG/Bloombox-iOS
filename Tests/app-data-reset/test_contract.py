@@ -37,13 +37,27 @@ for fragment in (
     'for other in installedApps where other !== app',
     'LCSharedUtils.getContainerUsingLCScheme(withFolderName: folder) == nil',
     'LCContainerInfo.plist',
-    'if item.lastPathComponent == "LCContainerInfo.plist" || item == stage { continue }',
+    'let entries = try fm.contentsOfDirectory(at: target.url,',
+    'guard !entries.contains(where: { $0.lastPathComponent.hasPrefix(".BloomBoxReset-") })',
+    'for item in entries {',
+    'if item.lastPathComponent == "LCContainerInfo.plist" { continue }',
     'try fm.moveItem(at: item, to: stage.appendingPathComponent(item.lastPathComponent))',
     'restore(stages)',
     '"alis": target.folderName',
     'status == errSecSuccess || status == errSecItemNotFound',
 ):
     assert fragment in reset, fragment
+
+# Regression: the .BloomBoxReset staging directory must never appear in
+# the list of entries moved. Snapshot first, create the staging folder second.
+assert reset.index("let entries = try fm.contentsOfDirectory(at: target.url,") < reset.index(
+    'let stage = target.url.appendingPathComponent(".BloomBoxReset-"'
+)
+assert reset.index("let stage = target.url.appendingPathComponent") < reset.index(
+    "for item in entries {"
+)
+assert "item == stage" not in reset
+assert "for item in try fm.contentsOfDirectory(at: target.url" not in reset
 
 # This is a data reset, not a reinstall or a bulk deletion of the parent
 # container or an access-group-wide keychain wipe.
