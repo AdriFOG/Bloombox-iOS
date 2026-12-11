@@ -71,7 +71,8 @@ jobs:
           fi
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
-    if: github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') || github.head_ref == 'feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/modules-special-apps' || github.head_ref == 'feature/modules-special-apps'
+    if: >-
+      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') || github.head_ref == 'feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/modules-special-apps' || github.head_ref == 'feature/modules-special-apps') }}
     runs-on: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
@@ -137,7 +138,8 @@ jobs:
             bloomsign-source/SideStore.ipa.sha256
   build:
     needs: [nightly_preflight, bloomsign_source]
-    if: always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
+    if: >-
+      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')) }}
     name: Build using xcodebuild command
     # The two arm64 attempts for the bridge failed before checkout.
     runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
