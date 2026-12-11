@@ -77,7 +77,7 @@ for fragment in (
     'isPresented: $resetConfirmation',
     'role: .destructive',
     'appItem.appModel.appInfo is BuiltInSideStoreAppInfo',
-    'model.isDataBackupInProgress',
+    '!appItem.appModel.isDataBackupInProgress',
     'for: appItem.appModel,',
     'installedApps: sharedModel.apps + sharedModel.hiddenApps',
     'appItem.appModel.isDataBackupInProgress = true',
