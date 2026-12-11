@@ -60,7 +60,7 @@ enum BloomBoxInstalledTweaks {
     }
 
     // Called only after TweakStore has verified SHA-256 and signed the guest.
-    static func recordInstalled(_ entry: BloomBoxTweakEntry, from file: URL) throws {
+    static func recordInstalled(_ entry: BloomBoxTweakEntry, from file: URL, for app: LCAppModel) throws {
         guard entry.isInstallable, isValidName(entry.assetName), normalFile(file) else {
             throw "No se puede archivar este tweak."
         }
@@ -76,6 +76,11 @@ enum BloomBoxInstalledTweaks {
             if fm.fileExists(atPath: master.path) { try fm.moveItem(at: master, to: backup) }
             try fm.moveItem(at: staging, to: master)
             try recordVersion(entry)
+            var associations = readAssociations()
+            var assigned = Set(associations[entry.assetName] ?? [])
+            assigned.insert(appID(app))
+            associations[entry.assetName] = Array(assigned).sorted()
+            try writeAssociations(associations)
             if fm.fileExists(atPath: backup.path) { try? fm.removeItem(at: backup) }
         } catch {
             try? fm.removeItem(at: staging)
@@ -156,7 +161,6 @@ enum BloomBoxInstalledTweaks {
         var linked: [String: Set<String>] = [:]
         let associations = readAssociations()
         let versions = readVersions()
-        let known = Set(associations.keys)
         var candidates = Set<String>()
 
         if let stored = try? fm.contentsOfDirectory(at: library, includingPropertiesForKeys: nil) {
@@ -185,7 +189,10 @@ enum BloomBoxInstalledTweaks {
                 .first(where: { fm.fileExists(atPath: $0.path) && normalFile($0) })
             guard let source else { return nil }
             let entry = catalogue.first(where: { $0.assetName == name && $0.isInstallable })
-            let savedIDs = known.contains(name) ? Set(associations[name] ?? []) : (linked[name] ?? [])
+            // A legacy guest may have a real copy without any historical
+            // receipt. Never hide that on-disk assignment just because an
+            // unrelated app already established metadata for this tweak.
+            let savedIDs = Set(associations[name] ?? []).union(linked[name] ?? [])
             let level = min(3, max(1, entry?.alertLevel ?? 1))
             return BloomBoxInstalledTweak(
                 id: name,
