@@ -119,14 +119,23 @@ enum BloomBoxAppDataReset {
                       (metadata?["appIdentifier"] as? String) == plan.bundleID else {
                     throw Failure(reason: "No se pudo volver a validar el contenedor \(target.folderName).")
                 }
+                // Snapshot BEFORE creating the staging directory. Enumerating
+                // afterwards can include that directory, causing Foundation to
+                // attempt to move ".BloomBoxReset-..." inside itself.
+                let entries = try fm.contentsOfDirectory(at: target.url,
+                                                          includingPropertiesForKeys: nil,
+                                                          options: [])
+                // A previous interrupted reset may still hold recoverable user
+                // files. Never sweep that folder into a new reset and delete it.
+                guard !entries.contains(where: { $0.lastPathComponent.hasPrefix(".BloomBoxReset-") }) else {
+                    throw Failure(reason: "Hay datos pendientes de recuperar de un restablecimiento anterior. Conserva la carpeta .BloomBoxReset y recupera esos archivos antes de intentar de nuevo.")
+                }
                 let stage = target.url.appendingPathComponent(".BloomBoxReset-" + UUID().uuidString,
                                                              isDirectory: true)
                 try fm.createDirectory(at: stage, withIntermediateDirectories: false)
                 stages.append(Stage(target: target, url: stage))
-                for item in try fm.contentsOfDirectory(at: target.url,
-                                                        includingPropertiesForKeys: nil,
-                                                        options: []) {
-                    if item.lastPathComponent == "LCContainerInfo.plist" || item == stage { continue }
+                for item in entries {
+                    if item.lastPathComponent == "LCContainerInfo.plist" { continue }
                     try fm.moveItem(at: item, to: stage.appendingPathComponent(item.lastPathComponent))
                 }
             }
