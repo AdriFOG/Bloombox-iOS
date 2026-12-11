@@ -38,7 +38,10 @@ assert "guard applied.isEmpty else" in MANAGER
 assert "try fm.removeItem(at: master)" in MANAGER
 assert "associations.removeValue(forKey: tweak.id)" in MANAGER
 assert "files where" not in MANAGER
-assert "BloomBoxInstalledTweaks.recordInstalled(entry, from: dest)" in STORE
+assert "BloomBoxInstalledTweaks.recordInstalled(entry, from: dest, for: app)" in STORE
+assert "assigned.insert(appID(app))" in MANAGER
+assert "try writeAssociations(associations)" in MANAGER
+assert "Set(associations[name] ?? []).union(linked[name] ?? [])" in MANAGER
 assert 'accessibilityIdentifier("bloombox.tweakstore.my-tweaks")' in STORE
 assert 'accessibilityIdentifier("bloombox.settings.my-tweaks")' in SETTINGS
 assert "BloomBoxMyTweaksView()" in STORE and "BloomBoxMyTweaksView()" in SETTINGS
