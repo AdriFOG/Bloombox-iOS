@@ -239,6 +239,7 @@ struct LCStorageSummarySection: View {
 struct LCInstalledAppsSection: View {
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) var darkModeIcon = false
     let breakdown: LCStorageBreakdown?
+    let onResetCompleted: () -> Void
 
     var body: some View {
         Section("lc.storage.installedApps".loc) {
@@ -280,7 +281,7 @@ struct LCInstalledAppsSection: View {
 
     private func appRow(_ appItem: LCAppStorageItem) -> some View {
         NavigationLink {
-            LCAppStorageDetailView(appItem: appItem)
+            LCAppStorageDetailView(appItem: appItem, onResetCompleted: onResetCompleted)
         } label: {
             HStack(spacing: 12) {
                 IconImageView(icon: appItem.appModel.appInfo.iconIsDarkIcon(darkModeIcon))
@@ -352,6 +353,23 @@ private struct LCAppStorageSummaryHeaderView: View {
 
 private struct LCAppStorageDetailView: View {
     let appItem: LCAppStorageItem
+    let onResetCompleted: () -> Void
+
+    @EnvironmentObject private var sharedModel: SharedModel
+    @State private var resetConfirmation = false
+    @State private var resetInProgress = false
+    @State private var resetResult: String?
+    @State private var resetSucceeded = false
+    @State private var needsRefresh = false
+
+    private var canReset: Bool {
+        !(appItem.appModel.appInfo is BuiltInSideStoreAppInfo) &&
+        !resetInProgress &&
+        !appItem.appModel.isAppRunning &&
+        !appItem.appModel.isSigningInProgress &&
+        !appItem.appModel.isDataBackupInProgress &&
+        !appItem.appModel.uiContainers.isEmpty
+    }
 
     var body: some View {
         Form {
@@ -393,9 +411,105 @@ private struct LCAppStorageDetailView: View {
                     }
                 }
             }
+
+            if appItem.appModel.appInfo is BuiltInSideStoreAppInfo {
+                Section {
+                    Text(BloomBoxL10n.isEnglish
+                         ? "Built-in SideStore data cannot be reset here because it includes signing and host information."
+                         : "Los datos de SideStore integrado no se pueden restablecer aquí porque incluyen información de firma y del sistema.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Section {
+                    Button(role: .destructive) {
+                        resetConfirmation = true
+                    } label: {
+                        Label(BloomBoxL10n.isEnglish ? "Erase app data and cache" : "Borrar datos y caché",
+                              systemImage: "trash")
+                    }
+                    .disabled(!canReset)
+                    .accessibilityIdentifier("bloombox.storage.app.reset-data")
+                    if resetInProgress {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text(BloomBoxL10n.isEnglish ? "Erasing app data…" : "Borrando datos…")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if resetSucceeded {
+                        Text(BloomBoxL10n.isEnglish
+                             ? "Sizes shown are from before the reset. They will be updated when you go back."
+                             : "Estos tamaños son anteriores al borrado. Se actualizarán al regresar.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text(BloomBoxL10n.isEnglish ? "App data" : "Datos de la app")
+                } footer: {
+                    Text(BloomBoxL10n.isEnglish
+                         ? "Erases files, caches, saved games and accessible sessions for all of this guest app's profiles. Keeps the IPA, host settings, external storage, shared App Groups and cloud data."
+                         : "Borra archivos, caché, partidas y sesiones accesibles de todos los perfiles de esta app invitada. Conserva la IPA, los ajustes de BloomBox, archivos externos, App Groups compartidos y datos de la nube.")
+                }
+            }
         }
         .navigationTitle(appItem.appModel.displayName)
         .navigationBarTitleDisplayMode(.inline)
+        .alert(BloomBoxL10n.isEnglish ? "Erase data for this app?" : "¿Borrar los datos de esta app?",
+               isPresented: $resetConfirmation) {
+            Button(BloomBoxL10n.isEnglish ? "Erase data" : "Borrar datos", role: .destructive) {
+                Task { await resetAppData() }
+            }
+            Button(BloomBoxL10n.isEnglish ? "Cancel" : "Cancelar", role: .cancel) {}
+        } message: {
+            Text(BloomBoxL10n.isEnglish
+                 ? "All LiveContainer profiles for \(appItem.appModel.displayName) will lose their files, caches, local saves and accessible sessions. This cannot be undone. Back up anything important first."
+                 : "Todos los perfiles de \(appItem.appModel.displayName) perderán sus archivos, caché, partidas locales y sesiones accesibles. No se puede deshacer. Haz una copia de lo importante.")
+        }
+        .alert(BloomBoxL10n.isEnglish ? "App data" : "Datos de la app",
+               isPresented: Binding(get: { resetResult != nil },
+                                    set: { if !$0 { resetResult = nil } })) {
+            Button(BloomBoxL10n.isEnglish ? "OK" : "Aceptar", role: .cancel) {
+                resetResult = nil
+            }
+        } message: {
+            Text(resetResult ?? "")
+        }
+        .onDisappear {
+            // Refresh only after the detail screen is dismissed, so a scan
+            // doesn't remove its NavigationLink while the result is visible.
+            if needsRefresh { onResetCompleted() }
+        }
+    }
+
+    @MainActor
+    private func resetAppData() async {
+        guard !resetInProgress else { return }
+        do {
+            // Reuse the same ownership, active-process, external-storage and
+            // shared-container checks as the app's own Settings screen.
+            let plan = try BloomBoxAppDataReset.plan(
+                for: appItem.appModel,
+                installedApps: sharedModel.apps + sharedModel.hiddenApps
+            )
+            resetInProgress = true
+            appItem.appModel.isDataBackupInProgress = true
+            defer {
+                appItem.appModel.isDataBackupInProgress = false
+                resetInProgress = false
+            }
+            try await Task.detached(priority: .utility) {
+                try BloomBoxAppDataReset.perform(plan)
+            }.value
+            resetSucceeded = true
+            needsRefresh = true
+            resetResult = BloomBoxL10n.isEnglish
+                ? "Local data and accessible credentials removed from \(plan.targets.count) profile(s). The app remains installed; shared and cloud data may remain."
+                : "Se borraron datos y credenciales accesibles de \(plan.targets.count) perfil(es). La app sigue instalada; los datos compartidos y de la nube pueden permanecer."
+        } catch {
+            needsRefresh = true
+            resetResult = error.localizedDescription
+        }
     }
 }
 

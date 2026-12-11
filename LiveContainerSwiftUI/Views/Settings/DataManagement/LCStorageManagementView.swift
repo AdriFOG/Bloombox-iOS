@@ -13,7 +13,9 @@ struct LCStorageManagementView: View {
                 isCalculating: model.isCalculating,
                 errorInfo: model.errorInfo
             )
-            LCInstalledAppsSection(breakdown: model.breakdown)
+            LCInstalledAppsSection(breakdown: model.breakdown, onResetCompleted: {
+                Task { await refresh() }
+            })
             Section("Archivos temporales · Detalle") {
                 if let breakdown = model.breakdown {
                     if breakdown.temporaryEntries.isEmpty {
