@@ -312,6 +312,20 @@ struct LCSettingsView: View {
                         categoryRow(.applications, "square.stack", "Apps instaladas, firma y renovación", "Installed apps, signing and renewal")
                         settingsDivider
                         NavigationLink {
+                            LCStorageManagementView()
+                        } label: {
+                            settingsRow(
+                                BloomBoxL10n.isEnglish ? "Storage" : "Almacenamiento",
+                                icon: "externaldrive.fill",
+                                subtitle: BloomBoxL10n.isEnglish
+                                    ? "BloomBox, SideStore and apps"
+                                    : "BloomBox, SideStore y apps"
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("bloombox.settings.storage.open")
+                        settingsDivider
+                        NavigationLink {
                             BloomBoxMyTweaksView()
                         } label: {
                             settingsRow("Mis tweaks", icon: "puzzlepiece.extension.fill",
