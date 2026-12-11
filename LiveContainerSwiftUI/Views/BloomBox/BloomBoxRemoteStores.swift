@@ -834,7 +834,7 @@ struct BloomBoxTweakStore: View {
                 // Keep a verified master copy and version metadata for Mis tweaks.
                 // An archive failure must be visible, not silently hidden.
                 do {
-                    try BloomBoxInstalledTweaks.recordInstalled(entry, from: dest)
+                    try BloomBoxInstalledTweaks.recordInstalled(entry, from: dest, for: app)
                     notice = "\(entry.name) v\(entry.version) instalado para \(app.displayName). Reinicia la app."
                 } catch {
                     notice = "\(entry.name) instalado para \(app.displayName). No se pudo guardar una copia para Mis tweaks: \(error.localizedDescription)"
