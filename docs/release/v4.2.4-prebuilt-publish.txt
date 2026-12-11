@@ -1,0 +1,11 @@
+AUTORIZADO POR EL PROPIETARIO — PUBLICACIÓN SIN RECOMPILAR
+
+Tag de distribución: v4.2.4
+IPA original: BloomBox-FastFix-IPAs / LiveContainer+SideStore.ipa
+Workflow completado: https://github.com/AdriFOG/Bloombox-iOS/actions/runs/48856112512
+SHA de compilación: e6248a47d463c0b964500571b0895f28a4946ec0
+SHA-256 IPA: 897f7681d7cd2faada0e3efaa459d03b6c92510c63826ed20edf5df0c0feccf2
+PR incorporado a main: #47
+
+INSTRUCCIÓN: no usar xcodebuild, no reempaquetar la IPA y no modificar ni un byte.
+Nota de versión: el Info.plist del archivo original reporta v4.2.3; documentar diferencia.

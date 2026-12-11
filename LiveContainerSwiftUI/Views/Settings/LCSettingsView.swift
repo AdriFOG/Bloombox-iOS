@@ -71,11 +71,13 @@ struct LCSettingsView: View {
     @AppStorage("BKNoWatchdogs") var disableLiveProcessWatchdog = false
     
     @EnvironmentObject private var sharedModel : SharedModel
+    @ObservedObject private var updater = BloomBoxUpdater.shared
     
     @State private var isViewAppeared = false
     @State private var labTaps = 0
     @State private var lastLabTap = Date.distantPast
     @State private var showBloomBoxLab = false
+    @State private var showExperimentalSettings = false
     @State private var bloomSignOpening = false
     
     let storeName = LCUtils.getStoreName()
@@ -198,6 +200,31 @@ struct LCSettingsView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Matches Credits' 8-second rainbow border, including reduced-motion
+    /// and background pausing. Keep the existing account destinations intact.
+    private var accountCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        return TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion || performancePhase == .background)) { context in
+            let angle = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 8) * 45
+            let rainbow = AngularGradient(colors: [.pink, .purple, .blue, .cyan, .green, .yellow, .pink],
+                                          center: .center, angle: .degrees(angle))
+            glassCard {
+                if accountAvailable {
+                    NavigationLink {
+                        BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex,
+                            isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
+                    } label: { profileRow }
+                    .buttonStyle(.plain)
+                } else {
+                    Button { settingsCategory = .security } label: { profileRow }
+                        .buttonStyle(.plain)
+                }
+            }
+            .overlay(shape.strokeBorder(rainbow, lineWidth: 1.5).allowsHitTesting(false))
+        }
+        .accessibilityIdentifier("bloombox.settings.account.rgb")
+    }
+
     private var creditsCard: some View {
         let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
         return NavigationLink {
@@ -231,30 +258,86 @@ struct LCSettingsView: View {
         .accessibilityIdentifier("bloombox.settings.credits")
     }
 
+    private var releaseDetailsFooter: some View {
+        let english = BloomBoxL10n.isEnglish
+        let releaseTag = updater.installedTag.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bundleVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
+        let version = !releaseTag.isEmpty ? releaseTag : (bundleVersion.isEmpty ? "—" : "v" + bundleVersion)
+        let releaseDate = updater.releases.first { $0.id == releaseTag }?.published_at
+        let date = releaseDate ?? updater.installedDate
+        let dateLabel = releaseDate != nil
+            ? (english ? "Released" : "Lanzamiento")
+            : (english ? "Built" : "Compilación")
+
+        return VStack(spacing: 4) {
+            Text("BloomBox " + version)
+                .font(.footnote.weight(.medium))
+            if let date {
+                Text(dateLabel + ": " + date.formatted(date: .abbreviated, time: .omitted))
+                    .font(.caption)
+            } else {
+                Text(english ? "Release date unavailable" : "Fecha de lanzamiento no disponible")
+                    .font(.caption)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("bloombox.settings.version-release")
+        // Preserve the existing five-tap Lab entry without an About button.
+        .onTapGesture {
+            let now = Date()
+            if now.timeIntervalSince(lastLabTap) > 1.5 { labTaps = 0 }
+            lastLabTap = now
+            labTaps += 1
+            if labTaps >= 5 {
+                sharedModel.developerMode = true
+                labTaps = 0
+                settingsCategory = .about
+                showBloomBoxLab = true
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            }
+        }
+    }
+
     private var mainSettings: some View {
         ScrollView {
             VStack(spacing: 16) {
-                glassCard {
-                    if accountAvailable {
-                        NavigationLink {
-                            BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex,
-                                isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
-                        } label: { profileRow }
-                        .buttonStyle(.plain)
-                    } else {
-                        Button { settingsCategory = .security } label: { profileRow }
-                            .buttonStyle(.plain)
-                    }
-                }
+                accountCard
                 glassCard {
                     VStack(spacing: 0) {
                         categoryRow(.appearance, "paintpalette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")
                         settingsDivider
                         categoryRow(.applications, "square.stack", "Apps instaladas, firma y renovación", "Installed apps, signing and renewal")
                         settingsDivider
+                        NavigationLink {
+                            LCStorageManagementView()
+                        } label: {
+                            settingsRow(
+                                BloomBoxL10n.isEnglish ? "Storage" : "Almacenamiento",
+                                icon: "externaldrive.fill",
+                                subtitle: BloomBoxL10n.isEnglish
+                                    ? "BloomBox, SideStore and apps"
+                                    : "BloomBox, SideStore y apps"
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("bloombox.settings.storage.open")
+                        settingsDivider
+                        NavigationLink {
+                            BloomBoxMyTweaksView()
+                        } label: {
+                            settingsRow("Mis tweaks", icon: "puzzlepiece.extension.fill",
+                                        subtitle: "Administrar tweaks instalados por aplicación")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("bloombox.settings.my-tweaks")
+                        settingsDivider
                         categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta y Nightly", "Stable, Beta and Nightly")
                         settingsDivider
-                        categoryRow(.security, "checkmark.shield", "Certificados y permisos", "Certificates and permissions")
+                        categoryRow(.security, "checkmark.shield", "Seguridad y privacidad", "Security and privacy")
                         settingsDivider
                         categoryRow(.advanced, "cpu", "JIT, contenedores y almacenamiento", "JIT, containers and storage")
                         settingsDivider
@@ -268,9 +351,7 @@ struct LCSettingsView: View {
                     }
                 }
                 creditsCard
-                glassCard {
-                    categoryRow(.about, "info.circle", "Versión, créditos y términos", "Version, credits and terms")
-                }
+                releaseDetailsFooter
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -596,6 +677,15 @@ struct LCSettingsView: View {
                         Text("lc.settings.dataManagement".loc)
                     }
                 }
+                Section(BloomBoxL10n.isEnglish ? "Experimental" : "Experimental") {
+                    Button {
+                        showExperimentalSettings = true
+                    } label: {
+                        Label(BloomBoxL10n.isEnglish ? "Experimental tools" : "Herramientas experimentales",
+                              systemImage: "flask.fill")
+                    }
+                    .accessibilityIdentifier("bloombox.settings.experimental.open")
+                }
     }
     // Only injected into the existing BloomBox Lab sheet; never part of normal settings.
     private var bloomSignLabSettings: some View {
@@ -901,6 +991,27 @@ struct LCSettingsView: View {
         .navigationViewStyle(StackNavigationViewStyle())
         .sheet(isPresented: $showBloomBoxLab) {
             BloomBoxLabView(signingTools: accountAvailable ? AnyView(bloomSignLabSettings) : nil)
+        }
+        .sheet(isPresented: $showExperimentalSettings) {
+            BloomBoxModulesPanel(
+                apps: LiveContainerHomeAdapter.moduleGuests(sharedModel.apps, sharedModel: sharedModel),
+                initialModule: .experimental
+            ) { destination in
+                showExperimentalSettings = false
+                switch destination {
+                case .tweaks: sharedModel.selectedTab = .tweaks
+                case .apps: settingsCategory = .applications
+                case .interface, .desktop, .wallpaper:
+                    if let openPersonalization { openPersonalization("interface") }
+                    else { settingsCategory = .appearance }
+                case .sidestore:
+                    if UserDefaults.sideStoreExist() { LCUtils.openSideStore() }
+                case .jit, .settings:
+                    settingsCategory = .advanced
+                }
+            }
+            .environmentObject(sharedModel)
+            .modifier(BloomBoxModulesSheetBackground())
         }
         .onAppear() {
             certificateDataFound = LCUtils.bloomBoxJITLessCertificatePresent

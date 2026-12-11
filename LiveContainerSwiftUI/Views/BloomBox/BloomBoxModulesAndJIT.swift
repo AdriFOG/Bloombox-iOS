@@ -99,7 +99,7 @@ struct BloomBoxModulesPanel: View {
 
     enum Destination { case jit, desktop, interface, wallpaper, apps, settings, tweaks, sidestore }
     enum Module: String, CaseIterable, Identifiable {
-        case ram, jit, desktop, connectivity, privacy, experimental
+        case ram, jit, connectivity, specialApps, desktop, privacy, experimental
         var id: String { rawValue }
 
         var title: String {
@@ -108,6 +108,7 @@ struct BloomBoxModulesPanel: View {
             case .jit: return "JIT"
             case .desktop: return "Escritorio"
             case .connectivity: return "Conectividad"
+            case .specialApps: return "Apps especiales"
             case .privacy: return "Privacidad"
             case .experimental: return "Experimental"
             }
@@ -118,6 +119,7 @@ struct BloomBoxModulesPanel: View {
             case .jit: return "Setup y proveedores"
             case .desktop: return "Personalización"
             case .connectivity: return "Internet y red"
+            case .specialApps: return "SideStore, Husk y herramientas"
             case .privacy: return "Aislamiento y permisos"
             case .experimental: return "Funciones avanzadas"
             }
@@ -128,6 +130,7 @@ struct BloomBoxModulesPanel: View {
             case .jit: return "bolt.fill"
             case .desktop: return "display"
             case .connectivity: return "wifi"
+            case .specialApps: return "square.stack.3d.up.fill"
             case .privacy: return "shield.lefthalf.filled"
             case .experimental: return "flask.fill"
             }
@@ -138,6 +141,7 @@ struct BloomBoxModulesPanel: View {
             case .jit: return Color(red: 1, green: 0.73, blue: 0.43)
             case .desktop: return Color(red: 0.31, green: 0.78, blue: 1)
             case .connectivity: return Color(red: 0.35, green: 0.92, blue: 0.68)
+            case .specialApps: return Color(red: 0.45, green: 0.73, blue: 1)
             case .privacy: return Color(red: 1, green: 0.48, blue: 0.75)
             case .experimental: return Color(red: 0.72, green: 0.45, blue: 1)
             }
@@ -145,20 +149,35 @@ struct BloomBoxModulesPanel: View {
     }
 
     let apps: [LCAppModel]
+    var initialModule: Module? = nil
     let onSelect: (Destination) -> Void
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var sharedModel: SharedModel
     @ObservedObject private var ramPlus = BloomBoxRAMPlus.shared
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    private var columns: [GridItem] {
-        dynamicTypeSize.isAccessibilitySize
-            ? [GridItem(.flexible(), spacing: 12)]
-            : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+
+    // Keep host-side discovery inside this established compatibility view.
+    // Do not disclose controls for a protected guest until it is unlocked.
+    private var specialHusk: LCAppModel? {
+        let guests = apps + sharedModel.apps +
+            (sharedModel.isHiddenAppUnlocked ? sharedModel.hiddenApps : [])
+        return guests.first {
+            $0.bundleIdentifier.caseInsensitiveCompare("com.husk.app") == .orderedSame
+        }
     }
 
+    private var specialHuskStatus: BloomBoxSpecialAppsModule.HuskStatus {
+        guard let husk = specialHusk else { return .missing }
+        return husk.uiIsLocked ? .locked : .available
+    }
+    private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps, .privacy]
     var body: some View {
         NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 23) {
+            Group {
+                if let initialModule {
+                    detail(for: initialModule)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 23) {
                     HStack(spacing: 16) {
                         BloomBoxModulesIcon(size: 55)
                             .shadow(color: profileAccent.opacity(0.32), radius: 18)
@@ -173,7 +192,7 @@ struct BloomBoxModulesPanel: View {
                     }
                     .padding(.top, 16)
                     HStack(spacing: 10) {
-                        Label("\(Module.allCases.count) herramientas", systemImage: "square.grid.2x2.fill")
+                        Label("\(visibleModules.count) herramientas", systemImage: "list.bullet")
                             .foregroundStyle(.white.opacity(0.72))
                         Spacer()
                         Label(ramPlus.validation.confirmed ? "RAM+ activa" :
@@ -184,29 +203,44 @@ struct BloomBoxModulesPanel: View {
                     .font(.caption.weight(.medium))
                     .padding(.horizontal, 3)
                     .accessibilityElement(children: .combine)
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(Module.allCases) { module in
+                    // Compact settings-style list: no individual module cards.
+                    LazyVStack(spacing: 0) {
+                        ForEach(visibleModules) { module in
                             NavigationLink(destination: detail(for: module)) {
-                                tile(module)
+                                moduleRow(module)
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("bloombox.modules.\(module.rawValue)")
+                            if module != visibleModules.last {
+                                Divider()
+                                    .overlay(Color.white.opacity(0.12))
+                                    .padding(.leading, 59)
+                            }
                         }
                     }
-                    Button { onSelect(.tweaks) } label: {
-                        moduleShortcut("Tweak Store", subtitle: englishUI ? "Catalog and downloads" : "Catálogo y descargas", symbol: "storefront.fill", color: .purple)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("bloombox.modules.tweakstore")
-                    Button { showNativeTweaks = true } label: {
-                        moduleShortcut(englishUI ? "Tweak Manager" : "Administrador de tweaks", subtitle: englishUI ? "Import dylibs and manage folders" : "Importar dylib y gestionar carpetas", symbol: "puzzlepiece.extension.fill", color: .purple)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("bloombox.modules.livecontainer.tweaks")
-                    Button { showNativeSettings = true } label: {
-                        moduleShortcut(englishUI ? "LiveContainer Settings" : "Ajustes de LiveContainer",
-                                       subtitle: englishUI ? "App and container preferences" : "Configuración de apps y contenedores",
-                                       symbol: "gearshape.fill", color: .gray)
+                    Button { onSelect(.settings) } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "gearshape.fill")
+                                .font(.title3)
+                                .foregroundStyle(.white.opacity(0.72))
+                                .frame(width: 45, height: 45)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(englishUI ? "LiveContainer Settings" : "Ajustes de LiveContainer")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                Text(englishUI ? "Apps and containers" : "Apps y contenedores")
+                                    .font(.footnote)
+                                    .foregroundStyle(.white.opacity(0.68))
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.52))
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("bloombox.modules.livecontainer.settings")
@@ -215,7 +249,9 @@ struct BloomBoxModulesPanel: View {
                         .foregroundStyle(.white.opacity(0.66))
                         .padding(.horizontal, 4)
                 }
-                .padding(18)
+                        .padding(18)
+                    }
+                }
             }
             .background(moduleBackdrop)
             .foregroundStyle(.white)
@@ -251,50 +287,31 @@ struct BloomBoxModulesPanel: View {
         }
     }
 
-    private func tile(_ module: Module) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func moduleRow(_ module: Module) -> some View {
+        HStack(spacing: 14) {
             Image(systemName: module.symbol)
-                .font(.system(size: 25, weight: .semibold))
+                .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(module.tint)
-                .frame(width: 49, height: 49)
-                .background(module.tint.opacity(0.18),
-                            in: RoundedRectangle(cornerRadius: 14))
-            Spacer(minLength: 0)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                .frame(width: 45, height: 45)
+                .background(module.tint.opacity(0.15),
+                            in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(BloomBoxL10n.t(module.title))
-                    .font(.system(size: 17, weight: .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.80)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                Text(BloomBoxL10n.t(module.subtitle))
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.68))
             }
-            Text(BloomBoxL10n.t(module.subtitle))
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.72))
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.52))
+                .accessibilityHidden(true)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(minHeight: 154)
-        .background {
-            // Transparent color surfaces, intentionally no Liquid Glass.
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color(red: 0.105, green: 0.12, blue: 0.18).opacity(0.88))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(LinearGradient(colors: [profileAccent.opacity(0.16),
-                                                      module.tint.opacity(0.12), .clear],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [profileAccent.opacity(0.48), module.tint.opacity(0.32)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
-        }
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(BloomBoxL10n.t(module.title)). \(BloomBoxL10n.t(module.subtitle))")
     }
@@ -309,6 +326,33 @@ struct BloomBoxModulesPanel: View {
             desktopDetail
         case .connectivity:
             BloomBoxConnectivityModule(apps: apps)
+        case .specialApps:
+            BloomBoxSpecialAppsModule(
+                sideStoreAvailable: UserDefaults.sideStoreExist(),
+                signingToolsAvailable: UserDefaults.sideStoreExist() && sharedModel.multiLCStatus != 2,
+                huskStatus: specialHuskStatus,
+                openSideStore: { onSelect(.sidestore) },
+                sideStoreConnection: {
+                    AnyView(BloomSignNativePreferencesView(
+                        keys: [.localVPN],
+                        heading: "Conexión de SideStore",
+                        showPairing: true
+                    ))
+                },
+                sideStoreCertificates: {
+                    AnyView(BloomSignManagementView(certificates: true))
+                },
+                jitlessDiagnostics: {
+                    AnyView(LCJITLessDiagnoseView())
+                },
+                huskSettings: {
+                    if let husk = specialHusk {
+                        return AnyView(LCAppSettingsView(model: husk))
+                    }
+                    return AnyView(Text("Husk no está disponible en este perfil.")
+                        .foregroundStyle(.secondary))
+                }
+            )
         case .privacy:
             privacyDetail
         case .experimental:
@@ -513,6 +557,7 @@ struct BloomBoxModulesPanel: View {
                 case .jit: onSelect(.jit)
                 case .desktop: onSelect(.desktop)
                 case .connectivity, .privacy: onSelect(.apps)
+                case .specialApps: break
                 case .experimental: onSelect(.settings)
                 case .ram: break
                 }
@@ -663,6 +708,7 @@ struct BloomBoxModulesPanel: View {
         case .jit: return "Accede a los proveedores JIT y a su configuración existente."
         case .desktop: return "Abre los controles de escritorio: apariencia, widgets, páginas y personalización."
         case .connectivity: return "El acceso a internet se configura por aplicación desde su administración. No se cambia la conectividad de todo el iPhone."
+        case .specialApps: return "Abre las herramientas disponibles de Husk y SideStore."
         case .privacy: return "Revisa las opciones de aislamiento disponibles en cada aplicación instalada. Estas funciones no modifican permisos de iOS."
         case .experimental: return "Consulta las herramientas y opciones avanzadas que ya están disponibles en BloomBox."
         case .ram: return ""
@@ -674,6 +720,7 @@ struct BloomBoxModulesPanel: View {
         case .jit: return "Configurar JIT"
         case .desktop: return "Abrir controles del escritorio"
         case .connectivity, .privacy: return "Administrar aplicaciones"
+        case .specialApps: return "Abrir apps especiales"
         case .experimental: return "Abrir ajustes avanzados"
         case .ram: return ""
         }

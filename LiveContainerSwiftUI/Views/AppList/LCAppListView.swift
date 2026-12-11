@@ -428,6 +428,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         BloomBoxLaunchPreferences.preferredMode(
             defaults: LCUtils.appGroupUserDefault, profileID: activeLauncherProfileID)
     }
+    @AppStorage(BloomBoxLaunchPreferences.primaryKey, store: LCUtils.appGroupUserDefault)
+    private var currentLauncherPreference = "ios"
     @State private var manageLibrary = false
     @State private var gameBoxModules = false
     @State private var gameBoxStore = false
@@ -752,6 +754,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     }
                 } else if !manageLibrary && liveBoardMode == "reserved" {
                     reservedSection
+                } else if !manageLibrary && currentLauncherPreference == "minimal" {
+                    BloomBoxMinimalView()
                 } else if !manageLibrary {
                     iosLauncher
                 } else {

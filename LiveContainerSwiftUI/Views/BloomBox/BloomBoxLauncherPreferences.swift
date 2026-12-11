@@ -21,7 +21,7 @@ enum BloomBoxLaunchPreferences {
     static let pendingKey = "BloomBoxGamePendingEntry"
     static let pendingAppKey = "BloomBoxGamePendingApp"
 
-    static let validModes: Set<String> = ["ios", "gamebox", "nova"]
+    static let validModes: Set<String> = ["ios", "gamebox", "nova", "minimal"]
 
     /// Translate retired Hybrid choices once, without changing guest data.
     static func savedModes(defaults: UserDefaults) -> [String: String] {

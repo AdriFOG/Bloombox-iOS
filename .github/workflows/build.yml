@@ -71,7 +71,8 @@ jobs:
           fi
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
-    if: github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') || github.head_ref == 'feature/4.2-bloomperformance'
+    if: >-
+      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') || github.head_ref == 'feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/modules-special-apps' || github.head_ref == 'feature/modules-special-apps') }}
     runs-on: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
@@ -137,7 +138,8 @@ jobs:
             bloomsign-source/SideStore.ipa.sha256
   build:
     needs: [nightly_preflight, bloomsign_source]
-    if: always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')
+    if: >-
+      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')) }}
     name: Build using xcodebuild command
     # The two arm64 attempts for the bridge failed before checkout.
     runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') && 'macos-26-intel' || 'macos-latest' }}
@@ -396,6 +398,14 @@ jobs:
           assert "StrataJIT/jit-history.json" in (root/"BloomBox/BloomBoxJITCoordinator.swift").read_text()
           print("BloomBox JIT and pairing components migrated with saved JIT history support")
           PY
+      - name: Verify special-app module routes and host boundary
+        run: python3 Tests/special-apps/test_contract.py
+      - name: Verify installed tweaks manager integration
+        run: python3 Tests/tweaks-manager/test_contract.py
+      - name: Verify app-data factory reset isolation
+        run: python3 Tests/app-data-reset/test_contract.py
+      - name: Verify GameBox orientation recovery after portrait guests
+        run: python3 Tests/orientation-tests/test_gamebox_resume.py
       - name: Check isolated BloomBox Modules and JIT UI
         run: |
           python3 - <<'PY'
@@ -490,7 +500,17 @@ jobs:
       - name: Test direct-upstream dependency validation (offline)
         run: python3 -m unittest discover -s Tests/dependency-source-tests -p 'test_*.py' -v
       - name: Restore pinned StikJIT and runtime dependencies
-        run: python3 Scripts/fetch-bundled-dependencies.py
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.bloomsign_source.result }}" = success ]; then
+            # BloomSign source artifact replaces the mutable SideStore nightly.
+            # Preserve SHA-256 checks for every other pinned dependency.
+            python3 Scripts/fetch-bundled-dependencies.py --only \
+              Vendor/StikJIT/idevice/libidevice_ffi.a \
+              Resources/BundledRuntime/LiveExec32.ipa dylibify
+          else
+            python3 Scripts/fetch-bundled-dependencies.py
+          fi
       - name: Test JIT debugger protocol and MeloNX 2.6 profile
         run: |
           swiftc ShareExtension/BloomBoxJITScriptSafety.swift LiveContainerSwiftUI/Utilities/BloomBoxMeloNXProfile.swift Tests/jit-script-tests/main.swift -o "$RUNNER_TEMP/jit-script-tests"
@@ -631,7 +651,7 @@ jobs:
           name: BloomSign-source-engine
           path: source-engine
       - name: Require native engine for main and performance builds
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish') || github.head_ref == 'feature/4.2-bloomperformance'
+        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/feature/modules-special-apps') || github.head_ref == 'feature/4.2-bloomperformance' || github.head_ref == 'feature/modules-special-apps'
         run: test "${{ needs.bloomsign_source.result }}" = success
       - name: Check out pinned dylibify source for Intel packaging
         if: runner.arch == 'X64'
@@ -654,6 +674,7 @@ jobs:
           if [ "${{ needs.bloomsign_source.result }}" = success ]; then
             (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
             test -s source-engine/SideStore.ipa
+            mkdir -p tmp
             cp source-engine/SideStore.ipa tmp/SideStore.ipa
           fi
           sh .github/build_github.sh

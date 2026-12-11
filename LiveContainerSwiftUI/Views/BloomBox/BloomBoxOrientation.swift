@@ -56,9 +56,13 @@ import UIKit
 
 struct BloomBoxOrientationLock: UIViewRepresentable {
     let mask: UIInterfaceOrientationMask
+    // Bump when the host scene becomes active again after a portrait guest.
+    // Otherwise SwiftUI can reuse a mounted lock whose mask never changed.
+    var recoveryID: Int = 0
     final class WindowObserver: UIView {
         let token = UUID()
         var requestedMask: UIInterfaceOrientationMask = .allButUpsideDown
+        var lastRecoveryID = -1
         var applied = false
         func apply() {
             guard let targetWindow = window else { return }
@@ -76,8 +80,10 @@ struct BloomBoxOrientationLock: UIViewRepresentable {
         WindowObserver(frame: .zero)
     }
     func updateUIView(_ view: WindowObserver, context: Context) {
-        let needsRefresh = view.requestedMask != mask || !view.applied
+        let needsRefresh = view.requestedMask != mask ||
+            view.lastRecoveryID != recoveryID || !view.applied
         view.requestedMask = mask
+        view.lastRecoveryID = recoveryID
         guard needsRefresh else { return }
         view.applied = false
         DispatchQueue.main.async { [weak view] in
