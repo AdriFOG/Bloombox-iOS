@@ -859,7 +859,7 @@ private struct BloomBoxAppCatalogResponse: Decodable {
     let apps: [BloomBoxAppListing]
 }
 
-private struct BloomBoxAppListing: Decodable, Identifiable {
+struct BloomBoxAppListing: Decodable, Identifiable {
     struct JITInfo: Decodable {
         let externalHelper: String?
         let scriptStatus: String?
@@ -958,7 +958,7 @@ private struct BloomBoxAppListing: Decodable, Identifiable {
     }
 }
 
-private final class BloomBoxAppCatalog: ObservableObject {
+final class BloomBoxAppCatalog: ObservableObject {
     static let shared = BloomBoxAppCatalog()
     @Published private(set) var listings: [BloomBoxAppListing] = []
     @Published private(set) var refreshing = false
@@ -1112,7 +1112,7 @@ private struct BloomBoxAppStoreIcon: View {
     }
 }
 
-struct BloomBoxAppStore: View {
+struct BloomBoxCuratedCollection: View {
     let apps: [LCAppModel]
     let openSources: () -> Void
 
@@ -1210,7 +1210,10 @@ struct BloomBoxAppStore: View {
                     }
                 }.padding(20)
             }
-            .background(BloomBoxProfileThemeBackdrop())
+            .background {
+                if focusedListingID != nil { Color(uiColor: .systemGroupedBackground).ignoresSafeArea() }
+                else { BloomBoxProfileThemeBackdrop() }
+            }
             .tint(profileAccent)
             .navigationTitle("App Store")
             .navigationBarTitleDisplayMode(.inline)
@@ -1359,6 +1362,12 @@ struct BloomBoxAppStore: View {
                         .font(.title3).foregroundStyle(.green)
                         .accessibilityLabel("Instalada")
                 }
+            }
+            HStack {
+                Text("BloomBox").font(.caption.bold()).padding(8)
+                    .background(.thinMaterial, in: Capsule())
+                Spacer()
+                BBStoreSave(id: "bloom:" + item.id)
             }
             Text(item.localizedDescription(english: englishUI))
                 .font(.subheadline).foregroundStyle(.secondary)

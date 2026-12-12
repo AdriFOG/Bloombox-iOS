@@ -8,6 +8,7 @@ struct BloomBoxMinimalView: View {
     let launch: (LCAppModel) -> Void
     let openInterface: () -> Void
     let openTool: (String) -> Void
+    @State private var inStore = false
     @State private var showFiles = false
     @State private var drawer = false
     @State private var plusMenu = false
@@ -30,16 +31,21 @@ struct BloomBoxMinimalView: View {
             let layout = Metrics(height: geo.size.height)
             ZStack(alignment: .top) {
                 tint.background.ignoresSafeArea()
-                let height = panelHeight(layout)
-                news(layout: layout, panelHeight: height)
-                    .allowsHitTesting(!drawer && !plusMenu)
-                    .accessibilityHidden(drawer || plusMenu)
-                if drawer {
-                    Color.black.opacity(0.28).ignoresSafeArea()
-                        .onTapGesture { setDrawer(false) }
-                        .zIndex(1)
+                if inStore {
+                    BloomBoxAppStore(apps: apps, embedded: true, openSources: { openTool("sources") })
+                        .padding(.bottom, layout.dock + 15)
+                } else {
+                    let height = panelHeight(layout)
+                    news(layout: layout, panelHeight: height)
+                        .allowsHitTesting(!drawer && !plusMenu)
+                        .accessibilityHidden(drawer || plusMenu)
+                    if drawer {
+                        Color.black.opacity(0.28).ignoresSafeArea()
+                            .onTapGesture { setDrawer(false) }
+                            .zIndex(1)
+                    }
+                    headerPanel(layout: layout, height: height).zIndex(2)
                 }
-                headerPanel(layout: layout, height: height).zIndex(2)
                 if plusMenu {
                     Color.black.opacity(0.13).ignoresSafeArea()
                         .onTapGesture { setMenu(false) }.zIndex(3)
@@ -336,7 +342,7 @@ struct BloomBoxMinimalView: View {
                     ForEach(Array(["Instalar IPA", "Gestionar apps", "Tiendas"].enumerated()), id: \.offset) { i, label in
                         Button {
                             setMenu(false)
-                            openTool(["install", "library", "store"][i])
+                            if i == 2 { inStore = true } else { openTool(i == 0 ? "install" : "library") }
                         } label: {
                             Text(label).font(.system(size: 17, weight: .medium))
                                 .foregroundColor(.black).frame(maxWidth: .infinity).frame(height: 52)
@@ -381,8 +387,8 @@ struct BloomBoxMinimalView: View {
             setMenu(false)
             setDrawer(false)
             switch section {
-            case .inicio: break
-            case .tiendas: openTool("store")
+            case .inicio: inStore = false
+            case .tiendas: inStore = true
             case .modulos: openTool("modules")
             case .archivos: showFiles = true
             }
@@ -390,10 +396,10 @@ struct BloomBoxMinimalView: View {
             VStack(spacing: 3) {
                 Image(systemName: section.symbol).font(.system(size: 22, weight: .light))
                 Text(section.title)
-                    .font(.system(size: 10.5, weight: section == .inicio ? .semibold : .regular))
+                    .font(.system(size: 10.5, weight: section == (inStore ? .tiendas : .inicio) ? .semibold : .regular))
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundColor(section == .inicio ? tint.ink : tint.secondary)
+            .foregroundColor(section == (inStore ? .tiendas : .inicio) ? tint.ink : tint.secondary)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }

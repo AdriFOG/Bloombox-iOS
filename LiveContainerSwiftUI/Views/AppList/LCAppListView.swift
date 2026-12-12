@@ -689,6 +689,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             if sharedModel.multiLCStatus == 2 { manageLibrary = true }
             else { choosingIPA = true }
         case "store": gameBoxStore = true
+        case "sources": sharedModel.selectedTab = .sources
         case "modules": gameBoxModules = true
         case "jit": gameBoxJIT = true
         case "settings": sharedModel.selectedTab = .settings
