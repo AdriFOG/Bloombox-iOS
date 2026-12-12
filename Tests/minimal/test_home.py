@@ -84,3 +84,18 @@ assert "androidApps.filter" in home and "visible.isEmpty && android.isEmpty" in 
 assert "openHuskGame(game, mode:" in host and "BloomBoxHuskLibraryChanged" in host
 assert "TranslationLayer" not in home and "importAPK" not in home
 print("PASS: Minimal uses the live Home Android inventory, search, orientation and launch route")
+
+# GestureState only tracks cancellation. Resetting it must not change height.
+assert "@State private var drawerProgress" in home
+assert "closed + drawerProgress * (layout.expanded - closed)" in home
+assert ".updating($drag)" not in home and "drawerProgress = target" in home
+assert ".easeOut(duration: duration)" in home
+for start, target in [(0, 1), (1, 0)]:
+    for fraction in [0.26, 0.5, 0.9, 1.0]:
+        release = start + (target - start) * fraction
+        for closed in [166, 216]:
+            samples = [closed + (release + (target - release) * (1 - (1 - frame / 30) ** 3)) * (696 - closed)
+                       for frame in range(31)]
+            assert samples == sorted(samples, reverse=start > target)
+            assert samples[0] == closed + release * (696 - closed)
+print("PASS: monotonic drawer settlement model in both directions")

@@ -16,7 +16,8 @@ struct BloomBoxMinimalView: View {
     @State private var plusMenu = false
     @State private var minimized = false
     @State private var search = ""
-    @GestureState private var drag: CGFloat = 0
+    @State private var drawerProgress: CGFloat = 0
+    @GestureState private var draggingDrawer = false
 
     @AppStorage(BloomBoxProfileStore.activeKey, store: LiveContainerPreferencesAdapter.defaults)
     private var profileID = BloomBoxUserProfile.primaryID
@@ -55,7 +56,13 @@ struct BloomBoxMinimalView: View {
                 dock(layout: layout).zIndex(4)
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            .animation(movement, value: drawer)
+            .onChange(of: draggingDrawer) { active in
+                // A cancelled gesture does not call onEnded. Only settle if
+                // the gesture ended without committing an endpoint.
+                if !active && drawerProgress != (drawer ? 1 : 0) {
+                    setDrawer(drawer)
+                }
+            }
             .animation(movement, value: plusMenu)
         }
         .sheet(isPresented: $showFiles) { BloomBoxFilesHubView() }
@@ -65,7 +72,7 @@ struct BloomBoxMinimalView: View {
 
     private func panelHeight(_ layout: Metrics) -> CGFloat {
         let closed = minimized ? layout.small : layout.closed
-        return min(layout.expanded, max(closed, (drawer ? layout.expanded : closed) + drag))
+        return closed + drawerProgress * (layout.expanded - closed)
     }
 
     private func headerPanel(layout: Metrics, height: CGFloat) -> some View {
@@ -261,24 +268,35 @@ struct BloomBoxMinimalView: View {
 
     private func dragDrawer(layout: Metrics) -> some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($drag) { value, offset, transaction in
-                transaction.animation = nil
+            .updating($draggingDrawer) { _, active, _ in active = true }
+            .onChanged { value in
                 let closed = minimized ? layout.small : layout.closed
-                let base = drawer ? layout.expanded : closed
-                offset = min(layout.expanded, max(closed, base + value.translation.height)) - base
+                let range = max(1, layout.expanded - closed)
+                let progress = (drawer ? CGFloat(1) : 0) + value.translation.height / range
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    drawerProgress = min(1, max(0, progress))
+                }
             }
             .onEnded { value in
                 let closed = minimized ? layout.small : layout.closed
-                let base = drawer ? layout.expanded : closed
-                let fraction = (base + value.translation.height - closed) / max(1, layout.expanded - closed)
+                let range = max(1, layout.expanded - closed)
+                let fraction = (drawer ? CGFloat(1) : 0) + value.translation.height / range
                 setDrawer(drawer ? fraction > 0.75 : fraction > 0.25)
             }
     }
 
     private func setDrawer(_ open: Bool) {
-        withAnimation(movement) { drawer = open }
+        let target: CGFloat = open ? 1 : 0
+        let duration = 0.1 + 0.16 * Double(abs(target - drawerProgress))
+        withAnimation(reduceMotion ? nil : .easeOut(duration: duration)) {
+            drawerProgress = target
+            drawer = open
+        }
         if !open { search = "" }
     }
+
     private func setMenu(_ open: Bool) {
         withAnimation(movement) { plusMenu = open }
         if open { setDrawer(false) }
@@ -297,7 +315,7 @@ struct BloomBoxMinimalView: View {
     }
 
     private func trackFeed(_ distance: CGFloat) {
-        guard !drawer, drag == 0, !plusMenu else { return }
+        guard !drawer, !draggingDrawer, drawerProgress == 0, !plusMenu else { return }
         // Ignore elastic overscroll and stay compact until the actual top.
         let compact = minimized ? distance > 3 : distance >= 56
         guard compact != minimized else { return }
