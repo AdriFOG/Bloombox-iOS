@@ -8,6 +8,8 @@ struct BloomBoxMinimalView: View {
     let launch: (LCAppModel) -> Void
     let openInterface: () -> Void
     let openTool: (String) -> Void
+    let androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp]
+    let launchAndroid: (String) -> Void
     @State private var inStore = false
     @State private var showFiles = false
     @State private var drawer = false
@@ -207,6 +209,7 @@ struct BloomBoxMinimalView: View {
     private var appsGrid: some View {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let visible = q.isEmpty ? apps : apps.filter { $0.displayName.localizedCaseInsensitiveContains(q) }
+        let android = q.isEmpty ? androidApps : androidApps.filter { $0.title.localizedCaseInsensitiveContains(q) }
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 14) {
             ForEach(visible, id: \.self) { app in
                 Button { launch(app) } label: {
@@ -225,9 +228,31 @@ struct BloomBoxMinimalView: View {
                 .accessibilityLabel(app.displayName)
                 .accessibilityHidden(!drawer && !apps.prefix(4).contains(app))
             }
+            ForEach(android, id: \.key) { game in
+                Button { launchAndroid(game.key) } label: {
+                    VStack(spacing: 6) {
+                        Group {
+                            if let icon = game.icon {
+                                Image(uiImage: icon).resizable().scaledToFill()
+                            } else {
+                                Image(systemName: "gamecontroller.fill").foregroundColor(tint.ink)
+                            }
+                        }
+                        .frame(width: 54, height: 54)
+                        .clipShape(RoundedRectangle(cornerRadius: 17))
+                        Text(game.title).font(.system(size: 11))
+                            .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 76)
+                }
+                .buttonStyle(Press())
+                .accessibilityIdentifier("minimal.android." + game.key)
+                .accessibilityHidden(!drawer && !android.prefix(max(0, 4 - visible.count)).contains { $0.key == game.key })
+            }
         }
         .overlay {
-            if visible.isEmpty {
+            if visible.isEmpty && android.isEmpty {
                 Text("Sin resultados").font(.system(size: 14)).foregroundColor(tint.secondary)
                     .frame(maxWidth: .infinity)
             }

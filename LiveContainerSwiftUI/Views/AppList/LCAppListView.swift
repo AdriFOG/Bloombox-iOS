@@ -615,7 +615,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                         installCompleted: installationCelebrationFinished,
                                         secondaryInstance: sharedModel.multiLCStatus == 2,
                                         launchWithJIT: { app in Task { await launchFromLiveBoard(app, forceJIT: true) } },
-                                        openGameBox: { liveBoardMode = "gamebox" })
+                                        openGameBox: { liveBoardMode = "gamebox" },
+                                        minimalTools: currentLauncherPreference == "minimal" ? openGameBoxTool : nil)
     }
 
     // Use the same existing Husk TranslationLayer/profile container as Home.
@@ -755,11 +756,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     }
                 } else if !manageLibrary && liveBoardMode == "reserved" {
                     reservedSection
-                } else if !manageLibrary && currentLauncherPreference == "minimal" {
-                    BloomBoxMinimalView(apps: launcherApps,
-                                        launch: { app in Task { await launchFromLiveBoard(app) } },
-                                        openInterface: openInterface,
-                                        openTool: openGameBoxTool)
                 } else if !manageLibrary {
                     iosLauncher
                 } else {

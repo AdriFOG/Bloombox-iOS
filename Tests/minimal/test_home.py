@@ -10,8 +10,8 @@ store = (ui / "BloomBoxRemoteStores.swift").read_text()
 news = (ui / "BloomBoxNewsPage.swift").read_text()
 assert 'LCAppListView(openInterface: { showModeSheet = true })' in root
 assert 'currentLauncherPreference == "minimal"' in launcher
-assert 'BloomBoxMinimalView(apps: launcherApps,' in launcher
-assert 'openTool: openGameBoxTool' in launcher
+assert 'BloomBoxMinimalView(apps: apps,' in (ui / 'BloomBoxHomeScreen.swift').read_text()
+assert 'minimalTools: currentLauncherPreference == "minimal" ? openGameBoxTool : nil' in launcher
 header = home.split('private func headerPanel')[1].split('private func topButton')[0]
 assert header.count('topButton(') == 3
 assert 'let profile = BloomBoxProfileStore.active' in header
@@ -76,3 +76,11 @@ assert 'focusedListingID: app.id' in shelf and 'listingCard(listing)' in store
 assert 'BloomBoxIOSPortDetails(port: port)' in shelf and 'port.coverURL' in shelf
 assert 'InstallAppNotification' not in shelf
 print("PASS: Minimal launcher, profile, actions, feed bounds, news and store routes")
+
+host = (ui / "BloomBoxHomeScreen.swift").read_text()
+assert "androidApps: minimalAndroidApps" in host and "huskGames.map" in host
+assert "launchAndroid(game.key)" in home and "launchLibraryKey(key)" in host
+assert "androidApps.filter" in home and "visible.isEmpty && android.isEmpty" in home
+assert "openHuskGame(game, mode:" in host and "BloomBoxHuskLibraryChanged" in host
+assert "TranslationLayer" not in home and "importAPK" not in home
+print("PASS: Minimal uses the live Home Android inventory, search, orientation and launch route")

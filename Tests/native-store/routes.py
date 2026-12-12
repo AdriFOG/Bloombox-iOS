@@ -9,7 +9,8 @@ store = (b / "BloomBoxStorefront.swift").read_text()
 native = (b / "BloomBoxRemoteStores.swift").read_text()
 index = (b / "BloomBoxStoreIndex.swift").read_text()
 transport = (b / "BloomBoxStoreTransport.swift").read_text()
-assert 'BloomBoxMinimalView(apps: launcherApps' in launcher
+assert 'LiveBoardHomeScreen(apps: launcherApps' in launcher
+assert 'BloomBoxMinimalView(apps: apps' in (b / 'BloomBoxHomeScreen.swift').read_text()
 assert 'case .tiendas: inStore = true' in home and 'case .inicio: inStore = false' in home
 assert 'BloomBoxAppStore(apps: apps, embedded: true' in home and 'dock(layout: layout)' in home
 assert 'BloomBoxAppStore(apps: launcherApps' in launcher

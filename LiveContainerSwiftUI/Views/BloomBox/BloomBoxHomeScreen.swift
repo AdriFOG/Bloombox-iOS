@@ -22,6 +22,7 @@ struct BloomBoxHomeScreen: View {
     let secondaryInstance: Bool
     var launchWithJIT: ((LCAppModel) -> Void)? = nil
     var openGameBox: () -> Void = {}
+    var minimalTools: ((String) -> Void)? = nil
     @AppStorage(BloomBoxLaunchPreferences.shortcutKey, store: LiveContainerPreferencesAdapter.defaults)
     private var showGameBoxShortcut = true
     @AppStorage(BloomBoxLaunchPreferences.shortcutXKey, store: LiveContainerPreferencesAdapter.defaults)
@@ -393,7 +394,113 @@ struct BloomBoxHomeScreen: View {
                                      })
     }
 
+    // Minimal shares the Home profile inventory, orientation picker and launch
+    // path, without starting desktop layout reconciliation or desktop gestures.
     var body: some View {
+        launcherContent
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxHuskLibraryChanged"))) { _ in refreshHuskGames() }
+            // Husk can also install an APK inside its own guest process.
+            // Refresh Home as soon as that guest exits, without relaunching BloomBox.
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxGuestSceneDidExit"))) { _ in
+                refreshHuskGames()
+            }
+            .onChange(of: sharedModel.isHiddenAppUnlocked) { _ in refreshHuskGames() }
+            .onChange(of: themeActiveID) { _ in refreshHuskGames() }
+            .onChange(of: husk?.appInfo.relativeBundlePath) { _ in refreshHuskGames() }
+            .sheet(item: $orientationGame) { game in
+                VStack(spacing: 18) {
+                    Text(game.title).font(.headline)
+                    Text(englishUI ? "Launch orientation" : "Orientación al abrir")
+                    ForEach(["portrait", "landscape", "hybrid"], id: \.self) { mode in
+                        if mode != "hybrid" || !askForThisLaunch {
+                            Button(orientationTitle(mode)) {
+                                if !askForThisLaunch { UserDefaults.standard.set(mode, forKey: orientationKey(game)) }
+                                if mode == "hybrid" { askForThisLaunch = true }
+                                else { orientationGame = nil; openHuskGame(game, mode: mode) }
+                            }.buttonStyle(.bordered)
+                        }
+                    }
+                    Button(englishUI ? "Cancel" : "Cancelar") { orientationGame = nil }
+                }.padding()
+            }
+            .alert("Husk", isPresented: Binding(get: { huskError != nil }, set: { if !$0 { huskError = nil } })) {
+                Button("OK") { huskError = nil }
+            } message: { Text(huskError ?? "") }
+    }
+
+    @ViewBuilder private var launcherContent: some View {
+        if let minimalTools {
+            BloomBoxMinimalView(apps: apps, launch: launch, openInterface: openInterface,
+                                openTool: minimalTools, androidApps: minimalAndroidApps,
+                                launchAndroid: { key in
+                                    guard husk != nil, huskGames.contains(where: { $0.key == key }) else { return }
+                                    launchLibraryKey(key)
+                                })
+                .allowsHitTesting(huskStartingGame == nil)
+                .overlay { huskProgress }
+                .onAppear { refreshHuskGames(); consumePendingHuskLaunch() }
+                .onChange(of: scenePhase) { if $0 == .active { refreshHuskGames() } }
+                .background(LiveBoardOrientationLock(mask: .portrait))
+        } else {
+            desktopContent
+        }
+    }
+
+    private var minimalAndroidApps: [LiveContainerHomeAdapter.InstalledAndroidApp] {
+        guard husk != nil else { return [] }
+        return huskGames.map {
+            .init(key: $0.key, title: $0.title, iconURL: $0.directory.appendingPathComponent("icon.png"))
+        }
+    }
+
+    private func consumePendingHuskLaunch() {
+        // A GameBox APK selection returns to Home, which owns Husk's
+        // orientation prompt, JIT gate and native launch implementation.
+        let preferences = LiveContainerPreferencesAdapter.defaults
+        if let pendingKey = preferences.string(forKey: "BloomBoxPendingHuskLaunchKey") {
+            preferences.removeObject(forKey: "BloomBoxPendingHuskLaunchKey")
+            if huskGames.contains(where: { $0.key == pendingKey }) {
+                DispatchQueue.main.async { launchLibraryKey(pendingKey) }
+            } else {
+                huskError = englishUI
+                    ? "This Android app is no longer installed in the active profile."
+                    : "Esta app Android ya no está instalada en el perfil activo."
+            }
+        }
+    }
+
+    @ViewBuilder private var huskProgress: some View {
+        if let game = huskStartingGame {
+            ZStack {
+                Color.black.opacity(0.62).ignoresSafeArea()
+                VStack(spacing: 16) {
+                    Image(systemName: "bolt.horizontal.circle.fill")
+                        .font(.system(size: 54)).foregroundStyle(profileAccent)
+                    Text(englishUI ? "Starting \(game.title)" : "Iniciando \(game.title)")
+                        .font(.title2.bold()).multilineTextAlignment(.center)
+                    ProgressView().tint(profileAccent).scaleEffect(1.25)
+                    Text(huskStartingNote)
+                        .font(.subheadline).multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                    if huskJITGateActive {
+                        Text(englishUI ? "This screen will close when JIT is confirmed." : "Esta pantalla se cerrará al confirmar JIT.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .padding(28).frame(maxWidth: 310)
+                .background {
+                    if isNova { RoundedRectangle(cornerRadius: 16).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
+                    else { RoundedRectangle(cornerRadius: 30).fill(.ultraThinMaterial) }
+                }
+            }
+            .zIndex(40)
+            .transition(.opacity)
+        }
+    }
+
+    private var desktopContent: some View {
         GeometryReader { geometry in
             ZStack(alignment: .top) {
                 if isNova {
@@ -534,34 +641,7 @@ struct BloomBoxHomeScreen: View {
                     .transition(.opacity)
                     .zIndex(30)
                 }
-                if let game = huskStartingGame {
-                    ZStack {
-                        Color.black.opacity(0.62).ignoresSafeArea()
-                        VStack(spacing: 16) {
-                            Image(systemName: "bolt.horizontal.circle.fill")
-                                .font(.system(size: 54)).foregroundStyle(profileAccent)
-                            Text(englishUI ? "Starting \(game.title)" : "Iniciando \(game.title)")
-                                .font(.title2.bold()).multilineTextAlignment(.center)
-                            ProgressView().tint(profileAccent).scaleEffect(1.25)
-                            Text(huskStartingNote)
-                                .font(.subheadline).multilineTextAlignment(.center)
-                                .foregroundStyle(.secondary)
-                            if huskJITGateActive {
-                                Text(englishUI ? "This screen will close when JIT is confirmed." : "Esta pantalla se cerrará al confirmar JIT.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.center)
-                            }
-                        }
-                        .padding(28).frame(maxWidth: 310)
-                        .background {
-                            if isNova { RoundedRectangle(cornerRadius: 16).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
-                            else { RoundedRectangle(cornerRadius: 30).fill(.ultraThinMaterial) }
-                        }
-                    }
-                    .zIndex(40)
-                    .transition(.opacity)
-                }
+                huskProgress
                 if !isNova && aliveEnabled && aliveBooting && aliveStartupPage == page && !reduceMotion {
                     BloomBoxHomeWelcome(message: aliveSplashLine, visible: aliveIntroVisible)
                         .zIndex(20)
@@ -661,34 +741,6 @@ struct BloomBoxHomeScreen: View {
                 // the following main-queue turn once the live guest list is updated.
                 DispatchQueue.main.async { reconcile() }
             }
-            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxHuskLibraryChanged"))) { _ in refreshHuskGames() }
-            // Husk can also install an APK inside its own guest process.
-            // Refresh Home as soon as that guest exits, without relaunching BloomBox.
-            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxGuestSceneDidExit"))) { _ in
-                refreshHuskGames()
-            }
-            .onChange(of: sharedModel.isHiddenAppUnlocked) { _ in refreshHuskGames() }
-            .onChange(of: themeActiveID) { _ in refreshHuskGames() }
-            .onChange(of: husk?.appInfo.relativeBundlePath) { _ in refreshHuskGames() }
-            .sheet(item: $orientationGame) { game in
-                VStack(spacing: 18) {
-                    Text(game.title).font(.headline)
-                    Text(englishUI ? "Launch orientation" : "Orientación al abrir")
-                    ForEach(["portrait", "landscape", "hybrid"], id: \.self) { mode in
-                        if mode != "hybrid" || !askForThisLaunch {
-                            Button(orientationTitle(mode)) {
-                                if !askForThisLaunch { UserDefaults.standard.set(mode, forKey: orientationKey(game)) }
-                                if mode == "hybrid" { askForThisLaunch = true }
-                                else { orientationGame = nil; openHuskGame(game, mode: mode) }
-                            }.buttonStyle(.bordered)
-                        }
-                    }
-                    Button(englishUI ? "Cancel" : "Cancelar") { orientationGame = nil }
-                }.padding()
-            }
-            .alert("Husk", isPresented: Binding(get: { huskError != nil }, set: { if !$0 { huskError = nil } })) {
-                Button("OK") { huskError = nil }
-            } message: { Text(huskError ?? "") }
             .onChange(of: appKeys) { _ in reconcile() }
             // Observe the installed guest registry itself, not only the parent
             // View's app array, which can stay stale while an install sheet closes.
@@ -740,19 +792,7 @@ struct BloomBoxHomeScreen: View {
                 }
                 page = navigation.safePage
                 startBloomBoxAlive()
-                // A GameBox APK selection returns to Home, which owns Husk's
-                // orientation prompt, JIT gate and native launch implementation.
-                let preferences = LiveContainerPreferencesAdapter.defaults
-                if let pendingKey = preferences.string(forKey: "BloomBoxPendingHuskLaunchKey") {
-                    preferences.removeObject(forKey: "BloomBoxPendingHuskLaunchKey")
-                    if huskGames.contains(where: { $0.key == pendingKey }) {
-                        DispatchQueue.main.async { launchLibraryKey(pendingKey) }
-                    } else {
-                        huskError = englishUI
-                            ? "This Android app is no longer installed in the active profile."
-                            : "Esta app Android ya no está instalada en el perfil activo."
-                    }
-                }
+                consumePendingHuskLaunch()
             }
             .task {
                 // Noncritical popups and status notices are intentionally quiet
