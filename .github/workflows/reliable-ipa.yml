@@ -325,6 +325,11 @@ jobs:
           shasum -a 256 LiveContainer+SideStore.ipa LiveContainer.ipa > fast-ipa.sha256
           echo "Built and verified source commit $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Build standalone offline share receiver
+        run: |
+          bash Tests/security-phase23/receiver/build.sh
+          shasum -a 256 BloomBoxReceiver.ipa Tests/security-phase23/receiver/BloomBox.txt >> fast-ipa.sha256
+
       - name: Upload unsigned test IPAs
         uses: actions/upload-artifact@v4
         with:
@@ -333,6 +338,8 @@ jobs:
             LiveContainer+SideStore.ipa
             LiveContainer.ipa
             fast-ipa.sha256
+            BloomBoxReceiver.ipa
+            Tests/security-phase23/receiver/BloomBox.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
