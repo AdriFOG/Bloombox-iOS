@@ -14,7 +14,11 @@ assert 'BloomBoxMinimalView(apps: launcherApps,' in launcher
 assert 'openTool: openGameBoxTool' in launcher
 header = home.split('private func headerPanel')[1].split('private func topButton')[0]
 assert header.count('topButton(') == 3
-assert 'Text(BloomBoxProfileStore.active.name)' in header.split('if !small')[0]
+assert 'let profile = BloomBoxProfileStore.active' in header
+assert 'if !minimized || drawer {' in header
+assert 'BloomBoxProfileAvatar(profile: profile, size: 40)' in header
+assert 'Text(profile.name)' in header.split('.transition(.opacity)')[1]
+assert 'BloomBoxProfileStore.photo(for: profile)' in (ui / "BloomBoxProfileVisuals.swift").read_text()
 for entry in ['action: openInterface', 'openTool("settings")', 'BloomBoxUpdater.shared.showPanel = true']:
     assert entry in header
 assert '.frame(width: 44, height: 44)' in home and '.background(Color.white, in: Circle())' in home
@@ -23,15 +27,46 @@ feed = home.split('private func news(')[1].split('private func dock(')[0]
 assert feed.index('.frame(height: viewport)') < feed.index('.clipped()') < feed.index('.padding(.top, top)')
 assert 'let top = panelHeight + 22' in feed and 'layout.height - top - layout.dock - 15' in feed
 assert '.padding(.bottom, 24)' in feed
+assert 'onScrollGeometryChange' in feed and 'geometry.contentOffset.y + geometry.contentInsets.top' in feed
+assert 'marker.frame(in: .named("minimal.feed.viewport"))' in feed
+assert 'minimized ? distance > 3 : distance >= 56' in feed
+assert 'FeedPosition' not in home
+assert 'let visible = q.isEmpty ? apps : apps.filter' in home
+assert 'grid.scrollDisabled(!drawer)' in home
+assert 'proxy.scrollTo("minimal.apps.origin", anchor: .top)' in home
+assert 'let dock: CGFloat = 60' in home and '.frame(height: layout.dock)' in home
+assert '.frame(width: 60, height: 60)' in home and 'minHeight: 44' in home
+# Mirror a scroll, viewport expansion by 50pt, deceleration and top bounce.
+compact = False
+changes = []
+for offset in [-20, 0, 5, 55, 56, 6, 55, 60, 180, 8, 4, 3, 7, -12, 0]:
+    new = offset > 3 if compact else offset >= 56
+    if compact != new:
+        changes.append(offset)
+    compact = new
+assert changes == [56, 3]
+# A full row fits when closed. Further rows appear while the gesture is active.
+assert 'let slot = minimized ? 50 * reveal : 50' in header
 for height in (548, 647, 759, 818, 932):
-    closed = min(250, max(204, height - 66 - 120))
-    expanded = height - 66 - 37
-    for panel in range(166, expanded + 1):
-        top = panel + 22
-        viewport = max(0, height - top - 66 - 15)
-        assert top + viewport == height - 81
-        if panel <= closed:
-            assert viewport > 0
+    expanded = height - 60 - 37
+    for compact in (False, True):
+        closed = 166 if compact else 216
+        previous = 0
+        rows = set()
+        for panel in range(closed, expanded + 1):
+            top = panel + 22
+            viewport = max(0, height - top - 60 - 15)
+            assert top + viewport == height - 75
+            reveal = min(1, (panel - closed) / min(140, expanded - closed))
+            slot = 50 * reveal if compact else 50
+            grid = panel - (4 + 44 + 8 + 20 + 1 + 13) - slot
+            assert grid >= previous
+            if panel == closed:
+                assert grid == 76
+            if panel < expanded:
+                rows.add(int((grid + 14) // 90))
+            previous = grid
+        assert {1, 2, 3} <= rows
 assert 'BloomBoxGameBoxNewsView()' in feed and 'BloomBoxRemoteNewsSection()' in news
 assert 'BloomBoxMinimalRecommendations(apps: apps)' in feed
 shelf = store.split('struct BloomBoxMinimalRecommendations')[1]
