@@ -259,7 +259,8 @@ struct BloomBoxMinimalView: View {
                 .frame(width: 190, height: 190).offset(x: 210, y: -42)
             Circle().stroke(.white.opacity(0.22), lineWidth: 1)
                 .frame(width: 125, height: 125).offset(x: 240, y: -74)
-            Circle().fill(.white.opacity(0.1)).stroke(.white.opacity(0.3), lineWidth: 1)
+            Circle().fill(.white.opacity(0.1))
+                .overlay(Circle().stroke(.white.opacity(0.3), lineWidth: 1))
                 .frame(width: 64, height: 64).offset(x: 269, y: -102)
             VStack(alignment: .leading, spacing: 7) {
                 tag("ANUNCIO DESTACADO", white: true)
