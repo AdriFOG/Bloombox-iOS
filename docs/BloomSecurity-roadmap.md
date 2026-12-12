@@ -95,7 +95,7 @@ Aceptación: enlaces y archivos legítimos siguen llegando al destino correcto; 
 
 ## Fase 4 — XPC, AppIntents y respuestas de instalación (BB-05, BB-06, BB-15, BB-17)
 
-Estado: diseño/revisión posible; implementación pendiente de ampliar el alcance autorizado para BloomSign.
+Avance parcial en la interfaz del anfitrión. Consulta los [límites, rutas y pruebas de las fases 4 y 5](BloomSecurity-phase45.md). El receptor y el firmador esperan autorización específica.
 
 - [ ] Definir identidad esperada del cliente y garantías disponibles en las versiones iOS soportadas.
 - [ ] Autenticar la conexión/sesión antes de exportar operaciones sensibles; no usar posesión de UUID como prueba suficiente.
@@ -108,6 +108,8 @@ Estado: diseño/revisión posible; implementación pendiente de ampliar el alcan
 Aceptación: controles de identidad verificables y sin regresión del firmador. Si cambian entradas del firmador, producir/verificar un binario nuevo; no desactivar la comprobación de compatibilidad del workflow.
 
 ## Fase 5 — Capacidades, red y política por invitada (BB-01–04, BB-09, BB-12, BB-13, BB-19)
+
+El pase actual conserva capacidades globales. Transporte, consentimiento y entregas tienen [alcance limitado](BloomSecurity-phase45.md) a falta de pruebas físicas.
 
 - [ ] Diseñar capacidades por modo de uso y distinguir configuración de fuente de entitlements efectivos tras sideload.
 - [ ] Evaluar get-task-allow con JIT antes de separar perfiles de distribución/desarrollo.
