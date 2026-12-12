@@ -81,6 +81,8 @@ jobs:
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxInstallTransport.swift Tests/bloom-defensive/BloomBoxInstallTransportTests.swift -o "$RUNNER_TEMP/BloomBoxInstallTransport"
           "$RUNNER_TEMP/BloomBoxInstallTransport"
           python3 Tests/bloom-defensive/contracts.py
+          python3 Tests/bloom-defensive/share.py
+          python3 Tests/minimal/test_home.py
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxPromptWindow.swift Tests/bloom-defensive/BloomBoxPromptWindowTests.swift -o "$RUNNER_TEMP/BloomBoxPromptWindow"
           "$RUNNER_TEMP/BloomBoxPromptWindow"
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxStoreIndex.swift Tests/native-store/Fixtures.swift -o "$RUNNER_TEMP/store-fixtures"

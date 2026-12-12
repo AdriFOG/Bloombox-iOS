@@ -437,6 +437,24 @@ final class ShareExtensionViewModel: ObservableObject {
                 return
             }
 
+            // Recheck after authentication and before publishing any bookmark or URL.
+            let guest = uniqueIdentifier(for: app)
+            let key: String?
+            switch payload.kind {
+            case .file: key = "BloomBox.Share.file.\(guest)"
+            case .url: key = "BloomBox.Share.link.\(guest)"
+            default: key = nil
+            }
+            if let key {
+                guard let defaults = sharedDefaults,
+                      defaults.object(forKey: key) == nil || defaults.bool(forKey: key) else {
+                    errorMessage = shareText("lc.shareExtension.error.guestPolicy",
+                        "No se pudo autorizar la entrega. Revisa Compartir con BloomBox en los ajustes de esta app.",
+                        "Delivery was not authorized. Check Share with BloomBox in this app’s settings.")
+                    return
+                }
+            }
+
             let item = ShareLaunchItem(app: app, container: container)
             let launchURLString = try preparePayloadForLaunch()
             guard let launchURL = buildLaunchURL(for: item, launchURLString: launchURLString) else {

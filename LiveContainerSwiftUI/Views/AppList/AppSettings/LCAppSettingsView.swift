@@ -126,6 +126,10 @@ struct LCAppSettingsView: View {
                 Text("lc.common.data".loc)
             }
             
+            if !(appInfo is BuiltInSideStoreAppInfo), let path = appInfo.relativeBundlePath {
+                BloomBoxShareControls(guest: "\(model.bundleIdentifier):\(path)")
+            }
+
             Section {
                 BloomBoxMediaLabelPicker(bundleID: model.bundleIdentifier, isShared: model.uiIsShared)
             } header: {
@@ -1129,5 +1133,28 @@ private struct BloomBoxSimultaneousAudioToggle: View {
                   : "Permitir audio simultáneo", systemImage: "waveform")
         }
         .tint(.purple)
+    }
+}
+
+private struct BloomBoxShareControls: View {
+    @AppStorage private var files: Bool
+    @AppStorage private var links: Bool
+
+    init(guest: String) {
+        _files = AppStorage(wrappedValue: true, "BloomBox.Share.file.\(guest)", store: LCUtils.appGroupUserDefault)
+        _links = AppStorage(wrappedValue: true, "BloomBox.Share.link.\(guest)", store: LCUtils.appGroupUserDefault)
+    }
+
+    var body: some View {
+        Section {
+            Toggle(BloomBoxL10n.isEnglish ? "Receive files" : "Recibir archivos", isOn: $files)
+            Toggle(BloomBoxL10n.isEnglish ? "Receive links" : "Recibir enlaces", isOn: $links)
+        } header: {
+            Text(BloomBoxL10n.isEnglish ? "Share with BloomBox" : "Compartir con BloomBox")
+        } footer: {
+            Text(BloomBoxL10n.isEnglish
+                 ? "Only applies to new deliveries from the BloomBox share extension to this app and its containers. iOS permissions are unchanged."
+                 : "Solo afecta a nuevas entregas desde la extensión de BloomBox a esta app y sus contenedores. Los permisos de iOS se mantienen.")
+        }
     }
 }
