@@ -33,3 +33,14 @@ try handle.truncate(atOffset: UInt64(ShareInputPolicy.maximumFileBytes + 1))
 try handle.close()
 rejects { try ShareInputPolicy.validateFile(file) }
 print("PASS: shared URL policy and regular-file limits with benign temporary fixtures.")
+
+let link = "https://example.org/watch?v=BloomBox%2BTest&t=42#chapter"
+let accepted = try ShareInputPolicy.url(from: link)
+var launch = URLComponents(string: "livecontainer://livecontainer-launch")!
+launch.queryItems = [URLQueryItem(name: "bundle-name", value: "Receiver.app"),
+                     ShareInputPolicy.launchItem(accepted.absoluteString)]
+let envelope = URLComponents(url: launch.url!, resolvingAgainstBaseURL: false)!
+let encoded = envelope.queryItems!.first { $0.name == "open-url" }!.value!
+let received = String(data: Data(base64Encoded: encoded)!, encoding: .utf8)
+precondition(received == link)
+print("PASS: HTTPS handoff preserves query, percent encoding and fragment.")
