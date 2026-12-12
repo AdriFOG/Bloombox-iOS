@@ -1,0 +1,241 @@
+import Foundation
+
+// Browsing records intentionally have no install token, hash or trust switch.
+struct BBStoreRecord: Identifiable, Sendable {
+    let id: String
+    let bundle: String
+    let title: String
+    let author: String
+    let summary: String
+    let category: String
+    let version: String?
+    let icon: URL?
+    let screenshots: [URL]
+    let origin: URL?
+    let featured: Bool
+    let search: String
+    let sortKey: String
+    var external: Bool { id.hasPrefix("accretion:") }
+
+    init(id: String, bundle: String, title: String, author: String, summary: String,
+         category: String, version: String?, icon: URL?, screenshots: [URL] = [],
+         origin: URL? = nil, featured: Bool = false) {
+        self.id = id
+        self.bundle = bundle.lowercased()
+        self.title = title
+        self.author = author
+        self.summary = summary
+        self.category = category
+        self.version = version
+        self.icon = icon
+        self.screenshots = screenshots
+        self.origin = origin
+        self.featured = featured
+        sortKey = Self.fold(title)
+        search = Self.fold([title, author, bundle, category, String(summary.prefix(512))].joined(separator: " "))
+    }
+
+    static func fold(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                     locale: Locale(identifier: "en_US_POSIX"))
+    }
+}
+
+enum BBStoreFilter: String, CaseIterable, Sendable {
+    case all, games, emulation, tools, media, bloom, accretion, favorites, ports, social, lifestyle, other
+
+    func matches(_ item: BBStoreRecord, favorites: Set<String>) -> Bool {
+        switch self {
+        case .all: return true
+        case .bloom: return !item.external
+        case .accretion: return item.external
+        case .favorites: return favorites.contains(item.id)
+        case .tools: return ["tools", "utilities", "developer"].contains(item.category)
+        case .media: return ["photo-video", "entertainment", "multimedia"].contains(item.category)
+        case .other: return ["other", "apps", ""].contains(item.category)
+        default: return item.category == rawValue
+        }
+    }
+}
+
+struct BBStoreIndex: Sendable {
+    let records: [BBStoreRecord]
+    let externalCount: Int
+
+    init(curated: [BBStoreRecord], external: [BBStoreRecord]) {
+        // Never merge install data. Keep all curated editions and only the
+        // first external listing for each remaining case-insensitive bundle.
+        var seen = Set(curated.map(\.bundle))
+        let additions = external.filter { !$0.bundle.isEmpty && seen.insert($0.bundle).inserted }
+        externalCount = additions.count
+        records = (curated + additions).sorted {
+            $0.sortKey == $1.sortKey ? $0.id < $1.id : $0.sortKey < $1.sortKey
+        }
+    }
+
+    func results(_ query: String, filter: BBStoreFilter, favorites: Set<String>, reverse: Bool) -> [BBStoreRecord] {
+        let words = BBStoreRecord.fold(String(query.prefix(160))).split(whereSeparator: \.isWhitespace).map(String.init)
+        let matches = records.filter { item in
+            filter.matches(item, favorites: favorites) && words.allSatisfy { item.search.contains($0) }
+        }
+        return reverse ? Array(matches.reversed()) : matches
+    }
+}
+
+enum BBExternalCatalog {
+    static let manifestURL = URL(string: "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/ios-sources.json")!
+    static let feedURL = URL(string: "https://getaccretion.app/source.json")!
+    static let limit = 12 * 1024 * 1024
+    enum Failure: Error { case invalid, oversized, transport }
+
+    private struct Manifest: Decodable {
+        struct Source: Decodable {
+            let id: String
+            let enabled: Bool?
+            let sourceURL: String?
+            let format: String?
+            let sourceTrust: String?
+            let requiresUserConfirmation: Bool?
+        }
+        let schemaVersion: Int
+        let sources: [Source]
+    }
+
+    static func enabled(_ data: Data) throws -> Bool {
+        guard data.count <= 128 * 1024 else { throw Failure.oversized }
+        let manifest = try JSONDecoder().decode(Manifest.self, from: data)
+        let sources = manifest.sources.filter { $0.id == "accretion" }
+        guard manifest.schemaVersion == 1, sources.count == 1, let entry = sources.first else { return false }
+        return entry.enabled == true && entry.sourceURL == feedURL.absoluteString &&
+            entry.format == "altstore" && entry.sourceTrust == "third-party-unreviewed" &&
+            entry.requiresUserConfirmation == true
+    }
+
+    // Only external navigation after confirmation. Never issue an app-side
+    // request to a download host, even to test whether a link works.
+    static func link(_ value: Any?) -> URL? {
+        guard let string = value as? String, string.utf8.count <= 2048,
+              !string.contains("\\"), !string.contains(where: { $0.isWhitespace }),
+              let parts = URLComponents(string: string), parts.scheme?.lowercased() == "https",
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              let host = parts.host?.lowercased(), host.count <= 253,
+              parts.percentEncodedHost?.lowercased() == host else { return nil }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2, let suffix = labels.last, suffix.count >= 2,
+              suffix.allSatisfy({ $0.isASCII && $0.isLetter }),
+              !["local","localhost","internal","lan","home","arpa","test","invalid","onion"].contains(String(suffix)),
+              labels.allSatisfy({ label in
+                  !label.isEmpty && label.count <= 63 && label.first != "-" && label.last != "-" &&
+                  label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+              }) else { return nil }
+        return parts.url
+    }
+
+    static func artwork(_ value: Any?) -> URL? {
+        guard let url = link(value), let host = url.host?.lowercased(),
+              ["getaccretion.app","raw.githubusercontent.com","cdn.jsdelivr.net","i.imgur.com",
+               "user-images.githubusercontent.com","private-user-images.githubusercontent.com"].contains(host),
+              ["jpg","png","webp","jpeg","heic"].contains(url.pathExtension.lowercased()),
+              !url.path.lowercased().contains(".ipa") else { return nil }
+        return url
+    }
+
+    static func decode(_ data: Data) throws -> [BBStoreRecord] {
+        guard !data.isEmpty, data.count <= limit else { throw Failure.oversized }
+        typealias Object = [String: Any]
+        guard let root = try JSONSerialization.jsonObject(with: data) as? Object,
+              let rows = root["apps"] as? [Any], rows.count <= 15000 else { throw Failure.invalid }
+        var records = [BBStoreRecord]()
+        var seen = Set<String>()
+        for case let row as Object in rows {
+            if records.count % 128 == 0 { try Task.checkCancellation() }
+            func field(_ key: String, limit: Int) -> String {
+                guard let raw = row[key] as? String else { return "" }
+                return String(raw.prefix(limit)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let title = field("name", limit: 160)
+            let bundle = field("bundleIdentifier", limit: 256).lowercased()
+            guard !title.isEmpty, !bundle.isEmpty, bundle.count < 256,
+                  !bundle.contains(where: { $0.isWhitespace || $0.isNewline }),
+                  seen.insert(bundle).inserted else { continue }
+            let version = (row["versions"] as? [Object])?.first
+            let release = (version?["version"] ?? row["version"]) as? String
+            let target = link(version?["downloadURL"]) ?? link(row["downloadURL"])
+            let shots = row["screenshotURLs"] as? [String] ?? []
+            let details = field("localizedDescription", limit: 4096)
+            records.append(BBStoreRecord(id: "accretion:" + bundle, bundle: bundle, title: title,
+                author: field("developerName", limit: 160),
+                summary: details.isEmpty ? field("subtitle", limit: 512) : details,
+                category: field("category", limit: 64).lowercased(),
+                version: release.map { String($0.prefix(64)) }, icon: artwork(row["iconURL"]),
+                screenshots: shots.prefix(8).compactMap { artwork($0) }, origin: target))
+        }
+        guard !records.isEmpty else { throw Failure.invalid }
+        return records
+    }
+}
+
+// One actor serializes atomic cache updates and manifest revocation. A
+// disabled manifest invalidates older snapshots before an offline reopen.
+actor BBStoreRepository {
+    enum State: String, Sendable { case fresh, cached, disabled, unavailable }
+    struct Snapshot: Sendable {
+        let rows: [BBStoreRecord]
+        let state: State
+    }
+    typealias Fetch = @Sendable (URL, Int) async throws -> Data
+    private let folder: URL
+    private let fetch: Fetch
+    private var file: URL { folder.appendingPathComponent("accretion-v1.json") }
+    private var revoked: URL { folder.appendingPathComponent("disabled") }
+    private var generation = 0
+
+    init(folder: URL, fetch: @escaping Fetch) {
+        self.folder = folder
+        self.fetch = fetch
+    }
+
+    func offline() -> Snapshot {
+        if FileManager.default.fileExists(atPath: revoked.path) { return Snapshot(rows: [], state: .disabled) }
+        guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size <= BBExternalCatalog.limit, let data = try? Data(contentsOf: file),
+              let rows = try? BBExternalCatalog.decode(data) else { return Snapshot(rows: [], state: .unavailable) }
+        return Snapshot(rows: rows, state: .cached)
+    }
+
+    func refresh() async -> Snapshot {
+        generation += 1
+        let request = generation
+        let fm = FileManager.default
+        do {
+            let manifest = try await fetch(BBExternalCatalog.manifestURL, 128 * 1024)
+            guard request == generation else { return offline() }
+            guard try BBExternalCatalog.enabled(manifest) else {
+                try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? Data().write(to: revoked, options: .atomic)
+                try? fm.removeItem(at: file)
+                return Snapshot(rows: [], state: .disabled)
+            }
+            let data = try await fetch(BBExternalCatalog.feedURL, BBExternalCatalog.limit)
+            guard request == generation else { return offline() }
+            let rows = try BBExternalCatalog.decode(data)
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            if (try? data.write(to: file, options: .atomic)) != nil { try? fm.removeItem(at: revoked) }
+            return Snapshot(rows: rows, state: .fresh)
+        } catch {
+            return offline()
+        }
+    }
+}
+
+enum BBStoreFavorites {
+    static func read(_ data: Data) -> Set<String> {
+        (try? JSONDecoder().decode(Set<String>.self, from: data)) ?? []
+    }
+
+    static func toggle(_ id: String, in data: Data) -> Data {
+        var saved = read(data)
+        if saved.remove(id) == nil { saved.insert(id) }
+        return (try? JSONEncoder().encode(saved)) ?? data
+    }
+}
