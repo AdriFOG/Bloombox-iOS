@@ -14,6 +14,7 @@ enum BloomBoxJITPairingSync {
 
     enum Result {
         case disabled, synchronized, alreadyCurrent, olderSource, invalidSource, unreadableSource, unavailable
+        case review(BloomBoxPairingReview)
     }
 
     static var enabled: Bool {
@@ -21,12 +22,13 @@ enum BloomBoxJITPairingSync {
         return defaults.object(forKey: preferenceKey) == nil || defaults.bool(forKey: preferenceKey)
     }
 
-    static func synchronize() -> Result {
+    static func synchronize(approval: BloomBoxPairingReview? = nil) -> Result {
         guard enabled else { return .disabled }
         let fileManager = FileManager.default
         let storage = BloomBoxJITPairingStorage()
         let destination = storage.pairingURL.standardizedFileURL
         let existing = try? storage.load()
+        if existing == nil && storage.hasRecord { return .unreadableSource }
         let destinationDate = (try? destination.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
 
         // The bundled SideStore and BloomBox can sometimes access the same app group.
@@ -75,8 +77,8 @@ enum BloomBoxJITPairingSync {
                     let url = base.appendingPathComponent(name).standardizedFileURL
                     guard url != destination, visited.insert(url.path).inserted else { continue }
                     do {
-                        let details = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
-                        guard details.isRegularFile == true,
+                        let details = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey])
+                        guard details.isRegularFile == true, details.isSymbolicLink == false,
                               let size = details.fileSize, size > 0, size <= 512 * 1024 else { continue }
                         found.append((url, details.contentModificationDate ?? .distantPast))
                     } catch {
@@ -92,7 +94,7 @@ enum BloomBoxJITPairingSync {
         var sawOlder = false
         var sawInvalid = false
         for candidate in found.sorted(by: { $0.date > $1.date }) {
-            guard let bytes = try? Data(contentsOf: candidate.url, options: .mappedIfSafe) else {
+            guard let bytes = try? Data(contentsOf: candidate.url) else {
                 sawUnreadable = true
                 continue
             }
@@ -105,6 +107,12 @@ enum BloomBoxJITPairingSync {
                 continue
             }
             do {
+                try BloomBoxRemotePairingRecord.validate(bytes)
+                let review = try BloomBoxPairingReview(
+                    current: existing.map { try BloomBoxPairingReview.fingerprint($0) },
+                    proposed: BloomBoxPairingReview.fingerprint(bytes),
+                    filename: candidate.url.lastPathComponent)
+                if review.needsConsent(approval: approval) { return .review(review) }
                 try storage.save(bytes) // Existing storage validates the remote pairing.
                 LCUtils.appGroupUserDefault.set(Date(), forKey: lastVerifiedKey)
                 return .synchronized

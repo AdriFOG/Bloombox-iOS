@@ -67,6 +67,9 @@ struct BloomBoxJITSetup: View {
     private var preferredLanguage = "system"
     @Environment(\.scenePhase) private var scenePhase
     @State private var syncMessage: String?
+    @State private var pendingReview: BloomBoxPairingReview?
+    @State private var currentFingerprint: String?
+    @State private var confirmingReview: BloomBoxPairingReview?
     @State private var lastPairingVerified: Date?
 
     private var englishUI: Bool {
@@ -263,6 +266,23 @@ struct BloomBoxJITSetup: View {
                 )
                 .foregroundStyle(!demoUnconfigured && hasPairing ? .green : .orange)
 
+                if !demoUnconfigured, let currentFingerprint {
+                    Text(words("Huella actual", "Current fingerprint") + " · SHA-256\n" + currentFingerprint)
+                        .font(.caption.monospaced()).fixedSize(horizontal: false, vertical: true)
+                }
+                if !demoUnconfigured, let review = pendingReview {
+                    Button(words("Revisar emparejamiento", "Review pairing")) { confirmingReview = review }
+                        .alert(words("¿Confiar en este emparejamiento?", "Trust this pairing?"),
+                               isPresented: Binding(get: { confirmingReview != nil }, set: { if !$0 { confirmingReview = nil } }),
+                               presenting: confirmingReview) { snapshot in
+                            Button(words("Confiar y sincronizar", "Trust and sync")) { refreshPairing(approval: snapshot) }
+                            Button(words("Cancelar", "Cancel"), role: .cancel) {}
+                        } message: { snapshot in
+                            Text("SideStore · \(snapshot.filename)\nSHA-256\n\(snapshot.proposed)\n" +
+                                 words("Solo acepta si reconoces el origen. Se sustituirá la copia local si existe.",
+                                       "Only accept a recognized source. This replaces any local copy."))
+                        }
+                }
                 if !demoUnconfigured, let syncMessage {
                     Text(syncMessage)
                         .font(.footnote)
@@ -339,18 +359,26 @@ struct BloomBoxJITSetup: View {
         }
     }
 
-    private func refreshPairing() {
+    private func refreshPairing(approval: BloomBoxPairingReview? = nil) {
+        pendingReview = nil
+        currentFingerprint = nil
         // Demo never runs actual synchronization, even when the screen appears
         // or returns to foreground. It is a visual rehearsal only.
         if demoUnconfigured {
             syncMessage = nil
             return
         }
-        let result = BloomBoxJITPairingSync.synchronize()
+        let result = BloomBoxJITPairingSync.synchronize(approval: approval)
+        if let saved = try? BloomBoxJITPairingStorage().readCurrentPairing() {
+            currentFingerprint = try? BloomBoxPairingReview.fingerprint(saved)
+        }
         hasPairing = (try? BloomBoxJITPairingStorage().load()) != nil
         lastPairingVerified = LCUtils.appGroupUserDefault.object(forKey: BloomBoxJITPairingSync.lastVerifiedKey) as? Date
         updatePairingSources()
         switch result {
+        case .review(let review):
+            pendingReview = review
+            syncMessage = words("Revisa la identidad antes de sincronizar con SideStore.", "Review the identity before syncing with SideStore.")
         case .disabled:
             syncMessage = words("Sincronización desactivada.", "Synchronization is off.")
         case .synchronized:
@@ -470,8 +498,8 @@ struct BloomBoxJITSetup: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
-                        Text(words("Comprobar no borra el pairing guardado ni reinicia el JIT. Si detecta una versión más reciente y válida de SideStore, la sincroniza.",
-                                   "Checking does not erase saved pairing or restart JIT. A newer valid SideStore record is synchronized when found."))
+                        Text(words("Comprobar no borra el pairing guardado ni reinicia el JIT. Una identidad nueva requiere confirmación en la pantalla principal de JIT.",
+                                   "Checking does not erase saved pairing or restart JIT. A new identity requires confirmation on the main JIT screen."))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } header: {

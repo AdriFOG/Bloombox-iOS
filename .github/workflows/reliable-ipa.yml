@@ -76,6 +76,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 Tests/native-store/routes.py
+          xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxPairingReview.swift Tests/bloom-defensive/BloomBoxPairingReviewTests.swift -o "$RUNNER_TEMP/BloomBoxPairingReview"
+          "$RUNNER_TEMP/BloomBoxPairingReview"
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxInstallTransport.swift Tests/bloom-defensive/BloomBoxInstallTransportTests.swift -o "$RUNNER_TEMP/BloomBoxInstallTransport"
           "$RUNNER_TEMP/BloomBoxInstallTransport"
           python3 Tests/bloom-defensive/contracts.py
