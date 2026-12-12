@@ -75,6 +75,9 @@ jobs:
       - name: Fast regression checks
         run: |
           set -euo pipefail
+          python3 Tests/native-store/routes.py
+          xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxStoreIndex.swift Tests/native-store/Fixtures.swift -o "$RUNNER_TEMP/store-fixtures"
+          "$RUNNER_TEMP/store-fixtures"
           python3 Tests/nikaido-runtime/test_contract.py
           python3 Tests/husk-apk/test_husk_launch.py
           python3 Tests/jitless-recovery/test_contract.py
