@@ -15,6 +15,11 @@ struct BloomBoxMinimalView: View {
     @State private var search = ""
     @GestureState private var drag: CGFloat = 0
 
+    @AppStorage(BloomBoxProfileStore.activeKey, store: LiveContainerPreferencesAdapter.defaults)
+    private var profileID = BloomBoxUserProfile.primaryID
+    @AppStorage(BloomBoxProfileStore.revisionKey, store: LiveContainerPreferencesAdapter.defaults)
+    private var profileRevision = ""
+    private var english: Bool { BloomBoxL10n.isEnglish }
     private var isDark: Bool { colorScheme == .dark }
     private var tint: Palette { Palette(dark: isDark) }
     private var movement: Animation? { reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86) }
@@ -22,16 +27,19 @@ struct BloomBoxMinimalView: View {
     var body: some View {
         GeometryReader { geo in
             // GeometryReader already measures the safe content rectangle.
-            let layout = Metrics(height: geo.size.height, top: 0, bottom: 0)
+            let layout = Metrics(height: geo.size.height)
             ZStack(alignment: .top) {
                 tint.background.ignoresSafeArea()
-                news(layout: layout)
+                let height = panelHeight(layout)
+                news(layout: layout, panelHeight: height)
+                    .allowsHitTesting(!drawer && !plusMenu)
+                    .accessibilityHidden(drawer || plusMenu)
                 if drawer {
                     Color.black.opacity(0.28).ignoresSafeArea()
                         .onTapGesture { setDrawer(false) }
                         .zIndex(1)
                 }
-                headerPanel(layout: layout).zIndex(2)
+                headerPanel(layout: layout, height: height).zIndex(2)
                 if plusMenu {
                     Color.black.opacity(0.13).ignoresSafeArea()
                         .onTapGesture { setMenu(false) }.zIndex(3)
@@ -48,37 +56,33 @@ struct BloomBoxMinimalView: View {
         .accessibilityIdentifier("bloombox.minimal")
     }
 
-    private func headerPanel(layout: Metrics) -> some View {
+    private func panelHeight(_ layout: Metrics) -> CGFloat {
+        let closed = minimized && !drawer ? layout.small : layout.closed
+        return min(layout.expanded, max(closed, (drawer ? layout.expanded : closed) + drag))
+    }
+
+    private func headerPanel(layout: Metrics, height: CGFloat) -> some View {
         let small = minimized && !drawer
-        let closed = small ? layout.small : layout.closed
-        let start = drawer ? layout.expanded : closed
-        let height = min(layout.expanded, max(closed, start + drag))
         return VStack(spacing: small ? 8 : 14) {
-            HStack(spacing: 12) {
-                Button(action: openInterface) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if !small {
-                            Text(BloomBoxProfileStore.active.name).font(.caption)
-                                .foregroundColor(tint.secondary).lineLimit(1)
-                        }
-                        Label(BloomBoxL10n.isEnglish ? "Change interface" : "Cambiar interfaz",
-                              systemImage: "rectangle.grid.2x2")
-                            .font(.system(size: small ? 14 : 16, weight: .semibold))
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+            HStack(spacing: 2) {
+                Text(BloomBoxProfileStore.active.name)
+                    .font(.system(size: small ? 17 : 21, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(profileID + profileRevision)
+                    .accessibilityIdentifier("minimal.profile")
+                topButton("rectangle.grid.2x2", label: english ? "Change interface" : "Cambiar interfaz",
+                          action: openInterface)
+                    .accessibilityIdentifier("minimal.interface")
+                topButton("slider.horizontal.3", label: english ? "Settings" : "Ajustes") {
+                    openTool("settings")
                 }
-                .buttonStyle(Press())
-                .accessibilityIdentifier("minimal.interface")
-                Spacer(minLength: 4)
-                topButton("slider.horizontal.3", label: "Ajustes", small: small) { openTool("settings") }
-                topButton("arrow.down.to.line", label: "Actualizaciones", small: small) {
+                topButton("arrow.down.to.line", label: english ? "Updates" : "Actualizaciones") {
                     BloomBoxUpdater.shared.panelReleaseTag = nil
                     BloomBoxUpdater.shared.showPanel = true
                 }
             }
-            .frame(height: small ? 36 : 48)
+            .frame(height: 44)
             .contentShape(Rectangle())
             .simultaneousGesture(dragDrawer(layout: layout))
 
@@ -116,11 +120,12 @@ struct BloomBoxMinimalView: View {
         }
         .foregroundColor(tint.ink)
         .padding(.horizontal, 16)
-        .padding(.top, layout.top + (small ? 8 : 12))
+        .padding(.top, small ? 8 : 12)
         .padding(.bottom, 13)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .frame(height: height)
-        .background(tint.panel, in: RoundedEdge(radius: 38, corners: [.bottomLeft, .bottomRight]))
+        .background(RoundedEdge(radius: 38, corners: [.bottomLeft, .bottomRight])
+            .fill(tint.panel).ignoresSafeArea(edges: .top))
         .overlay(alignment: .bottom) {
             Image(systemName: "chevron.down")
                 .font(.system(size: 14, weight: .semibold))
@@ -137,12 +142,15 @@ struct BloomBoxMinimalView: View {
         .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
     }
 
-    private func topButton(_ symbol: String, label: String, small: Bool, action: @escaping () -> Void) -> some View {
+    private func topButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: small ? 16 : 21, weight: .light))
-                .foregroundColor(tint.buttonInk)
-                .frame(width: small ? 32 : 42, height: small ? 32 : 42)
-                .background(tint.button, in: RoundedRectangle(cornerRadius: small ? 11 : 14))
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(.black)
+                .frame(width: 34, height: 34)
+                .background(Color.white, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(Press())
         .accessibilityLabel(label)
@@ -204,124 +212,34 @@ struct BloomBoxMinimalView: View {
         if open { setDrawer(false) }
     }
 
-    // Fixed news padding avoids jumping when the panel shrinks after scrolling.
-    private func news(layout: Metrics) -> some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                hero
-                sectionHeading("Actualizaciones de apps", "Hoy")
-                VStack(spacing: 12) {
-                    update("Actualización", "Notas 3.2 añade carpetas anidadas", "Organiza tus ideas con una jerarquía más limpia y rápida.", "doc.text")
-                    update("Mejora", "Mapas estrena rutas sin conexión", "Descarga una zona y navega aunque no tengas señal.", "mappin.and.ellipse")
-                    update("Novedad", "Música incorpora letras en vivo", "Sigue cada canción con un nuevo modo de lectura.", "music.note")
-                }
-                sectionHeading("Videojuegos", "Lanzamientos")
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        game("Lanzamiento", "Orbit Drift", "Carreras gravitacionales", "gamecontroller", 0)
-                        game("Próximamente", "Nocturne", "Aventura en blanco y negro", "sparkles", 1)
-                        game("Indie", "Paper Kingdoms", "Estrategia por turnos", "book", 2)
-                        game("Actualización", "Pixel Harbor 2.0", "Nuevo modo cooperativo", "cloud", 3)
-                    }.padding(.vertical, 2)
-                }
-                sectionHeading("Más noticias", "Esta semana")
-                VStack(spacing: 12) {
-                    update("Industria", "Los juegos móviles apuestan por sesiones cortas", "Partidas rápidas y nuevos títulos.", "gamecontroller")
-                    update("Apps", "Diseño sin distracciones", "Nuevas ideas para interfaces sencillas.", "square.grid.2x2")
-                }
+    private func news(layout: Metrics, panelHeight: CGFloat) -> some View {
+        // Clip before positioning. Only backgrounds extend into the system insets.
+        let top = panelHeight + 22
+        let viewport = max(0, layout.height - top - layout.dock - 15)
+        return ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                BloomBoxGameBoxNewsView()
+                BloomBoxMinimalRecommendations(apps: apps)
             }
             .padding(.horizontal, 16)
-            .padding(.top, layout.closed + 34)
-            .padding(.bottom, layout.dock + 42)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
             .background(GeometryReader { reader in
                 Color.clear.preference(key: FeedPosition.self,
                                        value: reader.frame(in: .named("minimal.news")).minY)
             })
         }
         .coordinateSpace(name: "minimal.news")
+        .frame(height: viewport)
+        .clipped()
+        .contentShape(Rectangle())
+        .padding(.top, top)
         .onPreferenceChange(FeedPosition.self) { y in
-            guard !drawer, drag == 0 else { return }
+            guard !drawer, drag == 0, !plusMenu else { return }
             if !minimized && y < -48 { withAnimation(movement) { minimized = true } }
             if minimized && y > -12 { withAnimation(movement) { minimized = false } }
         }
-    }
-
-    private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: 30)
-                .fill(LinearGradient(colors: [Color(white: 0.22), .black],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-            Circle().stroke(.white.opacity(0.2), lineWidth: 1)
-                .frame(width: 190, height: 190).offset(x: 210, y: -42)
-            Circle().stroke(.white.opacity(0.22), lineWidth: 1)
-                .frame(width: 125, height: 125).offset(x: 240, y: -74)
-            Circle().fill(.white.opacity(0.1))
-                .overlay(Circle().stroke(.white.opacity(0.3), lineWidth: 1))
-                .frame(width: 64, height: 64).offset(x: 269, y: -102)
-            VStack(alignment: .leading, spacing: 7) {
-                tag("ANUNCIO DESTACADO", white: true)
-                Text("Minimal 1.0: todo en un solo lugar")
-                    .font(.system(size: 25, weight: .bold)).tracking(-0.5).lineLimit(2)
-                Text("Una interfaz limpia para tus apps, módulos y archivos.")
-                    .font(.system(size: 13)).foregroundColor(.white.opacity(0.7)).lineLimit(2)
-            }
-            .foregroundColor(.white).padding(20)
-        }
-        .frame(height: 210)
-        .clipShape(RoundedRectangle(cornerRadius: 30))
-    }
-
-    private func sectionHeading(_ title: String, _ meta: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(size: 20, weight: .bold)).foregroundColor(tint.ink)
-            Spacer(minLength: 0)
-            Text(meta).font(.system(size: 13)).foregroundColor(tint.secondary)
-        }
-        .padding(.horizontal, 4).padding(.top, 26).padding(.bottom, 12)
-    }
-
-    private func tag(_ title: String, white: Bool = false) -> some View {
-        Text(title.uppercased()).font(.system(size: 10.5, weight: .semibold))
-            .tracking(0.5).padding(.horizontal, 9).padding(.vertical, 5)
-            .foregroundColor(white ? .white : tint.ink)
-            .background(white ? .white.opacity(0.18) : tint.chip, in: Capsule())
-    }
-
-    private func update(_ label: String, _ title: String, _ body: String, _ icon: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon).font(.system(size: 29, weight: .ultraLight))
-                .foregroundColor(.white).frame(width: 76, height: 76)
-                .background(LinearGradient(colors: [Color(white: 0.39), Color(white: 0.13)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                            in: RoundedRectangle(cornerRadius: 18))
-            VStack(alignment: .leading, spacing: 4) {
-                tag(label)
-                Text(title).font(.system(size: 15.5, weight: .semibold))
-                    .foregroundColor(tint.ink).lineLimit(2)
-                Text(body).font(.system(size: 12.5)).foregroundColor(tint.secondary).lineLimit(2)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.surface, in: RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(tint.line, lineWidth: 1))
-    }
-
-    private func game(_ label: String, _ title: String, _ body: String, _ icon: String, _ index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Spacer()
-                Image(systemName: icon).font(.system(size: 50, weight: .ultraLight)).opacity(0.4)
-            }
-            Spacer()
-            tag(label, white: true)
-            Text(title).font(.system(size: 17, weight: .semibold))
-            Text(body).font(.system(size: 12)).foregroundColor(.white.opacity(0.7)).lineLimit(2)
-        }
-        .foregroundColor(.white).padding(16).frame(width: 200, height: 230)
-        .background(LinearGradient(colors: [Color(white: index.isMultiple(of: 2) ? 0.33 : 0.18), .black],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 26))
+        .accessibilityIdentifier("minimal.news")
     }
 
     private func dock(layout: Metrics) -> some View {
@@ -337,8 +255,8 @@ struct BloomBoxMinimalView: View {
                 }
                 .padding(.horizontal, 6)
                 .frame(height: 66)
-                .padding(.bottom, layout.bottom)
-                .background(tint.surface, in: RoundedEdge(radius: 28, corners: [.topLeft, .topRight]))
+                .background(RoundedEdge(radius: 28, corners: [.topLeft, .topRight])
+                    .fill(tint.surface).ignoresSafeArea(edges: .bottom))
                 .overlay(alignment: .top) {
                     Circle().fill(plusMenu ? Color.white : tint.surface)
                         .frame(width: 96, height: 96).offset(y: -15).allowsHitTesting(false)
@@ -438,12 +356,10 @@ private enum Section: String {
 
 private struct Metrics {
     let height: CGFloat
-    let top: CGFloat
-    let bottom: CGFloat
-    var dock: CGFloat { 66 + bottom }
-    var closed: CGFloat { min(top + 250, max(top + 185, height - dock - 88)) }
-    var small: CGFloat { min(top + 150, max(top + 126, closed - 74)) }
-    var expanded: CGFloat { max(closed + 48, height - dock - 24) }
+    let dock: CGFloat = 66
+    var closed: CGFloat { min(250, max(204, height - dock - 120)) }
+    var small: CGFloat { 166 }
+    var expanded: CGFloat { max(closed, height - dock - 37) }
 }
 
 private struct Palette {

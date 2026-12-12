@@ -899,6 +899,18 @@ private struct BloomBoxAppListing: Decodable, Identifiable {
         return url
     }
 
+    // Artwork published in this catalog lives alongside apps.json. Accept only
+    // a single plain PNG filename under its icon directory, never a general URL.
+    var catalogIcon: URL? {
+        let root = "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/icons/"
+        guard let appIconURL, appIconURL.hasPrefix(root), appIconURL.count < 350 else { return nil }
+        let file = appIconURL.dropFirst(root.count)
+        guard file.hasSuffix(".png"), file.count > 4,
+              file.dropLast(4).allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) })
+        else { return nil }
+        return URL(string: appIconURL)
+    }
+
     var officialURL: URL? { Self.safeWebsite(officialWebsite) }
     var releasesURL: URL? { Self.safeWebsite(officialReleases) }
     var buildToolURL: URL? {
@@ -1076,7 +1088,9 @@ private struct BloomBoxAppStoreIcon: View {
         .frame(width: 62, height: 62)
         .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .task(id: app.id) {
-            if let direct = app.appIconURL, let url = URL(string: direct),
+            if let icon = app.catalogIcon {
+                artwork = icon
+            } else if let direct = app.appIconURL, let url = URL(string: direct),
                BloomBoxAppStoreArtwork.isTrustedArtwork(url) {
                 artwork = url
             } else if app.appStoreID != nil || app.bundleID != nil {
@@ -1102,7 +1116,10 @@ struct BloomBoxAppStore: View {
     let apps: [LCAppModel]
     let openSources: () -> Void
 
-    init(apps: [LCAppModel], openSources: @escaping () -> Void) {
+    private let focusedListingID: String?
+
+    init(apps: [LCAppModel], focusedListingID: String? = nil, openSources: @escaping () -> Void) {
+        self.focusedListingID = focusedListingID
         self.apps = apps
         self.openSources = openSources
     }
@@ -1182,102 +1199,15 @@ struct BloomBoxAppStore: View {
         NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    BloomBoxV2StoreHeader(
-                        symbol: "bag.fill",
-                        title: "BloomBox App Store",
-                        subtitle: englishUI ? "Apps from independent developers" : "Aplicaciones de creadores independientes",
-                        accent: profileAccent,
-                        symbolInk: BloomBoxProfileTheme.ink(for: profileAccentHex)
-                    )
-
-                    HStack {
-                        Label(section == 3 ?
-                              (englishUI ? "\(iosPorts.iosPorts.count) iOS ports" : "\(iosPorts.iosPorts.count) ports para iPhone") :
-                              (englishUI ? "\(catalog.listings.count) apps in catalog" : "\(catalog.listings.count) apps en catálogo"),
-                              systemImage: "square.stack.3d.up")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button(englishUI ? "Refresh" : "Actualizar") {
-                            Task {
-                                if section == 3 {
-                                    await iosPorts.refresh(force: true)
-                                } else {
-                                    await catalog.refreshIfNeeded(force: true)
-                                }
-                            }
-                        }.disabled(section == 3 ? iosPorts.loading : catalog.refreshing)
-                    }
-                    if catalog.refreshing {
-                        ProgressView("Actualizando tienda...")
-                    } else if let last = catalog.lastSync {
-                        Label(englishUI ? "Synced: \(last.formatted(date: .abbreviated, time: .shortened))" : "Sincronizado: \(last.formatted(date: .abbreviated, time: .shortened))",
-                              systemImage: "checkmark.circle")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                    if let error = catalog.lastError {
-                        Label(englishUI ? "Offline: keeping the last valid list. \(error)" : "Sin conexión: se conserva la última lista válida. \(error)",
-                              systemImage: "wifi.exclamationmark")
-                            .font(.caption).foregroundStyle(.orange)
-                    }
-
-                    Picker("Explorar apps", selection: $section) {
-                        Text(englishUI ? "Featured" : "Destacadas").tag(0)
-                        Text(englishUI ? "Explore" : "Explorar").tag(1)
-                        Text("Ports").tag(2)
-                        Text("iPhone").tag(3)
-                    }.pickerStyle(.segmented)
-
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField(section == 3 ?
-                                  (englishUI ? "Search iPhone ports" : "Buscar ports para iPhone") :
-                                  (englishUI ? "Search apps, authors, categories" : "Buscar apps, autores, categorías"),
-                                  text: $query)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16)
-                            .strokeBorder(profileAccent.opacity(0.24), lineWidth: 1)
-                    }
-
-                    if section == 3 {
-                        BloomBoxIOSPortsSection(search: query)
-                    } else {
-                        if visibleListings.isEmpty && !catalog.refreshing {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(englishUI ? "No applications found" : "No se encontraron aplicaciones").font(.headline)
-                                Text(englishUI ? "Try another search or refresh the catalog." :
-                                     "Prueba otra búsqueda o actualiza el catálogo.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                            .padding(18)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-                        }
-
-                        ForEach(visibleListings) { listing in
+                    if let focusedListingID {
+                        if let listing = catalog.listings.first(where: { $0.id == focusedListingID }) {
                             listingCard(listing)
+                        } else {
+                            Text(englishUI ? "This app is no longer listed." : "Esta app ya no está en el catálogo.")
                         }
+                    } else {
+                        storeContents
                     }
-
-                    Button {
-                        dismiss()
-                        DispatchQueue.main.async { openSources() }
-                    } label: {
-                        Label("Explorar repositorios AltStore", systemImage: "tray.full.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    Text(section == 3 ?
-                         (englishUI ? "iPhone port listings link to publishers' original builds. They have not been independently tested for BloomBox. Some require game files you own." :
-                          "Los ports para iPhone enlazan a las compilaciones originales de sus autores. No están probados en BloomBox; algunos requieren archivos originales del juego.") :
-                         (englishUI ? "BloomBox does not distribute third-party IPAs. Only download from projects you trust. Guest apps may be restricted by iOS or JIT." :
-                          "BloomBox no distribuye IPAs de terceros. Cada ficha enlaza al autor original. Solo descarga archivos de proyectos en los que confíes. La ejecución dentro del contenedor puede fallar por restricciones de iOS o JIT."))
-                        .font(.footnote).foregroundStyle(.secondary)
                 }.padding(20)
             }
             .background(BloomBoxProfileThemeBackdrop())
@@ -1289,7 +1219,7 @@ struct BloomBoxAppStore: View {
                     Button("Cerrar") { dismiss() }
                 }
             }
-            .task { await catalog.refreshIfNeeded(force: true) }
+            .task { if focusedListingID == nil { await catalog.refreshIfNeeded(force: true) } }
             .confirmationDialog("Instalar IPA en BloomBox",
                                 isPresented: $confirmInstall,
                                 titleVisibility: .visible) {
@@ -1311,6 +1241,105 @@ struct BloomBoxAppStore: View {
                 Text("La IPA se descargará desde el release original. Se verificará su SHA-256 antes de instalarla. Puede requerir JIT o permisos no disponibles en BloomBox; haz un respaldo de tus datos.")
             }
         }
+    }
+
+    @ViewBuilder private var storeContents: some View {
+        BloomBoxV2StoreHeader(
+            symbol: "bag.fill",
+            title: "BloomBox App Store",
+            subtitle: englishUI ? "Apps from independent developers" : "Aplicaciones de creadores independientes",
+            accent: profileAccent,
+            symbolInk: BloomBoxProfileTheme.ink(for: profileAccentHex)
+        )
+
+        HStack {
+            Label(section == 3 ?
+                  (englishUI ? "\(iosPorts.iosPorts.count) iOS ports" : "\(iosPorts.iosPorts.count) ports para iPhone") :
+                  (englishUI ? "\(catalog.listings.count) apps in catalog" : "\(catalog.listings.count) apps en catálogo"),
+                  systemImage: "square.stack.3d.up")
+                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button(englishUI ? "Refresh" : "Actualizar") {
+                Task {
+                    if section == 3 {
+                        await iosPorts.refresh(force: true)
+                    } else {
+                        await catalog.refreshIfNeeded(force: true)
+                    }
+                }
+            }.disabled(section == 3 ? iosPorts.loading : catalog.refreshing)
+        }
+        if catalog.refreshing {
+            ProgressView("Actualizando tienda...")
+        } else if let last = catalog.lastSync {
+            Label(englishUI ? "Synced: \(last.formatted(date: .abbreviated, time: .shortened))" : "Sincronizado: \(last.formatted(date: .abbreviated, time: .shortened))",
+                  systemImage: "checkmark.circle")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        if let error = catalog.lastError {
+            Label(englishUI ? "Offline: keeping the last valid list. \(error)" : "Sin conexión: se conserva la última lista válida. \(error)",
+                  systemImage: "wifi.exclamationmark")
+                .font(.caption).foregroundStyle(.orange)
+        }
+
+        Picker("Explorar apps", selection: $section) {
+            Text(englishUI ? "Featured" : "Destacadas").tag(0)
+            Text(englishUI ? "Explore" : "Explorar").tag(1)
+            Text("Ports").tag(2)
+            Text("iPhone").tag(3)
+        }.pickerStyle(.segmented)
+
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(section == 3 ?
+                      (englishUI ? "Search iPhone ports" : "Buscar ports para iPhone") :
+                      (englishUI ? "Search apps, authors, categories" : "Buscar apps, autores, categorías"),
+                      text: $query)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(profileAccent.opacity(0.24), lineWidth: 1)
+        }
+
+        if section == 3 {
+            BloomBoxIOSPortsSection(search: query)
+        } else {
+            if visibleListings.isEmpty && !catalog.refreshing {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(englishUI ? "No applications found" : "No se encontraron aplicaciones").font(.headline)
+                    Text(englishUI ? "Try another search or refresh the catalog." :
+                         "Prueba otra búsqueda o actualiza el catálogo.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+            }
+
+            ForEach(visibleListings) { listing in
+                listingCard(listing)
+            }
+        }
+
+        Button {
+            dismiss()
+            DispatchQueue.main.async { openSources() }
+        } label: {
+            Label("Explorar repositorios AltStore", systemImage: "tray.full.fill")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        Text(section == 3 ?
+             (englishUI ? "iPhone port listings link to publishers' original builds. They have not been independently tested for BloomBox. Some require game files you own." :
+              "Los ports para iPhone enlazan a las compilaciones originales de sus autores. No están probados en BloomBox; algunos requieren archivos originales del juego.") :
+             (englishUI ? "BloomBox does not distribute third-party IPAs. Only download from projects you trust. Guest apps may be restricted by iOS or JIT." :
+              "BloomBox no distribuye IPAs de terceros. Cada ficha enlaza al autor original. Solo descarga archivos de proyectos en los que confíes. La ejecución dentro del contenedor puede fallar por restricciones de iOS o JIT."))
+            .font(.footnote).foregroundStyle(.secondary)
     }
 
     private func listingCard(_ item: BloomBoxAppListing) -> some View {
@@ -1387,5 +1416,127 @@ struct BloomBoxAppStore: View {
         }
         .padding(17)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+    }
+}
+
+
+// Keep only the order in view state. Details and installation always resolve
+// against the store's current validated records, including after a refresh.
+struct BloomBoxMinimalRecommendations: View {
+    let apps: [LCAppModel]
+    @ObservedObject private var catalog = BloomBoxAppCatalog.shared
+    @ObservedObject private var ports = BloomBoxPortCatalog.shared
+    @State private var appIDs: [String] = []
+    @State private var portIDs: [String] = []
+    @State private var selectedApp: BloomBoxAppListing?
+    @State private var selectedPort: BloomBoxCatalogPort?
+    private var english: Bool { BloomBoxL10n.isEnglish }
+
+    private func order(_ previous: [String], from ids: [String], limit: Int) -> [String] {
+        var remaining = Set(ids)
+        let retained = previous.filter { remaining.remove($0) != nil }
+        return retained + Array(remaining.shuffled().prefix(max(0, limit - retained.count)))
+    }
+
+    private var recommendations: [BloomBoxAppListing] {
+        appIDs.compactMap { id in catalog.listings.first { $0.id == id } }
+    }
+
+    private var games: [BloomBoxCatalogPort] {
+        portIDs.compactMap { id in ports.iosPorts.first { $0.id == id } }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(english ? "Recommended apps" : "Apps recomendadas").font(.headline)
+            if recommendations.isEmpty {
+                if catalog.refreshing {
+                    ProgressView()
+                } else {
+                    Text(english ? "No apps available" : "Sin aplicaciones disponibles")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Button(english ? "Refresh" : "Actualizar") {
+                        Task { await catalog.refreshIfNeeded(force: true) }
+                    }
+                }
+            }
+            ForEach(recommendations) { app in
+                Button { selectedApp = app } label: {
+                    HStack(spacing: 12) {
+                        BloomBoxAppStoreIcon(app: app).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(app.name).font(.headline).lineLimit(2)
+                            Text(app.creator).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(app.localizedDescription(english: english))
+                                .font(.subheadline).lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(12)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("minimal.recommendation." + app.id)
+            }
+            if !games.isEmpty { portShelf }
+        }
+        .onReceive(catalog.$listings) { values in
+            appIDs = order(appIDs, from: values.map(\.id), limit: 4)
+        }
+        .onReceive(ports.$iosPorts) { values in
+            portIDs = order(portIDs, from: values.map(\.id), limit: 6)
+        }
+        .task { await catalog.refreshIfNeeded() }
+        .task { await ports.refresh() }
+        .sheet(item: $selectedApp) { app in
+            BloomBoxAppStore(apps: apps, focusedListingID: app.id, openSources: {})
+        }
+        .sheet(item: $selectedPort) { port in
+            NavigationView {
+                BloomBoxIOSPortDetails(port: port)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(english ? "Done" : "Listo") { selectedPort = nil }
+                        }
+                    }
+            }
+            .navigationViewStyle(.stack)
+        }
+    }
+
+    private var portShelf: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(english ? "iPhone ports" : "Ports para iPhone").font(.headline)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(games) { port in
+                        Button { selectedPort = port } label: {
+                            VStack(alignment: .leading, spacing: 7) {
+                                AsyncImage(url: port.coverURL) { phase in
+                                    if case .success(let image) = phase {
+                                        image.resizable().scaledToFit()
+                                    } else {
+                                        Image(systemName: "gamecontroller").font(.title)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(width: 144, height: 184)
+                                .background(.thinMaterial)
+                                .clipShape(RoundedRectangle(cornerRadius: 18))
+                                Text(port.title).font(.subheadline.bold()).lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            .frame(width: 144, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("minimal.port." + port.id)
+                    }
+                }
+            }
+            Link("OpenPortsGames · CC BY 4.0", destination: URL(string: "https://openportsgames.com/")!)
+                .font(.caption)
+        }
     }
 }

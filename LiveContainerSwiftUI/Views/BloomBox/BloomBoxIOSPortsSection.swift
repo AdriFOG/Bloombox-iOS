@@ -165,7 +165,7 @@ private struct BloomBoxIOSPortRow: View {
     }
 }
 
-private struct BloomBoxIOSPortDetails: View {
+struct BloomBoxIOSPortDetails: View {
     let port: BloomBoxCatalogPort
     private var english: Bool { BloomBoxL10n.isEnglish }
 
