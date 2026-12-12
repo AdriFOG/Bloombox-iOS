@@ -494,7 +494,7 @@ struct BloomSignNativeAppsView: View {
     @State private var action: BloomSignAppAction = .refresh
     @State private var confirmAction = false
     @State private var prompt: BloomSignInstallPrompt?
-    @State private var answered: UUID?
+    @State private var promptWindow: BloomBoxPromptWindow?
     @State private var progress = 0.0
     @State private var done = false
     @State private var confirmAll = false
@@ -703,7 +703,8 @@ struct BloomSignNativeAppsView: View {
         BloomSignInstallPrompt.choiceLabel(choice, english: english)
     }
     @MainActor private func reply(_ value: BloomSignInstallPrompt, _ choice: String) {
-        do { try BloomSignSourceAdapter.answer(value, choice: choice); answered = value.id; prompt = nil }
+        guard busy, prompt == value, promptWindow?.allows(value.requestID, value.id) == true else { return }
+        do { try BloomSignSourceAdapter.answer(value, choice: choice); promptWindow?.finish(); prompt = nil }
         catch { failed = true }
     }
     @MainActor private func executeAction() {
@@ -714,17 +715,17 @@ struct BloomSignNativeAppsView: View {
         individualResult = nil
         batchStarted = false
         progress = 0
-        answered = nil
         let id = UUID()
+        promptWindow = BloomBoxPromptWindow(request: id)
         let selected = action
         Task { @MainActor in
             let poll = Task { @MainActor in
                 while !Task.isCancelled {
-                    if let current = BloomSignSourceAdapter.installPrompt(id: id), current.id != answered { prompt = current }
+                    if let current = BloomSignSourceAdapter.installPrompt(id: id), promptWindow?.observe(current.requestID, current.id) == true { prompt = current } else { prompt = nil }
                     do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
                 }
             }
-            defer { poll.cancel(); prompt = nil; busy = false; reload() }
+            defer { poll.cancel(); promptWindow = nil; prompt = nil; busy = false; reload() }
             do {
                 _ = try await BloomSignSourceAdapter.manage(id: id, action: selected.rawValue, target: app.id) { value in
                     Task { @MainActor in progress = value }

@@ -96,7 +96,7 @@ private struct BloomBoxIPAOpenSheet: View {
     @State private var nativeBusy = false
     @State private var nativeProgress = 0.0
     @State private var nativePrompt: BloomSignInstallPrompt?
-    @State private var answeredPrompt: UUID?
+    @State private var promptWindow: BloomBoxPromptWindow?
     @State private var nativeFinished = false
     @State private var replacingHost = false
     @State private var nativeFailed = false
@@ -310,6 +310,7 @@ private struct BloomBoxIPAOpenSheet: View {
         .fileImporter(isPresented: $choosingNativeIcon, allowedContentTypes: [.png, .jpeg]) { result in
             guard let prompt = iconPrompt else { return }
             iconPrompt = nil
+            guard nativeBusy, nativePrompt == prompt, promptWindow?.allows(prompt.requestID, prompt.id) == true else { return }
             do {
                 let url = try result.get()
                 let access = url.startAccessingSecurityScopedResource()
@@ -349,10 +350,11 @@ private struct BloomBoxIPAOpenSheet: View {
     }
 
     @MainActor private func answer(_ prompt: BloomSignInstallPrompt, _ choice: String) {
+        guard nativeBusy, nativePrompt == prompt, promptWindow?.allows(prompt.requestID, prompt.id) == true else { return }
         do {
             try BloomSignSourceAdapter.answer(prompt, choice: choice)
             if prompt.kind == "host-replace" && choice == "replace-host" { replacingHost = true }
-            answeredPrompt = prompt.id
+            promptWindow?.finish()
             nativePrompt = nil
             nativeAnswerFailed = false
         } catch { nativeAnswerFailed = true }
@@ -364,24 +366,26 @@ private struct BloomBoxIPAOpenSheet: View {
         nativeFailed = false
         nativeProgress = 0
         replacingHost = false
-        answeredPrompt = nil
         let id = UUID()
+        promptWindow = BloomBoxPromptWindow(request: id)
         Task { @MainActor in
             let polling = Task { @MainActor in
                 while !Task.isCancelled {
-                    if let prompt = BloomSignSourceAdapter.installPrompt(id: id), prompt.id != answeredPrompt {
+                    if let prompt = BloomSignSourceAdapter.installPrompt(id: id), promptWindow?.observe(prompt.requestID, prompt.id) == true {
                         if nativePrompt?.id != prompt.id {
                             customBundleID = prompt.kind == "bundle-id" ? (prompt.details.first ?? "") : ""
                             appendTeamID = true
                             customDisplayName = prompt.kind == "display-name" ? (prompt.details.first ?? "") : ""
                         }
                         nativePrompt = prompt
-                    }
+                    } else { nativePrompt = nil }
                     do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
                 }
             }
             defer {
                 polling.cancel()
+                promptWindow = nil
+                iconPrompt = nil
                 nativePrompt = nil
                 nativeBusy = false
                 submitted = nativeFinished
