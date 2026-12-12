@@ -1,6 +1,17 @@
 import SwiftUI
 import UIKit
 
+// The extension has its own bundle and may lack the host's string catalog.
+func shareText(_ key: String, _ spanish: String, _ english: String) -> String {
+    let language = UserDefaults(suiteName: LCSharedUtils.appGroupID())?
+        .string(forKey: "BloomBoxPreferredLanguage")
+    if language == "es" { return spanish }
+    if language == "en" { return english }
+    let translated = key.loc
+    if translated != key { return translated }
+    return Locale.preferredLanguages.first?.hasPrefix("es") == true ? spanish : english
+}
+
 struct ShareExtensionRootView: View {
     @ObservedObject var viewModel: ShareExtensionViewModel
     let extensionContext: NSExtensionContext?
@@ -24,17 +35,17 @@ struct ShareExtensionRootView: View {
                         VStack(spacing: 8) {
                             Image(systemName: "app")
                                 .font(.system(size: 28))
-                            Text("lc.appList.manageInPrimaryTip".loc)
+                            Text(shareText("lc.appList.manageInPrimaryTip", "Gestiona tus apps en la instalación principal de BloomBox.", "Manage apps in the primary BloomBox installation."))
                         }
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 32)
                     } else {
-                        appGridSection(title: "lc.tabView.apps".loc, apps: regular, includesHiddenUnlockButton: showHiddenUnlockButton)
+                        appGridSection(title: shareText("lc.tabView.apps", "Aplicaciones", "Apps"), apps: regular, includesHiddenUnlockButton: showHiddenUnlockButton)
                     }
 
                     if viewModel.hiddenUnlocked && !hiddenApps.isEmpty {
-                        appGridSection(title: "lc.appList.hiddenApps".loc, apps: hiddenApps)
+                        appGridSection(title: shareText("lc.appList.hiddenApps", "Apps ocultas", "Hidden apps"), apps: hiddenApps)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -42,27 +53,27 @@ struct ShareExtensionRootView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("lc.common.cancel".loc) {
+                    Button(shareText("lc.common.cancel", "Cancelar", "Cancel")) {
                         viewModel.cancelRequest()
                     }
                 }
             }
-            .alert("lc.common.error".loc, isPresented: Binding(
+            .alert(shareText("lc.common.error", "Error", "Error"), isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
                 set: { if !$0 { viewModel.errorMessage = nil } }
             )) {
-                Button("lc.common.ok".loc) { viewModel.errorMessage = nil }
+                Button(shareText("lc.common.ok", "Aceptar", "OK")) { viewModel.errorMessage = nil }
             } message: {
                 Text(viewModel.errorMessage ?? "")
             }
-            .navigationTitle(Text("LiveContainer"))
+            .navigationTitle(Text("BloomBox"))
             .navigationBarTitleDisplayMode(.inline)
         }
     }
 
     private func suggestedSection(apps: [ShareApp], showsInstallAction: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("lc.common.suggested".loc)
+            Text(shareText("lc.common.suggested", "Sugeridas", "Suggested"))
                 .font(.headline)
             LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                 if showsInstallAction {
@@ -202,7 +213,7 @@ private struct ShareInstallGridEntry: View {
                     .foregroundStyle(.primary)
                     .background(Color(.secondarySystemBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 52 * 0.2667, style: .continuous))
-                Text("lc.common.install".loc)
+                Text(shareText("lc.common.install", "Instalar", "Install"))
                     .font(.caption)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)

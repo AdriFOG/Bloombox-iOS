@@ -11,6 +11,10 @@ enum ShareInputPolicy {
         var errorDescription: String? { message }
     }
 
+    static func launchItem(_ validatedURL: String) -> URLQueryItem {
+        URLQueryItem(name: "open-url", value: Data(validatedURL.utf8).base64EncodedString())
+    }
+
     static func url(from item: Any?) throws -> URL {
         let candidate: URL?
         if let url = item as? URL {

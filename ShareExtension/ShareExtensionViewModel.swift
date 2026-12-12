@@ -51,10 +51,9 @@ final class ShareExtensionViewModel: ObservableObject {
                     if case .file(let file) = loaded { ShareStaging.discard(file) }
                     return
                 }
-                await MainActor.run {
-                    self.payload.kind = loaded
-                }
-                if let url = await MainActor.run(body: { self.payload.sharedURL }) {
+                // Already on MainActor. Never suspend between cancellation and publication.
+                self.payload.kind = loaded
+                if let url = self.payload.sharedURL {
                     await refreshRecommendation(for: url)
                 } else {
                     await MainActor.run {
@@ -154,7 +153,7 @@ final class ShareExtensionViewModel: ObservableObject {
         }
 
         return try await withCheckedThrowingContinuation { continuation in
-            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "lc.utils.requireAuthentication".loc) { success, evaluationError in
+            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: shareText("lc.utils.requireAuthentication", "Autentícate para continuar", "Authenticate to continue")) { success, evaluationError in
                 if let evaluationError = evaluationError as? LAError, evaluationError.code == .userCancel || evaluationError.code == .appCancel {
                     continuation.resume(returning: false)
                 } else if let evaluationError {
@@ -413,7 +412,7 @@ final class ShareExtensionViewModel: ObservableObject {
     
     func launch(app: ShareApp, context: NSExtensionContext?) async {
         guard let container = app.primaryContainer else {
-            errorMessage = "lc.shareExtension.error.noContainer".loc
+            errorMessage = shareText("lc.shareExtension.error.noContainer", "No hay un contenedor disponible.", "No container is available.")
             return
         }
         await launch(app: app, container: container, context: context)
@@ -523,7 +522,7 @@ final class ShareExtensionViewModel: ObservableObject {
             URLQueryItem(name: "bundle-name", value: "builtinSideStore")
         ]
         if let launchURLString {
-            queryItems.append(URLQueryItem(name: "open-url", value: Data(launchURLString.utf8).base64EncodedString()))
+            queryItems.append(ShareInputPolicy.launchItem(launchURLString))
         }
         components.queryItems = queryItems
         guard let launchURL = components.url else {
@@ -584,7 +583,7 @@ final class ShareExtensionViewModel: ObservableObject {
             URLQueryItem(name: "container-folder-name", value: item.container.folderName)
         ]
         if let launchURLString {
-            queryItems.append(URLQueryItem(name: "open-url", value: Data(launchURLString.utf8).base64EncodedString()))
+            queryItems.append(ShareInputPolicy.launchItem(launchURLString))
         }
         components.queryItems = queryItems
         return components.url

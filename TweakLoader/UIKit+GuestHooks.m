@@ -157,7 +157,7 @@ void LCShowAppNotFoundAlert(NSString* bundleId) {
 
 void openUniversalLink(NSString* decodedUrl) {
     NSURL* urlToOpen = [NSURL URLWithString: decodedUrl];
-    if(![urlToOpen.scheme isEqualToString:@"https"] && ![urlToOpen.scheme isEqualToString:@"http"]) {
+    if(![urlToOpen.scheme.lowercaseString isEqualToString:@"https"] && ![urlToOpen.scheme.lowercaseString isEqualToString:@"http"]) {
         NSData *data = [decodedUrl dataUsingEncoding:NSUTF8StringEncoding];
         NSString *encodedUrl = [data base64EncodedStringWithOptions:0];
         
@@ -538,6 +538,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 
 - (void)hook__connectUISceneFromFBSScene:(id)scene transitionContext:(UIApplicationSceneTransitionContext*)context {
 #if !TARGET_OS_MACCATALYST
+    NSString *pendingWebLink = nil;
     NSString* decodedUrlStr = launchURLProcessed ? nil : NSUserDefaults.lcLaunchURL;
     launchURLProcessed = YES;
     NSString* urlStr;
@@ -546,7 +547,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
         do {
             if([urlStr hasPrefix:[NSString stringWithFormat: @"%@://open-url", NSUserDefaults.lcAppUrlScheme]]) {
                 NSURLComponents* lcUrl = [NSURLComponents componentsWithString:urlStr];
-                NSString* realUrlEncoded = lcUrl.queryItems[0].value;
+                NSString* realUrlEncoded = lcUrl.queryItems.firstObject.value;
                 if(!realUrlEncoded) break;
                 // Convert the base64 encoded url into String
                 NSData *decodedData = [[NSData alloc] initWithBase64EncodedString:realUrlEncoded options:0];
@@ -561,6 +562,22 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
     do {
         if(!decodedUrlStr) break;
         NSURL* decodedUrl = [NSURL URLWithString:decodedUrlStr];
+        if(!decodedUrl) break;
+        // A cold HTTPS launch must reach continueUserActivity like a warm one.
+        // Consume just the URL event, keeping unrelated scene actions intact.
+        if([decodedUrl.scheme.lowercaseString isEqualToString:@"https"] &&
+           decodedUrl.host.length && !decodedUrl.user && !decodedUrl.password) {
+            pendingWebLink = decodedUrlStr;
+            NSMutableDictionary *payload = context.payload.mutableCopy;
+            [payload removeObjectForKey:UIApplicationLaunchOptionsURLKey];
+            context.payload = payload;
+            NSMutableSet *remaining = context.actions.mutableCopy;
+            for(id action in context.actions) {
+                if([action isKindOfClass:UIOpenURLAction.class]) [remaining removeObject:action];
+            }
+            context.actions = remaining;
+            break;
+        }
         if(decodedUrl.isFileURL) {
             resolveLaunchExtensionFileBookmark();
         }
@@ -593,6 +610,13 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
     
 #endif
     [self hook__connectUISceneFromFBSScene:scene transitionContext:context];
+#if !TARGET_OS_MACCATALYST
+    if(pendingWebLink) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            openUniversalLink(pendingWebLink);
+        });
+    }
+#endif
 }
 
 -(BOOL)hook__handleDelegateCallbacksWithOptions:(id)arg1 isSuspended:(BOOL)arg2 restoreState:(BOOL)arg3 {
