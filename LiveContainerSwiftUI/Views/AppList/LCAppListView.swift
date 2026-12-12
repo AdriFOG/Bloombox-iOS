@@ -755,7 +755,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 } else if !manageLibrary && liveBoardMode == "reserved" {
                     reservedSection
                 } else if !manageLibrary && currentLauncherPreference == "minimal" {
-                    BloomBoxMinimalView()
+                    BloomBoxMinimalView(apps: launcherApps,
+                                        launch: { app in Task { await launchFromLiveBoard(app) } },
+                                        openInterface: openInterface,
+                                        openTool: openGameBoxTool)
                 } else if !manageLibrary {
                     iosLauncher
                 } else {

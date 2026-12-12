@@ -1,16 +1,19 @@
 import SwiftUI
 import UIKit
 
-// Minimal: visual-only theme. All cards, apps, and menu entries are sample data.
 struct BloomBoxMinimalView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var selected: Section = .inicio
+    let apps: [LCAppModel]
+    let launch: (LCAppModel) -> Void
+    let openInterface: () -> Void
+    let openTool: (String) -> Void
+    @State private var showFiles = false
     @State private var drawer = false
     @State private var plusMenu = false
     @State private var minimized = false
     @State private var search = ""
-    @State private var drag: CGFloat = 0
+    @GestureState private var drag: CGFloat = 0
 
     private var isDark: Bool { colorScheme == .dark }
     private var tint: Palette { Palette(dark: isDark) }
@@ -18,31 +21,17 @@ struct BloomBoxMinimalView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let layout = Metrics(height: geo.size.height,
-                                 top: geo.safeAreaInsets.top,
-                                 bottom: geo.safeAreaInsets.bottom)
+            // GeometryReader already measures the safe content rectangle.
+            let layout = Metrics(height: geo.size.height, top: 0, bottom: 0)
             ZStack(alignment: .top) {
                 tint.background.ignoresSafeArea()
-                if selected == .inicio {
-                    news(layout: layout)
-                    if drawer {
-                        Color.black.opacity(0.28).ignoresSafeArea()
-                            .onTapGesture { setDrawer(false) }
-                            .zIndex(1)
-                    }
-                    headerPanel(layout: layout).zIndex(2)
-                } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: selected.symbol)
-                            .font(.system(size: 36, weight: .ultraLight))
-                            .frame(width: 84, height: 84)
-                            .background(tint.surface, in: RoundedRectangle(cornerRadius: 28))
-                        Text(selected.title).font(.system(size: 30, weight: .bold))
-                        Text("Vista de ejemplo").font(.system(size: 15)).foregroundColor(tint.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .foregroundColor(tint.ink)
+                news(layout: layout)
+                if drawer {
+                    Color.black.opacity(0.28).ignoresSafeArea()
+                        .onTapGesture { setDrawer(false) }
+                        .zIndex(1)
                 }
+                headerPanel(layout: layout).zIndex(2)
                 if plusMenu {
                     Color.black.opacity(0.13).ignoresSafeArea()
                         .onTapGesture { setMenu(false) }.zIndex(3)
@@ -54,7 +43,7 @@ struct BloomBoxMinimalView: View {
             .animation(movement, value: minimized)
             .animation(movement, value: plusMenu)
         }
-        .ignoresSafeArea()
+        .sheet(isPresented: $showFiles) { BloomBoxFilesHubView() }
         .navigationBarHidden(true)
         .accessibilityIdentifier("bloombox.minimal")
     }
@@ -66,19 +55,28 @@ struct BloomBoxMinimalView: View {
         let height = min(layout.expanded, max(closed, start + drag))
         return VStack(spacing: small ? 8 : 14) {
             HStack(spacing: 12) {
-                Image(systemName: "person.crop.circle.fill")
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(Color(white: 0.91), Color(white: 0.35))
-                    .font(.system(size: small ? 32 : 44))
-                    .frame(width: small ? 32 : 44, height: small ? 32 : 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    if !small { Text("Bienvenido").font(.system(size: 12)).foregroundColor(tint.secondary) }
-                    Text("Mateo Silva").font(.system(size: small ? 14 : 17, weight: .semibold))
-                        .lineLimit(1)
+                Button(action: openInterface) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if !small {
+                            Text(BloomBoxProfileStore.active.name).font(.caption)
+                                .foregroundColor(tint.secondary).lineLimit(1)
+                        }
+                        Label(BloomBoxL10n.isEnglish ? "Change interface" : "Cambiar interfaz",
+                              systemImage: "rectangle.grid.2x2")
+                            .font(.system(size: small ? 14 : 16, weight: .semibold))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(Press())
+                .accessibilityIdentifier("minimal.interface")
                 Spacer(minLength: 4)
-                topButton("slider.horizontal.3", label: "Ajustes", small: small)
-                topButton("arrow.down.to.line", label: "Actualizaciones", small: small)
+                topButton("slider.horizontal.3", label: "Ajustes", small: small) { openTool("settings") }
+                topButton("arrow.down.to.line", label: "Actualizaciones", small: small) {
+                    BloomBoxUpdater.shared.panelReleaseTag = nil
+                    BloomBoxUpdater.shared.showPanel = true
+                }
             }
             .frame(height: small ? 36 : 48)
             .contentShape(Rectangle())
@@ -139,42 +137,40 @@ struct BloomBoxMinimalView: View {
         .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
     }
 
-    private func topButton(_ symbol: String, label: String, small: Bool) -> some View {
-        Button {} label: {
+    private func topButton(_ symbol: String, label: String, small: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) label: {
             Image(systemName: symbol).font(.system(size: small ? 16 : 21, weight: .light))
                 .foregroundColor(tint.buttonInk)
                 .frame(width: small ? 32 : 42, height: small ? 32 : 42)
                 .background(tint.button, in: RoundedRectangle(cornerRadius: small ? 11 : 14))
         }
         .buttonStyle(Press())
-        .accessibilityLabel(label + ", demostración")
+        .accessibilityLabel(label)
     }
 
     private func appsGrid(all: Bool) -> some View {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let apps = all ? (q.isEmpty ? Sample.apps : Sample.apps.filter { $0.name.localizedCaseInsensitiveContains(q) })
-                       : Array(Sample.apps.prefix(4))
+        let visible = all ? apps.filter { q.isEmpty || $0.displayName.localizedCaseInsensitiveContains(q) }
+                          : Array(apps.prefix(4))
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 14) {
-            ForEach(apps) { app in
-                Button {} label: {
+            ForEach(visible, id: \.self) { app in
+                Button { launch(app) } label: {
                     VStack(spacing: 6) {
-                        Image(systemName: app.symbol)
-                            .font(.system(size: 24, weight: .light))
-                            .foregroundColor(tint.ink)
+                        LiveBoardIconImage(app: app, dark: isDark)
                             .frame(width: 54, height: 54)
-                            .background(tint.surface, in: RoundedRectangle(cornerRadius: 17))
+                            .clipShape(RoundedRectangle(cornerRadius: 17))
                             .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
-                        Text(app.name).font(.system(size: 11))
+                        Text(app.displayName).font(.system(size: 11))
                             .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(Press())
-                .accessibilityLabel(app.name + ", ejemplo")
+                .accessibilityLabel(app.displayName)
             }
         }
         .overlay {
-            if apps.isEmpty {
+            if visible.isEmpty {
                 Text("Sin resultados").font(.system(size: 14)).foregroundColor(tint.secondary)
                     .frame(maxWidth: .infinity)
             }
@@ -182,12 +178,13 @@ struct BloomBoxMinimalView: View {
     }
 
     private func dragDrawer(layout: Metrics) -> some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { value in
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($drag) { value, offset, transaction in
+                transaction.animation = nil
                 let base = drawer ? layout.expanded : (minimized ? layout.small : layout.closed)
                 let proposed = min(layout.expanded, max(base > layout.closed ? layout.closed : base,
                                                           base + value.translation.height))
-                drag = proposed - base
+                offset = proposed - base
             }
             .onEnded { value in
                 let base = drawer ? layout.expanded : (minimized ? layout.small : layout.closed)
@@ -195,12 +192,11 @@ struct BloomBoxMinimalView: View {
                 let now = min(layout.expanded, max(low, base + value.translation.height))
                 let fraction = (now - low) / max(1, layout.expanded - low)
                 setDrawer(value.translation.height >= 0 ? fraction > 0.25 : fraction > 0.75)
-                drag = 0
             }
     }
 
     private func setDrawer(_ open: Bool) {
-        withAnimation(movement) { drawer = open; drag = 0 }
+        withAnimation(movement) { drawer = open }
         if !open { search = "" }
     }
     private func setMenu(_ open: Bool) {
@@ -244,7 +240,7 @@ struct BloomBoxMinimalView: View {
         }
         .coordinateSpace(name: "minimal.news")
         .onPreferenceChange(FeedPosition.self) { y in
-            guard !drawer else { return }
+            guard !drawer, drag == 0 else { return }
             if !minimized && y < -48 { withAnimation(movement) { minimized = true } }
             if minimized && y > -12 { withAnimation(movement) { minimized = false } }
         }
@@ -351,8 +347,11 @@ struct BloomBoxMinimalView: View {
             }
             if plusMenu {
                 VStack(spacing: 0) {
-                    ForEach(Array(["Email", "Play store", "Internet"].enumerated()), id: \.offset) { i, label in
-                        Button { setMenu(false) } label: {
+                    ForEach(Array(["Instalar IPA", "Gestionar apps", "Tiendas"].enumerated()), id: \.offset) { i, label in
+                        Button {
+                            setMenu(false)
+                            openTool(["install", "library", "store"][i])
+                        } label: {
                             Text(label).font(.system(size: 17, weight: .medium))
                                 .foregroundColor(.black).frame(maxWidth: .infinity).frame(height: 52)
                         }
@@ -394,21 +393,22 @@ struct BloomBoxMinimalView: View {
 
     private func navigation(_ section: Section) -> some View {
         Button {
-            withAnimation(movement) {
-                selected = section
-                drawer = false
-                plusMenu = false
-                drag = 0
+            setMenu(false)
+            setDrawer(false)
+            switch section {
+            case .inicio: break
+            case .tiendas: openTool("store")
+            case .modulos: openTool("modules")
+            case .archivos: showFiles = true
             }
-            search = ""
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: section.symbol).font(.system(size: 22, weight: .light))
                 Text(section.title)
-                    .font(.system(size: 10.5, weight: selected == section ? .semibold : .regular))
+                    .font(.system(size: 10.5, weight: section == .inicio ? .semibold : .regular))
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundColor(selected == section ? tint.ink : tint.secondary)
+            .foregroundColor(section == .inicio ? tint.ink : tint.secondary)
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(Press())
@@ -458,24 +458,6 @@ private struct Palette {
     var line: Color { dark ? .white.opacity(0.08) : .black.opacity(0.07) }
     var button: Color { dark ? Color(white: 0.96) : .black }
     var buttonInk: Color { dark ? .black : .white }
-}
-
-private struct SampleApp: Identifiable {
-    let name: String
-    let symbol: String
-    var id: String { name }
-}
-private enum Sample {
-    static let apps: [SampleApp] = [
-        .init(name: "Cámara", symbol: "camera"), .init(name: "Música", symbol: "music.note"),
-        .init(name: "Mensajes", symbol: "message"), .init(name: "Mapas", symbol: "mappin.circle"),
-        .init(name: "Notas", symbol: "note.text"), .init(name: "Calendario", symbol: "calendar"),
-        .init(name: "Cartera", symbol: "wallet.pass"), .init(name: "Juegos", symbol: "gamecontroller"),
-        .init(name: "Libros", symbol: "book"), .init(name: "Reloj", symbol: "clock"),
-        .init(name: "Nube", symbol: "cloud"), .init(name: "Correo", symbol: "envelope"),
-        .init(name: "Ajustes", symbol: "slider.horizontal.3"), .init(name: "Archivos", symbol: "folder"),
-        .init(name: "Tiendas", symbol: "storefront"), .init(name: "Módulos", symbol: "cube")
-    ]
 }
 
 private struct FeedPosition: PreferenceKey {
