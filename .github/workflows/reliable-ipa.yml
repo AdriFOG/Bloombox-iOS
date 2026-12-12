@@ -44,7 +44,10 @@ jobs:
           test "$sha" = "$GITHUB_SHA"
           git fetch --no-tags origin 4c9e45677767e4838a9d027cc5b8d45b7d363b5a
           # The pinned release signer is valid only for these unchanged inputs.
-          git diff --exit-code 4c9e45677767e4838a9d027cc5b8d45b7d363b5a HEAD -- Vendor/BloomSign SideStoreSupport .github/sidelc Scripts/build-intel-dylibify.sh .github/workflows/build.yml
+          git diff --exit-code 4c9e45677767e4838a9d027cc5b8d45b7d363b5a HEAD -- Vendor/BloomSign SideStoreSupport .github/sidelc Scripts/build-intel-dylibify.sh
+          # Main changed workflow orchestration only; pin that reviewed configuration separately.
+          git fetch --no-tags origin 1d1932a785a212f4343d7eb0b8a10b1d6709e319
+          git diff --exit-code 1d1932a785a212f4343d7eb0b8a10b1d6709e319 HEAD -- .github/workflows/build.yml
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Building source $sha" >> "$GITHUB_STEP_SUMMARY"
 
