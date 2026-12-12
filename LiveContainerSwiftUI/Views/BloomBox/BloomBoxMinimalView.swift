@@ -138,7 +138,7 @@ struct BloomBoxMinimalView: View {
     }
 
     private func topButton(_ symbol: String, label: String, small: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) label: {
+        Button(action: action) {
             Image(systemName: symbol).font(.system(size: small ? 16 : 21, weight: .light))
                 .foregroundColor(tint.buttonInk)
                 .frame(width: small ? 32 : 42, height: small ? 32 : 42)
