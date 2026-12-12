@@ -97,28 +97,7 @@ struct BloomBoxMinimalView: View {
             VStack(alignment: .leading, spacing: 0) {
                 // Title and search share one slot. Releasing a drag never
                 // inserts another row above the icons.
-                ZStack(alignment: .leading) {
-                    if !minimized {
-                        Text(english ? "Your apps" : "Tus aplicaciones")
-                            .font(.system(size: 15, weight: .semibold))
-                            .padding(.leading, 4)
-                            .opacity(max(0, 1 - 2 * reveal))
-                            .accessibilityHidden(drawer)
-                    }
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundColor(tint.secondary)
-                        TextField(english ? "Search apps" : "Buscar aplicaciones", text: $search)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                    }
-                    .font(.system(size: 16))
-                    .padding(.horizontal, 12)
-                    .frame(height: 40)
-                    .background(tint.chip, in: RoundedRectangle(cornerRadius: 14))
-                    .opacity(max(0, 2 * reveal - 1))
-                    .disabled(!drawer)
-                    .accessibilityHidden(!drawer)
-                }
+                drawerHeading(progress: Double(reveal))
                 .frame(height: slot, alignment: .top)
                 .clipped()
                 drawerGrid
@@ -153,6 +132,33 @@ struct BloomBoxMinimalView: View {
                 .accessibilityLabel(drawer ? "Cerrar cajón" : "Abrir cajón")
         }
         .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
+    }
+
+    private func drawerHeading(progress: Double) -> some View {
+        let titleOpacity: Double = max(0, 1 - 2 * progress)
+        let searchOpacity: Double = max(0, 2 * progress - 1)
+        return ZStack(alignment: .leading) {
+            if !minimized {
+                Text(verbatim: english ? "Your apps" : "Tus aplicaciones")
+                    .padding(.leading, 4)
+                    .font(SwiftUI.Font.system(size: 15, weight: .semibold))
+                    .opacity(titleOpacity)
+                    .accessibilityHidden(drawer)
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundColor(tint.secondary)
+                TextField(english ? "Search apps" : "Buscar aplicaciones", text: $search)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            .font(.system(size: 16))
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background(tint.chip, in: RoundedRectangle(cornerRadius: 14))
+            .opacity(searchOpacity)
+            .disabled(!drawer)
+            .accessibilityHidden(!drawer)
+        }
     }
 
     private func topButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
