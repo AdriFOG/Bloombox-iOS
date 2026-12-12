@@ -2216,7 +2216,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         
         do {
-            let (data, _) = try await URLSession.shared.data(from: plistUrl)
+            let (data, manifestURL) = try await BloomBoxInstallTransport.manifest(plistUrl)
             
             guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
                   let items = plist["items"] as? [[String: Any]],
@@ -2242,6 +2242,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 return
             }
             
+            guard let package = URL(string: ipaUrlStr), BloomBoxInstallTransport.accepts(package, from: manifestURL)
+            else { throw URLError(.appTransportSecurityRequiresSecureConnection) }
             await installFromUrl(urlStr: ipaUrlStr)
             
         } catch {

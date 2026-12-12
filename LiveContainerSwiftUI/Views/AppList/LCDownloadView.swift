@@ -17,6 +17,7 @@ public final class DownloadHelper : ObservableObject {
     private var continuation: UnsafeContinuation<(), Never>?
     
     func download(url: URL, to: URL) async throws {
+        guard BloomBoxInstallTransport.accepts(url) else { throw URLError(.appTransportSecurityRequiresSecureConnection) }
         var ansError: Error? = nil
 
         await MainActor.run {
@@ -163,6 +164,11 @@ class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let origin = downloadTask.originalRequest?.url, let final = downloadTask.response?.url,
+              BloomBoxInstallTransport.accepts(final, from: origin) else {
+            completeCallback(nil, URLError(.appTransportSecurityRequiresSecureConnection))
+            return
+        }
         if let httpResponse = downloadTask.response as? HTTPURLResponse {
             let statusCode = httpResponse.statusCode
 
