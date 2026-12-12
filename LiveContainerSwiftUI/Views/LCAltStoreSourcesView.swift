@@ -114,19 +114,33 @@ private struct AltStoreSourceAppVersionResponse: Decodable {
 
 @MainActor
 final class AltStoreSourcesViewModel: ObservableObject {
+    private struct RemoteSourcesManifest: Decodable {
+        let schemaVersion: Int
+        let sources: [RemoteSource]
+    }
+
+    private struct RemoteSource: Decodable {
+        let id: String
+        let sourceURL: String
+        let enabled: Bool
+    }
+
     struct SourceItem: Identifiable, Hashable {
         let id: URL
         let url: URL
         var source: AltStoreSource?
         var isLoading: Bool
         var error: String?
-        
-        init(url: URL, isLoading: Bool = false, source: AltStoreSource? = nil, error: String? = nil) {
+        var isRemotelyManaged: Bool
+
+        init(url: URL, isLoading: Bool = false, source: AltStoreSource? = nil,
+             error: String? = nil, isRemotelyManaged: Bool = false) {
             self.url = url
             self.id = url
             self.isLoading = isLoading
             self.source = source
             self.error = error
+            self.isRemotelyManaged = isRemotelyManaged
         }
         
         var displayName: String {
@@ -153,6 +167,9 @@ final class AltStoreSourcesViewModel: ObservableObject {
     @Published private(set) var sources: [SourceItem] = []
     @Published var isRefreshingAll = false
     private let defaultsKey = "LCAltStoreSourceURLs"
+    private let remoteSourcesKey = "LCAltStoreRemoteSources-v1"
+    private let remoteSourcesURL = URL(string:
+        "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/ios-sources.json")!
 
     private let cacheDirectoryName = "AltStoreSourceCache"
     private var hasLoadedSources = false
@@ -182,6 +199,7 @@ final class AltStoreSourcesViewModel: ObservableObject {
     }
     
     func removeSource(_ item: SourceItem) {
+        guard !item.isRemotelyManaged else { return }
         sources.removeAll { $0.id == item.id }
         persistSources()
         removeCache(for: item.url)
@@ -192,16 +210,58 @@ final class AltStoreSourcesViewModel: ObservableObject {
     }
     
     func refreshAllSources() async {
-        guard !sources.isEmpty else {
-            return
-        }
+        guard !isRefreshingAll else { return }
         isRefreshingAll = true
+        defer { isRefreshingAll = false }
+        await refreshRemoteSources()
         for url in sources.map({ $0.url }) {
             await refreshSource(url: url)
         }
-        isRefreshingAll = false
     }
-    
+
+    private func refreshRemoteSources() async {
+        var request = URLRequest(url: remoteSourcesURL)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 12
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode),
+                  !data.isEmpty, data.count <= 32_000 else { return }
+            let manifest = try JSONDecoder().decode(RemoteSourcesManifest.self, from: data)
+            guard manifest.schemaVersion == 1, manifest.sources.count <= 30 else { return }
+
+            var urls: [URL] = []
+            for entry in manifest.sources where entry.enabled {
+                guard !entry.id.isEmpty, entry.id.count <= 100,
+                      entry.sourceURL.count <= 2048,
+                      let url = URL(string: entry.sourceURL),
+                      url.scheme?.lowercased() == "https",
+                      url.host != nil, url.user == nil, url.password == nil,
+                      url.fragment == nil,
+                      url.pathExtension.lowercased() == "json" else { return }
+                if !urls.contains(url) { urls.append(url) }
+            }
+            applyRemoteSources(urls)
+            UserDefaults.standard.set(urls.map({ $0.absoluteString }), forKey: remoteSourcesKey)
+        } catch {
+            // Offline: retain the last successfully downloaded remote source list.
+        }
+    }
+
+    private func applyRemoteSources(_ urls: [URL]) {
+        var combined = sources.filter { !$0.isRemotelyManaged }
+        var seen = Set(combined.map({ $0.url }))
+        for url in urls where !seen.contains(url) {
+            var item = sources.first(where: { $0.url == url }) ?? SourceItem(url: url)
+            item.isRemotelyManaged = true
+            combined.append(item)
+            seen.insert(url)
+        }
+        sources = combined
+    }
+
     private func refreshSource(url: URL) async {
         guard let index = sources.firstIndex(where: { $0.url == url }) else {
             return
@@ -234,6 +294,9 @@ final class AltStoreSourcesViewModel: ObservableObject {
         let stored = defaults.array(forKey: defaultsKey) as? [String] ?? []
         let urls = stored.compactMap { URL(string: $0) }
         self.sources = urls.map { SourceItem(url: $0, isLoading: false) }
+        let managedURLs = (defaults.stringArray(forKey: remoteSourcesKey) ?? [])
+            .compactMap { URL(string: $0) }
+        applyRemoteSources(managedURLs)
         for index in sources.indices {
             let url = sources[index].url
             if let data = cachedData(for: url),
@@ -244,7 +307,8 @@ final class AltStoreSourcesViewModel: ObservableObject {
     }
     
     private func persistSources() {
-        let urls = sources.map { $0.url.absoluteString }
+        let urls = sources.filter { !$0.isRemotelyManaged }
+            .map { $0.url.absoluteString }
         UserDefaults.standard.set(urls, forKey: defaultsKey)
     }
     
@@ -275,7 +339,9 @@ private extension AltStoreSourcesViewModel {
     func storeCache(_ data: Data, for url: URL) {
         // Some Archive items have huge file lists. Keep the on-device catalogue
         // cache bounded; a large list may be refreshed without saving it.
-        guard data.count <= 4 * 1024 * 1024 else { return }
+        let isManaged = sources.contains { $0.url == url && $0.isRemotelyManaged }
+        let sizeLimit = isManaged ? 12 * 1024 * 1024 : 4 * 1024 * 1024
+        guard data.count <= sizeLimit else { return }
         guard let fileURL = cacheFileURL(for: url) else { return }
         do {
             try data.write(to: fileURL, options: .atomic)
@@ -602,6 +668,7 @@ struct LCSourcesView: View {
     @StateObject private var viewModel = AltStoreSourcesViewModel()
     @State private var errorMessage: String?
     @State private var sourcePendingRemoval: AltStoreSourcesViewModel.SourceItem?
+    @State private var pendingRemoteInstallURL: URL?
     @ObservedObject public var searchContext: SearchContext = SearchContext()
     @State private var expandedSources: Set<URL> = []
     @State private var isManagingSources = false
@@ -635,7 +702,9 @@ struct LCSourcesView: View {
                                     isFiltering: isFiltering,
                                     isExpanded: expandedSources.contains(item.id),
                                     onRefresh: { Task { await viewModel.refreshSource(item) } },
-                                    onInstall: install(app:),
+                                    onInstall: { app in
+                                        install(app: app, requiresConfirmation: item.isRemotelyManaged)
+                                    },
                                     onRemove: { sourcePendingRemoval = item },
                                     toggleExpanded: { toggleExpansion(for: item.id) }
                                 )
@@ -704,6 +773,24 @@ struct LCSourcesView: View {
             } else {
                 Text("lc.sources.removeConfirmation.message %@".localizeWithFormat(""))
             }
+        }
+        .confirmationDialog(
+            "App de catálogo externo",
+            isPresented: Binding(
+                get: { pendingRemoteInstallURL != nil },
+                set: { if !$0 { pendingRemoteInstallURL = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Descargar e instalar bajo mi responsabilidad") {
+                if let url = pendingRemoteInstallURL {
+                    pendingRemoteInstallURL = nil
+                    handoffInstallation(url)
+                }
+            }
+            Button("Cancelar", role: .cancel) { pendingRemoteInstallURL = nil }
+        } message: {
+            Text("Accretion reúne fuentes de terceros. BloomBox no ha auditado ni comprobado la integridad de esta IPA. Instala solo apps de autores en los que confíes.")
         }
         .sheet(isPresented: $isManagingSources) {
             if #available(iOS 16.0, *) {
@@ -802,19 +889,35 @@ struct LCSourcesView: View {
     }
     
     @MainActor
-    private func install(app: AltStoreSourceApp) {
+    private func install(app: AltStoreSourceApp, requiresConfirmation: Bool) {
         guard let downloadURL = app.latestVersion?.downloadURL else {
             errorMessage = "lc.sources.error.missingDownload".loc
             return
         }
+        if requiresConfirmation {
+            guard downloadURL.scheme?.lowercased() == "https",
+                  downloadURL.host != nil, downloadURL.user == nil,
+                  downloadURL.password == nil else {
+                errorMessage = "La fuente externa no tiene una descarga HTTPS válida."
+                return
+            }
+            pendingRemoteInstallURL = downloadURL
+            return
+        }
+        handoffInstallation(downloadURL)
+    }
+
+    @MainActor
+    private func handoffInstallation(_ downloadURL: URL) {
         withAnimation {
             DataManager.shared.model.selectedTab = .apps
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            NotificationCenter.default.post(name: NSNotification.InstallAppNotification, object: ["url": downloadURL])
+            NotificationCenter.default.post(
+                name: NSNotification.InstallAppNotification,
+                object: ["url": downloadURL]
+            )
         }
-
-
     }
     
     private func toggleExpansion(for id: URL) {
@@ -875,13 +978,20 @@ private struct ManageSourcesSheet: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .textSelection(.enabled)
+                                    if item.isRemotelyManaged {
+                                        Label("Catálogo remoto de BloomBox", systemImage: "cloud")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) {
-                                    sourcePendingRemoval = item
-                                } label: {
-                                    Label("lc.sources.removeSource".loc, systemImage: "trash")
+                                if !item.isRemotelyManaged {
+                                    Button(role: .destructive) {
+                                        sourcePendingRemoval = item
+                                    } label: {
+                                        Label("lc.sources.removeSource".loc, systemImage: "trash")
+                                    }
                                 }
                             }
                         }
@@ -1025,7 +1135,9 @@ private struct AltStoreSourceSectionView: View {
                 } else {
                     Menu {
                         Button("lc.sources.refresh".loc, systemImage: "arrow.clockwise", action: onRefresh)
-                        Button("lc.sources.removeSource".loc, systemImage: "trash", role: .destructive, action: onRemove)
+                        if !item.isRemotelyManaged {
+                            Button("lc.sources.removeSource".loc, systemImage: "trash", role: .destructive, action: onRemove)
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                             .imageScale(.large)
