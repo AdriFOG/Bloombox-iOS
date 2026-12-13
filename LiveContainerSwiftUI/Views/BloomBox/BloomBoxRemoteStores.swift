@@ -1238,10 +1238,10 @@ struct BloomBoxCuratedCollection: View {
                 }
             }
             .task { if focusedListingID == nil { await catalog.refreshIfNeeded(force: true) } }
-            .confirmationDialog("Instalar IPA en BloomBox",
+            .confirmationDialog(englishUI ? "Install IPA in BloomBox" : "Instalar IPA en BloomBox",
                                 isPresented: $confirmInstall,
                                 titleVisibility: .visible) {
-                Button("Descargar e instalar bajo mi responsabilidad", role: .destructive) {
+                Button(englishUI ? "Download and install at my own risk" : "Descargar e instalar bajo mi responsabilidad", role: .destructive) {
                     guard let selected = pendingInstall,
                           let current = catalog.listings.first(where: { $0.id == selected.id }),
                           let url = selected.verifiedGuestIPA, url == current.verifiedGuestIPA,
@@ -1250,9 +1250,9 @@ struct BloomBoxCuratedCollection: View {
                     dismiss()
                     DispatchQueue.main.async { current.requestGuestInstall() }
                 }
-                Button("Cancelar", role: .cancel) { pendingInstall = nil }
+                Button(englishUI ? "Cancel" : "Cancelar", role: .cancel) { pendingInstall = nil }
             } message: {
-                Text("La IPA se descargará desde el release original. Se verificará su SHA-256 antes de instalarla. Puede requerir JIT o permisos no disponibles en BloomBox; haz un respaldo de tus datos.")
+                Text(englishUI ? "Download from the original release and verify SHA-256 before installing. Back up your data first." : "La IPA se descargará desde el release original. Se verificará su SHA-256 antes de instalarla. Puede requerir JIT o permisos no disponibles en BloomBox; haz un respaldo de tus datos.")
             }
         }
     }
@@ -1356,6 +1356,30 @@ struct BloomBoxCuratedCollection: View {
             .font(.footnote).foregroundStyle(.secondary)
     }
 
+    @ViewBuilder private func curatedActions(_ item: BloomBoxAppListing) -> some View {
+        if installed(item) {
+            Label(englishUI ? "Detected in BloomBox" : "Detectada en BloomBox", systemImage: "checkmark.circle")
+                .font(.footnote).foregroundStyle(.green)
+        } else if let url = item.verifiedGuestIPA, let host = url.host {
+            Text(verbatim: host).font(.subheadline.bold())
+            Text(englishUI ? "Guest IPA · SHA-256 required. Sliding requests installation of this file. Integrity does not guarantee safety."
+                           : "IPA invitada · SHA-256 obligatorio. Deslizar solicita instalar este archivo. La integridad no garantiza su seguridad.")
+                .font(.footnote).foregroundStyle(.secondary)
+            BBInstallSlide(domain: host) {
+                pendingInstall = item
+                confirmInstall = true
+            }
+        } else {
+            if let direct = item.directDownloadURL, let url = BBExternalCatalog.link(direct),
+               BBPackage.isReviewCandidate(url) {
+                BBPackageReview(target: url, source: "BloomBox", expectedBundle: item.bundleID,
+                                publisherHash: item.sha256).id(item.id)
+            }
+            Label(item.installReason(englishUI), systemImage: "info.circle")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     private func listingCard(_ item: BloomBoxAppListing) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
@@ -1380,6 +1404,7 @@ struct BloomBoxCuratedCollection: View {
                 Spacer()
                 BBStoreSave(id: "bloom:" + item.id)
             }
+            curatedActions(item)
             Text(item.localizedDescription(english: englishUI))
                 .font(.subheadline).foregroundStyle(.secondary)
             if item.requiresJIT {
@@ -1398,27 +1423,6 @@ struct BloomBoxCuratedCollection: View {
             if let release = item.currentOfficialRelease {
                 Text(englishUI ? "Published version: \(release)" : "Versión publicada: \(release)")
                     .font(.caption2).foregroundStyle(.secondary)
-            }
-            if installed(item) {
-                Label("Detectada en BloomBox", systemImage: "checkmark.shield.fill")
-                    .font(.footnote).foregroundStyle(.green)
-            } else if item.verifiedGuestIPA != nil {
-                Button {
-                    pendingInstall = item
-                    confirmInstall = true
-                } label: {
-                    Label(englishUI ? "Install" : "Instalar", systemImage: "square.and.arrow.down")
-                        .frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent)
-            } else {
-                if let direct = item.directDownloadURL, let url = BBExternalCatalog.link(direct),
-                   BBPackage.isReviewCandidate(url) {
-                    BBPackageReview(target: url, source: "BloomBox", expectedBundle: item.bundleID,
-                                    publisherHash: item.sha256).id(item.id)
-                }
-                Label(item.installReason(englishUI),
-                      systemImage: "info.circle")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 16) {
                 if let project = item.officialURL {

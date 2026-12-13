@@ -14,7 +14,7 @@ En Minimal, Tiendas abre la tienda dentro del Dock. Las pestañas visitadas perm
 
 ## Elegibilidad
 
-Una URL con extensión IPA es solo una candidata. La autorización de la instalación interna procede del catálogo propio con modo guest, origen aprobado, nombre de archivo coincidente, GitHub Releases por HTTPS y SHA-256. El instalador de BloomBox vuelve a calcular la huella tras la descarga. Accretion por sí sola nunca autoriza una instalación. Se exige la misma URL exacta y huella de una entrada autorizada y coincidencia de identificador si está publicado. La huella debe proceder del mismo registro de versión que la URL. Se conserva la prioridad de fichas curadas y se exige confirmación de riesgo para cada acción externa. Si falta un requisito se indica en la ficha y se mantiene la opción de ver la descarga cuando hay enlace válido.
+Una URL con extensión IPA es solo una candidata. La autorización de la instalación curada procede del catálogo propio con modo guest, origen aprobado, nombre de archivo coincidente, GitHub Releases por HTTPS y SHA-256. El instalador de BloomBox vuelve a calcular la huella tras la descarga. Accretion por sí sola nunca autoriza una instalación. Para usar esa ruta curada se exige la misma URL exacta y huella de una entrada autorizada y coincidencia de identificador si está publicado. La huella debe proceder del mismo registro de versión que la URL. Se conserva la prioridad de fichas curadas y se exige confirmación de riesgo para cada acción externa. Si falta un requisito se indica en la ficha y se mantiene la opción de ver la descarga cuando hay enlace válido.
 
 Inicio añade hasta tres sugerencias externas aleatorias con origen visible, mantiene los identificadores durante la visita y excluye coincidencias por bundle con la lista curada. Las fichas y los iconos reutilizan la tienda nativa.
 
@@ -23,3 +23,9 @@ Inicio añade hasta tres sugerencias externas aleatorias con origen visible, man
 La fase de pruebas del workflow fiable ejecuta Tests/native-store/routes.py y compila el índice de producción con Tests/native-store/Fixtures.swift. Usa 6.000 registros sintéticos, coincidencias con 35 registros locales, favoritos serializados, búsqueda con acentos, un archivo inválido, reapertura sin red y desactivación. No utiliza IPAs.
 
 En dispositivo, abrir Tiendas desde Minimal, cambiar el tema, buscar un nombre y una palabra inexistente, alternar filtros y orden, cargar otra página y abrir ambas clases de ficha. Cancelar el enlace externo. Guardar una favorita, salir, bloquear la red y volver a entrar. Comprobar que se consultan los datos almacenados y se identifica su origen. Volver a Inicio y revisar el Dock. La verificación de código y la compilación no acreditan gestos ni rendimiento real en iPhone.
+
+## Importación local desde una ficha externa
+
+El usuario autoriza importar un archivo concreto mediante el deslizador de descarga directa o al tocar Descargar junto a la URL elegida. El lector de páginas admite HTML estático de hasta 1 MiB y muestra hasta veinte enlaces IPA del mismo dominio. No ejecuta scripts ni abre ventanas. Si cambia la URL, se interrumpe la operación. Para páginas incompatibles queda Ver descarga, que sale del flujo interno.
+
+La descarga se limita a 256 MiB. Se comprueba la estructura, la identidad de la app y la huella publicada si existe. La huella calculada localmente permite detectar cambios antes de la importación y no acredita procedencia ni seguridad. El importador habitual mantiene sus decisiones sobre conflictos y firma. Para verificar en iPhone, usar una IPA propia y probar también cancelar y volver a abrir la ficha.

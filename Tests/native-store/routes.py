@@ -50,3 +50,14 @@ for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall",
     assert name not in community + catalog, name
 assert "BBCommunityCatalog" not in native and "BBCommunityCatalog" not in home
 print("PASS: native external stores entry, importer, original pages and scope separation")
+
+panel = (b / "BloomBoxStoreImport.swift").read_text()
+assert "BBStoreImporter(run: importReviewedGuest)" in launcher
+route = launcher.split("private func importReviewedGuest",1)[1].split("func installIpaFile",1)[0]
+assert route.count("try await installIpaFile(file)") == 1
+assert route.index("installationChecksum(file)") < route.index("installIpaFile(file)")
+assert "links.contains(url)" in panel and "transfer?.cancel()" in panel
+assert "pageRequest ? .page : .selection" in panel and "final.absoluteString == url.absoluteString" in panel
+assert panel.index("BBPackageInspection.check") < panel.index("try await complete(importer")
+assert "BBStoreImportPanel(item: item" in store and "BBInstallSlide(domain: host)" in native
+print("PASS: external selection, cancellation, inspection and single importer route contracts")

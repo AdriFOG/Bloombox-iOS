@@ -24,6 +24,32 @@ import Foundation
         let origin = URL(string: "https://example.org/download")!
         precondition(BBPackage.isReviewCandidate(origin))
         precondition(!BBPackage.isReviewCandidate(URL(string: "https://example.org/releases")!))
+        precondition(!BBDownloadChoice.completed(start: 24, translation: 247, width: 300))
+        precondition(!BBDownloadChoice.completed(start: 88, translation: 248, width: 300))
+        precondition(BBDownloadChoice.completed(start: 24, translation: 248, width: 300))
+        let html = Data("""
+        <script><a href="auto.ipa"></a></script><a target="_blank" href="new.ipa">
+        <a href="https://other.org/other.ipa"><a href="http://example.org/plain.ipa">
+        <a href="/sample.ipa">Download</a><a href="/sample.ipa">Duplicate</a>
+        """.utf8)
+        let choices = try BBDownloadChoice.links(html, base: origin)
+        precondition(choices.map(\.absoluteString) == ["https://example.org/sample.ipa"])
+        let cancelled = Task { () throws -> [URL] in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try BBDownloadChoice.links(html, base: origin)
+        }
+        do { _ = try await cancelled.value; preconditionFailure() } catch is CancellationError {}
+        var page = BBPublicFetch.Reader(kind: .page)
+        _ = try page.consume(Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(html.count)\r\n\r\n".utf8)) { _ in }
+        precondition(!page.done && page.page)
+        _ = try page.consume(html) { _ in }
+        precondition(page.done)
+        var wrongType = BBPublicFetch.Reader(kind: .page)
+        do {
+            _ = try wrongType.consume(Data("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 2\r\n\r\nxx".utf8)) { _ in preconditionFailure() }
+            preconditionFailure()
+        } catch BBPublicFetch.Failure.format {}
+        print("PASS: slider threshold, static same-host choices, cancellation and page-only framing")
         let moved = try BBPublicFetch.redirect("/artifact", from: origin, count: 1)
         precondition(moved.host == origin.host && moved.path == "/artifact")
         precondition((try? BBPublicFetch.redirect("/artifact", from: origin, count: 3)) == nil)

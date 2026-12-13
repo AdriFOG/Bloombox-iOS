@@ -1181,6 +1181,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     var body: some View {
         gameBoxToolPresentation(launcherAlerts)
+        .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
         .alert(BloomBoxL10n.isEnglish ? "Add a shortcut to your iPhone Home Screen?" :
                 "¿Añadir un acceso directo a la pantalla de inicio del iPhone?",
@@ -1974,6 +1975,34 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             await Task.yield()
         }
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    @MainActor private func importReviewedGuest(_ file: URL, _ digest: String, _ profile: String) async throws {
+        // The local fingerprint binds inspection to import. It never grants
+        // curated status. Preserve the normal replacement and signing UI.
+        guard !installprogressVisible, sharedModel.multiLCStatus != 2,
+              profile == BloomBoxProfileStore.active.id, file.isFileURL, file.pathExtension == "ipa" else {
+            errorInfo = BloomBoxL10n.isEnglish ? "Import unavailable in this session." : "Importación no disponible en esta sesión."
+            errorShow = true
+            return
+        }
+        installprogressVisible = true
+        beginInstallationCelebration()
+        defer {
+            installprogressVisible = false
+            Task { await finishInstallationCelebration() }
+        }
+        do {
+            try await Task.sleep(nanoseconds: 450_000_000)
+            guard try await installationChecksum(file) == digest, profile == BloomBoxProfileStore.active.id else {
+                throw BBPublicFetch.Failure.format
+            }
+            try Task.checkCancellation()
+            try await installIpaFile(file)
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
+        }
     }
 
     func installIpaFile(_ url:URL) async throws {

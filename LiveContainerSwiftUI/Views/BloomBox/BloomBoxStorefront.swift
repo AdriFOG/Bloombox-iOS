@@ -202,6 +202,10 @@ private struct BBStoreFront: View {
     var body: some View {
         store
             .environment(\.colorScheme, customScheme ?? scheme)
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBox.StoreImportReady"))) { _ in
+                selection = nil
+                if !embedded { dismiss() }
+            }
             .sheet(item: $selection) { item in
                 if item.external {
                     BBExternalDetails(item: item).preferredColorScheme(customScheme)
@@ -550,23 +554,10 @@ struct BBExternalDetails: View {
         }
     }
 
-    private var requirement: String {
-        guard let url = item.origin else { return storeLocalized("Falta un enlace HTTPS compatible.", "A compatible HTTPS link is missing.") }
-        guard item.directCandidate else {
-            if BBPackage.isReviewCandidate(url) {
-                return storeLocalized("Enlace sin tipo de archivo confirmado. La revisión comprobará si contiene una IPA.",
-                                      "Unconfirmed file type. Review checks whether the response contains an IPA.")
-            }
-            return storeLocalized("Página de descarga o enlace sin IPA directa identificable.", "Download page or no identifiable direct IPA link.")
-        }
-        var reasons: [String] = []
-        if item.publisherDigest == nil { reasons.append("SHA-256") }
-        if !BBPackage.release(url, filename: url.lastPathComponent) {
-            reasons.append(storeLocalized("origen de GitHub Releases compatible", "compatible GitHub release origin"))
-        }
-        if approved == nil { reasons.append(storeLocalized("autorización independiente del archivo por BloomBox", "independent BloomBox artifact authorization")) }
-        return reasons.isEmpty ? storeLocalized("Se comprobará el SHA-256 antes de instalar.", "SHA-256 will be checked before installation.") :
-            storeLocalized("Enlace a IPA detectado. Falta — ", "IPA link detected. Required — ") + reasons.joined(separator: ", ")
+    @State private var transferring = false
+    private var warning: String {
+        storeLocalized("Accretion · Origen externo sin verificar. BloomBox no revisó el código ni se hace responsable del funcionamiento. Una app no confiable puede poner en riesgo tus datos.",
+                       "Accretion · Unverified external source. BloomBox has not reviewed the code and takes no responsibility for its operation. Untrusted apps can put your data at risk.")
     }
 
     @MainActor private func proceed(_ target: URL, install: Bool) async {
@@ -602,7 +593,7 @@ struct BBExternalDetails: View {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").frame(width: 36, height: 36)
                             .background(palette.panel, in: Circle())
-                    }.accessibilityLabel(storeLocalized("Cerrar", "Close"))
+                    }.disabled(transferring).accessibilityLabel(storeLocalized("Cerrar", "Close"))
                 }
                 HStack(spacing: 14) {
                     BBStoreArtwork(url: item.icon, size: 75)
@@ -617,6 +608,7 @@ struct BBExternalDetails: View {
                     metric("Accretion", storeLocalized("Origen", "Source"))
                     metric(storeLocalized("Sin probar", "Untested"), storeLocalized("Estado", "Status"))
                 }
+                externalActions
                 if !item.screenshots.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: 12) {
@@ -630,16 +622,12 @@ struct BBExternalDetails: View {
                 Text(item.summary.isEmpty ? storeLocalized("Sin descripción", "No description") : item.summary)
                     .font(.subheadline).lineSpacing(4).foregroundStyle(.secondary)
                 Text(item.bundle).font(.caption.monospaced()).textSelection(.enabled)
-                Label(storeLocalized("Origen externo sin verificar. BloomBox no audita, aloja ni recomienda esta IPA. La compatibilidad y la seguridad no están comprobadas.",
-                                "Unverified external source. BloomBox does not audit, host or endorse this IPA. Safety and compatibility have not been tested."),
-                      systemImage: "exclamationmark.triangle")
-                    .font(.footnote).padding(14).background(palette.panel, in: RoundedRectangle(cornerRadius: 15))
-                externalActions
             }.padding(22)
         }
         .buttonStyle(.plain)
         .foregroundColor(palette.ink)
         .background(palette.background.ignoresSafeArea())
+        .interactiveDismissDisabled(transferring)
         .confirmationDialog("Accretion · " + (item.origin?.host ?? "—"),
                             isPresented: $confirm, titleVisibility: .visible) {
             if let target = item.origin {
@@ -659,34 +647,46 @@ struct BBExternalDetails: View {
     }
 
     @ViewBuilder private var externalActions: some View {
-        if let target = item.origin, let host = target.host {
-            Text(host).font(.subheadline.bold()).textSelection(.enabled)
-            Text(target.absoluteString).font(.caption).foregroundStyle(.secondary)
-                .lineLimit(4).textSelection(.enabled)
-        }
-        Text(requirement).font(.footnote).foregroundStyle(.secondary)
-        if approved == nil, let target = item.origin, BBPackage.isReviewCandidate(target) {
-            BBPackageReview(target: target, source: "Accretion", expectedBundle: item.bundle,
-                            publisherHash: item.publisherDigest, snapshotID: item.id)
-                .id(item.id)
-        }
-        if failed || item.origin == nil {
-            Text(storeLocalized("Enlace de origen no disponible.", "Source link unavailable."))
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-        HStack(spacing: 9) {
-            BBStoreSave(id: item.id)
-            Button {
-                requestedInstall = approved != nil
-                confirm = true
-            } label: {
-                Label(approved == nil ? storeLocalized("Ver descarga", "View download") : storeLocalized("Instalar", "Install"),
-                      systemImage: approved == nil ? "arrow.up.right" : "square.and.arrow.down")
-                    .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 46)
-                    .foregroundColor(palette.background).background(palette.ink, in: RoundedRectangle(cornerRadius: 14))
+        VStack(alignment: .leading, spacing: 9) {
+            if let target = item.origin, let host = target.host {
+                Text(verbatim: host).font(.subheadline.bold()).textSelection(.enabled)
+                Text(warning).font(.footnote).foregroundStyle(.secondary)
+                if approved != nil {
+                    BBInstallSlide(domain: host) {
+                        requestedInstall = true
+                        confirm = true
+                    }
+                    .disabled(checking)
+                } else if BBPublicFetch.valid(target) {
+                    BBStoreImportPanel(item: item, origin: target, busy: $transferring)
+                        .id(item.id)
+                }
+                if !transferring {
+                    HStack {
+                        BBStoreSave(id: item.id)
+                        Spacer()
+                        Button {
+                            requestedInstall = false
+                            confirm = true
+                        } label: {
+                            Label(storeLocalized("Ver descarga", "View download"), systemImage: "arrow.up.right")
+                                .font(.subheadline.bold()).frame(minHeight: 44)
+                        }
+                        .disabled(checking)
+                        .accessibilityIdentifier("store.external.confirm")
+                    }
+                    if approved == nil && BBPackage.isReviewCandidate(target) {
+                        DisclosureGroup(storeLocalized("Solo revisar sin instalar", "Review without installing")) {
+                            BBPackageReview(target: target, source: "Accretion", expectedBundle: item.bundle,
+                                            publisherHash: item.publisherDigest, snapshotID: item.id)
+                        }.font(.caption)
+                    }
+                }
+            } else { BBStoreSave(id: item.id) }
+            if failed || item.origin == nil {
+                Text(storeLocalized("Enlace de origen no disponible.", "Source link unavailable."))
+                    .font(.footnote).foregroundStyle(.secondary)
             }
-            .disabled(item.origin == nil || checking)
-            .accessibilityIdentifier("store.external.confirm")
         }
     }
 

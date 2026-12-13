@@ -3,6 +3,10 @@ import CryptoKit
 
 enum BBPackageInspection {
     static func inspect(_ file: URL, final: URL, bundle: String?, digest: String?) throws -> String {
+        try check(file, final: final, bundle: bundle, digest: digest).report
+    }
+
+    static func check(_ file: URL, final: URL, bundle: String?, digest: String?) throws -> (report: String, hash: String) {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var hash = SHA256()
@@ -20,6 +24,6 @@ enum BBPackageInspection {
               identifier.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
                   (97...122).contains($0) || $0 == 45 || $0 == 46 }),
               bundle == nil || identifier.lowercased() == bundle?.lowercased() else { throw BBPublicFetch.Failure.format }
-        return "\(final.host ?? "")\n\(identifier)\n\(count) bytes\nSHA-256\n\(measured)"
+        return ("\(final.host ?? "")\n\(identifier)\n\(count) bytes\nSHA-256\n\(measured)", measured)
     }
 }

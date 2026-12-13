@@ -206,7 +206,7 @@ enum BBExternalCatalog {
                 category: field("category", limit: 64).lowercased(),
                 version: release.map { String($0.prefix(64)) }, icon: artwork(row["iconURL"]),
                 screenshots: shots.prefix(8).compactMap { artwork($0) }, origin: target,
-                publisherDigest: BBPackage.digest(source["sha256"])))
+                publisherDigest: source["sha256"] == nil ? nil : (BBPackage.digest(source["sha256"]) ?? "invalid")))
         }
         guard !records.isEmpty else { throw Failure.invalid }
         return records

@@ -9,7 +9,7 @@ import Darwin
 enum BBPublicFetch {
     enum Failure: Error { case origin, response, size, format, busy, timeout }
     enum Kind {
-        case catalog, package
+        case catalog, package, selection, page
         var limit: Int { self == .catalog ? 262144 : 256 * 1024 * 1024 }
     }
 
@@ -62,6 +62,14 @@ enum BBPublicFetch {
     // No caller-provided path, no persistent downloads or shared app-group files.
     static func staged<T: Sendable>(_ source: URL, kind: Kind,
                                      inspect: @Sendable (URL, URL) throws -> T) async throws -> T {
+        try await transfer(source, kind: kind, progress: { _, _ in }) { file, final, _ in
+            try inspect(file, final)
+        }
+    }
+
+    static func transfer<T: Sendable>(_ source: URL, kind: Kind,
+        progress: @escaping @Sendable (Int, Int?) -> Void,
+        inspect: @Sendable (URL, URL, Bool) async throws -> T) async throws -> T {
         try await gate.enter()
         defer { Task { await gate.leave() } }
         let fm = FileManager.default
@@ -82,15 +90,18 @@ enum BBPublicFetch {
             try Task.checkCancellation()
             guard valid(url) else { throw Failure.origin }
             if kind == .catalog { _ = try BBCommunityCatalog.link(url.absoluteString, feed: true) }
-            let exchange = Exchange()
+            let exchange = Exchange(progress: progress)
             let next = try await exchange.start(url, kind: kind, file: file)
             if let next {
-                url = try redirect(next, from: url, count: count)
+                let destination = try redirect(next, from: url, count: count)
+                // The swipe covers the named artifact, never a replacement path.
+                if (kind == .selection || kind == .page) && destination.absoluteString != url.absoluteString { throw Failure.origin }
+                url = destination
                 continue
             }
             try Task.checkCancellation()
             guard valid(url) else { throw Failure.origin }
-            return try inspect(file, url)
+            return try await inspect(file, url, exchange.reader.page)
         }
         throw Failure.origin
     }
@@ -107,6 +118,9 @@ enum BBPublicFetch {
 
     struct Reader {
         let kind: Kind
+        var page = false
+        var expected: Int?
+        var maximum: Int { page ? 1024 * 1024 : kind.limit }
         var buffer = Data()
         var header = false
         var remaining: Int?
@@ -143,12 +157,14 @@ enum BBPublicFetch {
                 let mime = fields["content-type"]?.lowercased().components(separatedBy: ";").first ?? ""
                 let allowed = kind == .catalog ? ["application/json","text/plain","application/octet-stream"] :
                     ["application/zip","application/x-zip-compressed","application/octet-stream","application/x-itunes-ipa","application/ipa","application/x-ios-app"]
-                guard allowed.contains(mime) else { throw Failure.format }
+                page = (kind == .selection || kind == .page) && ["text/html","application/xhtml+xml"].contains(mime)
+                guard page || (kind != .page && allowed.contains(mime)) else { throw Failure.format }
                 if let encoding = fields["transfer-encoding"] {
                     guard encoding.lowercased() == "chunked", fields["content-length"] == nil else { throw Failure.response }
                     chunked = true
                 } else {
-                    guard let length = Int(fields["content-length"] ?? ""), length > 0, length <= kind.limit else { throw Failure.size }
+                    guard let length = Int(fields["content-length"] ?? ""), length > 0, length <= maximum else { throw Failure.size }
+                    expected = length
                     remaining = length
                 }
                 buffer.removeSubrange(..<end.upperBound)
@@ -170,7 +186,7 @@ enum BBPublicFetch {
                     }
                     let size = buffer[..<end.lowerBound]
                     guard size.count <= 16, let count = Int(String(decoding: size, as: UTF8.self), radix: 16),
-                          count >= 0, count <= kind.limit - written, chunks < 65536 else { throw Failure.size }
+                          count >= 0, count <= maximum - written, chunks < 65536 else { throw Failure.size }
                     chunks += 1
                     buffer.removeSubrange(..<end.upperBound)
                     remaining = count
@@ -202,7 +218,11 @@ enum BBPublicFetch {
         private var task: CheckedContinuation<String?, Error>?
         private var stream: NWConnection?
         private var handle: FileHandle?
-        private var reader = Reader(kind: .catalog)
+        private(set) var reader = Reader(kind: .catalog)
+        private let progress: @Sendable (Int, Int?) -> Void
+        private var lastUpdate = 0
+
+        init(progress: @escaping @Sendable (Int, Int?) -> Void) { self.progress = progress }
         private var cancelled = false
 
         func start(_ url: URL, kind: Kind, file: URL) async throws -> String? {
@@ -287,9 +307,15 @@ enum BBPublicFetch {
                     if let error { throw error }
                     if let data, let location = try self.reader.consume(data, write: { try file.write(contentsOf: $0) }) {
                         self.finish(.success(location))
-                    } else if self.reader.done { self.finish(.success(nil)) }
-                    else if eof { throw Failure.response }
-                    else { self.receive() }
+                    } else {
+                        if self.reader.done || self.reader.written - self.lastUpdate >= 262144 {
+                            self.lastUpdate = self.reader.written
+                            self.progress(self.lastUpdate, self.reader.expected)
+                        }
+                        if self.reader.done { self.finish(.success(nil)) }
+                        else if eof { throw Failure.response }
+                        else { self.receive() }
+                    }
                 } catch { self.finish(.failure(error)) }
             }
         }
