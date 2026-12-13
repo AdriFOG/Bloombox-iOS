@@ -16,6 +16,18 @@ import Foundation
         precondition(fade(0, 180).end == 0 && fade(0, 600, 76, false).end == 0)
         precondition(fade(0, 100, 32).topStop < fade(0, 100, 32).bottomStop)
         print("PASS: scroll edge opacity, endpoints, small viewport, bounce and closed drawer")
+        var usage = MinimalUsage()
+        let keys = ["a","b","c","d","e"]
+        precondition(usage.ordered(keys) == keys)
+        usage.counts = ["c": 5, "d": 3]
+        let ranked = usage.ordered(keys)
+        precondition(ranked == ["c","d","a","b","e"])
+        usage.place("e", at: 1, order: ranked)
+        precondition(usage.ordered(keys) == ["c","e","d","a","b"])
+        usage.place("e", at: 0, order: usage.ordered(keys))
+        precondition(usage.ordered(keys).first == "e")
+        precondition(!usage.ordered(["a","b","c"]).contains("e"))
+        print("PASS: ranking, replacement, reordering and stale keys")
         let trace = [state(true, false), state(true, true), state(false, true), state(true, false),
                      state(true, true), state(true, true, custom: false)]
         precondition(trace.map { $0.draw } == [false, true, false, false, true, false])

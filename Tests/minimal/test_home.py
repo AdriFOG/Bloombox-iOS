@@ -131,3 +131,10 @@ assert ".mask {" in home and "MinimalBoundsKey" in home
 
 assert home.count("MinimalDock(layout:") == 2
 assert "BloomBoxMinimalDockSettings()" in settings and "size = 60; lift = 0" in home
+
+assert "BloomBoxProfileStore.activate(item.id)" in home and "startInAccounts: openAccounts" in root
+assert "BloomBoxProfileManagementView()" in settings and "isActive: $showAccounts" in settings
+assert "manage(app)" in home and "manage: manageLauncherApp" in launcher and "LCAppSettingsView(model: app)" in launcher
+assert "pendingUninstall = $0" in host and "uninstall(app)" in home and "androidMenu(key)" in home
+assert "MinimalUsage.record" in host and "usage.ordered" in home and ".contextMenu" in home
+print("PASS: profile switch, account path, exact selection, guest confirmation and Husk menu routes")

@@ -400,6 +400,49 @@ struct BloomBoxHomeScreen: View {
     // path, without starting desktop layout reconciliation or desktop gestures.
     var body: some View {
         launcherContent
+        .confirmationDialog("Desinstalar aplicación", isPresented: Binding(
+            get: { pendingUninstall != nil },
+            set: { if !$0 { pendingUninstall = nil } }
+        ), titleVisibility: .visible) {
+            if let app = pendingUninstall {
+                if LiveContainerHomeAdapter.isShared(app) {
+                    Button("Abrir ajustes para convertir a privada") {
+                        pendingUninstall = nil
+                        performGuest(.manage(key: LiveContainerHomeAdapter.key(app)), selected: app)
+                    }
+                } else {
+                    Button("Desinstalar app", role: .destructive) {
+                        pendingUninstall = nil
+                        performGuest(.uninstall(key: LiveContainerHomeAdapter.key(app)), selected: app)
+                    }
+                }
+            }
+            Button("Cancelar", role: .cancel) { pendingUninstall = nil }
+        } message: {
+            if pendingUninstall.map { LiveContainerHomeAdapter.isShared($0) } == true {
+                Text("Esta app está compartida entre instancias de LiveContainer. Por seguridad, conviértela a app privada desde sus ajustes antes de desinstalarla.")
+            } else {
+                Text("Se quitará la app de LiveContainer y del escritorio de BloomBox. Sus carpetas de datos se conservarán. Esta acción no se puede deshacer.")
+            }
+        }
+        .confirmationDialog(englishUI ? "Uninstall Android app" : "Desinstalar app Android", isPresented: Binding(
+            get: { pendingHuskUninstall != nil },
+            set: { if !$0 { pendingHuskUninstall = nil } }
+        ), titleVisibility: .visible) {
+            if let game = pendingHuskUninstall {
+                Button(englishUI ? "Uninstall \\(game.title)" : "Desinstalar \\(game.title)", role: .destructive) {
+                    pendingHuskUninstall = nil
+                    uninstallHuskGame(game)
+                }
+            }
+            Button(englishUI ? "Cancel" : "Cancelar", role: .cancel) {
+                pendingHuskUninstall = nil
+            }
+        } message: {
+            Text(englishUI
+                 ? "The APK, its settings, and all local game data stored in Husk will be permanently deleted. This cannot be undone."
+                 : "Se borrarán definitivamente la APK, sus ajustes y todos los datos locales del juego guardados en Husk. No se puede deshacer.")
+        }
             .modifier(BloomBoxTopBarHost(launcher: launcherPreference))
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxHuskLibraryChanged"))) { _ in refreshHuskGames() }
             // Husk can also install an APK inside its own guest process.
@@ -434,7 +477,12 @@ struct BloomBoxHomeScreen: View {
     @ViewBuilder private var launcherContent: some View {
         if let minimalTools {
             BloomBoxMinimalView(apps: apps, launch: launch, openInterface: openInterface,
-                                openTool: minimalTools, openModule: minimalModule, androidApps: minimalAndroidApps,
+                                openTool: minimalTools, manage: manage, shortcut: shortcut,
+                                uninstall: { pendingUninstall = $0 },
+                                androidMenu: { key in
+                                    guard let game = huskGames.first(where: { $0.key == key }) else { return AnyView(EmptyView()) }
+                                    return AnyView(huskMenu(game, minimal: true))
+                                }, openModule: minimalModule, androidApps: minimalAndroidApps,
                                 launchAndroid: { key in
                                     guard husk != nil, huskGames.contains(where: { $0.key == key }) else { return }
                                     launchLibraryKey(key)
@@ -918,49 +966,6 @@ struct BloomBoxHomeScreen: View {
         }
         .background(LiveBoardOrientationLock(mask: .portrait))
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .confirmationDialog("Desinstalar aplicación", isPresented: Binding(
-            get: { pendingUninstall != nil },
-            set: { if !$0 { pendingUninstall = nil } }
-        ), titleVisibility: .visible) {
-            if let app = pendingUninstall {
-                if LiveContainerHomeAdapter.isShared(app) {
-                    Button("Abrir ajustes para convertir a privada") {
-                        pendingUninstall = nil
-                        performGuest(.manage(key: LiveContainerHomeAdapter.key(app)), selected: app)
-                    }
-                } else {
-                    Button("Desinstalar app", role: .destructive) {
-                        pendingUninstall = nil
-                        performGuest(.uninstall(key: LiveContainerHomeAdapter.key(app)), selected: app)
-                    }
-                }
-            }
-            Button("Cancelar", role: .cancel) { pendingUninstall = nil }
-        } message: {
-            if pendingUninstall.map { LiveContainerHomeAdapter.isShared($0) } == true {
-                Text("Esta app está compartida entre instancias de LiveContainer. Por seguridad, conviértela a app privada desde sus ajustes antes de desinstalarla.")
-            } else {
-                Text("Se quitará la app de LiveContainer y del escritorio de BloomBox. Sus carpetas de datos se conservarán. Esta acción no se puede deshacer.")
-            }
-        }
-        .confirmationDialog(englishUI ? "Uninstall Android app" : "Desinstalar app Android", isPresented: Binding(
-            get: { pendingHuskUninstall != nil },
-            set: { if !$0 { pendingHuskUninstall = nil } }
-        ), titleVisibility: .visible) {
-            if let game = pendingHuskUninstall {
-                Button(englishUI ? "Uninstall \\(game.title)" : "Desinstalar \\(game.title)", role: .destructive) {
-                    pendingHuskUninstall = nil
-                    uninstallHuskGame(game)
-                }
-            }
-            Button(englishUI ? "Cancel" : "Cancelar", role: .cancel) {
-                pendingHuskUninstall = nil
-            }
-        } message: {
-            Text(englishUI
-                 ? "The APK, its settings, and all local game data stored in Husk will be permanently deleted. This cannot be undone."
-                 : "Se borrarán definitivamente la APK, sus ajustes y todos los datos locales del juego guardados en Husk. No se puede deshacer.")
-        }
         .confirmationDialog("Editar icono", isPresented: Binding(
             get: { pendingRemovalKey != nil },
             set: { if !$0 { pendingRemovalKey = nil } }
@@ -1826,6 +1831,7 @@ struct BloomBoxHomeScreen: View {
         guard let host = husk, huskGames.contains(where: { $0.key == game.key }),
               huskLaunchingKey == nil else { return }
         huskLaunchingKey = game.key
+        let usageProfile = themeActiveID
         Task { @MainActor in
             defer {
                 if #available(iOS 16.1, *) {
@@ -1902,7 +1908,8 @@ struct BloomBoxHomeScreen: View {
                         // game link. The real helper remains the source of truth.
                         NSLog("[BloomBox] Husk debugger not yet confirmed; launching guest game.")
                     }
-                    let remaining = max(0, 3 - Date().timeIntervalSince(started))
+                    MinimalUsage.record(game.key, profile: usageProfile)
+                let remaining = max(0, 3 - Date().timeIntervalSince(started))
                     if remaining > 0 {
                         try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
                     }
@@ -1996,7 +2003,7 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    @ViewBuilder private func huskMenu(_ game: HuskGame) -> some View {
+    @ViewBuilder private func huskMenu(_ game: HuskGame, minimal: Bool = false) -> some View {
         ForEach(BloomBoxContextMenuPreferences.read(contextMenuOrder, nova: false).visible, id: \.self) { item in
             switch item {
             case "orientation":
@@ -2014,7 +2021,7 @@ struct BloomBoxHomeScreen: View {
                     pendingHuskUninstall = game
                 }
             default:
-                placementMenuItem(item, key: game.key)
+                if !minimal { placementMenuItem(item, key: game.key) }
             }
         }
     }

@@ -85,7 +85,9 @@ struct LCSettingsView: View {
     private let openPersonalization: ((String) -> Void)?
     private let canOpenThemes: Bool
     private let onClose: (() -> Void)?
-    init(openPersonalization: ((String) -> Void)? = nil, canOpenThemes: Bool = false, onClose: (() -> Void)? = nil, startInAdvanced: Bool = false) {
+    @State private var showAccounts: Bool
+    init(openPersonalization: ((String) -> Void)? = nil, canOpenThemes: Bool = false, onClose: (() -> Void)? = nil, startInAdvanced: Bool = false, startInAccounts: Bool = false) {
+        _showAccounts = State(initialValue: startInAccounts)
         self.openPersonalization = openPersonalization
         self.canOpenThemes = canOpenThemes
         self.onClose = onClose
@@ -306,6 +308,24 @@ struct LCSettingsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 accountCard
+                NavigationLink(isActive: $showAccounts) {
+                    Form {
+                        NavigationLink { BloomBoxProfileManagementView() } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Manage profiles" : "Administrar perfiles", systemImage: "person.2")
+                        }
+                        if accountAvailable {
+                            NavigationLink {
+                                BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex, isPreview: false,
+                                    onBack: nil, onNext: nil, profile: settingsProfile)
+                            } label: {
+                                Label(BloomBoxL10n.isEnglish ? "Apple account" : "Cuenta Apple", systemImage: "person.crop.circle")
+                            }
+                        }
+                    }.navigationTitle(BloomBoxL10n.isEnglish ? "Accounts" : "Cuentas")
+                } label: {
+                    Label(BloomBoxL10n.isEnglish ? "Accounts" : "Cuentas", systemImage: "person.2.fill")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
                 glassCard {
                     VStack(spacing: 0) {
                         categoryRow(.appearance, "paintpalette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")

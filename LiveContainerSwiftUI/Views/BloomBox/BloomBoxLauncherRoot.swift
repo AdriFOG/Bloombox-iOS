@@ -32,6 +32,7 @@ struct BloomBoxLauncherRootView: View {
     @State private var interfaceAutoGameBox = false
     @Environment(\.accessibilityReduceMotion) private var reduceInterfaceMotion
     @State private var showDestination = false
+    @State private var openAccounts = false
     @State private var settingsNextDestination: String?
     @State private var showDiagnostics = false
     @State private var showRecoveryNotice = false
@@ -224,7 +225,12 @@ struct BloomBoxLauncherRootView: View {
             .preferredColorScheme(.dark)
             .environment(\.locale, locale)
         }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBox.OpenAccounts"))) { _ in
+            openAccounts = true
+            sharedModel.selectedTab = .settings
+        }
         .sheet(isPresented: $showDestination, onDismiss: {
+            openAccounts = false
             sharedModel.selectedTab = .apps
             finishBasicVisit("settings")
             if let destination = settingsNextDestination {
@@ -641,7 +647,7 @@ struct BloomBoxLauncherRootView: View {
             LCSettingsView(openPersonalization: { destination in
                 settingsNextDestination = destination
                 sharedModel.selectedTab = .apps
-            }, canOpenThemes: mode == "ios", onClose: { showDestination = false })
+            }, canOpenThemes: mode == "ios", onClose: { showDestination = false }, startInAccounts: openAccounts)
         case .sources: LCSourcesView()
         case .tweaks: LCTweaksView()
         }

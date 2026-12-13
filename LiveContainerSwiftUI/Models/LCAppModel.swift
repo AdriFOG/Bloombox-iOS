@@ -297,6 +297,7 @@ class LCAppModel: ObservableObject, Hashable {
         // GameBox, guest list or deep link). Profile 1 keeps its existing
         // default container; other profiles get separate containers on demand.
         // Explicit container deep links retain their original target.
+        let usageProfile = BloomBoxProfileStore.active.id
         let resolvedContainerName = try BloomBoxProfileContainerAdapter.containerForLaunch(
             app: self, explicitlyRequested: containerFolderName
         )
@@ -540,6 +541,9 @@ class LCAppModel: ObservableObject, Hashable {
         
         // Record the launch time
         appInfo.lastLaunched = Date()
+        await MainActor.run {
+            if !self.uiIsHidden { MinimalUsage.record(liveBoardAppKey(self), profile: usageProfile) }
+        }
 
         await MainActor.run {
             isAppRunning = false

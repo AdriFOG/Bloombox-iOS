@@ -9,11 +9,19 @@ struct BloomBoxMinimalView: View {
     let openInterface: () -> Void
     let openTool: (String) -> Void
     @EnvironmentObject private var sharedModel: SharedModel
+    let manage: (LCAppModel) -> Void
+    let shortcut: ((LCAppModel) -> Void)?
+    let uninstall: (LCAppModel) -> Void
+    let androidMenu: (String) -> AnyView
+    @Environment(\.scenePhase) private var phase
+    @State private var usage = MinimalUsage()
     let openModule: ((BloomBoxModulesPanel.Destination) -> Void)?
     let androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp]
     let launchAndroid: (String) -> Void
     @State private var activeTab = Section.inicio
     @State private var visited: Set<Section> = [.inicio]
+    @State private var showProfiles = false
+    @State private var accountOptions = false
     @State private var management = false
     @AppStorage("BloomBox.Minimal.Dock.Height") private var dockSize = 60.0
     @AppStorage("BloomBox.Minimal.Dock.Lift") private var dockLift = 0.0
@@ -88,6 +96,23 @@ struct BloomBoxMinimalView: View {
             }
             .animation(movement, value: plusMenu)
         }
+        .onAppear { usage = MinimalUsage.read(profileID) }
+        .onChange(of: profileID) { next in
+            search = ""
+            usage = MinimalUsage.read(next)
+        }
+        .onChange(of: phase) { state in
+            if state == .active && !drawer && !draggingDrawer { usage = MinimalUsage.read(profileID) }
+        }
+        .onChange(of: drawer) { open in
+            if !open { usage = MinimalUsage.read(profileID) }
+        }
+        .sheet(isPresented: $showProfiles, onDismiss: {
+            if accountOptions {
+                accountOptions = false
+                NotificationCenter.default.post(name: Notification.Name("BloomBox.OpenAccounts"), object: nil)
+            }
+        }) { profilePicker }
         .sheet(isPresented: $management) { BBStoreManagement() }
         .navigationBarHidden(true)
         .accessibilityIdentifier("bloombox.minimal")
@@ -106,6 +131,35 @@ struct BloomBoxMinimalView: View {
         }
     }
 
+    private var profilePicker: some View {
+        NavigationView {
+            List {
+                ForEach(BloomBoxProfileStore.profiles, id: \.id) { item in
+                    Button {
+                        BloomBoxProfileStore.activate(item.id)
+                        showProfiles = false
+                    } label: {
+                        HStack(spacing: 12) {
+                            BloomBoxProfileAvatar(profile: item, size: 34)
+                            Text(item.name).foregroundColor(.primary)
+                            Spacer()
+                            if item.id == profileID { Image(systemName: "checkmark") }
+                        }.frame(minHeight: 44)
+                    }
+                }
+                Button {
+                    accountOptions = true
+                    showProfiles = false
+                } label: {
+                    Label(english ? "Account options" : "Opciones de cuenta", systemImage: "person.crop.circle")
+                }
+            }
+            .navigationTitle(english ? "Profiles" : "Perfiles")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(english ? "Done" : "Listo") { showProfiles = false } }
+        }.navigationViewStyle(.stack)
+    }
+
     private func panelHeight(_ layout: Metrics) -> CGFloat {
         let closed = minimized ? layout.small : layout.closed
         return closed + drawerProgress * (layout.expanded - closed)
@@ -119,15 +173,21 @@ struct BloomBoxMinimalView: View {
         let profile = BloomBoxProfileStore.active
         return VStack(spacing: 8) {
             HStack(spacing: 2) {
-                BloomBoxProfileAvatar(profile: profile, size: minimized && !drawer ? 26 : 40)
-                    .padding(.trailing, 6)
-                    .accessibilityHidden(true)
-                Text(profile.name)
-                    .font(.system(size: minimized && !drawer ? 17 : 21, weight: .semibold))
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(profileID + profileRevision)
-                    .accessibilityIdentifier("minimal.profile")
+                Button { showProfiles = true } label: {
+                    HStack(spacing: 2) {
+                        BloomBoxProfileAvatar(profile: profile, size: minimized && !drawer ? 26 : 40)
+                            .padding(.trailing, 6)
+                            .accessibilityHidden(true)
+                        Text(profile.name)
+                            .font(.system(size: minimized && !drawer ? 17 : 21, weight: .semibold))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .id(profileID + profileRevision)
+                            .accessibilityIdentifier("minimal.profile")
+                    }.frame(height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("minimal.profile.switch")
                 topButton("rectangle.grid.2x2", label: english ? "Change interface" : "Cambiar interfaz",
                           action: openInterface)
                     .accessibilityIdentifier("minimal.interface")
@@ -253,8 +313,13 @@ struct BloomBoxMinimalView: View {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let visible = q.isEmpty ? apps : apps.filter { $0.displayName.localizedCaseInsensitiveContains(q) }
         let android = q.isEmpty ? androidApps : androidApps.filter { $0.title.localizedCaseInsensitiveContains(q) }
+        let guests = Dictionary(visible.map { (liveBoardAppKey($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let games = Dictionary(android.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let order = usage.ordered(apps.map(liveBoardAppKey) + androidApps.map(\.key))
+        let filtered = order.filter { guests[$0] != nil || games[$0] != nil }
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 14) {
-            ForEach(visible, id: \.self) { app in
+            ForEach(filtered, id: \.self) { key in
+                if let app = guests[key] {
                 Button { launch(app) } label: {
                     VStack(spacing: 6) {
                         LiveBoardIconImage(app: app, dark: isDark)
@@ -269,9 +334,24 @@ struct BloomBoxMinimalView: View {
                 }
                 .buttonStyle(Press())
                 .accessibilityLabel(app.displayName)
-                .accessibilityHidden(!drawer && !apps.prefix(4).contains(app))
-            }
-            ForEach(android, id: \.key) { game in
+                .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
+                .contextMenu {
+                    Button { manage(app) } label: {
+                        Label(english ? "App settings" : "Ajustes de la app", systemImage: "gear")
+                    }
+                    positions(key, order: order)
+                    if let shortcut, BBGuestShortcut.eligible(app) {
+                        Button { shortcut(app) } label: {
+                            Label(english ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
+                        }
+                    }
+                    if !(app.appInfo is BuiltInSideStoreAppInfo), !app.uiIsShared, !app.isAppRunning, !app.isSigningInProgress {
+                        Button(role: .destructive) { uninstall(app) } label: {
+                            Label(english ? "Uninstall" : "Desinstalar", systemImage: "trash")
+                        }
+                    }
+                }
+                } else if let game = games[key] {
                 Button { launchAndroid(game.key) } label: {
                     VStack(spacing: 6) {
                         Group {
@@ -291,7 +371,12 @@ struct BloomBoxMinimalView: View {
                 }
                 .buttonStyle(Press())
                 .accessibilityIdentifier("minimal.android." + game.key)
-                .accessibilityHidden(!drawer && !android.prefix(max(0, 4 - visible.count)).contains { $0.key == game.key })
+                .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
+                .contextMenu {
+                    positions(key, order: order)
+                    androidMenu(key)
+                }
+                }
             }
         }
         .overlay {
@@ -300,6 +385,31 @@ struct BloomBoxMinimalView: View {
                     .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    @ViewBuilder private func positions(_ key: String, order: [String]) -> some View {
+        if let index = usage.pins.firstIndex(of: key) {
+            Button(english ? "Unpin" : "Desfijar") {
+                var current = MinimalUsage.read(profileID)
+                current.pins[index] = ""
+                current.save(profileID)
+                usage = current
+            }
+        }
+        Menu {
+            ForEach(0..<min(4, order.count), id: \.self) { index in
+                Button {
+                    var current = MinimalUsage.read(profileID)
+                    current.place(key, at: index, order: order)
+                    current.save(profileID)
+                    usage = current
+                } label: {
+                    let name = apps.first(where: { liveBoardAppKey($0) == order[index] })?.displayName ??
+                        androidApps.first(where: { $0.key == order[index] })?.title ?? ""
+                    Text("\(index + 1) · \(name)")
+                }
+            }
+        } label: { Label(english ? "Pin on Home" : "Fijar en Inicio", systemImage: "pin") }
     }
 
     private func dragDrawer(layout: Metrics) -> some Gesture {
