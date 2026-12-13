@@ -373,6 +373,11 @@ struct LCSettingsView: View {
                             Label(BloomBoxL10n.isEnglish ? "Top bar" : "Barra superior", systemImage: "rectangle.topthird.inset.filled")
                         }
                         .accessibilityIdentifier("bloombox.appearance.topbar")
+                        if barLauncher == "minimal" {
+                            NavigationLink { BloomBoxMinimalDockSettings() } label: {
+                                Label("Dock · Minimal", systemImage: "dock.rectangle")
+                            }
+                        }
                     } header: {
                         Text(BloomBoxL10n.isEnglish ? "Appearance" : "Apariencia")
                     }

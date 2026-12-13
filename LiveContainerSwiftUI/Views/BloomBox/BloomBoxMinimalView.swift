@@ -15,6 +15,9 @@ struct BloomBoxMinimalView: View {
     @State private var activeTab = Section.inicio
     @State private var visited: Set<Section> = [.inicio]
     @State private var management = false
+    @AppStorage("BloomBox.Minimal.Dock.Height") private var dockSize = 60.0
+    @AppStorage("BloomBox.Minimal.Dock.Lift") private var dockLift = 0.0
+    @AppStorage("BloomBox.Minimal.Dock.Caption") private var dockCaption = ""
     @State private var drawer = false
     @State private var plusMenu = false
     @State private var minimized = false
@@ -34,7 +37,7 @@ struct BloomBoxMinimalView: View {
     var body: some View {
         GeometryReader { geo in
             // GeometryReader already measures the safe content rectangle.
-            let layout = Metrics(height: geo.size.height)
+            let layout = Metrics(height: geo.size.height, size: dockSize, lift: dockLift, caption: dockCaption)
             ZStack(alignment: .top) {
                 tint.background.ignoresSafeArea()
                 if activeTab == .inicio {
@@ -395,6 +398,34 @@ struct BloomBoxMinimalView: View {
     }
 
     private func dock(layout: Metrics) -> some View {
+        MinimalDock(layout: layout, activeTab: activeTab, plusMenu: plusMenu,
+                    setMenu: setMenu, install: { openTool("install") }, manage: { management = true }) { section in
+            setMenu(false)
+            setDrawer(false)
+            guard activeTab != section else { return }
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            withAnimation(movement) {
+                visited.insert(section)
+                activeTab = section
+            }
+        }
+    }
+}
+
+private struct MinimalDock: View {
+    let layout: Metrics
+    let activeTab: Section
+    let plusMenu: Bool
+    let setMenu: (Bool) -> Void
+    let install: () -> Void
+    let manage: () -> Void
+    let select: (Section) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    private var english: Bool { BloomBoxL10n.isEnglish }
+    private var tint: Palette { Palette(dark: scheme == .dark) }
+
+    var body: some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
@@ -406,12 +437,14 @@ struct BloomBoxMinimalView: View {
                     navigation(.archivos)
                 }
                 .padding(.horizontal, 6)
+                .frame(height: layout.size)
+                .padding(.bottom, layout.lift)
                 .frame(height: layout.dock)
                 .background(RoundedEdge(radius: 28, corners: [.topLeft, .topRight])
                     .fill(tint.surface).ignoresSafeArea(edges: .bottom))
                 .overlay(alignment: .top) {
                     Circle().fill(plusMenu ? Color.white : tint.surface)
-                        .frame(width: 96, height: 96).offset(y: -15).allowsHitTesting(false)
+                        .frame(width: layout.size + 36, height: layout.size + 36).offset(y: -15).allowsHitTesting(false)
                 }
                 .shadow(color: .black.opacity(0.09), radius: 14, y: -5)
             }
@@ -421,12 +454,20 @@ struct BloomBoxMinimalView: View {
                     .font(.system(size: 28, weight: .medium))
                     .rotationEffect(.degrees(plusMenu ? 45 : 0))
                     .foregroundColor(plusMenu ? .white : tint.buttonInk)
-                    .frame(width: 60, height: 60)
+                    .frame(width: layout.size, height: layout.size)
                     .background(plusMenu ? Color.black : tint.button, in: Circle())
                     .shadow(color: .black.opacity(0.22), radius: 12, y: 7)
             }
             .buttonStyle(Press())
             .accessibilityIdentifier("minimal.plus")
+            .accessibilityLabel(english ? "More options" : "Más opciones")
+            .padding(.bottom, layout.lift)
+            if !layout.caption.isEmpty {
+                Text(verbatim: layout.caption).font(.caption2.bold())
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundColor(tint.ink).frame(width: 94, height: 16)
+                    .padding(.bottom, max(0, layout.lift - 17)).allowsHitTesting(false)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
@@ -438,8 +479,8 @@ struct BloomBoxMinimalView: View {
             ForEach(titles.indices, id: \.self) { index in
                 Button {
                     setMenu(false)
-                    if index == 0 { openTool("install") }
-                    if index == 2 { management = true }
+                    if index == 0 { install() }
+                    if index == 2 { manage() }
                 } label: {
                     VStack(spacing: 2) {
                         Text(titles[index]).font(.system(size: 17, weight: .medium))
@@ -464,23 +505,16 @@ struct BloomBoxMinimalView: View {
                      y: plusMenu || reduceMotion ? 1 : 0.275, anchor: .bottom)
         .opacity(plusMenu ? 1 : 0)
         .padding(.horizontal, 28)
-        .padding(.bottom, plusMenu ? layout.dock / 2 : 0)
+        .padding(.bottom, plusMenu ? layout.size / 2 + layout.lift : layout.lift)
         .allowsHitTesting(plusMenu).accessibilityHidden(!plusMenu)
     }
 
     private func navigation(_ section: Section) -> some View {
         Button {
-            setMenu(false)
-            setDrawer(false)
-            guard activeTab != section else { return }
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            withAnimation(movement) {
-                visited.insert(section)
-                activeTab = section
-            }
+            select(section)
         } label: {
             VStack(spacing: 3) {
-                Image(systemName: section.symbol).font(.system(size: 22, weight: .light))
+                Image(systemName: section.symbol).font(.system(size: layout.size * 0.367, weight: .light))
                 Text(section.title)
                     .font(.system(size: 10.5, weight: section == activeTab ? .semibold : .regular))
                     .lineLimit(1).minimumScaleFactor(0.8)
@@ -517,7 +551,16 @@ private enum Section: String, CaseIterable {
 
 private struct Metrics {
     let height: CGFloat
-    let dock: CGFloat = 60
+    let size: CGFloat
+    let lift: CGFloat
+    let caption: String
+    var dock: CGFloat { size + lift }
+    init(height: CGFloat, size: Double, lift: Double, caption: String) {
+        self.height = height
+        self.size = CGFloat(min(70, max(52, size)))
+        self.caption = String(caption.trimmingCharacters(in: .whitespacesAndNewlines).prefix(12))
+        self.lift = CGFloat(min(28, max(self.caption.isEmpty ? 0 : 18, lift)))
+    }
     var closed: CGFloat { small + 50 }
     // Header, spacing, card insets, scroll origin, one app row, bottom inset.
     var small: CGFloat { 4 + 44 + 8 + 20 + 1 + 76 + 13 }
@@ -587,5 +630,85 @@ private struct MinimalViewport: ViewModifier {
                     ], startPoint: .top, endPoint: .bottom)
                 }.transaction { $0.animation = nil }
             }
+    }
+}
+
+struct BloomBoxMinimalDockSettings: View {
+    @EnvironmentObject private var model: SharedModel
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("BloomBox.Minimal.Dock.Height") private var size = 60.0
+    @AppStorage("BloomBox.Minimal.Dock.Lift") private var lift = 0.0
+    @AppStorage("BloomBox.Minimal.Dock.Caption") private var caption = ""
+    @State private var wallpaper: UIImage?
+    private var en: Bool { BloomBoxL10n.isEnglish }
+
+    var body: some View {
+        Form {
+            SwiftUI.Section {
+                preview.frame(height: 324).allowsHitTesting(false).accessibilityHidden(true)
+            }
+            SwiftUI.Section {
+                Text(en ? "Size" : "Tamaño")
+                Slider(value: $size, in: 52...70, step: 1)
+                Text(en ? "Distance from bottom" : "Distancia al borde inferior")
+                Slider(value: $lift, in: 0...28, step: 1)
+                TextField(en ? "Optional label or emoji" : "Etiqueta o emoji opcional", text: $caption)
+                    .onChange(of: caption) { if $0.count > 12 { caption = String($0.prefix(12)) } }
+                Button(en ? "Reset Dock" : "Restablecer Dock") { size = 60; lift = 0; caption = "" }
+            }
+        }
+        .navigationTitle("Dock · Minimal")
+        .task {
+            let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("LiveBoard/wallpaper.jpg")
+            wallpaper = await Task.detached(priority: .utility) {
+                UIImage(contentsOfFile: url.path)?.preparingThumbnail(of: CGSize(width: 450, height: 900))
+            }.value
+        }
+    }
+
+    private var preview: some View {
+        GeometryReader { proxy in
+            let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .flatMap { $0.windows }.first { $0.isKeyWindow }
+            let bounds = window?.bounds.size ?? CGSize(width: 390, height: 844)
+            let width = min(bounds.width, bounds.height)
+            let height = max(bounds.width, bounds.height)
+            let scale = min(proxy.size.height / max(1, height), proxy.size.width / max(1, width))
+            let island = UIDevice.current.userInterfaceIdiom == .phone && (window?.safeAreaInsets.top ?? 0) >= 54
+            let theme = Palette(dark: scheme == .dark)
+            ZStack(alignment: .top) {
+                theme.background
+                if let wallpaper {
+                    Image(uiImage: wallpaper).resizable().scaledToFill().frame(width: width, height: height).clipped()
+                } else { BloomBoxProfileThemeBackdrop() }
+                VStack(spacing: 18) {
+                    HStack {
+                        BloomBoxProfileAvatar(profile: BloomBoxProfileStore.active, size: 40)
+                        Text(BloomBoxProfileStore.active.name).lineLimit(1)
+                        Spacer()
+                        ForEach(["rectangle.grid.2x2","slider.horizontal.3","arrow.down.to.line"], id: \.self) { name in
+                            Image(systemName: name).foregroundColor(.black).frame(width: 34, height: 34).background(.white, in: Circle())
+                        }
+                    }
+                    HStack {
+                        ForEach(model.apps.prefix(4), id: \.self) { app in
+                            LiveBoardIconImage(app: app, dark: scheme == .dark)
+                                .frame(width: 54, height: 54).clipShape(RoundedRectangle(cornerRadius: 16))
+                                .frame(maxWidth: .infinity)
+                        }
+                    }.padding().background(theme.card, in: RoundedRectangle(cornerRadius: 26))
+                }.padding(18).padding(.top, island ? 54 : 36)
+                    .background(theme.panel, in: RoundedRectangle(cornerRadius: 34))
+                if island { Capsule().fill(.black).frame(width: 125, height: 36).padding(.top, 11) }
+                MinimalDock(layout: Metrics(height: height, size: size, lift: lift, caption: caption),
+                            activeTab: .inicio, plusMenu: false, setMenu: { _ in },
+                            install: {}, manage: {}, select: { _ in })
+                    .padding(.bottom, window?.safeAreaInsets.bottom ?? 0)
+                    .background(theme.surface.frame(height: window?.safeAreaInsets.bottom ?? 0), alignment: .bottom)
+            }
+            .frame(width: width, height: height).clipShape(RoundedRectangle(cornerRadius: 44))
+            .scaleEffect(scale).position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        }
     }
 }

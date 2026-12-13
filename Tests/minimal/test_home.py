@@ -36,8 +36,8 @@ assert 'FeedPosition' not in home
 assert 'let visible = q.isEmpty ? apps : apps.filter' in home
 assert 'grid.scrollDisabled(!drawer)' in home
 assert 'proxy.scrollTo("minimal.apps.origin", anchor: .top)' in home
-assert 'let dock: CGFloat = 60' in home and '.frame(height: layout.dock)' in home
-assert '.frame(width: 60, height: 60)' in home and 'minHeight: 44' in home
+assert 'var dock: CGFloat { size + lift }' in home and '.frame(height: layout.dock)' in home
+assert '.frame(width: layout.size, height: layout.size)' in home and 'minHeight: 44' in home
 # Mirror a scroll, viewport expansion by 50pt, deceleration and top bounce.
 compact = False
 changes = []
@@ -128,3 +128,6 @@ assert "signSuccess && signError == nil" in launcher and "shortcutOffer = pendin
 assert 'MinimalViewport(space: "minimal.apps.viewport", enabled: drawer)' in home
 assert 'MinimalViewport(space: "minimal.feed.viewport", enabled: true)' in home
 assert ".mask {" in home and "MinimalBoundsKey" in home
+
+assert home.count("MinimalDock(layout:") == 2
+assert "BloomBoxMinimalDockSettings()" in settings and "size = 60; lift = 0" in home
