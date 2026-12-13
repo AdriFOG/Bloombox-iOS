@@ -21,12 +21,28 @@ struct MinimalFlask: View {
         return from + (target - from) * u
     }
 
+    // Keep the favorite color in the halo and keep the rim readable even
+    // for white swatches. This layer stays outside the per-frame timeline.
+    private func backdrop(_ ink: FlaskInk) -> some View {
+        ZStack {
+            LinearGradient(colors: [
+                Color(red: 0.15, green: 0.16, blue: 0.24),
+                Color(red: 0.09, green: 0.10, blue: 0.16),
+                Color(red: 0.07, green: 0.08, blue: 0.13)
+            ], startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [ink.front.opacity(0.23), ink.front.opacity(0)],
+                           center: UnitPoint(x: 0.5, y: 0.46), startRadius: 10, endRadius: 330)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
     var body: some View {
         let ink = FlaskInk(hex)
         GeometryReader { geo in
             let scale = min(CGFloat(2), geo.size.width * 0.82 / 200, geo.size.height / 224)
             ZStack {
-                Color.black.ignoresSafeArea()
+                backdrop(ink)
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active)) { frame in
                     let t = elapsed + (active ? max(0, frame.date.timeIntervalSince(start)) : 0)
                     let amount = active ? interpolated(frame.date) : value

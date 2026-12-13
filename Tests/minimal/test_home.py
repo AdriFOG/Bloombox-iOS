@@ -200,3 +200,7 @@ store_import = (ui / "BloomBoxStoreImport.swift").read_text()
 assert 'ImportStageError.noLinks' in store_import and 'ImportStageError.invalidPackage' in store_import
 assert 'No se pudo instalar la IPA descargada.' in launcher
 print("PASS: proportional edge fades, top bar preview, profile-bound recovery and install error categories")
+
+assert 'backdrop(ink)' in flask and 'RadialGradient' in flask
+assert 'Color.black.ignoresSafeArea()' not in flask
+assert '.frame(maxWidth: .infinity, maxHeight: .infinity)' in minimal_route

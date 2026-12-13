@@ -495,6 +495,7 @@ struct BloomBoxHomeScreen: View {
                     if installInProgress {
                         MinimalFlask(progress: installCompleted ? 1 : installProgress,
                                      hex: BloomBoxProfileStore.active.accentHex)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
                 .onAppear { refreshHuskGames(); consumePendingHuskLaunch() }
