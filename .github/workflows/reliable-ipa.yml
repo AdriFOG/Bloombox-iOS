@@ -104,6 +104,7 @@ jobs:
           python3 Tests/nikaido-runtime/test_contract.py
           python3 Tests/husk-apk/test_husk_launch.py
           python3 Tests/jitless-recovery/test_contract.py
+          python3 Tests/jit-vpn-autofix/test_contract.py
           python3 Tests/security-phase23/test_portable.py
           python3 Tests/security-phase23/test_staging.py
           python3 Tests/security-phase23/test_keychain_review.py

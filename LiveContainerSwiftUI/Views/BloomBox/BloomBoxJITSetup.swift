@@ -179,7 +179,8 @@ struct BloomBoxJITSetup: View {
             hasPairing = true
             refreshPairing()
             provider = JITEnablerType.BuiltIn.rawValue
-            session.message = "Pairing saved. Keep LocalDevVPN connected, then tap Prepare device."
+            session.message = words("Pairing guardado. Conecta LocalDevVPN o Clash Mi con Loopback y prepara el dispositivo.",
+                                    "Pairing saved. Connect LocalDevVPN or Clash Mi with Loopback, then prepare the device.")
         }
     }
 
@@ -342,7 +343,33 @@ struct BloomBoxJITSetup: View {
 
             if !demoUnconfigured && provider == JITEnablerType.BuiltIn.rawValue {
                 Section {
+                    Label(words("LocalDevVPN o Clash Mi + Loopback", "LocalDevVPN or Clash Mi + Loopback"),
+                          systemImage: "network")
+                    Text(words(
+                        "Auto Fix prueba el puerto guardado; si dejó de responder, usa un puerto local accesible para este intento. No borra ni reemplaza tu pairing, no cambia tu VPN y conserva el puerto que guardaste.",
+                        "Auto Fix tests the saved port and uses a reachable local endpoint for this attempt if necessary. It does not erase or replace pairing, change your VPN, or overwrite your saved port."
+                    ))
+                    .font(.footnote).foregroundStyle(.secondary)
+                    Button {
+                        perform("prepare")
+                    } label: {
+                        Label(words("Auto Fix · Comprobar conexión", "Auto Fix · Check connection"),
+                              systemImage: "wrench.and.screwdriver")
+                    }
+                    .disabled(session.busy || !hasPairing)
+                    .accessibilityIdentifier("bloombox.jit.vpnAutoFix")
+                    Link(destination: URL(string: "https://iamgasgass.github.io/iLoaderX/loopback.html")!) {
+                        Label(words("Configurar Loopback en Clash Mi", "Set up Loopback in Clash Mi"),
+                              systemImage: "arrow.up.right.square")
+                    }
+                    Text(words(
+                        "Si SideStore no renueva las apps: en SideStore > Ajustes > Connection Config, activa Use Local VPN. Para Clash Mi prueba Device IP 10.7.0.1 y RemotePair Port 49152 (o el puerto descubierto). Es un ajuste independiente de Bloombox.",
+                        "If SideStore cannot refresh apps: in SideStore > Settings > Connection Config, enable Use Local VPN. For Clash Mi, try Device IP 10.7.0.1 and RemotePair Port 49152 (or the discovered port). This is a separate SideStore setting."
+                    ))
+                    .font(.footnote).foregroundStyle(.secondary)
                     connectionFeedback
+                } header: {
+                    Text(words("VPN local y Auto Fix", "Local VPN & Auto Fix"))
                 }
             }
 
@@ -550,7 +577,8 @@ struct BloomBoxJITSetup: View {
                                 catch { session.message = error.localizedDescription }
                             }
                         }
-                        Text("Enable Developer Mode in Settings. Connect your existing LocalDevVPN before Prepare device or Launch with JIT; SideStore can keep using the same VPN. The first launch may download a developer disk image.")
+                        Text(words("Activa Modo desarrollador. Usa LocalDevVPN o Clash Mi con Loopback antes de preparar o iniciar JIT; SideStore puede usar la misma VPN. La primera vez puede descargarse una imagen de desarrollo.",
+                                   "Enable Developer Mode. Connect LocalDevVPN or Clash Mi with Loopback before Prepare device or Launch with JIT; SideStore can use the same VPN. The first launch may download a developer disk image."))
                         Label(LCUtils.bloomBoxCanDebug() ? "Debugging permission available" : "Re-signing required: debugging permission missing", systemImage: LCUtils.bloomBoxCanDebug() ? "checkmark.shield" : "exclamationmark.shield")
                         Text("JIT applies only to guests installed inside BloomBox, not other iPhone apps. It runs through LiveProcess, and some guest engines need a matching iOS 27 JIT script. Keep extensions when updating.").foregroundStyle(.secondary)
                     }
@@ -606,7 +634,8 @@ struct BloomBoxJITSetup: View {
                                 .multilineTextAlignment(.trailing)
                                 .frame(maxWidth: 110)
                         }
-                        Text("Leave blank for automatic detection. If JIT times out on port 49152, find the current port under SideStore > Settings > Experimental Features > Network Discovery > local > Remote Pairing and enter it here. This is not the pairing PIN.")
+                        Text(words("Deja el campo vacío para detectar el puerto. Auto Fix prueba el puerto manual, luego 49152 y, si hace falta, busca uno disponible en la VPN local. No modifica el pairing. También puedes consultar SideStore > Ajustes > Experimental Features > Network Discovery > local > Remote Pairing.",
+                                   "Leave blank to detect the port. Auto Fix tests the manual port, then 49152, and discovers a reachable local VPN port if necessary. Pairing is never changed. You can also check SideStore > Settings > Experimental Features > Network Discovery > local > Remote Pairing."))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         connectionActions
@@ -643,7 +672,8 @@ struct BloomBoxJITSetup: View {
             let selected = try result.get()
             try LiveBoardBuiltInJIT.importPairing(selected)
             hasPairing = true
-            session.message = "Pairing file imported. Connect LocalDevVPN, then launch an app with JIT."
+            session.message = words("Pairing importado. Conecta LocalDevVPN o Clash Mi con Loopback antes de iniciar JIT.",
+                                    "Pairing imported. Connect LocalDevVPN or Clash Mi with Loopback before launching with JIT.")
         } catch {
             session.message = error.localizedDescription
         }

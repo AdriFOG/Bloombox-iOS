@@ -141,7 +141,7 @@ enum BloomBoxBuiltInJIT {
     /// The in-app iOS 27 pairing host hands us exactly the same remote pairing format.
     static func storeOnDevicePairing(_ data: Data) throws {
         try BloomBoxJITPairingStorage().save(data)
-        UserDefaults.standard.set("On-device pairing ready. Connect LocalDevVPN, then prepare JIT.", forKey: "BloomBoxJITLastStatus")
+        UserDefaults.standard.set("On-device pairing ready. Connect LocalDevVPN or Clash Mi with Loopback, then prepare JIT.", forKey: "BloomBoxJITLastStatus")
     }
     private static func saveLaunchStatus(message: String, operation: String, recent: [String]) {
         UserDefaults.standard.set(message, forKey: "BloomBoxJITLastStatus")
@@ -244,7 +244,7 @@ enum BloomBoxBuiltInJIT {
         do {
             helper = try LCUtils.bloomBoxStartJITHelper(helperInput)
             guard helper != nil else { report("JIT helper unavailable. Reinstall keeping app extensions."); return false }
-            report("Preparing device. Keep LocalDevVPN connected and Developer Mode enabled.")
+            report("Preparing device. Keep LocalDevVPN or Clash Mi with Loopback connected and Developer Mode enabled.")
             var lastMessage = ""
             var nextMessageIndex = 0
             let started = Date()
@@ -294,7 +294,7 @@ enum BloomBoxBuiltInJIT {
             if debuggerAttached {
                 report("Debugger attached, but the guest did not finish the JIT protocol before the timeout. JIT is not confirmed; review the log before retrying.")
             } else {
-                report("JIT timed out. Check LocalDevVPN, pairing and Wi-Fi, then retry.")
+                report("JIT timed out. Check your local VPN (LocalDevVPN or Clash Mi with Loopback), pairing and Wi-Fi, then retry Auto Fix.")
             }
         } catch is CancellationError { report("JIT cancelled.") }
         catch { report(error.localizedDescription) }

@@ -46,7 +46,7 @@ struct BloomBoxSpecialAppsModule: View {
                             separator
                             NavigationLink(destination: sideStoreConnection()) {
                                 specialRow("Conexión y pairing",
-                                           subtitle: "LocalDevVPN y emparejamiento",
+                                           subtitle: "VPN local, Clash Mi y emparejamiento",
                                            symbol: "network")
                             }
                             separator

@@ -34,10 +34,17 @@ private final class BloomBoxRemotePairingDiscovery: NSObject, NetServiceBrowserD
 private enum BloomBoxJITEndpoint {
     static func configuration(manualPort: Int?, report: (String) -> Void) -> StikJIT.Configuration {
         var config = StikJIT.Configuration()
-        if let manualPort, (1...65535).contains(manualPort) {
-            config.rsdPort = UInt16(manualPort)
-            report("Remote pairing endpoint: \(config.deviceAddress):\(config.rsdPort) (manual).")
-            return config
+        // Auto Fix: trust the saved manual port only while it is reachable.
+        // If a VPN switch made it stale, fall back for this launch without
+        // overwriting UserDefaults or touching any pairing file.
+        let savedPort = manualPort.flatMap { (1...65535).contains($0) ? UInt16($0) : nil }
+        if let savedPort {
+            if EndpointProbe.failureReason(address: config.deviceAddress, port: savedPort, timeout: 1.2) == nil {
+                config.rsdPort = savedPort
+                report("Remote pairing endpoint: \(config.deviceAddress):\(savedPort) (manual, reachable).")
+                return config
+            }
+            report("Saved RemotePairing port is unreachable. Auto Fix is checking the local VPN without modifying your saved port or pairing.")
         }
         // Do not delay the working configuration; the port may still be 49152.
         if EndpointProbe.failureReason(address: config.deviceAddress, port: config.rsdPort, timeout: 1.2) == nil {
@@ -54,7 +61,12 @@ private enum BloomBoxJITEndpoint {
                 return config
             }
         }
-        report("No reachable RemotePairing port was discovered. Trying 49152; if it fails, reconnect LocalDevVPN or set the port manually in Modules > JIT. Do not re-pair yet.")
+        if let savedPort {
+            config.rsdPort = savedPort
+            report("No verified replacement endpoint. Your saved port is preserved for this attempt; check the VPN and SideStore Connection Config. Do not re-pair.")
+        } else {
+            report("No reachable RemotePairing endpoint. Reconnect LocalDevVPN or Clash Mi with Loopback and retry. Do not re-pair.")
+        }
         return config
     }
 }

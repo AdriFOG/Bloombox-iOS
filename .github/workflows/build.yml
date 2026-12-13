@@ -511,6 +511,8 @@ jobs:
           else
             python3 Scripts/fetch-bundled-dependencies.py
           fi
+      - name: Test Local VPN Auto Fix safeguards
+        run: python3 Tests/jit-vpn-autofix/test_contract.py
       - name: Test JIT debugger protocol and MeloNX 2.6 profile
         run: |
           swiftc ShareExtension/BloomBoxJITScriptSafety.swift LiveContainerSwiftUI/Utilities/BloomBoxMeloNXProfile.swift Tests/jit-script-tests/main.swift -o "$RUNNER_TEMP/jit-script-tests"
