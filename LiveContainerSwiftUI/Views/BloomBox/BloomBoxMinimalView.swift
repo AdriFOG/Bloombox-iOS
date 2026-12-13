@@ -681,7 +681,7 @@ private struct MinimalDock: View {
         .frame(height: height, alignment: .top)
         .modifier(BottleLevel(fill: plusMenu ? 1 : 0, height: height, diameter: diameter))
         .shadow(color: .black.opacity(plusMenu ? 0.16 : 0), radius: 20, y: 8)
-        .animation(reduceMotion ? nil : .easeInOut(duration: plusMenu ? 0.60 : 0.38), value: plusMenu)
+        .animation(reduceMotion ? nil : .easeInOut(duration: plusMenu ? 0.32 : 0.38), value: plusMenu)
         .padding(.horizontal, 28)
         .padding(.bottom, layout.lift - 21)
         .allowsHitTesting(plusMenu).accessibilityHidden(!plusMenu)

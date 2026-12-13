@@ -170,7 +170,7 @@ for size in range(52,71):
     assert diameter/2-21 == size/2-3
     assert height - 168 >= diameter/2
 assert 'scene == .active' in home and '!reduceMotion && !plusMenu && !installing' in home
-assert 'ElasticPlus(phase:' in home and 'plusMenu ? 0.60 : 0.38' in home
+assert 'ElasticPlus(phase:' in home and 'plusMenu ? 0.32 : 0.38' in home
 assert 'MinimalBottle(diameter: diameter)' in home and 'dampingFraction: 0.45' in home
 print(f"PASS: Minimal installation route, motion guards, viewport sizes, bar endpoints, bottle fit, modeled text contrast {contrast:.2f}:1")
 
