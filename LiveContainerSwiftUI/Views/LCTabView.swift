@@ -128,6 +128,10 @@ struct LCTabView: View {
     
     func dispatchURL(url: URL) {
         repeat {
+            if url.host == "bb-guest", url.scheme == LCUtils.appUrlScheme() {
+                sharedModel.selectedTab = .apps
+                break
+            }
             if url.isFileURL {
                 sharedModel.selectedTab = .apps
                 break

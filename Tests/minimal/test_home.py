@@ -118,3 +118,9 @@ assert ".modifier(BloomBoxMainBar())" in (views / "LCTabView.swift").read_text()
 assert "manager.isStatusBarHidden" in bar and "statusBarFrame" not in bar
 assert "guard policy.draw else { removeLine(); return }" in bar
 assert "root.presentedViewController == nil" in bar and "viewWillDisappear" in bar
+
+shortcut = (ui / "BloomBoxGuestShortcut.swift").read_text()
+assert "shortcuts://create-shortcut" in shortcut and "profile == BloomBoxProfileStore.active.id" in shortcut
+assert "matches.count == 1" in shortcut and "liveBoardAppKey($0) == key" in shortcut
+assert "BBGuestShortcut.target(url)" in launcher and 'url.host == "bb-guest"' in (views / "LCTabView.swift").read_text()
+assert "signSuccess && signError == nil" in launcher and "shortcutOffer = pendingShortcut" in launcher

@@ -454,6 +454,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var installObserver : NSKeyValueObservation?
     @State private var installationCelebrationVisible = false
     @State private var installationCelebrationFinished = false
+    @State private var pendingShortcut: BBGuestShortcut?
+    @State private var shortcutOffer: BBGuestShortcut?
+    @State private var shortcutGuide: BBGuestShortcut?
     @State private var installationActuallySucceeded = false
     @State private var installationCelebrationStarted = Date.distantPast
     @State private var installationCelebrationID = UUID()
@@ -620,6 +623,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                         secondaryInstance: sharedModel.multiLCStatus == 2,
                                         launchWithJIT: { app in Task { await launchFromLiveBoard(app, forceJIT: true) } },
                                         openGameBox: { liveBoardMode = "gamebox" },
+                                        shortcut: { app in
+                                            if BBGuestShortcut.eligible(app) { shortcutGuide = BBGuestShortcut.make(app) }
+                                        },
                                         minimalModule: { destination in
                                             pendingGameBoxModule = destination
                                             finishGameBoxModules()
@@ -1175,6 +1181,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     var body: some View {
         gameBoxToolPresentation(launcherAlerts)
+        .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
+        .alert(BloomBoxL10n.isEnglish ? "Add a shortcut to your iPhone Home Screen?" :
+                "¿Añadir un acceso directo a la pantalla de inicio del iPhone?",
+               isPresented: Binding(get: { shortcutOffer != nil }, set: { if !$0 { shortcutOffer = nil } }),
+               presenting: shortcutOffer) { target in
+            Button(BloomBoxL10n.isEnglish ? "Add shortcut" : "Añadir acceso") { shortcutGuide = target }
+            Button(BloomBoxL10n.isEnglish ? "Not now" : "Ahora no", role: .cancel) {}
+        } message: { target in Text(target.title) }
         .sheet(isPresented: $helpPresent) {
             LCHelpView(isPresent: $helpPresent)
         }
@@ -1211,6 +1225,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
         }
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
+            if scenePhase == .active, !installationCelebrationVisible, !installprogressVisible,
+               !errorShow, shortcutGuide == nil, shortcutOffer == nil, sharedModel.selectedTab == .apps,
+               let pendingShortcut, let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .flatMap({ $0.windows }).first(where: { $0.isKeyWindow }), window.rootViewController?.presentedViewController == nil {
+                self.pendingShortcut = nil
+                if pendingShortcut.resolve(sharedModel.apps) != nil { shortcutOffer = pendingShortcut }
+            }
             guard scenePhase == .active, !manageLibrary, liveBoardMode == "ios" else { return }
             refreshInstalledGuestsFromDisk()
         }
@@ -2129,6 +2150,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         finalNewApp.installationDate = Date.now
         installationActuallySucceeded = true
 
+        let offerShortcut = signSuccess && signError == nil && installationCelebrationVisible
         // Complete in-memory registration before installation returns.
         // Delayed dispatch could leave Home showing an old snapshot until restart.
         await MainActor.run {
@@ -2146,6 +2168,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             } else {
                 let newAppModel = LCAppModel(appInfo: finalNewApp, delegate: self)
                 sharedModel.apps.append(newAppModel)
+
+                if offerShortcut && BBGuestShortcut.eligible(newAppModel) {
+                    pendingShortcut = BBGuestShortcut.make(newAppModel)
+                }
 
                 // Only freshly installed guest apps become gifts. Record the
                 // stable launcher key, not the filename or mutable display name.
@@ -2783,6 +2809,18 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     func handleURL(url : URL) {
+        if url.host == "bb-guest" {
+            guard let target = BBGuestShortcut.target(url), target.resolve(sharedModel.apps) != nil else {
+                errorInfo = BloomBoxL10n.isEnglish ? "Shortcut unavailable for this profile." : "Acceso no disponible en este perfil."
+                errorShow = true
+                return
+            }
+            Task { @MainActor in
+                guard let app = target.resolve(sharedModel.apps) else { return }
+                await launchFromLiveBoard(app)
+            }
+            return
+        }
         if url.absoluteString == "bloombox://install-mediabloom" ||
             url.absoluteString == "livecontainer://install-mediabloom" {
             Task { await prepareOfficialMediaBloomInstall() }

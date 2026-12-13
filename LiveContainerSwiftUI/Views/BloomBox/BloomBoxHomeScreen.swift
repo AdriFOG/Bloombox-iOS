@@ -22,6 +22,7 @@ struct BloomBoxHomeScreen: View {
     let secondaryInstance: Bool
     var launchWithJIT: ((LCAppModel) -> Void)? = nil
     var openGameBox: () -> Void = {}
+    var shortcut: ((LCAppModel) -> Void)? = nil
     var minimalModule: ((BloomBoxModulesPanel.Destination) -> Void)? = nil
     var minimalTools: ((String) -> Void)? = nil
     @AppStorage(BloomBoxLaunchPreferences.shortcutKey, store: LiveContainerPreferencesAdapter.defaults)
@@ -3419,7 +3420,14 @@ struct BloomBoxHomeScreen: View {
             uninstall: { pendingUninstall = app },
             removeFromHome: { removeFromHome(key) }
         )
-        return BloomBoxHomeContextMenu(state: menuState, actions: actions)
+        return Group {
+            BloomBoxHomeContextMenu(state: menuState, actions: actions)
+            if let shortcut, BBGuestShortcut.eligible(app) {
+                Button { shortcut(app) } label: {
+                    Label(englishUI ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
+                }
+            }
+        }
     }
 
     private func showNetworkNotice(_ message: String) {
