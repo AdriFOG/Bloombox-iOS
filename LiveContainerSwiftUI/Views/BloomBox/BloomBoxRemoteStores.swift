@@ -1446,6 +1446,28 @@ struct BloomBoxMinimalRecommendations: View {
     let apps: [LCAppModel]
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
     @ObservedObject private var ports = BloomBoxPortCatalog.shared
+    @State private var external: [BBStoreRecord] = []
+    @State private var selectedExternal: BBStoreRecord?
+    @State private var requestedRefresh = false
+    private var curatedBundles: Set<String> {
+        Set(catalog.listings.compactMap { $0.bundleID?.lowercased() })
+    }
+
+    @MainActor private func discover() async {
+        let excluded = curatedBundles
+        for online in [false, true] {
+            if online && requestedRefresh { return }
+            let sample = await BBStoreRepository.shared.suggestions(
+                excluding: excluded, retaining: external.map(\.id), online: online)
+            guard !Task.isCancelled else { return }
+            if online { requestedRefresh = true }
+            external = sample
+            if let selectedExternal, !sample.contains(where: { $0.id == selectedExternal.id }) {
+                self.selectedExternal = nil
+            }
+        }
+    }
+
     @State private var appIDs: [String] = []
     @State private var portIDs: [String] = []
     @State private var selectedApp: BloomBoxAppListing?
@@ -1469,7 +1491,7 @@ struct BloomBoxMinimalRecommendations: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(english ? "Recommended apps" : "Apps recomendadas").font(.headline)
-            if recommendations.isEmpty {
+            if recommendations.isEmpty && external.isEmpty {
                 if catalog.refreshing {
                     ProgressView()
                 } else {
@@ -1486,7 +1508,7 @@ struct BloomBoxMinimalRecommendations: View {
                         BloomBoxAppStoreIcon(app: app).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(app.name).font(.headline).lineLimit(2)
-                            Text(app.creator).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text("BloomBox · " + app.creator).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             Text(app.localizedDescription(english: english))
                                 .font(.subheadline).lineLimit(2)
                         }
@@ -1500,6 +1522,25 @@ struct BloomBoxMinimalRecommendations: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("minimal.recommendation." + app.id)
             }
+            ForEach(external) { item in
+                Button { selectedExternal = item } label: {
+                    HStack(spacing: 12) {
+                        BBStoreArtwork(url: item.icon, size: 62)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title).font(.headline).lineLimit(2)
+                            Text(english ? "Accretion · External, unreviewed" : "Accretion · Externa sin revisar")
+                                .font(.caption.bold()).foregroundStyle(.secondary)
+                            Text(item.summary).font(.subheadline).lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.leading).padding(12)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("minimal.recommendation." + item.id)
+            }
             if !games.isEmpty { portShelf }
         }
         .onReceive(catalog.$listings) { values in
@@ -1510,6 +1551,14 @@ struct BloomBoxMinimalRecommendations: View {
         }
         .task { await catalog.refreshIfNeeded() }
         .task { await ports.refresh() }
+        .task(id: curatedBundles) { await discover() }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxStoreSnapshotChanged"))) { _ in
+            Task { @MainActor in
+                requestedRefresh = true
+                await discover()
+            }
+        }
+        .sheet(item: $selectedExternal) { item in BBExternalDetails(item: item) }
         .sheet(item: $selectedApp) { app in
             BloomBoxAppStore(apps: apps, focusedListingID: app.id, openSources: {})
         }

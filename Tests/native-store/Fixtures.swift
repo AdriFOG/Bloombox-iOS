@@ -43,6 +43,11 @@ import Foundation
             BBStoreRecord(id:"bloom:\(n)", bundle:"ORG.EXAMPLE.FIXTURE\(n)", title:"Local \(n)", author:"Local",
                           summary:"", category:"apps", version:nil, icon:nil)
         }
+        let curated = Set(own.map(\.bundle))
+        let sample = BBStoreRepository.sample(live.rows, excluding: curated, retaining: [])
+        precondition(sample.count == 3 && sample.allSatisfy { !curated.contains($0.bundle) })
+        precondition(BBStoreRepository.sample(live.rows, excluding: curated, retaining: sample.map(\.id)).map(\.id) == sample.map(\.id))
+        precondition(BBStoreRepository.sample([], excluding: curated, retaining: sample.map(\.id)).isEmpty)
         let index = BBStoreIndex(curated: own, external: live.rows)
         precondition(index.records.count == 6000 && index.externalCount == 5965)
         precondition(index.results("", filter: .bloom, favorites: [], reverse: false).count == 35)

@@ -178,6 +178,7 @@ private struct BBStoreFront: View {
         let next = await BBStoreRepository.shared.refresh()
         guard !Task.isCancelled else { return }
         snapshot = next
+        NotificationCenter.default.post(name: Notification.Name("BloomBoxStoreSnapshotChanged"), object: nil)
         if next.state == .disabled {
             if selection?.external == true { selection = nil }
             results.removeAll(where: { $0.external })

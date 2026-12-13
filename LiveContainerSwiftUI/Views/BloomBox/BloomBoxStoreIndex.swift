@@ -233,9 +233,28 @@ actor BBStoreRepository {
         return Snapshot(rows: rows, state: .cached)
     }
 
+    static func sample(_ rows: [BBStoreRecord], excluding curated: Set<String>, retaining ids: [String]) -> [BBStoreRecord] {
+        let pool = rows.filter { $0.external && !curated.contains($0.bundle) }
+        let kept = ids.compactMap { id in pool.first { $0.id == id } }
+        let rest = pool.filter { !ids.contains($0.id) }
+        return Array((kept + Array(rest.shuffled().prefix(3))).prefix(3))
+    }
+
+    func suggestions(excluding curated: Set<String>, retaining ids: [String], online: Bool) async -> [BBStoreRecord] {
+        let snapshot: Snapshot
+        if online && !refreshing { snapshot = await refresh() }
+        else { snapshot = offline() }
+        return Self.sample(snapshot.rows, excluding: curated, retaining: ids)
+    }
+
+    private var refreshing = false
+
     func refresh() async -> Snapshot {
+        refreshing = true
+
         generation += 1
         let request = generation
+        defer { if request == generation { refreshing = false } }
         let fm = FileManager.default
         do {
             let manifest = try await fetch(BBExternalCatalog.manifestURL, 128 * 1024)

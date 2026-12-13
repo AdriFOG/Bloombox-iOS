@@ -75,6 +75,8 @@ assert 'retained + Array(remaining.shuffled()' in shelf
 assert 'focusedListingID: app.id' in shelf and 'listingCard(listing)' in store
 assert 'BloomBoxIOSPortDetails(port: port)' in shelf and 'port.coverURL' in shelf
 assert 'InstallAppNotification' not in shelf
+assert 'BBStoreRepository.shared.suggestions' in shelf and 'BBExternalDetails(item: item)' in shelf
+assert 'Accretion · Externa sin revisar' in shelf
 print("PASS: Minimal launcher, profile, actions, feed bounds, news and store routes")
 
 host = (ui / "BloomBoxHomeScreen.swift").read_text()
