@@ -546,11 +546,15 @@ private struct BloomBoxRemoteNewsSection: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if let media = post.media, let url = URL(string: media),
                            url.scheme?.lowercased() == "https" {
-                            BloomBoxRemoteNewsImage(url: url)
-                                .frame(height: 118)
-                                .frame(maxWidth: .infinity)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 13))
+                            // Constrain the image to the actual card width. A wide
+                            // banner must not define the width of the entire news card.
+                            GeometryReader { imageGeometry in
+                                BloomBoxRemoteNewsImage(url: url)
+                                    .frame(width: imageGeometry.size.width, height: 118)
+                                    .clipped()
+                            }
+                            .frame(height: 118)
+                            .clipShape(RoundedRectangle(cornerRadius: 13))
                         }
                         if posts.count > 1 {
                             HStack(spacing: 5) {
@@ -579,21 +583,32 @@ private struct BloomBoxRemoteNewsSection: View {
         .task(id: activeFeed) { await refresh() }
         .sheet(item: $expandedPost) { post in
             NavigationView {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(post.title).font(.title2.bold())
-                        Text(post.text).font(.body)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if let media = post.media, let url = URL(string: media),
-                           url.scheme?.lowercased() == "https" {
-                            BloomBoxRemoteNewsImage(url: url)
-                                .frame(height: 260)
-                                .frame(maxWidth: .infinity)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 15))
+                GeometryReader { sheetGeometry in
+                    // ScrollView must be measured against the sheet's real width.
+                    // Otherwise a wide remote image can expand the whole VStack,
+                    // causing the headline and body to be clipped horizontally.
+                    let contentWidth = max(CGFloat.zero, sheetGeometry.size.width - 32)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text(post.title)
+                                .font(.title2.bold())
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(post.text)
+                                .font(.body)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let media = post.media, let url = URL(string: media),
+                               url.scheme?.lowercased() == "https" {
+                                // Show complete landscape banners without cropping.
+                                // Animated GIFs retain an explicit playback height.
+                                BloomBoxRemoteNewsImage(url: url, fit: true)
+                                    .frame(width: contentWidth,
+                                           height: url.pathExtension.lowercased() == "gif" ? 230 : nil)
+                                    .clipShape(RoundedRectangle(cornerRadius: 15))
+                            }
                         }
+                        .frame(width: contentWidth, alignment: .leading)
+                        .padding(16)
                     }
-                    .padding()
                 }
                 .navigationTitle(english ? "News" : "Novedades")
                 .navigationBarTitleDisplayMode(.inline)
@@ -650,13 +665,14 @@ private struct BloomBoxRemoteNewsSection: View {
 
 private struct BloomBoxRemoteNewsImage: View {
     let url: URL
+    var fit: Bool = false
     @State private var gifFile: URL?
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         Group {
             if url.pathExtension.lowercased() == "gif" {
                 if let gifFile {
-                    BloomBoxAnimatedWallpaper(url: gifFile, fit: false,
+                    BloomBoxAnimatedWallpaper(url: gifFile, fit: fit,
                                              paused: scenePhase != .active,
                                              clearBackground: true)
                 } else {
@@ -664,9 +680,11 @@ private struct BloomBoxRemoteNewsImage: View {
                 }
             } else {
                 AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
+                    image.resizable().aspectRatio(contentMode: fit ? .fit : .fill)
                 } placeholder: {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: fit ? 150 : nil)
                 }
             }
         }
