@@ -92,6 +92,69 @@ struct BloomBoxAppStore: View {
     }
 }
 
+struct BBStoreManagement: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var catalog = BloomBoxAppCatalog.shared
+    @AppStorage("BloomBox.Store.ExternalSuggestions") private var suggestions = true
+    @AppStorage("BloomBox.Store.Favorites.v1") private var saved = Data()
+    @State private var snapshot = BBStoreRepository.Snapshot(rows: [], state: .unavailable)
+    @State private var refreshing = false
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section {
+                    Text("BloomBox · \(catalog.listings.count)")
+                    if let sync = catalog.lastSync {
+                        Text(sync, style: .relative).foregroundStyle(.secondary)
+                    }
+                    if catalog.lastError != nil {
+                        Text(storeLocalized("No se pudo actualizar BloomBox.", "BloomBox refresh failed."))
+                    }
+                    Text("Accretion · \(snapshot.rows.count)")
+                    Text(sourceStatus).font(.footnote).foregroundStyle(.secondary)
+                    Button(storeLocalized("Actualizar catálogos", "Refresh catalogs")) {
+                        refreshing = true
+                        Task { @MainActor in
+                            await catalog.refreshIfNeeded(force: true)
+                            let updated = await BBStoreRepository.shared.refresh()
+                            snapshot = updated
+                            refreshing = false
+                            NotificationCenter.default.post(name: Notification.Name("BloomBoxManagedCatalog"), object: updated)
+                            NotificationCenter.default.post(name: Notification.Name("BloomBoxStoreSnapshotChanged"), object: nil)
+                        }
+                    }.disabled(refreshing || catalog.refreshing)
+                    if refreshing { ProgressView() }
+                } header: { Text(storeLocalized("Catálogos", "Catalogs")) }
+                Section {
+                    Toggle(storeLocalized("Mostrar Accretion en Inicio", "Show Accretion on Home"), isOn: $suggestions)
+                    Text(storeLocalized("Favoritos guardados", "Saved favorites") + " · \(BBStoreFavorites.read(saved).count)")
+                } footer: {
+                    Text(storeLocalized("Accretion es una fuente externa sin revisar. Las sugerencias se eligen al azar.",
+                                        "Accretion is an unreviewed external source. Suggestions are selected at random."))
+                }
+            }
+            .navigationTitle(storeLocalized("Administrar tienda", "Manage store"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(storeLocalized("Listo", "Done")) { dismiss() }
+                }
+            }
+            .task { snapshot = await BBStoreRepository.shared.offline() }
+        }.navigationViewStyle(.stack)
+    }
+
+    private var sourceStatus: String {
+        switch snapshot.state {
+        case .fresh: return storeLocalized("Actualizado", "Up to date")
+        case .cached: return storeLocalized("Copia local", "Cached copy")
+        case .disabled: return storeLocalized("Fuente desactivada", "Source disabled")
+        case .unavailable: return storeLocalized("Sin copia disponible", "No copy available")
+        }
+    }
+}
+
 private struct BBStoreFront: View {
     let apps: [LCAppModel]
     let embedded: Bool
@@ -159,6 +222,15 @@ private struct BBStoreFront: View {
             } message: {
                 Text(storeLocalized("BloomBox conserva su catálogo curado. Accretion reúne fuentes externas sin revisar. No auditamos, recomendamos ni alojamos esas IPAs. Figurar aquí no garantiza compatibilidad ni seguridad.",
                                "BloomBox maintains its curated catalog. Accretion aggregates unreviewed sources. We do not audit, endorse or host those IPAs. A listing does not guarantee compatibility or safety."))
+            }
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxManagedCatalog"))) { note in
+                guard let updated = note.object as? BBStoreRepository.Snapshot else { return }
+                snapshot = updated
+                if updated.state == .disabled {
+                    if selection?.external == true { selection = nil }
+                    results.removeAll(where: { $0.external })
+                }
+                sourceRevision += 1
             }
             .task(id: refreshID) { await loadExternal() }
             .task(id: refreshID) { await catalog.refreshIfNeeded(force: refreshID > 0) }
@@ -234,7 +306,10 @@ private struct BBStoreFront: View {
                         if !highlights.isEmpty { featured }
                     }
                     gridHeader.id("store.grid")
-                    grid
+                    VStack(spacing: 12) { grid }
+                        .id(filter)
+                        .transition(.opacity)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: filter)
                     Button { collections = true } label: {
                         Label(storeLocalized("Colecciones de BloomBox y ports de iPhone", "BloomBox collections and iPhone ports"),
                               systemImage: "square.stack.3d.up")
@@ -333,7 +408,7 @@ private struct BBStoreFront: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(BBStoreFilter.allCases, id: \.self) { option in
-                    Button { filter = option } label: {
+                    Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { filter = option } } label: {
                         Text(option.label).font(.system(size: 13, weight: .semibold))
                             .foregroundColor(filter == option ? palette.background : palette.ink)
                             .padding(.horizontal, 16).frame(height: 35)

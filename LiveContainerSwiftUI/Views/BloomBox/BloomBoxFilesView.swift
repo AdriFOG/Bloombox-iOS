@@ -1045,6 +1045,7 @@ private struct BloomBoxFilesHubBackdrop: ViewModifier {
 }
 
 struct BloomBoxFilesHubView: View {
+    var embeddedInMinimal = false
     @Environment(\.dismiss) private var dismiss
     @State private var ios = false
     @State private var android = false
@@ -1080,7 +1081,7 @@ struct BloomBoxFilesHubView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(en ? "Done" : "Listo") { dismiss() }
+                    if !embeddedInMinimal { Button(en ? "Done" : "Listo") { dismiss() } }
                 }
             }
         }

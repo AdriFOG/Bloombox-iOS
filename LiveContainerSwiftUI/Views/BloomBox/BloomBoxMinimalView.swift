@@ -8,10 +8,13 @@ struct BloomBoxMinimalView: View {
     let launch: (LCAppModel) -> Void
     let openInterface: () -> Void
     let openTool: (String) -> Void
+    @EnvironmentObject private var sharedModel: SharedModel
+    let openModule: ((BloomBoxModulesPanel.Destination) -> Void)?
     let androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp]
     let launchAndroid: (String) -> Void
-    @State private var inStore = false
-    @State private var showFiles = false
+    @State private var activeTab = Section.inicio
+    @State private var visited: Set<Section> = [.inicio]
+    @State private var management = false
     @State private var drawer = false
     @State private var plusMenu = false
     @State private var minimized = false
@@ -34,20 +37,33 @@ struct BloomBoxMinimalView: View {
             let layout = Metrics(height: geo.size.height)
             ZStack(alignment: .top) {
                 tint.background.ignoresSafeArea()
-                if inStore {
+                tab(.inicio) {
+                    let height = panelHeight(layout)
+                    ZStack(alignment: .top) {
+                        news(layout: layout, panelHeight: height)
+                            .allowsHitTesting(!drawer && !plusMenu)
+                            .accessibilityHidden(drawer || plusMenu)
+                        if drawer {
+                            Color.black.opacity(0.28).ignoresSafeArea()
+                                .onTapGesture { setDrawer(false) }
+                                .zIndex(1)
+                        }
+                        headerPanel(layout: layout, height: height).zIndex(2)
+                    }
+                }
+                tab(.tiendas) {
                     BloomBoxAppStore(apps: apps, embedded: true, openSources: { openTool("sources") })
                         .padding(.bottom, layout.dock + 15)
-                } else {
-                    let height = panelHeight(layout)
-                    news(layout: layout, panelHeight: height)
-                        .allowsHitTesting(!drawer && !plusMenu)
-                        .accessibilityHidden(drawer || plusMenu)
-                    if drawer {
-                        Color.black.opacity(0.28).ignoresSafeArea()
-                            .onTapGesture { setDrawer(false) }
-                            .zIndex(1)
+                }
+                tab(.modulos) {
+                    BloomBoxModulesPanel(apps: LiveContainerHomeAdapter.moduleGuests(apps, sharedModel: sharedModel),
+                                         embeddedInMinimal: true) { destination in
+                        openModule?(destination)
                     }
-                    headerPanel(layout: layout, height: height).zIndex(2)
+                    .padding(.bottom, layout.dock + 15)
+                }
+                tab(.archivos) {
+                    BloomBoxFilesHubView(embeddedInMinimal: true).padding(.bottom, layout.dock + 15)
                 }
                 if plusMenu {
                     Color.black.opacity(0.13).ignoresSafeArea()
@@ -65,9 +81,22 @@ struct BloomBoxMinimalView: View {
             }
             .animation(movement, value: plusMenu)
         }
-        .sheet(isPresented: $showFiles) { BloomBoxFilesHubView() }
+        .sheet(isPresented: $management) { BBStoreManagement() }
         .navigationBarHidden(true)
         .accessibilityIdentifier("bloombox.minimal")
+    }
+
+    @ViewBuilder private func tab<Content: View>(_ section: Section, @ViewBuilder content: () -> Content) -> some View {
+        if visited.contains(section) {
+            let visible = activeTab == section
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .opacity(visible ? 1 : 0)
+                .offset(x: visible || reduceMotion ? 0 : (section.order < activeTab.order ? -18 : 18))
+                .allowsHitTesting(visible && !plusMenu)
+                .accessibilityHidden(!visible || plusMenu)
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(x: 18)))
+        }
     }
 
     private func panelHeight(_ layout: Metrics) -> CGFloat {
@@ -83,11 +112,9 @@ struct BloomBoxMinimalView: View {
         let profile = BloomBoxProfileStore.active
         return VStack(spacing: 8) {
             HStack(spacing: 2) {
-                if !minimized || drawer {
-                    BloomBoxProfileAvatar(profile: profile, size: 40)
-                        .padding(.trailing, 6)
-                        .transition(.opacity)
-                }
+                BloomBoxProfileAvatar(profile: profile, size: minimized && !drawer ? 26 : 40)
+                    .padding(.trailing, 6)
+                    .accessibilityHidden(true)
                 Text(profile.name)
                     .font(.system(size: minimized && !drawer ? 17 : 21, weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.7)
@@ -298,7 +325,7 @@ struct BloomBoxMinimalView: View {
     }
 
     private func setMenu(_ open: Bool) {
-        withAnimation(movement) { plusMenu = open }
+        withAnimation(reduceMotion ? nil : .timingCurve(0.25, 0.8, 0.35, 1, duration: 0.30)) { plusMenu = open }
         if open { setDrawer(false) }
     }
 
@@ -380,36 +407,7 @@ struct BloomBoxMinimalView: View {
                 }
                 .shadow(color: .black.opacity(0.09), radius: 14, y: -5)
             }
-            if plusMenu {
-                VStack(spacing: 0) {
-                    ForEach(Array(["Instalar IPA", "Gestionar apps", "Tiendas"].enumerated()), id: \.offset) { i, label in
-                        Button {
-                            setMenu(false)
-                            if i == 2 { inStore = true } else { openTool(i == 0 ? "install" : "library") }
-                        } label: {
-                            Text(label).font(.system(size: 17, weight: .medium))
-                                .foregroundColor(.black).frame(maxWidth: .infinity).frame(height: 52)
-                        }
-                        .buttonStyle(Press())
-                        .transition(.opacity.combined(with: .offset(y: 8)))
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.3).delay(Double(i) * 0.05), value: plusMenu)
-                        if i != 2 {
-                            Rectangle().fill(LinearGradient(colors: [.clear, .black.opacity(0.18), .clear],
-                                                            startPoint: .leading, endPoint: .trailing))
-                                .frame(height: 1).padding(.horizontal, 26)
-                        }
-                    }
-                }
-                .padding(.top, 10).padding(.bottom, 34)
-                .frame(maxWidth: 300)
-                .background(LinearGradient(colors: [Color(red: 0.965, green: 0.965, blue: 0.974), .white],
-                                           startPoint: .top, endPoint: .bottom),
-                            in: RoundedRectangle(cornerRadius: 36))
-                .shadow(color: .black.opacity(0.16), radius: 24, y: 10)
-                .padding(.horizontal, 36)
-                .padding(.bottom, layout.dock - 4)
-                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
-            }
+            menuSurface(layout)
             Button { setMenu(!plusMenu) } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 28, weight: .medium))
@@ -425,24 +423,61 @@ struct BloomBoxMinimalView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
+    private func menuSurface(_ layout: Metrics) -> some View {
+        let titles = english ? ["Install app", "Create store", "Manage store"] :
+                               ["Instalar app", "Crear tienda", "Administrar tienda"]
+        return VStack(spacing: 0) {
+            ForEach(titles.indices, id: \.self) { index in
+                Button {
+                    setMenu(false)
+                    if index == 0 { openTool("install") }
+                    if index == 2 { management = true }
+                } label: {
+                    VStack(spacing: 2) {
+                        Text(titles[index]).font(.system(size: 17, weight: .medium))
+                        if index == 1 {
+                            Text(english ? "Coming soon" : "Próximamente").font(.caption)
+                        }
+                    }
+                    .foregroundColor(.black.opacity(index == 1 ? 0.55 : 1))
+                    .frame(maxWidth: .infinity).frame(height: 52)
+                }
+                .buttonStyle(.plain).disabled(index == 1)
+                if index < 2 { Divider().padding(.horizontal, 26) }
+            }
+        }
+        .padding(.top, 10).padding(.bottom, 50)
+        .frame(maxWidth: 300)
+        .opacity(plusMenu ? 1 : 0)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: plusMenu ? 36 : 100, style: .continuous))
+        .shadow(color: .black.opacity(plusMenu ? 0.16 : 0), radius: 20, y: 8)
+        .scaleEffect(x: plusMenu || reduceMotion ? 1 : 0.2,
+                     y: plusMenu || reduceMotion ? 1 : 0.275, anchor: .bottom)
+        .opacity(plusMenu ? 1 : 0)
+        .padding(.horizontal, 28)
+        .padding(.bottom, plusMenu ? layout.dock / 2 : 0)
+        .allowsHitTesting(plusMenu).accessibilityHidden(!plusMenu)
+    }
+
     private func navigation(_ section: Section) -> some View {
         Button {
             setMenu(false)
             setDrawer(false)
-            switch section {
-            case .inicio: inStore = false
-            case .tiendas: inStore = true
-            case .modulos: openTool("modules")
-            case .archivos: showFiles = true
+            guard activeTab != section else { return }
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            withAnimation(movement) {
+                visited.insert(section)
+                activeTab = section
             }
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: section.symbol).font(.system(size: 22, weight: .light))
                 Text(section.title)
-                    .font(.system(size: 10.5, weight: section == (inStore ? .tiendas : .inicio) ? .semibold : .regular))
+                    .font(.system(size: 10.5, weight: section == activeTab ? .semibold : .regular))
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundColor(section == (inStore ? .tiendas : .inicio) ? tint.ink : tint.secondary)
+            .foregroundColor(section == activeTab ? tint.ink : tint.secondary)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -451,7 +486,8 @@ struct BloomBoxMinimalView: View {
     }
 }
 
-private enum Section: String {
+private enum Section: String, CaseIterable {
+    var order: Int { Self.allCases.firstIndex(of: self) ?? 0 }
     case inicio, tiendas, modulos, archivos
     var title: String {
         switch self {

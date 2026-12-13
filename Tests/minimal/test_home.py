@@ -15,9 +15,11 @@ assert 'minimalTools: currentLauncherPreference == "minimal" ? openGameBoxTool :
 header = home.split('private func headerPanel')[1].split('private func topButton')[0]
 assert header.count('topButton(') == 3
 assert 'let profile = BloomBoxProfileStore.active' in header
-assert 'if !minimized || drawer {' in header
-assert 'BloomBoxProfileAvatar(profile: profile, size: 40)' in header
-assert 'Text(profile.name)' in header.split('.transition(.opacity)')[1]
+assert 'BloomBoxProfileAvatar(profile: profile, size: minimized && !drawer ? 26 : 40)' in header
+assert 'Text(profile.name)' in header
+assert 'visited.contains(section)' in home and 'activeTab = section' in home
+assert 'embeddedInMinimal: true' in home and 'BBStoreManagement()' in home
+assert 'disabled(index == 1)' in home and 'openTool("install")' in home
 assert 'BloomBoxProfileStore.photo(for: profile)' in (ui / "BloomBoxProfileVisuals.swift").read_text()
 for entry in ['action: openInterface', 'openTool("settings")', 'BloomBoxUpdater.shared.showPanel = true']:
     assert entry in header

@@ -11,7 +11,7 @@ index = (b / "BloomBoxStoreIndex.swift").read_text()
 transport = (b / "BloomBoxStoreTransport.swift").read_text()
 assert 'LiveBoardHomeScreen(apps: launcherApps' in launcher
 assert 'BloomBoxMinimalView(apps: apps' in (b / 'BloomBoxHomeScreen.swift').read_text()
-assert 'case .tiendas: inStore = true' in home and 'case .inicio: inStore = false' in home
+assert 'tab(.tiendas)' in home and 'tab(.inicio)' in home and 'activeTab = section' in home
 assert 'BloomBoxAppStore(apps: apps, embedded: true' in home and 'dock(layout: layout)' in home
 assert 'BloomBoxAppStore(apps: launcherApps' in launcher
 assert 'BloomBoxAppStore(apps: currentGuests' in (b / 'BloomBoxHomeScreen.swift').read_text()

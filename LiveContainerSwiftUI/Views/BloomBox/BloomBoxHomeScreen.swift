@@ -22,6 +22,7 @@ struct BloomBoxHomeScreen: View {
     let secondaryInstance: Bool
     var launchWithJIT: ((LCAppModel) -> Void)? = nil
     var openGameBox: () -> Void = {}
+    var minimalModule: ((BloomBoxModulesPanel.Destination) -> Void)? = nil
     var minimalTools: ((String) -> Void)? = nil
     @AppStorage(BloomBoxLaunchPreferences.shortcutKey, store: LiveContainerPreferencesAdapter.defaults)
     private var showGameBoxShortcut = true
@@ -431,7 +432,7 @@ struct BloomBoxHomeScreen: View {
     @ViewBuilder private var launcherContent: some View {
         if let minimalTools {
             BloomBoxMinimalView(apps: apps, launch: launch, openInterface: openInterface,
-                                openTool: minimalTools, androidApps: minimalAndroidApps,
+                                openTool: minimalTools, openModule: minimalModule, androidApps: minimalAndroidApps,
                                 launchAndroid: { key in
                                     guard husk != nil, huskGames.contains(where: { $0.key == key }) else { return }
                                     launchLibraryKey(key)

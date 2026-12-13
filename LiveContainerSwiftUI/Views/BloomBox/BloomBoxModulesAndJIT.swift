@@ -150,6 +150,7 @@ struct BloomBoxModulesPanel: View {
 
     let apps: [LCAppModel]
     var initialModule: Module? = nil
+    var embeddedInMinimal = false
     let onSelect: (Destination) -> Void
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sharedModel: SharedModel
@@ -259,12 +260,12 @@ struct BloomBoxModulesPanel: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo") { dismiss() }.font(.system(size: 16, weight: .semibold))
+                    if !embeddedInMinimal { Button("Listo") { dismiss() }.font(.system(size: 16, weight: .semibold)) }
                 }
             }
         }
         .navigationViewStyle(.stack)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(embeddedInMinimal ? nil : .dark)
         .sheet(isPresented: $showNativeTweaks) {
             NavigationView {
                 LCTweakFolderView(baseUrl: LCPath.tweakPath, isRoot: true)

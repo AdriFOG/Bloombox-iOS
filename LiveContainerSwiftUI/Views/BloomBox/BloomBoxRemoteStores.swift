@@ -1446,6 +1446,7 @@ struct BloomBoxMinimalRecommendations: View {
     let apps: [LCAppModel]
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
     @ObservedObject private var ports = BloomBoxPortCatalog.shared
+    @AppStorage("BloomBox.Store.ExternalSuggestions") private var suggestions = true
     @State private var external: [BBStoreRecord] = []
     @State private var selectedExternal: BBStoreRecord?
     @State private var requestedRefresh = false
@@ -1454,12 +1455,13 @@ struct BloomBoxMinimalRecommendations: View {
     }
 
     @MainActor private func discover() async {
+        guard suggestions else { external = []; selectedExternal = nil; return }
         let excluded = curatedBundles
         for online in [false, true] {
             if online && requestedRefresh { return }
             let sample = await BBStoreRepository.shared.suggestions(
                 excluding: excluded, retaining: external.map(\.id), online: online)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, suggestions, excluded == curatedBundles else { return }
             if online { requestedRefresh = true }
             external = sample
             if let selectedExternal, !sample.contains(where: { $0.id == selectedExternal.id }) {
@@ -1522,7 +1524,7 @@ struct BloomBoxMinimalRecommendations: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("minimal.recommendation." + app.id)
             }
-            ForEach(external) { item in
+            ForEach(suggestions ? external : []) { item in
                 Button { selectedExternal = item } label: {
                     HStack(spacing: 12) {
                         BBStoreArtwork(url: item.icon, size: 62)
@@ -1552,6 +1554,7 @@ struct BloomBoxMinimalRecommendations: View {
         .task { await catalog.refreshIfNeeded() }
         .task { await ports.refresh() }
         .task(id: curatedBundles) { await discover() }
+        .onChange(of: suggestions) { _ in Task { await discover() } }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxStoreSnapshotChanged"))) { _ in
             Task { @MainActor in
                 requestedRefresh = true

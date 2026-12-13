@@ -620,6 +620,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                         secondaryInstance: sharedModel.multiLCStatus == 2,
                                         launchWithJIT: { app in Task { await launchFromLiveBoard(app, forceJIT: true) } },
                                         openGameBox: { liveBoardMode = "gamebox" },
+                                        minimalModule: { destination in
+                                            pendingGameBoxModule = destination
+                                            finishGameBoxModules()
+                                        },
                                         minimalTools: currentLauncherPreference == "minimal" ? openGameBoxTool : nil)
     }
 
