@@ -178,6 +178,7 @@ private struct BBStoreFront: View {
     @State private var reverse = false
     @State private var limit = 48
     @State private var selection: BBStoreRecord?
+    @State private var community = false
     @State private var collections = false
     @State private var info = false
     @State private var customScheme: ColorScheme?
@@ -210,6 +211,7 @@ private struct BBStoreFront: View {
                         .preferredColorScheme(customScheme)
                 }
             }
+            .sheet(isPresented: $community) { BBCommunityView() }
             .sheet(isPresented: $collections) {
                 BloomBoxCuratedCollection(apps: apps, openSources: {
                     collections = false
@@ -300,6 +302,11 @@ private struct BBStoreFront: View {
                     header
                     searchBar
                     sources
+                    Button { community = true } label: {
+                        Label(storeLocalized("Tiendas externas", "External stores"), systemImage: "folder.badge.plus")
+                            .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44)
+                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                    }.accessibilityIdentifier("store.community")
                     chips
                     if discovery {
                         hero { withAnimation(transition) { proxy.scrollTo("store.grid", anchor: .top) } }

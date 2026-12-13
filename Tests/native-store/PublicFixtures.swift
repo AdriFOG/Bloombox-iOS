@@ -1,7 +1,26 @@
 import Foundation
 
 @main enum PublicFixtures {
-    static func main() throws {
+    static func main() async throws {
+        let sample = Data(#"{"schemaVersion":1,"id":"sample","name":"Sample","author":"Fixture","apps":[{"id":"item","name":"Sample app","description":"Demo","version":"1","pageURL":"https://example.org/sample"}]}"#.utf8)
+        let file = try BBSubscription(source: nil, data: sample)
+        let source = URL(string: "https://example.org/catalog.json")!
+        let online = try BBSubscription(source: source, data: sample)
+        precondition(file.catalog.apps.count == 1 && online.catalog.name == file.catalog.name)
+        precondition((try? BBCommunityCatalog.decode(Data(count: 262145))) == nil)
+        precondition((try? BBCommunityCatalog.link("https://example.org/sample.ipa", feed: false)) == nil)
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let cache = BBCommunityCache(folder: temp)
+        try await cache.save(file)
+        try await cache.save(online)
+        let reopened = BBCommunityCache(folder: temp)
+        let saved = await reopened.list()
+        precondition(saved.count == 2 && saved.contains { $0.id == file.id })
+        try await reopened.remove(file.id)
+        let remaining = await cache.list()
+        precondition(remaining.count == 1 && remaining.first?.source == source)
+        print("PASS: synthetic Community JSON, local and HTTPS schema parity, offline cache and removal")
         let origin = URL(string: "https://example.org/download")!
         precondition(BBPackage.isReviewCandidate(origin))
         precondition(!BBPackage.isReviewCandidate(URL(string: "https://example.org/releases")!))

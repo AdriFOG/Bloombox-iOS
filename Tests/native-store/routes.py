@@ -40,3 +40,13 @@ assert "BloomBoxArchive.inspectGuestIPA" in inspection and "BBPublicFetch.staged
 assert "InstallAppNotification" not in review + inspection and "installIpaFile" not in review
 assert "NWConnection(host: .ipv4(ip)" in fetch and "SecPolicyCreateSSL(true, host as CFString)" in fetch
 assert "try? fm.removeItem(at: directory)" in fetch and "count < 3" in fetch
+
+community = (b / "BloomBoxCommunityView.swift").read_text()
+catalog = (b / "BloomBoxCommunityCatalog.swift").read_text()
+assert "BBCommunityView()" in store and "store.community" in store
+assert "Abrir página original" in community and ".fileImporter" in community
+assert "BBCommunityCatalog.read(file)" in community and "BBCommunityCatalog.read(file)" in catalog
+for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall", "installFromUrl", "WKWebView", "BBStoreRepository", "https://"]:
+    assert name not in community + catalog, name
+assert "BBCommunityCatalog" not in native and "BBCommunityCatalog" not in home
+print("PASS: native external stores entry, importer, original pages and scope separation")

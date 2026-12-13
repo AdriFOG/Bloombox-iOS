@@ -81,6 +81,7 @@ enum BBPublicFetch {
         for count in 0...3 {
             try Task.checkCancellation()
             guard valid(url) else { throw Failure.origin }
+            if kind == .catalog { _ = try BBCommunityCatalog.link(url.absoluteString, feed: true) }
             let exchange = Exchange()
             let next = try await exchange.start(url, kind: kind, file: file)
             if let next {

@@ -86,7 +86,7 @@ jobs:
           plutil -insert CFBundleIdentifier -string org.example.bloom "$P/Payload/Sample.app/Info.plist"
           (cd "$P" && zip -qr sample.ipa Payload)
           xcrun clang -fobjc-arc -I "$U" -c "$U/BloomBoxArchive.m" -o "$P/archive.o"
-          xcrun swiftc -parse-as-library -import-objc-header "$U/BloomBoxArchive.h" "$B/BloomBoxStoreIndex.swift" "$B/BloomBoxPublicFetch.swift" "$B/BloomBoxPackageInspection.swift" Tests/native-store/PublicFixtures.swift "$P/archive.o" -larchive -o "$P/review"
+          xcrun swiftc -parse-as-library -import-objc-header "$U/BloomBoxArchive.h" "$B/BloomBoxStoreIndex.swift" "$B/BloomBoxPublicFetch.swift" "$B/BloomBoxCommunityCatalog.swift" "$B/BloomBoxPackageInspection.swift" Tests/native-store/PublicFixtures.swift "$P/archive.o" -larchive -o "$P/review"
           "$P/review" "$P/sample.ipa"
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxPairingReview.swift Tests/bloom-defensive/BloomBoxPairingReviewTests.swift -o "$RUNNER_TEMP/BloomBoxPairingReview"
           "$RUNNER_TEMP/BloomBoxPairingReview"
