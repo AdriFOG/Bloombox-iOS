@@ -487,8 +487,16 @@ struct BloomBoxHomeScreen: View {
                                     guard husk != nil, huskGames.contains(where: { $0.key == key }) else { return }
                                     launchLibraryKey(key)
                                 })
-                .allowsHitTesting(huskStartingGame == nil)
+                .environment(\.minimalInstallVisible, installInProgress)
+                .allowsHitTesting(!installInProgress && huskStartingGame == nil)
+                .accessibilityHidden(installInProgress)
                 .overlay { huskProgress }
+                .overlay {
+                    if installInProgress {
+                        MinimalFlask(progress: installCompleted ? 1 : installProgress,
+                                     hex: BloomBoxProfileStore.active.accentHex)
+                    }
+                }
                 .onAppear { refreshHuskGames(); consumePendingHuskLaunch() }
                 .onChange(of: scenePhase) { if $0 == .active { refreshHuskGames() } }
                 .background(LiveBoardOrientationLock(mask: .portrait))

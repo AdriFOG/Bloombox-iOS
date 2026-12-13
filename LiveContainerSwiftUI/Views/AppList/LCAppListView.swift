@@ -1777,6 +1777,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     // but never let the animation replace or fake the real extraction/signing.
     private func beginInstallationCelebration() {
         installationCelebrationID = UUID()
+        if currentLauncherPreference == "minimal" { installProgressPercentage = 0 }
         installationCelebrationStarted = .now
         installationActuallySucceeded = false
         installationCelebrationFinished = false
