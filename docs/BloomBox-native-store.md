@@ -2,7 +2,7 @@
 
 ## Entradas
 
-En Minimal, Tiendas y la opción Tiendas del botón + abren la tienda dentro del Dock. Inicio vuelve al feed. Home y GameBox conservan su presentación en hoja. Las colecciones originales, los ports de iPhone y el acceso existente a los repositorios siguen disponibles desde el final de la cuadrícula. La tienda no añade fuentes de SideStore.
+En Minimal, Tiendas abre la tienda dentro del Dock. Las pestañas visitadas permanecen montadas. Inicio vuelve al feed. El botón + permite instalar una app o administrar los catálogos de BloomBox, actualizar sus datos y ajustar las sugerencias externas. Crear tienda queda desactivado. Home y GameBox conservan su presentación en hoja. Las colecciones originales, los ports de iPhone y el acceso existente a los repositorios siguen disponibles desde el final de la cuadrícula. La tienda no añade fuentes de SideStore.
 
 ## Contratos
 
@@ -10,7 +10,13 @@ En Minimal, Tiendas y la opción Tiendas del botón + abren la tienda dentro del
 - BloomBoxRemoteStores.swift conserva el parser curado de esquema 1, 120 entradas y 300 KB. Las fichas curadas conservan detección de instalación, advertencias, confirmación, validación del enlace y SHA-256.
 - BloomBoxStoreIndex.swift exige el manifiesto administrado de esquema 1, la entrada Accretion activa, el origen exacto y la política externa sin revisar con confirmación. Conserva la primera ficha externa por bundle ID sin distinguir mayúsculas. Un bundle curado siempre prevalece. Sin identificador curado no hay inferencia por nombre.
 - La caché del JSON externo se escribe atómicamente en Caches y puede ser purgada por iOS. Se valida de nuevo al abrir. Un manifiesto que desactive o retire la entrada invalida la copia. Sin conexión no se conoce una desactivación aún no recibida. Los favoritos guardan identificadores, no binarios. Las imágenes solo tienen caché en memoria.
-- BloomBoxStoreTransport.swift solo solicita los dos JSON y recursos gráficos permitidos. Rechaza redirecciones, controla tamaño y tiempo y reduce las imágenes antes de presentarlas. Enlaces de terceros se abren fuera de la tienda bajo confirmación, con dominio visible. El navegador gestiona la respuesta final y sus redirecciones. La tienda no descarga ni instala esos binarios, ni verifica que sigan disponibles. Un filtro de host no garantiza el destino DNS del navegador.
+- BloomBoxStoreTransport.swift solo solicita los dos JSON y recursos gráficos permitidos. Rechaza redirecciones, controla tamaño y tiempo y reduce las imágenes antes de presentarlas. Ver descarga abre el navegador bajo confirmación, con dominio visible. El navegador gestiona la respuesta final y sus redirecciones. No se sondea la disponibilidad de binarios. Un filtro de host no garantiza el destino DNS del navegador.
+
+## Elegibilidad
+
+Una URL con extensión IPA es solo una candidata. La autorización de la instalación interna procede del catálogo propio con modo guest, origen aprobado, nombre de archivo coincidente, GitHub Releases por HTTPS y SHA-256. El instalador de BloomBox vuelve a calcular la huella tras la descarga. Accretion por sí sola nunca autoriza una instalación. Se exige la misma URL exacta y huella de una entrada autorizada y coincidencia de identificador si está publicado. La huella debe proceder del mismo registro de versión que la URL. Se conserva la prioridad de fichas curadas y se exige confirmación de riesgo para cada acción externa. Si falta un requisito se indica en la ficha y se mantiene la opción de ver la descarga cuando hay enlace válido.
+
+Inicio añade hasta tres sugerencias externas aleatorias con origen visible, mantiene los identificadores durante la visita y excluye coincidencias por bundle con la lista curada. Las fichas y los iconos reutilizan la tienda nativa.
 
 ## Verificación
 
