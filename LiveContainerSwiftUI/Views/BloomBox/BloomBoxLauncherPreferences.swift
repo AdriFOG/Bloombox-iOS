@@ -106,3 +106,22 @@ enum BloomBoxLaunchPreferences {
         return runtime
     }
 }
+
+/// One-time rollout for people who already completed setup before this build.
+struct BloomBoxMinimalUpdatePreview {
+    static let offeredKey = "BloomBoxMinimalUpdatePreviewOfferedV1"
+
+    let profileID: String
+    let previousAppearance: String
+
+    static func prepare(onboarding: UserDefaults, launchers: UserDefaults, profileID: String,
+                        existingInstall: Bool, recovering: Bool) -> Self? {
+        guard !onboarding.bool(forKey: offeredKey) else { return nil }
+        // An interrupted preview restores the saved launcher on the next launch.
+        onboarding.set(true, forKey: offeredKey)
+        guard existingInstall, !recovering, !profileID.isEmpty else { return nil }
+        let previous = BloomBoxLaunchPreferences.preferredMode(defaults: launchers, profileID: profileID)
+        guard previous != "minimal" else { return nil }
+        return Self(profileID: profileID, previousAppearance: previous)
+    }
+}

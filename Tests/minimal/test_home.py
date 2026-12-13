@@ -211,3 +211,17 @@ assert 'BloomBoxRemoteNewsImage(url: url, fit: true)' in news
 assert '.frame(width: contentWidth, alignment: .leading)' in news
 assert '.fixedSize(horizontal: false, vertical: true)' in news
 print("PASS: wide news media stays inside the article sheet")
+
+# The update preview must not overwrite a profile unless explicitly accepted.
+prefs = (ui / "BloomBoxLauncherPreferences.swift").read_text()
+wizard = (ui / "BloomBoxProfileScreens.swift").read_text()
+host = (ui / "BloomBoxLauncherRoot.swift").read_text()
+assert 'selectedLauncher = "minimal"' in wizard and 'option("minimal"' in wizard
+assert 'BloomBoxMinimalUpdatePreviewOfferedV1' in prefs
+assert 'guard existingInstall, !recovering' in prefs and 'guard previous != "minimal"' in prefs
+assert 'existingInstall: wizardCompleted' in host
+assert 'Task.sleep(nanoseconds: 5_000_000_000)' in host
+assert 'scenePhase == .active && mode == "ios"' in host
+assert 'let shouldKeep = keep && saved == preview.previousAppearance' in host
+assert 'finishMinimalUpdatePreview(keep: true)' in host and 'finishMinimalUpdatePreview(keep: false)' in host
+print("PASS: Minimal defaults during onboarding and offers a one-time, profile-scoped update preview.")

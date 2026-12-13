@@ -14,7 +14,7 @@ struct BloomBoxWizardFlowView: View {
     @State private var accentHex = BloomBoxProfileStore.active.accentHex
     @State private var photo: UIImage?
     @State private var selectedTheme = "KirbyPink"
-    @State private var selectedLauncher = "ios"
+    @State private var selectedLauncher = "minimal"
     @State private var autoGameBox = false
     @State private var restoredCheckpoint = false
     @State private var renewal = true
@@ -723,10 +723,14 @@ struct BloomBoxWizardLauncherChoiceView: View {
                         .font(.subheadline)
                         .foregroundStyle(ink.opacity(0.68))
 
+                    option("minimal", symbol: "rectangle.grid.1x2",
+                           title: "Minimal", englishTitle: "Minimal",
+                           detail: "Escritorio compacto con tus apps, noticias y recomendaciones.",
+                           englishDetail: "Compact Home with apps, news and recommendations.", recommended: true)
                     option("ios", symbol: "square.grid.3x3.fill",
                            title: "iOS Home", englishTitle: "iOS Home",
                            detail: "Escritorio, widgets y Dock.",
-                           englishDetail: "Home Screen, widgets and Dock.", recommended: true)
+                           englishDetail: "Home Screen, widgets and Dock.")
                     if selection == "ios" {
                         Toggle(english ? "Open compatible games in GameBox" : "Abrir juegos compatibles en GameBox",
                                isOn: $autoGameBox)

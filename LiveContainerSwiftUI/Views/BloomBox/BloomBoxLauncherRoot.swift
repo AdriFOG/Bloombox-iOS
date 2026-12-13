@@ -21,8 +21,11 @@ struct BloomBoxLauncherRootView: View {
     @AppStorage("LiveBoardMode", store: LCUtils.appGroupUserDefault) private var mode = "ios"
     @AppStorage(BloomBoxProfileStore.activeKey, store: LCUtils.appGroupUserDefault)
     private var activeProfileID = BloomBoxUserProfile.primaryID
+    @State private var minimalUpdatePreview: BloomBoxMinimalUpdatePreview?
+    @State private var showMinimalUpdateChoice = false
     private var preferredExperience: String {
-        BloomBoxLaunchPreferences.preferredMode(
+        if minimalUpdatePreview?.profileID == activeProfileID { return "minimal" }
+        return BloomBoxLaunchPreferences.preferredMode(
             defaults: LCUtils.appGroupUserDefault, profileID: activeProfileID)
     }
     @AppStorage("BloomBoxPreferredLanguage", store: LCUtils.appGroupUserDefault) private var language = "system"
@@ -82,6 +85,19 @@ struct BloomBoxLauncherRootView: View {
                     .allowsHitTesting(!tourBlocksInput)
                     .accessibilityHidden(tourBlocksInput)
                     .preferredColorScheme(preferredExperience == "minimal" ? nil : .dark)
+                    .alert(BloomBoxL10n.isEnglish ? "Keep this appearance?" : "¿Quieres conservar esta apariencia?",
+                           isPresented: $showMinimalUpdateChoice) {
+                        Button(BloomBoxL10n.isEnglish ? "Keep Minimal" : "Mantener Minimal") {
+                            finishMinimalUpdatePreview(keep: true)
+                        }
+                        Button(BloomBoxL10n.isEnglish ? "Return to previous" : "Volver a la anterior", role: .cancel) {
+                            finishMinimalUpdatePreview(keep: false)
+                        }
+                    } message: {
+                        Text(BloomBoxL10n.isEnglish
+                             ? "You can keep Minimal or go back to the launcher you used before the update."
+                             : "Puedes quedarte en Minimal o volver al launcher que usabas antes de actualizar.")
+                    }
             } else {
                 Color.black.ignoresSafeArea()
             }
@@ -203,7 +219,7 @@ struct BloomBoxLauncherRootView: View {
                         Text(BloomBoxL10n.t("La detección funciona al usar BloomBox. iOS no permite abrirla desde cero cuando está cerrada o suspendida."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text(BloomBoxL10n.isEnglish ? "Your choice is saved per profile. Existing profiles keep their iOS Home setting until you change it." : "Tu selección se guarda por perfil. Los perfiles existentes conservan su inicio iOS hasta que lo cambies.")
+                        Text(BloomBoxL10n.isEnglish ? "Your choice is saved per profile." : "Tu selección se guarda por perfil.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -317,6 +333,16 @@ struct BloomBoxLauncherRootView: View {
             if !BloomBoxLauncherSession.restored {
                 mode = BloomBoxLaunchPreferences.resetForNewProcess(
                     defaults: LCUtils.appGroupUserDefault, profileID: activeProfileID)
+                let launchers = LCUtils.appGroupUserDefault
+                minimalUpdatePreview = BloomBoxMinimalUpdatePreview.prepare(
+                    onboarding: .standard, launchers: launchers, profileID: activeProfileID,
+                    existingInstall: wizardCompleted, recovering: BloomBoxCrashJournal.shared.previousInterrupted)
+                if minimalUpdatePreview != nil {
+                    // Only change what is shown. Keep the profile's saved choice
+                    // intact unless the user explicitly chooses Minimal.
+                    launchers.set("minimal", forKey: BloomBoxLaunchPreferences.primaryKey)
+                    mode = "ios"
+                }
                 // Deliver the installer seed before the bundled SideStore starts.
                 // No seed means a normal installation: no preferences are touched.
                 let pairingStorage = BloomBoxJITPairingStorage(documentsDirectory: LCPath.docPath)
@@ -347,6 +373,19 @@ struct BloomBoxLauncherRootView: View {
                 showProfileIntro()
             }
         }
+        .task(id: canOfferMinimalUpdateChoice) {
+            guard canOfferMinimalUpdateChoice, let preview = minimalUpdatePreview else { return }
+            do {
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+                // Do not interrupt a guest or another sheet opened during the preview.
+                while canOfferMinimalUpdateChoice && isMinimalUpdatePresentationBusy {
+                    try await Task.sleep(nanoseconds: 400_000_000)
+                }
+            } catch { return }
+            guard !Task.isCancelled, canOfferMinimalUpdateChoice,
+                  preview.profileID == BloomBoxProfileStore.active.id else { return }
+            showMinimalUpdateChoice = true
+        }
         .onChange(of: showRecoveryNotice) { showing in
             if !showing { startBasicGuideIfNeeded() }
         }
@@ -365,8 +404,13 @@ struct BloomBoxLauncherRootView: View {
             // Resolve the ID from the notification itself. AppStorage can
             // re-render one frame later, especially when switching in GameBox.
             let id = (note.object as? String) ?? BloomBoxProfileStore.active.id
-            let selection = BloomBoxLaunchPreferences.preferredMode(
-                defaults: LCUtils.appGroupUserDefault, profileID: id)
+            if minimalUpdatePreview?.profileID != id {
+                minimalUpdatePreview = nil
+                showMinimalUpdateChoice = false
+            }
+            let selection = minimalUpdatePreview == nil
+                ? BloomBoxLaunchPreferences.preferredMode(defaults: LCUtils.appGroupUserDefault, profileID: id)
+                : "minimal"
             LCUtils.appGroupUserDefault.set(selection, forKey: BloomBoxLaunchPreferences.primaryKey)
             mode = BloomBoxLaunchPreferences.runtimeMode(for: selection)
             showProfileIntro(force: true)
@@ -402,6 +446,38 @@ struct BloomBoxLauncherRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in
             routeConnectedControllerIfAllowed()
         }
+    }
+
+    private var canOfferMinimalUpdateChoice: Bool {
+        ready && wizardCompleted && minimalUpdatePreview?.profileID == activeProfileID &&
+            scenePhase == .active && mode == "ios" && sharedModel.selectedTab == .apps &&
+            !showFirstRunWizard && !showRecoveryNotice && !showModeSheet && !showDestination &&
+            !showDiagnostics && !showMinimalUpdateChoice && !tourVisible && !tourProfiles && !updater.showPanel
+    }
+
+    private var isMinimalUpdatePresentationBusy: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+            .flatMap { $0.windows }
+            .contains { $0.isKeyWindow && $0.rootViewController?.presentedViewController != nil }
+    }
+
+    private func finishMinimalUpdatePreview(keep: Bool) {
+        guard let preview = minimalUpdatePreview else { return }
+        minimalUpdatePreview = nil
+        showMinimalUpdateChoice = false
+        guard preview.profileID == BloomBoxProfileStore.active.id else { return }
+        let defaults = LCUtils.appGroupUserDefault
+        let saved = BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: preview.profileID)
+        let shouldKeep = keep && saved == preview.previousAppearance
+        let selection = shouldKeep ? "minimal" : saved
+        if shouldKeep {
+            BloomBoxLaunchPreferences.setPreferredMode(selection, profileID: preview.profileID, defaults: defaults)
+        } else {
+            defaults.set(selection, forKey: BloomBoxLaunchPreferences.primaryKey)
+        }
+        mode = BloomBoxLaunchPreferences.runtimeMode(for: selection)
     }
 
     @MainActor private func foregroundAutomation() async {
@@ -631,7 +707,7 @@ struct BloomBoxLauncherRootView: View {
 
     private func routeConnectedControllerIfAllowed() {
         // Do not relaunch an interrupted GameBox session or steal focus from a guest.
-        guard autoGameBoxOnController, ready, wizardCompleted,
+        guard minimalUpdatePreview == nil, autoGameBoxOnController, ready, wizardCompleted,
               !showFirstRunWizard, !showRecoveryNotice,
               !showDestination, !showModeSheet, !tourVisible, !requiresBasicGuide, mode != "gamebox",
               UIApplication.shared.applicationState == .active,
@@ -671,6 +747,8 @@ struct BloomBoxLauncherRootView: View {
         let selected = interfaceSelection == value
         return VStack(alignment: .leading, spacing: 12) {
             Button {
+                minimalUpdatePreview = nil
+                showMinimalUpdateChoice = false
                 BloomBoxLaunchPreferences.setPreferredMode(
                     value, profileID: activeProfileID, defaults: LCUtils.appGroupUserDefault)
                 mode = BloomBoxLaunchPreferences.runtimeMode(for: value)
