@@ -727,8 +727,17 @@ struct BloomSignNativeAppsView: View {
             }
             defer { poll.cancel(); promptWindow = nil; prompt = nil; busy = false; reload() }
             do {
-                _ = try await BloomSignSourceAdapter.manage(id: id, action: selected.rawValue, target: app.id) { value in
-                    Task { @MainActor in progress = value }
+                if selected == .refresh {
+                    try await BloomSignVPNRecovery.renewApp(
+                        id: id, bundle: app.id, expiration: app.expiration,
+                        progress: { value in Task { @MainActor in progress = value } }
+                    )
+                } else {
+                    _ = try await BloomSignSourceAdapter.manage(
+                        id: id, action: selected.rawValue, target: app.id
+                    ) { value in
+                        Task { @MainActor in progress = value }
+                    }
                 }
                 if selected == .refresh {
                     let refreshed = BloomSignEmbeddedStatusAdapter.readPublishedApps()?.apps.first(where: { $0.id == app.id })
@@ -972,6 +981,8 @@ struct BloomSignRenewalView: View {
             return tr("Operación interrumpida o fuera de tiempo. Actualiza la lista antes de reintentar.", "Operation interrupted or timed out. Update the list before retrying.")
         case "refresh-not-confirmed":
             return tr("El motor informó un fallo. Algunas apps podrían haberse renovado; revisa las fechas.", "Engine reported a failure. Some apps may have refreshed; check dates.")
+        case "vpn-connection":
+            return tr("Falló la conexión VPN. Auto Fix reintenta una sola vez si ninguna app fue renovada; revisa las fechas y la VPN.", "VPN connection failed. Auto Fix retries once only when no app was renewed; check dates and VPN.")
         default: return tr("No se confirmó la operación. Revisa la cuenta y la conexión.", "Operation not confirmed. Check account and connection.")
         }
     }
@@ -1062,7 +1073,7 @@ struct BloomSignNativePreferencesView: View {
                     Toggle(isOn: $automaticRenewal) {
                         Label(tr("Renovación automática de BloomBox", "Automatic BloomBox renewal"), systemImage: "arrow.clockwise")
                     }
-                    Text(tr("Comprueba la firma al abrir BloomBox con la VPN de firma disponible.", "Checks the signature when BloomBox opens with the signing VPN available."))
+                    Text(tr("Comprueba la firma al abrir BloomBox. Si la renovación falla por conexión VPN, Auto Fix repara la conexión y reintenta una sola vez cuando la firma no cambió.", "Checks the signature when BloomBox opens. On a VPN connection failure, Auto Fix repairs the connection and retries once only if the signature did not change."))
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle(isOn: $automaticCleanup) {
                         Label(tr("Limpieza automática", "Automatic cleanup"), systemImage: "trash")

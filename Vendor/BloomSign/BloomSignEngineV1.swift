@@ -61,9 +61,11 @@ final class BloomSignEngineV1: NSObject {
                     } catch {
                         // A batch may have renewed some apps before another failed.
                         // Publish the actual stored dates before reporting a failure.
+                        // Callers inspect the dates and MUST NOT retry a partial batch.
                         let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
                         await WidgetDataManager.publishCurrentInstalledApps(in: context)
-                        completion("refresh-not-confirmed")
+                        completion(Self.isLocalVPNConnectivityFailure(error)
+                            ? "vpn-connection" : "refresh-not-confirmed")
                         return
                     }
                     let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
@@ -103,7 +105,13 @@ final class BloomSignEngineV1: NSObject {
                     guard !AuthManager.shared.isAuthenticated else { throw CocoaError(.fileWriteUnknown) }
                 } else if operation.hasPrefix("manage:"),
                           let id = UUID(uuidString: String(operation.dropFirst("manage:".count))) {
-                    try await manage(id: id, progress: progress)
+                    do {
+                        try await manage(id: id, progress: progress)
+                    } catch {
+                        completion(Self.isLocalVPNConnectivityFailure(error)
+                            ? "vpn-connection" : "engine-error")
+                        return
+                    }
                 } else if operation.hasPrefix("install:"),
                           let id = UUID(uuidString: String(operation.dropFirst("install:".count))) {
                     guard AuthManager.shared.isAuthenticated else { completion("account"); return }
@@ -123,6 +131,22 @@ final class BloomSignEngineV1: NSObject {
                 // Do not return authentication details, server payloads or credentials.
                 completion("engine-error")
             }
+        }
+    }
+
+    /// Only classify actual *device/local VPN* failures as recoverable.
+    /// Apple ID, signing profiles, certificates, pairing and general internet
+    /// errors must NEVER automatically retry a signing operation.
+    private static func isLocalVPNConnectivityFailure(_ error: Error) -> Bool {
+        guard let failure = error as? OperationError else { return false }
+        switch failure {
+        case .noVPN, .invalidVPN:
+            return true
+        case .noDevice, .notReachable:
+            // An endpoint is a VPN endpoint only in Local VPN mode.
+            return UserDefaults.standard.useLocalVPN
+        default:
+            return false
         }
     }
 
