@@ -525,7 +525,8 @@ enum BloomSignSourceAdapter {
 }
 
 
-/// Foreground only. A tunnel is a hint, not proof of a working LocalDevVPN connection.
+/// Foreground only. A tunnel is a hint, not proof of a working
+/// LocalDevVPN or Clash Mi + Loopback connection.
 /// The original signing pipeline still performs its own connection/preflight checks.
 @MainActor
 final class BloomBoxAutoRenewal: ObservableObject {
@@ -585,7 +586,9 @@ final class BloomBoxAutoRenewal: ObservableObject {
             message = extended ? (english ? "BloomBox renewed" : "BloomBox renovado")
                 : (english ? "Renewal not yet verified" : "Renovación aún no comprobada")
         } catch {
-            message = english ? "Automatic renewal not confirmed; check the signing VPN" : "Renovación automática no confirmada; revisa la VPN de firma"
+            message = english
+                ? "Automatic renewal not confirmed; check the local signing VPN and pairing"
+                : "Renovación automática no confirmada; revisa la VPN local de firma y el pairing"
         }
         let result = message
         Task { @MainActor in

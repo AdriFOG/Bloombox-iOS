@@ -32,3 +32,27 @@ assert 'https://iamgasgass.github.io/iLoaderX/loopback.html' in section
 assert '10.7.0.1' in section and '49152' in section
 assert 'Clash Mi' in coordinator
 print("PASS: Local VPN Auto Fix respects saved settings, pairing and reachable endpoints")
+
+# Signing Auto Fix must be separate from JIT and preserve the working
+# automatic host-renewal guard, account, signed dates and pairing.
+account_view = (ROOT / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxAppleAccountView.swift").read_text()
+signing_adapter = (ROOT / "LiveContainerSwiftUI/Views/BloomBoxAdapters/BloomBoxAppleAccountAdapter.swift").read_text()
+signing_fix = account_view[account_view.index("private func repairLocalVPNForSigning()"):account_view.index("private func performApply(pairing: Bool")]
+assert 'BloomSignPreferencesAdapter.set(.localVPN, value: true)' in signing_fix
+assert 'BloomSignSourceAdapter.applyPreferences()' in signing_fix
+assert 'verified.value && verified.known && !verified.pending' in signing_fix
+assert 'BloomSignSourceAdapter.manage(' not in signing_fix
+assert 'importPairing' not in signing_fix
+assert 'remove' not in signing_fix
+assert 'bloombox.signing.vpnAutoFix' in account_view
+assert 'BloomSignNativePreferencesView(' in account_view
+assert 'https://iamgasgass.github.io/iLoaderX/loopback.html' in account_view
+assert '10.7.0.1' in account_view and '49152' in account_view
+renew = signing_adapter[signing_adapter.index("final class BloomBoxAutoRenewal"):]
+for guard in ('Self.tunnelPresent', 'BloomSignPreferencesAdapter.pairingStatus().signer',
+              'BloomSignPreferencesAdapter.status(.localVPN).value',
+              'BloomBoxAutomaticPolicy.needsRenewal',
+              'BloomSignSourceAdapter.manage(id: id, action: "app-refresh-host"',
+              'updated.map { $0.isActive && $0.expiration > likelyHost.expiration }'):
+    assert guard in renew, guard
+print("PASS: signing VPN Auto Fix preserves BloomBox automatic renewal controls")
