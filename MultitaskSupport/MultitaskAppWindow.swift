@@ -11,11 +11,13 @@ struct MultitaskAppInfo {
     var displayName: String
     var dataUUID: String
     var bundleId: String
-    
+    let profileID: String
+
     init(displayName: String, dataUUID: String, bundleId: String) {
         self.displayName = displayName
         self.dataUUID = dataUUID
         self.bundleId = bundleId
+        self.profileID = BloomBoxProfileStore.active.id
     }
 }
 
@@ -29,6 +31,7 @@ struct MultitaskAppInfo {
         DataManager.shared.model.pidCallback = pidCallback
         appDict[dataUUID] = MultitaskAppInfo(displayName: displayName, dataUUID: dataUUID, bundleId: bundleId)
         openWindow(id: "appView", value: dataUUID)
+        NotificationCenter.default.post(name: MultitaskAppWindow.reopenRequested, object: dataUUID)
     }
     
     @objc class func openExistingAppWindow(dataUUID: String) -> Bool {
@@ -126,6 +129,10 @@ struct MultitaskAppWindow: View {
     @State var errorMessage: String? = nil
     @State private var hasScheduledAutoClose = false
     @State private var didRequestManualClose = false
+    @State private var retrying = false
+    @State private var retryError = false
+    static let reopenRequested = Notification.Name("BloomBox.Multitask.ReopenRequested")
+    private var en: Bool { BloomBoxL10n.isEnglish }
     @EnvironmentObject var sceneDelegate: SceneDelegate
     @Environment(\.openWindow) var openWindow
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
@@ -140,83 +147,141 @@ struct MultitaskAppWindow: View {
     
     var body: some View {
         let isVirtualWindowMode = multitaskMode == .virtualWindow
-        if show, let appInfo {
-            GeometryReader { geometry in
-                AppSceneViewSwiftUI(show: $show, bundleId: appInfo.bundleId, dataUUID: appInfo.dataUUID, initSize: geometry.size,
-                                    onAppInitialize: { pid, error in
-                    DispatchQueue.main.async {
-                        if error == nil {
-                            self.pid = Int(pid)
-                        } else {
-                            self.errorMessage = error?.localizedDescription
-                        }
-                        DataManager.shared.model.pidCallback?(NSNumber(value: pid), error)
-                        DataManager.shared.model.pidCallback = nil
-                    }
-                })
-                .background(.black)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .ignoresSafeArea(.all, edges: .all)
-            .navigationTitle(Text("\(appInfo.displayName) - \(String(pid))"))
-            .onReceive(pub) { out in
-                if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
-                    show = false
-                }
-            }
-            
-        } else if skipTerminatedScreen && isVirtualWindowMode, appInfo != nil {
-            Color.clear
-                .ignoresSafeArea(.all, edges: .all)
-                .onAppear {
-                    guard !didRequestManualClose else { return }
-                    if let appInfo {
-                        MultitaskRelaunchManager.scheduleRelaunchIfNeeded(bundleId: appInfo.bundleId, dataUUID: appInfo.dataUUID, isManualTermination: false)
-                    }
-                    if !hasScheduledAutoClose {
-                        hasScheduledAutoClose = true
+        Group {
+            if show, let appInfo {
+                GeometryReader { geometry in
+                    AppSceneViewSwiftUI(show: $show, bundleId: appInfo.bundleId, dataUUID: appInfo.dataUUID, initSize: geometry.size,
+                                        onAppInitialize: { pid, error in
                         DispatchQueue.main.async {
-                            requestSceneDestruction(isManual: false)
+                            if error == nil {
+                                self.pid = Int(pid)
+                            } else {
+                                self.errorMessage = error?.localizedDescription
+                                self.show = false
+                            }
+                            DataManager.shared.model.pidCallback?(NSNumber(value: pid), error)
+                            DataManager.shared.model.pidCallback = nil
+                        }
+                    })
+                    .background(.black)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .ignoresSafeArea(.all, edges: .all)
+                .navigationTitle(Text("\(appInfo.displayName) - \(String(pid))"))
+                .onReceive(pub) { out in
+                    if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
+                        show = false
+                    }
+                }
+            
+            } else if skipTerminatedScreen && isVirtualWindowMode, appInfo != nil, errorMessage == nil {
+                Color.clear
+                    .ignoresSafeArea(.all, edges: .all)
+                    .onAppear {
+                        guard !didRequestManualClose else { return }
+                        if let appInfo {
+                            MultitaskRelaunchManager.scheduleRelaunchIfNeeded(bundleId: appInfo.bundleId, dataUUID: appInfo.dataUUID, isManualTermination: false)
+                        }
+                        if !hasScheduledAutoClose {
+                            hasScheduledAutoClose = true
+                            DispatchQueue.main.async {
+                                requestSceneDestruction(isManual: false)
+                            }
                         }
                     }
-                }
-        } else {
-            VStack {
-                Text("lc.multitaskAppWindow.appTerminated".loc)
-                    .font(.largeTitle)
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(.body, design: .monospaced))
-                    Button("lc.common.copy".loc) {
-                        UIPasteboard.general.string = errorMessage
-                        requestSceneDestruction(isManual: true)
-                    }
-                    .buttonStyle(.bordered)
-                }
-                Button("lc.common.close".loc) {
-                    requestSceneDestruction(isManual: true)
-                }
-                .buttonStyle(.bordered)
-            }.onAppear {
-                // appInfo == nil indicates this is the first scene opened in this launch. We don't want this so we open lc's main scene and close this view
-                // however lc's main view may already be starting in another scene so we wait a bit before opening the main view
-                // also we have to keep the view open for a little bit otherwise lc will be killed by iOS
-                if appInfo == nil {
-                    if DataManager.shared.model.mainWindowOpened {
-                        requestSceneDestruction()
-                    } else {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                            if !DataManager.shared.model.mainWindowOpened {
-                                openWindow(id: "Main")
-                            }
+            } else {
+                Group {
+                    if let appInfo { recovery(for: appInfo) }
+                    else { Color.clear }
+                }.onAppear {
+                    // appInfo == nil indicates this is the first scene opened in this launch. We don't want this so we open lc's main scene and close this view
+                    // however lc's main view may already be starting in another scene so we wait a bit before opening the main view
+                    // also we have to keep the view open for a little bit otherwise lc will be killed by iOS
+                    if appInfo == nil {
+                        if DataManager.shared.model.mainWindowOpened {
+                            requestSceneDestruction()
+                        } else {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                requestSceneDestruction()
+                                if !DataManager.shared.model.mainWindowOpened {
+                                    openWindow(id: "Main")
+                                }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                    requestSceneDestruction()
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: Self.reopenRequested)) { event in
+            guard !show, retrying, let appInfo, let dataUUID = event.object as? String,
+                  dataUUID == appInfo.dataUUID, appInfo.profileID == BloomBoxProfileStore.active.id,
+                  let updated = MultitaskWindowManager.appDict[dataUUID],
+                  updated.bundleId == appInfo.bundleId, updated.profileID == appInfo.profileID else { return }
+            pid = 0
+            errorMessage = nil
+            retryError = false
+            show = true
+        }
+    }
+
+    private func recovery(for app: MultitaskAppInfo) -> some View {
+        GeometryReader { viewport in
+            ScrollView {
+                VStack(spacing: 16) {
+                    BloomRecoveryMascot().frame(width: 104, height: 104).accessibilityHidden(true)
+                    Text(en ? "The app closed" : "La app se cerró")
+                        .font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: app.displayName)
+                        .font(.subheadline).foregroundStyle(Color.white.opacity(0.75))
+                    if retryError {
+                        Text(en ? "Couldn’t reopen this app in the original profile." :
+                                "No se pudo reabrir la app en su perfil original.")
+                            .font(.footnote)
+                    }
+                    Button {
+                        openWindow(id: "Main")
+                        requestSceneDestruction(isManual: true)
+                    } label: {
+                        Text(en ? "Back to menu" : "Volver al menú")
+                            .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                            .foregroundStyle(Color.black).background(Color.white, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(retrying)
+                    Button {
+                        guard !retrying else { return }
+                        retrying = true
+                        retryError = false
+                        Task { @MainActor in
+                            defer { retrying = false }
+                            do { try await MultitaskRelaunchManager.reopen(app) }
+                            catch { retryError = true }
+                        }
+                    } label: {
+                        Text(retrying ? (en ? "Opening…" : "Abriendo…") : (en ? "Reopen app" : "Reabrir app"))
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(retrying || app.profileID != BloomBoxProfileStore.active.id)
+                    if let errorMessage, !errorMessage.isEmpty {
+                        Button(en ? "Copy details" : "Copiar detalles") {
+                            UIPasteboard.general.setItems([["public.utf8-plain-text": errorMessage]],
+                                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+                        }
+                        .font(.footnote).frame(minHeight: 44)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Color.white)
+                .frame(maxWidth: 340)
+                .frame(maxWidth: .infinity)
+                .padding(24)
+                .frame(minHeight: viewport.size.height)
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
     }
     
     private func requestSceneDestruction(isManual: Bool = false) {
@@ -230,8 +295,48 @@ struct MultitaskAppWindow: View {
     }
 }
 
+private struct BloomRecoveryMascot: View {
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 23)
+                .fill(LinearGradient(colors: [Color(red: 0.63, green: 0.29, blue: 0.91),
+                                              Color(red: 0.28, green: 0.08, blue: 0.65)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+            Ellipse().fill(Color(red: 0.56, green: 0.81, blue: 0.25))
+                .frame(width: 25, height: 12).rotationEffect(.degrees(34)).offset(x: -14, y: -23)
+            Ellipse().fill(Color(red: 0.66, green: 0.87, blue: 0.31))
+                .frame(width: 27, height: 12).rotationEffect(.degrees(-32)).offset(x: 14, y: -24)
+            Ellipse().fill(Color(red: 0.52, green: 0.76, blue: 0.28))
+                .frame(width: 65, height: 48).offset(x: 2, y: 6)
+            Ellipse().fill(Color(white: 0.97))
+                .frame(width: 57, height: 48).offset(x: -2, y: 6)
+            HStack(spacing: 10) {
+                Capsule().frame(width: 7, height: 13).rotationEffect(.degrees(13))
+                Capsule().frame(width: 7, height: 13).rotationEffect(.degrees(-13))
+            }.foregroundStyle(Color(white: 0.12)).offset(x: -3, y: 2)
+            Path { path in
+                path.move(to: CGPoint(x: 1, y: 5))
+                path.addQuadCurve(to: CGPoint(x: 11, y: 5), control: CGPoint(x: 6, y: -1))
+            }.stroke(Color(white: 0.12), style: StrokeStyle(lineWidth: 1.9, lineCap: .round))
+             .frame(width: 12, height: 6).offset(x: -3, y: 15)
+        }
+    }
+}
+
 @objcMembers
 class MultitaskRelaunchManager: NSObject {
+    private enum RetryFailure: Error { case originalContainerUnavailable }
+
+    @available(iOS 16.1, *)
+    @nonobjc @MainActor static func reopen(_ info: MultitaskAppInfo) async throws {
+        guard info.profileID == BloomBoxProfileStore.active.id,
+              let app = lookupAppModel(bundleId: info.bundleId),
+              app.uiContainers.contains(where: { $0.folderName == info.dataUUID }) else {
+            throw RetryFailure.originalContainerUnavailable
+        }
+        try await app.runApp(multitask: true, containerFolderName: info.dataUUID)
+    }
+
     private static var pendingKeys: Set<String> = []
     private static let pendingLock = NSLock()
     

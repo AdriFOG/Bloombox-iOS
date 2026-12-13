@@ -29,8 +29,11 @@ feed = home.split('private func news(')[1].split('private func dock(')[0]
 assert feed.index('.frame(height: viewport)') < feed.index('.clipped()') < feed.index('.padding(.top, top)')
 assert 'let top = panelHeight + 22' in feed and 'layout.height - top - layout.dock - 15' in feed
 assert '.padding(.bottom, 24)' in feed
-assert 'onScrollGeometryChange' in feed and 'geometry.contentOffset.y + geometry.contentInsets.top' in feed
-assert 'marker.frame(in: .named("minimal.feed.viewport"))' in feed
+viewport_code = home.split('private struct MinimalScrollViewport')[1].split('struct BloomBoxMinimalDockSettings')[0]
+assert 'onScrollGeometryChange' in viewport_code
+assert 'geometry.contentOffset.y + geometry.contentInsets.top' in viewport_code
+assert 'geometry.frame(in: .named(space))' in viewport_code
+assert 'height: viewport.size.height' in viewport_code
 assert 'minimized ? distance > 3 : distance >= 56' in feed
 assert 'FeedPosition' not in home
 assert 'let visible = q.isEmpty ? apps : apps.filter' in home
@@ -125,8 +128,8 @@ assert "matches.count == 1" in shortcut and "liveBoardAppKey($0) == key" in shor
 assert "BBGuestShortcut.target(url)" in launcher and 'url.host == "bb-guest"' in (views / "LCTabView.swift").read_text()
 assert "signSuccess && signError == nil" in launcher and "shortcutOffer = pendingShortcut" in launcher
 
-assert 'MinimalViewport(space: "minimal.apps.viewport", enabled: drawer)' in home
-assert 'MinimalViewport(space: "minimal.feed.viewport", enabled: true)' in home
+assert 'MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer)' in home
+assert 'MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: trackFeed)' in home
 assert ".mask {" in home and "MinimalBoundsKey" in home
 
 assert home.count("MinimalDock(layout:") == 2
@@ -170,3 +173,30 @@ assert 'scene == .active' in home and '!reduceMotion && !plusMenu && !installing
 assert 'ElasticPlus(phase:' in home and 'plusMenu ? 0.60 : 0.38' in home
 assert 'MinimalBottle(diameter: diameter)' in home and 'dampingFraction: 0.45' in home
 print(f"PASS: Minimal installation route, motion guards, viewport sizes, bar endpoints, bottle fit, modeled text contrast {contrast:.2f}:1")
+
+# Edge opacity follows remaining distance and disappears at each scroll limit.
+def edge_fades(viewport, total, offset):
+    if total <= viewport + 0.5:
+        return (0, 0)
+    return (min(1, max(0, offset / 28)), min(1, max(0, (total - viewport - offset) / 44)))
+
+assert edge_fades(300, 450, 0) == (0, 1)
+assert edge_fades(300, 450, 14) == (0.5, 1)
+assert edge_fades(300, 450, 128) == (1, 0.5)
+assert edge_fades(300, 450, 150) == (1, 0)
+assert edge_fades(300, 290, 0) == (0, 0)
+assert edge_fades(300, 450, 164) == (1, 0)
+assert 'let scrolls = enabled' in (ui / "BloomBoxMinimalLayout.swift").read_text()
+assert 'private var phonePreview' in bar and 'let islandWidth' in bar
+assert 'Usar barra de iOS' in bar and 'Emoji o mensaje corto' in bar
+
+project = views.parents[1]
+recovery = (project / "MultitaskSupport/MultitaskAppWindow.swift").read_text()
+assert '"lc.multitaskAppWindow.appTerminated".loc' not in recovery
+assert 'BloomRecoveryMascot()' in recovery and 'Reabrir app' in recovery and 'Volver al menú' in recovery
+assert 'info.profileID == BloomBoxProfileStore.active.id' in recovery
+assert '$0.folderName == info.dataUUID' in recovery and 'containerFolderName: info.dataUUID' in recovery
+store_import = (ui / "BloomBoxStoreImport.swift").read_text()
+assert 'ImportStageError.noLinks' in store_import and 'ImportStageError.invalidPackage' in store_import
+assert 'No se pudo instalar la IPA descargada.' in launcher
+print("PASS: proportional edge fades, top bar preview, profile-bound recovery and install error categories")

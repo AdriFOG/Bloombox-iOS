@@ -286,14 +286,12 @@ struct BloomBoxMinimalView: View {
 
     @ViewBuilder private var drawerGrid: some View {
         let grid = ScrollViewReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
+            MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer) {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: 1).id("minimal.apps.origin")
                     appsGrid.padding(.bottom, 26)
                 }
-                .modifier(MinimalContentBounds(space: "minimal.apps.viewport"))
             }
-            .modifier(MinimalViewport(space: "minimal.apps.viewport", enabled: drawer))
             .onChange(of: drawer) { open in
                 if !open { proxy.scrollTo("minimal.apps.origin", anchor: .top) }
             }
@@ -468,43 +466,16 @@ struct BloomBoxMinimalView: View {
         withAnimation(movement) { minimized = compact }
     }
 
-    @ViewBuilder private var trackedFeed: some View {
-        if #available(iOS 18.0, *) {
-            feedScroll.onScrollGeometryChange(for: CGFloat.self) { geometry in
-                max(0, geometry.contentOffset.y + geometry.contentInsets.top)
-            } action: { _, distance in
-                trackFeed(distance)
+    private var trackedFeed: some View {
+        MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: trackFeed) {
+            VStack(alignment: .leading, spacing: 20) {
+                BloomBoxGameBoxNewsView()
+                BloomBoxMinimalRecommendations(apps: apps)
             }
-        } else {
-            feedScroll
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
         }
-    }
-
-    private var feedScroll: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                if #available(iOS 18.0, *) {
-                    EmptyView()
-                } else {
-                    // Measure a dedicated origin against the scroll viewport,
-                    // independent of card heights and nested horizontal lists.
-                    GeometryReader { marker in
-                        let y = marker.frame(in: .named("minimal.feed.viewport")).minY
-                        Color.clear.onChange(of: y) { trackFeed(max(0, -$0)) }
-                    }
-                    .frame(height: 0)
-                }
-                VStack(alignment: .leading, spacing: 20) {
-                    BloomBoxGameBoxNewsView()
-                    BloomBoxMinimalRecommendations(apps: apps)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
-            }
-            .modifier(MinimalContentBounds(space: "minimal.feed.viewport"))
-        }
-        .modifier(MinimalViewport(space: "minimal.feed.viewport", enabled: true))
     }
 
     private func dock(layout: Metrics) -> some View {
@@ -805,38 +776,63 @@ private struct Press: ButtonStyle {
     }
 }
 private struct MinimalBoundsKey: PreferenceKey {
-    static var defaultValue: CGRect { .zero }
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
-}
-
-private struct MinimalContentBounds: ViewModifier {
-    let space: String
-    func body(content: Content) -> some View {
-        content.background(GeometryReader { geometry in
-            Color.clear.preference(key: MinimalBoundsKey.self, value: geometry.frame(in: .named(space)))
-        })
+    static var defaultValue: CGRect? { nil }
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        if let bounds = nextValue() { value = bounds }
     }
 }
 
-private struct MinimalViewport: ViewModifier {
+private struct MinimalScrollViewport<Contents: View>: View {
     let space: String
     let enabled: Bool
+    var onOffset: ((CGFloat) -> Void)? = nil
+    @ViewBuilder let contents: () -> Contents
     @State private var bounds = CGRect.zero
 
-    func body(content: Content) -> some View {
-        content.coordinateSpace(name: space)
-            .onPreferenceChange(MinimalBoundsKey.self) { bounds = $0 }
-            .mask {
-                GeometryReader { geometry in
-                    let edge = MinimalFade(content: bounds, height: geometry.size.height, enabled: enabled)
+    var body: some View {
+        GeometryReader { viewport in
+            scroll
+                .mask {
+                    let fade = MinimalFade(content: bounds, height: viewport.size.height, enabled: enabled)
                     LinearGradient(stops: [
-                        .init(color: .white.opacity(1 - Double(edge.start)), location: 0),
-                        .init(color: .white, location: edge.topStop),
-                        .init(color: .white, location: edge.bottomStop),
-                        .init(color: .white.opacity(1 - Double(edge.end)), location: 1)
+                        .init(color: .white.opacity(1 - Double(fade.start)), location: 0),
+                        .init(color: .white, location: fade.topStop),
+                        .init(color: .white, location: fade.bottomStop),
+                        .init(color: .white.opacity(1 - Double(fade.end)), location: 1)
                     ], startPoint: .top, endPoint: .bottom)
-                }.transaction { $0.animation = nil }
+                    .transaction { $0.animation = nil }
+                }
+        }
+    }
+
+    @ViewBuilder private var scroll: some View {
+        if #available(iOS 18.0, *) {
+            ScrollView(.vertical, showsIndicators: false) { contents() }
+                .onScrollGeometryChange(for: CGRect.self) { geometry in
+                    let offset = geometry.contentOffset.y + geometry.contentInsets.top
+                    let height = geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+                    return CGRect(x: 0, y: -offset, width: 0, height: height)
+                } action: { _, next in
+                    measure(next)
+                }
+        } else {
+            ScrollView(.vertical, showsIndicators: false) {
+                contents().background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(key: MinimalBoundsKey.self, value: geometry.frame(in: .named(space)))
+                    }
+                }
             }
+            .coordinateSpace(name: space)
+            .onPreferenceChange(MinimalBoundsKey.self) { next in
+                if let next { measure(next) }
+            }
+        }
+    }
+
+    private func measure(_ next: CGRect) {
+        if bounds != next { bounds = next }
+        onOffset?(max(0, -next.minY))
     }
 }
 

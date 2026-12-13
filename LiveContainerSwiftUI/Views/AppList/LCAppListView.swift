@@ -2000,8 +2000,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
             try Task.checkCancellation()
             try await installIpaFile(file)
+        } catch is CancellationError {
+            return
         } catch {
-            errorInfo = error.localizedDescription
+            let stage = BloomBoxL10n.isEnglish ? "Could not install the downloaded IPA." : "No se pudo instalar la IPA descargada."
+            errorInfo = stage + "\n" + error.localizedDescription
             errorShow = true
         }
     }

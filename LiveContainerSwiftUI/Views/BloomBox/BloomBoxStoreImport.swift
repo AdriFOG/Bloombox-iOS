@@ -122,6 +122,11 @@ struct BBStoreImportPanel: View {
         .onDisappear { if !importing { transfer?.cancel() } }
     }
 
+    private enum ImportStageError: Error {
+        case noLinks
+        case invalidPackage
+    }
+
     @MainActor private func begin(_ url: URL, chosen: Bool) {
         guard let importer, !busy, chosen ? links.contains(url) : url == origin else { return }
         let profile = BloomBoxProfileStore.active.id
@@ -147,12 +152,21 @@ struct BBStoreImportPanel: View {
                     if isPage {
                         guard !chosen else { throw BBPublicFetch.Failure.format }
                         let choices = try BBDownloadChoice.links(Data(contentsOf: file), base: final)
-                        guard !choices.isEmpty else { throw BBPublicFetch.Failure.format }
+                        guard !choices.isEmpty else { throw ImportStageError.noLinks }
                         return choices
                     }
                     guard !pageRequest else { throw BBPublicFetch.Failure.format }
-                    let checked = try BBPackageInspection.check(file, final: final,
-                        bundle: record.bundle, digest: record.publisherDigest)
+                    let checked: (report: String, hash: String)
+                    do {
+                        checked = try BBPackageInspection.check(file, final: final,
+                            bundle: record.bundle, digest: record.publisherDigest)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch let issue as BBPackageInspection.Failure {
+                        throw issue
+                    } catch {
+                        throw ImportStageError.invalidPackage
+                    }
                     try Task.checkCancellation()
                     try await Self.checkSource(record)
                     try await complete(importer, file: file, digest: checked.hash, profile: profile)
@@ -179,9 +193,20 @@ struct BBStoreImportPanel: View {
                     failure = en ? "Unexpected server response or inconsistent size." : "Respuesta del servidor inesperada o tamaño incoherente."
                 case BBPublicFetch.Failure.busy:
                     failure = en ? "Another transfer is in progress." : "Hay otra transferencia en curso."
+                case ImportStageError.noLinks:
+                    failure = en ? "This page has no compatible direct IPA links." : "Esta página no tiene enlaces directos a IPA compatibles."
+                case BBPackageInspection.Failure.checksum:
+                    failure = en ? "Downloaded, but the checksum doesn’t match the published one." : "Se descargó, pero no coincide la huella publicada."
+                case BBPackageInspection.Failure.archive:
+                    failure = en ? "Downloaded, but the file is not a valid IPA." : "Se descargó, pero el archivo no es una IPA válida."
+                case BBPackageInspection.Failure.bundle:
+                    failure = en ? "Downloaded, but the app identifier is invalid or doesn’t match the listing." : "Se descargó, pero el identificador de la app no es válido o no coincide con la ficha."
+                case ImportStageError.invalidPackage:
+                    failure = en ? "Downloaded, but the file couldn’t be read for verification." : "Se descargó, pero no se pudo leer el archivo para verificarlo."
                 default:
-                    failure = en ? "No compatible static link, invalid IPA format or metadata mismatch. View download remains available." :
-                        "Sin enlace estático compatible, formato de IPA inválido o metadatos distintos. Puedes usar Ver descarga."
+                    failure = pageRequest
+                        ? (en ? "Could not read the download page." : "No se pudo leer la página de descarga.")
+                        : (en ? "The server did not return a downloadable IPA." : "El servidor no devolvió una IPA descargable.")
                 }
             }
         }

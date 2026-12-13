@@ -10,6 +10,15 @@ private struct BBBarOptions: Codable, Equatable {
     var battery = true
     var percent = true
     var connection = true
+    var size: Double?
+    var lift: Double?
+    var inset: Double?
+    var caption: String?
+
+    var textScale: CGFloat { CGFloat(min(1.18, max(0.82, size ?? 1))) }
+    var verticalShift: CGFloat { CGFloat(min(3, max(-3, lift ?? 0))) }
+    var extraInset: CGFloat { CGFloat(min(8, max(0, inset ?? 0))) }
+    var shortCaption: String { String((caption ?? "").prefix(12)) }
 
     static func read(_ data: Data, launcher: String) -> Self {
         (try? JSONDecoder().decode(Self.self, from: data)) ??
@@ -56,7 +65,10 @@ struct BloomBoxMainBar: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onPreferenceChange(BBBarRequest.self) { next in
-                if next != request { hide = false; request = next }
+                if next != request {
+                    if next?.launcher != request?.launcher { hide = false }
+                    request = next
+                }
             }
             .overlay(alignment: .top) {
                 if let request {
@@ -88,12 +100,14 @@ private struct BBBarProbe: UIViewControllerRepresentable {
         private var setHidden: ((Bool) -> Void)?
         private var timer: Timer?
         private var line: UIHostingController<BBStatusLine>?
+        private var renderedConfig: BBBarConfig?
+        private var renderedWing: CGFloat?
         private var requested = false
         private var visible = false
 
         func configure(_ config: BBBarConfig, change: @escaping (Bool) -> Void) {
             setHidden = change
-            if self.config != config { removeLine(); requested = false; self.config = config }
+            self.config = config
             DispatchQueue.main.async { [weak self] in self?.sync() }
         }
 
@@ -135,6 +149,8 @@ private struct BBBarProbe: UIViewControllerRepresentable {
             line?.view.removeFromSuperview()
             line?.removeFromParent()
             line = nil
+            renderedConfig = nil
+            renderedWing = nil
         }
 
         private func sync() {
@@ -161,9 +177,10 @@ private struct BBBarProbe: UIViewControllerRepresentable {
             guard policy.draw else { removeLine(); return }
             let height: CGFloat = 28
             let frame = CGRect(x: 0, y: (top - height) / 2, width: window.bounds.width, height: height)
+            let wing = (frame.width - 184) / 2
             if line == nil {
                 let child = UIHostingController(rootView: BBStatusLine(options: config.options,
-                    launcher: config.launcher, wing: (frame.width - 184) / 2))
+                    launcher: config.launcher, wing: wing))
                 if #available(iOS 16.4, *) { child.safeAreaRegions = [] }
                 child.view.backgroundColor = .clear
                 child.view.isUserInteractionEnabled = false
@@ -173,6 +190,12 @@ private struct BBBarProbe: UIViewControllerRepresentable {
                 view.addSubview(child.view)
                 child.didMove(toParent: self)
                 line = child
+                renderedConfig = config
+                renderedWing = wing
+            } else if renderedConfig != config || renderedWing != wing {
+                line?.rootView = BBStatusLine(options: config.options, launcher: config.launcher, wing: wing)
+                renderedConfig = config
+                renderedWing = wing
             }
             let rect = view.convert(frame, from: window)
             if line?.view.frame != rect { line?.view.frame = rect }
@@ -200,21 +223,72 @@ struct BloomBoxTopBarSettings: View {
         })
     }
 
+    private func number(_ key: WritableKeyPath<BBBarOptions, Double?>, fallback: Double) -> Binding<Double> {
+        Binding(get: { options[keyPath: key] ?? fallback }, set: { value in
+            var changed = options
+            changed[keyPath: key] = value
+            if let encoded = try? JSONEncoder().encode(changed) { data = encoded }
+        })
+    }
+
+    private var caption: Binding<String> {
+        Binding(get: { options.shortCaption }, set: { text in
+            var changed = options
+            changed.caption = String(text.filter { !$0.isNewline }.prefix(12))
+            if let encoded = try? JSONEncoder().encode(changed) { data = encoded }
+        })
+    }
+
+    private var phonePreview: some View {
+        GeometryReader { geometry in
+            // The preview is scaled to the same center exclusion as the live bar.
+            let displayWidth = min(430, geometry.size.width)
+            let islandWidth = min(123, displayWidth * 0.36)
+            let wing = max(1, (displayWidth - 184 * displayWidth / 393) / 2)
+            ZStack(alignment: .top) {
+                RoundedRectangle(cornerRadius: 27).fill(Color(.secondarySystemBackground))
+                RoundedRectangle(cornerRadius: 27).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+                Capsule().fill(Color.black).frame(width: islandWidth, height: 22)
+                    .padding(.top, 11)
+                    .accessibilityHidden(true)
+                if options.system {
+                    Label(en ? "Native iOS status bar" : "Barra original de iOS", systemImage: "iphone")
+                        .font(.caption).foregroundStyle(.secondary).padding(.top, 40)
+                } else {
+                    BBStatusLine(options: options, launcher: launcher, wing: wing)
+                        .frame(height: 28).padding(.top, 9)
+                }
+            }
+            .frame(width: displayWidth, height: 77)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(height: 77)
+        .accessibilityLabel(en ? "Status bar preview" : "Vista previa de la barra superior")
+    }
+
     var body: some View {
         Form {
             Section {
-                if options.system {
-                    Label(en ? "Native iOS status bar" : "Barra original de iOS", systemImage: "iphone")
-                } else {
-                    BBStatusLine(options: options, launcher: launcher)
-                        .background(.thinMaterial, in: Capsule())
-                        .listRowInsets(EdgeInsets(top: 12, leading: 4, bottom: 12, trailing: 4))
-                }
+                phonePreview
                 Toggle(en ? "Use iOS status bar" : "Usar barra de iOS", isOn: flag(\.system))
             } header: {
                 Text((en ? "Preview · " : "Vista previa · ") + (launcher == "ios" ? "iOS Home" : launcher.capitalized))
             }
             if !options.system {
+                Section {
+                    Slider(value: number(\.size, fallback: 1), in: 0.82...1.18) {
+                        Text(en ? "Size" : "Tamaño")
+                    }
+                    Slider(value: number(\.lift, fallback: 0), in: -3...3, step: 1) {
+                        Text(en ? "Vertical position" : "Posición vertical")
+                    }
+                    Slider(value: number(\.inset, fallback: 0), in: 0...8, step: 1) {
+                        Text(en ? "Side spacing" : "Margen lateral")
+                    }
+                    TextField(en ? "Emoji or short message" : "Emoji o mensaje corto", text: caption)
+                } header: {
+                    Text(en ? "Appearance" : "Apariencia")
+                }
                 Section {
                     Toggle(en ? "Clock" : "Reloj", isOn: flag(\.clock))
                     Toggle(en ? "24-hour time" : "Formato de 24 horas", isOn: flag(\.military))
@@ -254,15 +328,19 @@ private struct BBStatusLine: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if options.clock {
                         Text(clock(context.date))
-                            .font(.system(size: minimal ? 12 : 14, weight: .semibold, design: minimal ? .monospaced : .default))
+                            .font(.system(size: (minimal ? 12 : 14) * options.textScale,
+                                          weight: .semibold, design: minimal ? .monospaced : .default))
                             .monospacedDigit()
                     }
-                    if options.date {
-                        Text(context.date, format: .dateTime.day().month(.abbreviated))
-                            .font(.system(size: 10))
+                    if options.date || !options.shortCaption.isEmpty {
+                        HStack(spacing: 3) {
+                            if options.date { Text(context.date, format: .dateTime.day().month(.abbreviated)) }
+                            if !options.shortCaption.isEmpty { Text(verbatim: options.shortCaption) }
+                        }
+                        .font(.system(size: 9 * options.textScale))
                     }
                 }
-                .frame(width: wing.map { $0 - 16 }, alignment: .leading).clipped()
+                .frame(width: wing.map { max(1, $0 - 16 - options.extraInset) }, alignment: .leading).clipped()
                 Spacer(minLength: 0)
                 HStack(spacing: 5) {
                     if options.connection, let network {
@@ -270,12 +348,14 @@ private struct BBStatusLine: View {
                     }
                     if monitorBattery { battery }
                 }
-                .frame(width: wing.map { $0 - 16 }, alignment: .trailing).clipped()
+                .frame(width: wing.map { max(1, $0 - 16 - options.extraInset) }, alignment: .trailing).clipped()
             }
-            .font(.system(size: 12, weight: .medium))
+            .font(.system(size: 12 * options.textScale, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.75)
-            .padding(.horizontal, 16)
-            .frame(height: minimal ? 24 : 28)
+            .padding(.horizontal, 16 + options.extraInset)
+            .offset(y: options.verticalShift)
+            .frame(height: 28)
+            .clipped()
         }
         .task(id: options.connection && phase == .active) {
             guard options.connection && phase == .active else { network = nil; return }
