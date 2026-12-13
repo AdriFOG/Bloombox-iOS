@@ -108,6 +108,12 @@ final class BloomSignEngineV1: NSObject {
                     do {
                         try await manage(id: id, progress: progress)
                     } catch {
+                        // Even a failed single-app refresh may have signed the
+                        // target before reporting a transport error. Publish
+                        // current dates BEFORE returning "vpn-connection":
+                        // BloomBox checks that the expiry did not change.
+                        let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+                        await WidgetDataManager.publishCurrentInstalledApps(in: context)
                         completion(Self.isLocalVPNConnectivityFailure(error)
                             ? "vpn-connection" : "engine-error")
                         return
