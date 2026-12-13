@@ -37,6 +37,11 @@ struct BloomBoxMinimalView: View {
             let layout = Metrics(height: geo.size.height)
             ZStack(alignment: .top) {
                 tint.background.ignoresSafeArea()
+                if activeTab == .inicio {
+                    LinearGradient(colors: [tint.panel, tint.background, tint.background, tint.surface],
+                                   startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea().allowsHitTesting(false)
+                }
                 tab(.inicio) {
                     let height = panelHeight(layout)
                     ZStack(alignment: .top) {
@@ -57,10 +62,9 @@ struct BloomBoxMinimalView: View {
                 }
                 tab(.modulos) {
                     BloomBoxModulesPanel(apps: LiveContainerHomeAdapter.moduleGuests(apps, sharedModel: sharedModel),
-                                         embeddedInMinimal: true) { destination in
+                                         embeddedInMinimal: true, minimalInset: layout.dock + 15) { destination in
                         openModule?(destination)
                     }
-                    .padding(.bottom, layout.dock + 15)
                 }
                 tab(.archivos) {
                     BloomBoxFilesHubView(embeddedInMinimal: true).padding(.bottom, layout.dock + 15)
@@ -224,7 +228,9 @@ struct BloomBoxMinimalView: View {
                     Color.clear.frame(height: 1).id("minimal.apps.origin")
                     appsGrid.padding(.bottom, 26)
                 }
+                .modifier(MinimalContentBounds(space: "minimal.apps.viewport"))
             }
+            .modifier(MinimalViewport(space: "minimal.apps.viewport", enabled: drawer))
             .onChange(of: drawer) { open in
                 if !open { proxy.scrollTo("minimal.apps.origin", anchor: .top) }
             }
@@ -357,7 +363,7 @@ struct BloomBoxMinimalView: View {
                 trackFeed(distance)
             }
         } else {
-            feedScroll.coordinateSpace(name: "minimal.feed.viewport")
+            feedScroll
         }
     }
 
@@ -383,7 +389,9 @@ struct BloomBoxMinimalView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
+            .modifier(MinimalContentBounds(space: "minimal.feed.viewport"))
         }
+        .modifier(MinimalViewport(space: "minimal.feed.viewport", enabled: true))
     }
 
     private func dock(layout: Metrics) -> some View {
@@ -544,5 +552,40 @@ private struct Press: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
+    }
+}
+private struct MinimalBoundsKey: PreferenceKey {
+    static var defaultValue: CGRect { .zero }
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+
+private struct MinimalContentBounds: ViewModifier {
+    let space: String
+    func body(content: Content) -> some View {
+        content.background(GeometryReader { geometry in
+            Color.clear.preference(key: MinimalBoundsKey.self, value: geometry.frame(in: .named(space)))
+        })
+    }
+}
+
+private struct MinimalViewport: ViewModifier {
+    let space: String
+    let enabled: Bool
+    @State private var bounds = CGRect.zero
+
+    func body(content: Content) -> some View {
+        content.coordinateSpace(name: space)
+            .onPreferenceChange(MinimalBoundsKey.self) { bounds = $0 }
+            .mask {
+                GeometryReader { geometry in
+                    let edge = MinimalFade(content: bounds, height: geometry.size.height, enabled: enabled)
+                    LinearGradient(stops: [
+                        .init(color: .white.opacity(1 - Double(edge.start)), location: 0),
+                        .init(color: .white, location: edge.topStop),
+                        .init(color: .white, location: edge.bottomStop),
+                        .init(color: .white.opacity(1 - Double(edge.end)), location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                }.transaction { $0.animation = nil }
+            }
     }
 }

@@ -151,6 +151,7 @@ struct BloomBoxModulesPanel: View {
     let apps: [LCAppModel]
     var initialModule: Module? = nil
     var embeddedInMinimal = false
+    var minimalInset: CGFloat = 0
     let onSelect: (Destination) -> Void
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sharedModel: SharedModel
@@ -254,6 +255,7 @@ struct BloomBoxModulesPanel: View {
                     }
                 }
             }
+            .padding(.bottom, minimalInset)
             .background(moduleBackdrop)
             .foregroundStyle(.white)
             .tint(profileAccent)

@@ -124,3 +124,7 @@ assert "shortcuts://create-shortcut" in shortcut and "profile == BloomBoxProfile
 assert "matches.count == 1" in shortcut and "liveBoardAppKey($0) == key" in shortcut
 assert "BBGuestShortcut.target(url)" in launcher and 'url.host == "bb-guest"' in (views / "LCTabView.swift").read_text()
 assert "signSuccess && signError == nil" in launcher and "shortcutOffer = pendingShortcut" in launcher
+
+assert 'MinimalViewport(space: "minimal.apps.viewport", enabled: drawer)' in home
+assert 'MinimalViewport(space: "minimal.feed.viewport", enabled: true)' in home
+assert ".mask {" in home and "MinimalBoundsKey" in home
