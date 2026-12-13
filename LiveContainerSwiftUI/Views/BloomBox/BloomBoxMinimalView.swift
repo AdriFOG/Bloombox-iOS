@@ -1,21 +1,29 @@
 import SwiftUI
 import UIKit
 
+struct BBMinimalGuest {
+    let key: String
+    let displayName: String
+    let icon: (Bool) -> AnyView
+    let launch: () -> Void
+    let manage: () -> Void
+    let shortcut: (() -> Void)?
+    let uninstall: (() -> Void)?
+}
+
 struct BloomBoxMinimalView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let apps: [LCAppModel]
-    let launch: (LCAppModel) -> Void
+    let apps: [BBMinimalGuest]
     let openInterface: () -> Void
     let openTool: (String) -> Void
+    let storefront: () -> AnyView
     @EnvironmentObject private var sharedModel: SharedModel
-    let manage: (LCAppModel) -> Void
-    let shortcut: ((LCAppModel) -> Void)?
-    let uninstall: (LCAppModel) -> Void
+    let modules: (SharedModel, CGFloat) -> AnyView
+    let recommendations: () -> AnyView
     let androidMenu: (String) -> AnyView
     @Environment(\.scenePhase) private var phase
     @State private var usage = MinimalUsage()
-    let openModule: ((BloomBoxModulesPanel.Destination) -> Void)?
     let androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp]
     let launchAndroid: (String) -> Void
     @State private var activeTab = Section.inicio
@@ -68,14 +76,11 @@ struct BloomBoxMinimalView: View {
                     }
                 }
                 tab(.tiendas) {
-                    BloomBoxAppStore(apps: apps, embedded: true, openSources: { openTool("sources") })
+                    storefront()
                         .padding(.bottom, layout.dock + 15)
                 }
                 tab(.modulos) {
-                    BloomBoxModulesPanel(apps: LiveContainerHomeAdapter.moduleGuests(apps, sharedModel: sharedModel),
-                                         embeddedInMinimal: true, minimalInset: layout.dock + 15) { destination in
-                        openModule?(destination)
-                    }
+                    modules(sharedModel, layout.dock + 15)
                 }
                 tab(.archivos) {
                     BloomBoxFilesHubView(embeddedInMinimal: true).padding(.bottom, layout.dock + 15)
@@ -311,16 +316,16 @@ struct BloomBoxMinimalView: View {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let visible = q.isEmpty ? apps : apps.filter { $0.displayName.localizedCaseInsensitiveContains(q) }
         let android = q.isEmpty ? androidApps : androidApps.filter { $0.title.localizedCaseInsensitiveContains(q) }
-        let guests = Dictionary(visible.map { (liveBoardAppKey($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let guests = Dictionary(visible.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let games = Dictionary(android.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        let order = usage.ordered(apps.map(liveBoardAppKey) + androidApps.map(\.key))
+        let order = usage.ordered(apps.map(\.key) + androidApps.map(\.key))
         let filtered = order.filter { guests[$0] != nil || games[$0] != nil }
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 14) {
             ForEach(filtered, id: \.self) { key in
                 if let app = guests[key] {
-                Button { launch(app) } label: {
+                Button { app.launch() } label: {
                     VStack(spacing: 6) {
-                        LiveBoardIconImage(app: app, dark: isDark)
+                        app.icon(isDark)
                             .frame(width: 54, height: 54)
                             .clipShape(RoundedRectangle(cornerRadius: 17))
                             .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
@@ -334,17 +339,17 @@ struct BloomBoxMinimalView: View {
                 .accessibilityLabel(app.displayName)
                 .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
                 .contextMenu {
-                    Button { manage(app) } label: {
+                    Button { app.manage() } label: {
                         Label(english ? "App settings" : "Ajustes de la app", systemImage: "gear")
                     }
                     positions(key, order: order)
-                    if let shortcut, BBGuestShortcut.eligible(app) {
-                        Button { shortcut(app) } label: {
+                    if let shortcut = app.shortcut {
+                        Button { shortcut() } label: {
                             Label(english ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
                         }
                     }
-                    if !(app.appInfo is BuiltInSideStoreAppInfo), !app.uiIsShared, !app.isAppRunning, !app.isSigningInProgress {
-                        Button(role: .destructive) { uninstall(app) } label: {
+                    if let uninstall = app.uninstall {
+                        Button(role: .destructive) { uninstall() } label: {
                             Label(english ? "Uninstall" : "Desinstalar", systemImage: "trash")
                         }
                     }
@@ -402,7 +407,7 @@ struct BloomBoxMinimalView: View {
                     current.save(profileID)
                     usage = current
                 } label: {
-                    let name = apps.first(where: { liveBoardAppKey($0) == order[index] })?.displayName ??
+                    let name = apps.first(where: { $0.key == order[index] })?.displayName ??
                         androidApps.first(where: { $0.key == order[index] })?.title ?? ""
                     Text("\(index + 1) · \(name)")
                 }
@@ -470,7 +475,7 @@ struct BloomBoxMinimalView: View {
         MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: trackFeed) {
             VStack(alignment: .leading, spacing: 20) {
                 BloomBoxGameBoxNewsView()
-                BloomBoxMinimalRecommendations(apps: apps)
+                recommendations()
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)

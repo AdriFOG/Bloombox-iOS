@@ -18,7 +18,8 @@ assert 'let profile = BloomBoxProfileStore.active' in header
 assert 'BloomBoxProfileAvatar(profile: profile, size: minimized && !drawer ? 26 : 40)' in header
 assert 'Text(profile.name)' in header
 assert 'visited.contains(section)' in home and 'activeTab = section' in home
-assert 'embeddedInMinimal: true' in home and 'BBStoreManagement()' in home
+adapter = (views / 'BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift').read_text()
+assert 'embeddedInMinimal: true' in adapter and 'modules(sharedModel, layout.dock + 15)' in home and 'BBStoreManagement()' in home
 assert 'disabled(index == 1)' in home and 'openTool("install")' in home
 assert 'BloomBoxProfileStore.photo(for: profile)' in (ui / "BloomBoxProfileVisuals.swift").read_text()
 for entry in ['action: openInterface', 'openTool("settings")', 'BloomBoxUpdater.shared.showPanel = true']:
@@ -73,7 +74,7 @@ for height in (548, 647, 759, 818, 932):
             previous = grid
         assert {1, 2, 3} <= rows
 assert 'BloomBoxGameBoxNewsView()' in feed and 'BloomBoxRemoteNewsSection()' in news
-assert 'BloomBoxMinimalRecommendations(apps: apps)' in feed
+assert 'recommendations()' in feed and 'BloomBoxMinimalRecommendations(apps: apps)' in adapter
 shelf = store.split('struct BloomBoxMinimalRecommendations')[1]
 assert 'catalog.$listings' in shelf and 'ports.$iosPorts' in shelf
 assert 'retained + Array(remaining.shuffled()' in shelf
@@ -123,8 +124,9 @@ assert "guard policy.draw else { removeLine(); return }" in bar
 assert "root.presentedViewController == nil" in bar and "viewWillDisappear" in bar
 
 shortcut = (ui / "BloomBoxGuestShortcut.swift").read_text()
-assert "shortcuts://create-shortcut" in shortcut and "profile == BloomBoxProfileStore.active.id" in shortcut
-assert "matches.count == 1" in shortcut and "liveBoardAppKey($0) == key" in shortcut
+shortcut_adapter = (views / "BloomBoxAdapters/BloomBoxGuestShortcutAdapter.swift").read_text()
+assert "shortcuts://create-shortcut" in shortcut and "profile == BloomBoxProfileStore.active.id" in shortcut_adapter
+assert "matches.count == 1" in shortcut_adapter and "liveBoardAppKey($0) == key" in shortcut_adapter
 assert "BBGuestShortcut.target(url)" in launcher and 'url.host == "bb-guest"' in (views / "LCTabView.swift").read_text()
 assert "signSuccess && signError == nil" in launcher and "shortcutOffer = pendingShortcut" in launcher
 
@@ -137,8 +139,8 @@ assert "BloomBoxMinimalDockSettings()" in settings and "size = 60; lift = 0" in 
 
 assert "BloomBoxProfileStore.activate(item.id)" in home and "startInAccounts: openAccounts" in root
 assert "BloomBoxProfileManagementView()" in settings and "isActive: $showAccounts" in settings
-assert "manage(app)" in home and "manage: manageLauncherApp" in launcher and "LCAppSettingsView(model: app)" in launcher
-assert "pendingUninstall = $0" in host and "uninstall(app)" in home and "androidMenu(key)" in home
+assert "app.manage()" in home and "manage(app)" in adapter and "manage: manageLauncherApp" in launcher and "LCAppSettingsView(model: app)" in launcher
+assert "pendingUninstall = $0" in host and "uninstall()" in home and "uninstall(app)" in adapter and "androidMenu(key)" in home
 assert "MinimalUsage.record" in host and "usage.ordered" in home and ".contextMenu" in home
 print("PASS: profile switch, account path, exact selection, guest confirmation and Husk menu routes")
 

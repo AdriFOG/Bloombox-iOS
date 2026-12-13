@@ -69,25 +69,22 @@ struct BBStoreSave: View {
     }
 }
 
+struct BBStoreCuratedRoute {
+    let focusedListingID: String?
+    let openSources: () -> Void
+}
+
 struct BloomBoxAppStore: View {
-    let apps: [LCAppModel]
+    let curated: (BBStoreCuratedRoute) -> AnyView
     let focusedListingID: String?
     let embedded: Bool
     let openSources: () -> Void
 
-    init(apps: [LCAppModel], focusedListingID: String? = nil, embedded: Bool = false,
-         openSources: @escaping () -> Void) {
-        self.apps = apps
-        self.focusedListingID = focusedListingID
-        self.embedded = embedded
-        self.openSources = openSources
-    }
-
     var body: some View {
         if let focusedListingID {
-            BloomBoxCuratedCollection(apps: apps, focusedListingID: focusedListingID, openSources: openSources)
+            curated(.init(focusedListingID: focusedListingID, openSources: openSources))
         } else {
-            BBStoreFront(apps: apps, embedded: embedded, openSources: openSources)
+            BBStoreFront(curated: curated, embedded: embedded, openSources: openSources)
         }
     }
 }
@@ -156,7 +153,7 @@ struct BBStoreManagement: View {
 }
 
 private struct BBStoreFront: View {
-    let apps: [LCAppModel]
+    let curated: (BBStoreCuratedRoute) -> AnyView
     let embedded: Bool
     let openSources: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -210,18 +207,17 @@ private struct BBStoreFront: View {
                 if item.external {
                     BBExternalDetails(item: item).preferredColorScheme(customScheme)
                 } else {
-                    BloomBoxCuratedCollection(apps: apps, focusedListingID: String(item.id.dropFirst(6)),
-                                              openSources: openSources)
+                    curated(.init(focusedListingID: String(item.id.dropFirst(6)), openSources: openSources))
                         .preferredColorScheme(customScheme)
                 }
             }
             .sheet(isPresented: $community) { BBCommunityView() }
             .sheet(isPresented: $collections) {
-                BloomBoxCuratedCollection(apps: apps, openSources: {
+                curated(.init(focusedListingID: nil, openSources: {
                     collections = false
                     if !embedded { dismiss() }
                     openSources()
-                })
+                }))
             }
             .alert(storeLocalized("Origen de las apps", "App sources"), isPresented: $info) {
                 Button(storeLocalized("Entendido", "OK"), role: .cancel) {}
