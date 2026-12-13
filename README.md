@@ -8,6 +8,12 @@
 
 <p align="center"><a href="#español">Español</a> · <a href="#english">English</a> · <a href="#technical-notes">Technical notes</a></p>
 
+**0.4 — Clash Mi + Loopback / Alternativa a LocalDevVPN**
+
+El paso de VPN ahora guía a usuarios nuevos con Clash Mi + Loopback y cuatro capturas reales. Se conserva LocalDevVPN para quien ya la tenga. En errores de renovación, revisa SideStore → Connection Config → Use Local VPN, Device IP `10.7.0.1` y RemotePair Port `49152` (o puerto detectado). El refresco de SideStore se comprobó; la instalación inicial con siboot y JIT aún requieren validación en iPhone.
+
+The VPN step now features Clash Mi + Loopback with four real screenshots, retaining existing LocalDevVPN installations. For refresh errors, check SideStore → Connection Config → Use Local VPN, Device IP `10.7.0.1` and RemotePair Port `49152` (or the discovered port). SideStore refresh is user-tested; initial siboot installation and JIT still require device validation.
+
 **0.3 — Animated guided installer / Nuevo asistente animado**
 
 [Open the installer / Abrir el instalador](https://adrifog.github.io/Bloombox-iOS-Installer/)
@@ -30,17 +36,17 @@
 
 ### Requisitos
 
-iOS 27+, Wi-Fi, Open Minis 1.16+, LocalDevVPN y modo de desarrollador. No requiere computadora.
+iOS 27+, Wi-Fi, a-Shell mini, Clash Mi + Loopback (o LocalDevVPN ya instalada) y modo de desarrollador. No requiere computadora.
 
 ### Cómo instalar
 
 Abre el [instalador oficial](https://adrifog.github.io/Bloombox-iOS-Installer/) en Safari, toca **Comenzar instalación**, elige una mascota y pulsa **Instalar versión final**. Revisa la IPA oficial y continúa con el asistente:
 
 1. Prepara la conexión Wi-Fi.
-2. Instala y abre Open Minis.
-3. Configura LocalDevVPN; déjala desconectada hasta que siboot la solicite.
+2. Instala y abre a-Shell mini.
+3. Instala Clash Mi, agrega `https://iamgasgass.github.io/iLoaderX/Loopback.yaml`, selecciona Loopback y conéctalo. Si ya tienes LocalDevVPN funcional, puedes conservarla.
 4. Activa el modo de desarrollador y reinicia si es necesario.
-5. Abre el instalador en Open Minis, revisa el comando y pulsa Enter. Si el enlace no abre la terminal, copia el comando y pégalo manualmente.
+5. Abre siboot desde a-Shell mini, comprueba el comando y sigue la guía; si el enlace automático no abre, pega el comando manualmente.
 6. Empareja el iPhone si se solicita, usando el código de tu propia sesión.
 7. Inicia sesión con Apple únicamente en el asistente local y espera el resultado de la instalación.
 8. Confía en tu cuenta desde Ajustes si iOS lo solicita.
@@ -61,13 +67,13 @@ El avance es manual: Safari no verifica automáticamente el estado de iOS ni el 
 
 ### Requirements
 
-iOS 27+, Wi-Fi, Open Minis 1.16+, LocalDevVPN and Developer Mode. No computer required.
+iOS 27+, Wi-Fi, a-Shell mini, Clash Mi + Loopback (or an existing LocalDevVPN installation) and Developer Mode. No computer required.
 
 ### Installation
 
-Open the [official installer](https://adrifog.github.io/Bloombox-iOS-Installer/) in Safari. Select an app, tap **Install stable version**, review the official IPA and continue through the nine guided steps: Wi-Fi, Open Minis, LocalDevVPN, Developer Mode, terminal installation, pairing, Apple sign-in, device trust and first launch.
+Open the [official installer](https://adrifog.github.io/Bloombox-iOS-Installer/) in Safari. Select an app, tap **Install stable version**, review the official IPA and continue through the nine guided steps: Wi-Fi, a-Shell mini, Clash Mi + Loopback (or existing LocalDevVPN), Developer Mode, siboot installation, pairing, Apple sign-in, device trust and first launch.
 
-Keep LocalDevVPN disconnected until requested by siboot. Review the terminal command and press Enter yourself. If the link opens only the Open Minis home screen, use the manual copy method. Enter your Apple Account and verification code only in the local assistant. Progress is manually confirmed, not detected by Safari. Free signatures normally expire after seven days; do not delete a working installation to test.
+Use only one local VPN at a time. Review the terminal command and press Enter yourself. If the automatic link fails to open a-Shell mini, use the manual copy method. Enter your Apple Account and verification code only in the local assistant. Progress is manually confirmed, not detected by Safari. Free signatures normally expire after seven days; do not delete a working installation to test.
 
 ## 0.3 — Release lookup hotfix / Corrección de búsqueda
 

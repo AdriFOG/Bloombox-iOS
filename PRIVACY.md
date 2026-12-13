@@ -1,6 +1,6 @@
 # Aviso de privacidad / Privacy Notice
 
-**v1.1 · 2026-12-06**
+**v1.2 · 2026-12-13**
 
 [Installer / Instalador](https://adrifog.github.io/Bloombox-iOS-Installer/) · [Project / Proyecto](https://github.com/AdriFOG/Bloombox-iOS-Installer)
 
@@ -16,7 +16,7 @@ El navegador guarda localmente idioma, apariencia, aplicación elegida, avance, 
 
 ### Hosting y conexiones
 
-El sitio se aloja en GitHub Pages y consulta la API pública de GitHub para obtener versiones. GitHub puede tratar datos técnicos, como IP y solicitudes HTTP, conforme a su propia política. La web usa [GoatCounter](https://www.goatcounter.com/help/privacy) para estadísticas de visitas, sin cookies de seguimiento ni publicidad. GoatCounter procesa temporalmente la IP y el identificador del navegador en memoria para distinguir visitas repetidas y genera estadísticas de páginas, procedencia y características técnicas. La página publica únicamente el total de visitas; no envía datos de instalación ni credenciales a GoatCounter. Los enlaces externos, App Store, Open Minis, LocalDevVPN, siboot, Apple y servicios de anisette están sujetos a sus propias políticas. Al abrirlos o ejecutar el comando pueden realizar conexiones y solicitar datos fuera de esta web.
+El sitio se aloja en GitHub Pages y consulta la API pública de GitHub para obtener versiones. GitHub puede tratar datos técnicos, como IP y solicitudes HTTP, conforme a su propia política. La web usa [GoatCounter](https://www.goatcounter.com/help/privacy) para estadísticas de visitas, sin cookies de seguimiento ni publicidad. GoatCounter procesa temporalmente la IP y el identificador del navegador en memoria para distinguir visitas repetidas y genera estadísticas de páginas, procedencia y características técnicas. La página publica únicamente el total de visitas; no envía datos de instalación ni credenciales a GoatCounter. Los enlaces externos, App Store, a-Shell mini, Clash Mi, el proveedor de Loopback, LocalDevVPN, siboot, Apple y servicios de anisette están sujetos a sus propias políticas. Al abrirlos o ejecutar el comando pueden realizar conexiones y solicitar datos fuera de esta web.
 
 ### Credenciales y emparejamiento
 
@@ -42,7 +42,7 @@ Your browser stores language, appearance, selected app, progress, confirmations,
 
 ### Hosting and connections
 
-The site is hosted on GitHub Pages and queries GitHub's public API for releases. GitHub may process technical data such as IP addresses and HTTP requests under its own policy. The website uses [GoatCounter](https://www.goatcounter.com/help/privacy) for visitor statistics, without tracking cookies or advertising. GoatCounter temporarily processes IP addresses and browser identifiers in memory to distinguish repeat visits and generates statistics about pages, referrers and technical characteristics. The website displays only the total visit count and does not send installation data or credentials to GoatCounter. External links, App Store, Open Minis, LocalDevVPN, siboot, Apple and anisette services have their own policies. Opening them or running the command may create connections and request data outside this website.
+The site is hosted on GitHub Pages and queries GitHub's public API for releases. GitHub may process technical data such as IP addresses and HTTP requests under its own policy. The website uses [GoatCounter](https://www.goatcounter.com/help/privacy) for visitor statistics, without tracking cookies or advertising. GoatCounter temporarily processes IP addresses and browser identifiers in memory to distinguish repeat visits and generates statistics about pages, referrers and technical characteristics. The website displays only the total visit count and does not send installation data or credentials to GoatCounter. External links, App Store, a-Shell mini, Clash Mi, the Loopback provider, LocalDevVPN, siboot, Apple and anisette services have their own policies. Opening them or running the command may create connections and request data outside this website.
 
 ### Credentials and pairing
 
