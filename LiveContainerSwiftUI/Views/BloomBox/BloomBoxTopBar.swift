@@ -2,7 +2,7 @@ import SwiftUI
 import Network
 import UIKit
 
-private struct BBBarOptions: Codable {
+private struct BBBarOptions: Codable, Equatable {
     var system: Bool
     var clock = true
     var military = true
@@ -30,15 +30,153 @@ struct BloomBoxTopBarHost: ViewModifier {
 
     func body(content: Content) -> some View {
         let options = BBBarOptions.read(data, launcher: launcher)
-        VStack(spacing: 0) {
-            if !options.system && launcher != "gamebox" {
-                BBStatusLine(options: options, launcher: launcher)
-                    .background(.regularMaterial)
-                    .zIndex(1)
+        content.preference(key: BBBarRequest.self, value: options.system || launcher == "gamebox"
+                           ? nil : BBBarConfig(launcher: launcher, options: options))
+    }
+}
+
+private struct BBBarConfig: Equatable {
+    let launcher: String
+    let options: BBBarOptions
+}
+
+private struct BBBarRequest: PreferenceKey {
+    static var defaultValue: BBBarConfig? { nil }
+    static func reduce(value: inout BBBarConfig?, nextValue: () -> BBBarConfig?) {
+        value = nextValue() ?? value
+    }
+}
+
+// WindowGroup owns the hosting controller. Keep the visibility preference
+// above the launcher's NavigationView, scoped to the main window only.
+struct BloomBoxMainBar: ViewModifier {
+    @State private var request: BBBarConfig?
+    @State private var hide = false
+
+    func body(content: Content) -> some View {
+        content
+            .onPreferenceChange(BBBarRequest.self) { next in
+                if next != request { hide = false; request = next }
             }
-            content
+            .overlay(alignment: .top) {
+                if let request {
+                    BBBarProbe(config: request, hide: $hide)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea(.container, edges: .top)
+                        .allowsHitTesting(false)
+                }
+            }
+            .statusBar(hidden: request != nil && hide)
+    }
+}
+
+private struct BBBarProbe: UIViewControllerRepresentable {
+    let config: BBBarConfig
+    @Binding var hide: Bool
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.configure(config) { hide = $0 }
+    }
+
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        controller.stop()
+    }
+
+    final class Controller: UIViewController {
+        private var config: BBBarConfig?
+        private var setHidden: ((Bool) -> Void)?
+        private var timer: Timer?
+        private var line: UIHostingController<BBStatusLine>?
+        private var requested = false
+        private var visible = false
+
+        func configure(_ config: BBBarConfig, change: @escaping (Bool) -> Void) {
+            setHidden = change
+            if self.config != config { removeLine(); requested = false; self.config = config }
+            DispatchQueue.main.async { [weak self] in self?.sync() }
         }
-        .statusBar(hidden: !options.system && launcher != "gamebox")
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            visible = true
+            view.isUserInteractionEnabled = false
+            timer?.invalidate()
+            timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                DispatchQueue.main.async { self?.sync() }
+            }
+            sync()
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            stop()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            DispatchQueue.main.async { [weak self] in self?.sync() }
+        }
+
+        func stop() {
+            visible = false
+            timer?.invalidate()
+            timer = nil
+            removeLine()
+            if requested {
+                requested = false
+                let update = setHidden
+                DispatchQueue.main.async { update?(false) }
+            }
+        }
+
+        private func removeLine() {
+            line?.willMove(toParent: nil)
+            line?.view.removeFromSuperview()
+            line?.removeFromParent()
+            line = nil
+        }
+
+        private func sync() {
+            guard visible, let config, let window = view.window, let scene = window.windowScene,
+                  let root = window.rootViewController, let manager = scene.statusBarManager else {
+                removeLine()
+                if requested { requested = false; setHidden?(false) }
+                return
+            }
+            let top = window.safeAreaInsets.top
+            let supported: Bool
+            if #available(iOS 16.4, *) { supported = true } else { supported = false }
+            let policy = BloomBoxBarPolicy(custom: supported,
+                visible: scene.activationState == .foregroundActive && window.isKeyWindow &&
+                    root.presentedViewController == nil && root.transitionCoordinator == nil &&
+                    UIDevice.current.userInterfaceIdiom == .phone,
+                portrait: scene.interfaceOrientation == .portrait,
+                width: window.bounds.width, inset: top, hidden: manager.isStatusBarHidden)
+            if requested != policy.wantsHidden {
+                requested = policy.wantsHidden
+                setHidden?(requested)
+                root.setNeedsStatusBarAppearanceUpdate()
+            }
+            guard policy.draw else { removeLine(); return }
+            let height: CGFloat = 28
+            let frame = CGRect(x: 0, y: (top - height) / 2, width: window.bounds.width, height: height)
+            if line == nil {
+                let child = UIHostingController(rootView: BBStatusLine(options: config.options,
+                    launcher: config.launcher, wing: (frame.width - 184) / 2))
+                if #available(iOS 16.4, *) { child.safeAreaRegions = [] }
+                child.view.backgroundColor = .clear
+                child.view.isUserInteractionEnabled = false
+                child.view.clipsToBounds = true
+                child.view.frame = view.convert(frame, from: window)
+                addChild(child)
+                view.addSubview(child.view)
+                child.didMove(toParent: self)
+                line = child
+            }
+            let rect = view.convert(frame, from: window)
+            if line?.view.frame != rect { line?.view.frame = rect }
+        }
     }
 }
 
@@ -102,6 +240,7 @@ struct BloomBoxTopBarSettings: View {
 private struct BBStatusLine: View {
     let options: BBBarOptions
     let launcher: String
+    var wing: CGFloat? = nil
     @State private var level: Float = -1
     @State private var network: String?
     @Environment(\.scenePhase) private var phase
@@ -111,22 +250,27 @@ private struct BBStatusLine: View {
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            HStack(spacing: 7) {
-                if options.clock {
-                    Text(clock(context.date))
-                        .font(.system(size: minimal ? 12 : 14, weight: .semibold, design: minimal ? .monospaced : .default))
-                        .monospacedDigit()
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if options.clock {
+                        Text(clock(context.date))
+                            .font(.system(size: minimal ? 12 : 14, weight: .semibold, design: minimal ? .monospaced : .default))
+                            .monospacedDigit()
+                    }
+                    if options.date {
+                        Text(context.date, format: .dateTime.day().month(.abbreviated))
+                            .font(.system(size: 10))
+                    }
                 }
-                if options.date {
-                    Text(context.date, format: .dateTime.day().month(.abbreviated))
-                        .foregroundStyle(.secondary)
+                .frame(width: wing.map { $0 - 16 }, alignment: .leading).clipped()
+                Spacer(minLength: 0)
+                HStack(spacing: 5) {
+                    if options.connection, let network {
+                        Image(systemName: network).accessibilityLabel(networkLabel(network))
+                    }
+                    if monitorBattery { battery }
                 }
-                Spacer(minLength: 4)
-                if options.connection, let network {
-                    Image(systemName: network)
-                        .accessibilityLabel(networkLabel(network))
-                }
-                if monitorBattery { battery }
+                .frame(width: wing.map { $0 - 16 }, alignment: .trailing).clipped()
             }
             .font(.system(size: 12, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.75)

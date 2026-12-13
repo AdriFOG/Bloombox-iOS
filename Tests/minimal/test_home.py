@@ -111,5 +111,10 @@ assert 'barMode != "gamebox"' in settings and 'BloomBoxTopBarSettings(launcher: 
 assert 'launcher != "minimal" && launcher != "nova"' in bar
 assert "UIDevice.current.batteryLevel" in bar and "NWPathMonitor()" in bar
 assert "usesInterfaceType(.cellular)" in bar and "usesInterfaceType(.wifi)" in bar
-assert "ignoresSafeArea" not in bar and "HH:mm" in bar and "h:mm a" in bar
+assert ".ignoresSafeArea(.container, edges: .top)" in bar and "HH:mm" in bar and "h:mm a" in bar
 print("PASS: launcher-specific top bar routing and public telemetry sources")
+
+assert ".modifier(BloomBoxMainBar())" in (views / "LCTabView.swift").read_text()
+assert "manager.isStatusBarHidden" in bar and "statusBarFrame" not in bar
+assert "guard policy.draw else { removeLine(); return }" in bar
+assert "root.presentedViewController == nil" in bar and "viewWillDisappear" in bar
