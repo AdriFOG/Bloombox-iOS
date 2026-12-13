@@ -1,4 +1,5 @@
 import SwiftUI
+import Network
 import CryptoKit
 
 // Inspection only. This view cannot mint an install authorization or hand
@@ -47,8 +48,8 @@ struct BBPackageReview: View {
             Button(en ? "Download and review" : "Descargar y revisar") { begin() }
             Button(en ? "Cancel" : "Cancelar", role: .cancel) {}
         } message: {
-            Text(en ? "Unverified binary. BloomBox has not reviewed the code and takes no responsibility for its operation. An untrusted app may put your data at risk. Up to 256 MiB will be downloaded temporarily without installing or running it."
-                    : "Binario sin verificar. BloomBox no revisó el código ni se hace responsable del funcionamiento. Una app no confiable puede poner en riesgo tus datos. Se descargarán hasta 256 MiB temporalmente sin instalar ni ejecutar la app.")
+            Text(en ? "Unverified binary. BloomBox has not reviewed the code and takes no responsibility for its operation. An untrusted app may put your data at risk. Requires free disk space. Downloads temporarily without installing or running it."
+                    : "Binario sin verificar. BloomBox no revisó el código ni se hace responsable del funcionamiento. Una app no confiable puede poner en riesgo tus datos. Requiere espacio libre. La descarga es temporal, sin instalar ni ejecutar la app.")
         }
         .onDisappear { job?.cancel() }
     }
@@ -75,7 +76,17 @@ struct BBPackageReview: View {
                 if Task.isCancelled { return }
                 switch error {
                 case BBPublicFetch.Failure.size:
-                    errorText = en ? "Invalid size or over 256 MiB." : "Tamaño inválido o superior a 256 MiB."
+                    errorText = en ? "Page too large or invalid size." : "Página demasiado grande o tamaño inválido."
+                case BBPublicFetch.Failure.redirectDenied:
+                    errorText = en ? "Unsupported redirect. Check View download." : "Redirección no admitida. Consulta Ver descarga."
+                case BBPublicFetch.Failure.space:
+                    errorText = en ? "Not enough free space for download and import." : "Falta espacio libre para la descarga y la importación."
+                case BBPublicFetch.Failure.truncated:
+                    errorText = en ? "Incomplete transfer. Retry." : "Descarga incompleta. Vuelve a intentarlo."
+                case is NWError, BBPublicFetch.Failure.connection, BBPublicFetch.Failure.timeout:
+                    errorText = en ? "Connection failed or timed out." : "Falló la conexión o se agotó el tiempo."
+                case BBPublicFetch.Failure.response:
+                    errorText = en ? "Unexpected server response or inconsistent size." : "Respuesta del servidor inesperada o tamaño incoherente."
                 case BBPublicFetch.Failure.origin:
                     errorText = en ? "Origin, address or redirect not allowed." : "Origen, dirección o redirección no admitida."
                 case BBPublicFetch.Failure.format:

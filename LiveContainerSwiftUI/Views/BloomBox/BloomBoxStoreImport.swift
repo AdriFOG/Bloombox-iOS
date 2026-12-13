@@ -1,4 +1,5 @@
 import SwiftUI
+import Network
 
 struct BBStoreImporter {
     let run: @MainActor (URL, String, String) async throws -> Void
@@ -83,6 +84,7 @@ struct BBStoreImportPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             if busy {
                 ProgressView(value: expected.map { min(1, Double(bytes) / Double(max(1, $0))) })
+                if expected == nil && bytes > 0 { Text(en ? "Total size unknown" : "Tamaño total desconocido") }
                 HStack {
                     Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
                     Spacer()
@@ -141,7 +143,7 @@ struct BBStoreImportPanel: View {
                         if session == attempt { bytes = received; expected = total }
                     }
                 }) { file, final, isPage in
-                    guard final.absoluteString == url.absoluteString else { throw BBPublicFetch.Failure.origin }
+                    guard final.absoluteString == url.absoluteString || (!pageRequest && BBPublicFetch.releaseHop(url, final)) else { throw BBPublicFetch.Failure.origin }
                     if isPage {
                         guard !chosen else { throw BBPublicFetch.Failure.format }
                         let choices = try BBDownloadChoice.links(Data(contentsOf: file), base: final)
@@ -164,12 +166,22 @@ struct BBStoreImportPanel: View {
                     failure = en ? "Source or destination changed or unavailable. Check View download." :
                         "El origen o destino cambió o no está disponible. Consulta Ver descarga."
                 case BBPublicFetch.Failure.size:
-                    failure = en ? "The download exceeds its limit." : "La descarga supera el límite."
+                    failure = en ? "Page too large or invalid size." : "Página demasiado grande o tamaño inválido."
+                case BBPublicFetch.Failure.redirectDenied:
+                    failure = en ? "Unsupported redirect. Check View download." : "Redirección no admitida. Consulta Ver descarga."
+                case BBPublicFetch.Failure.space:
+                    failure = en ? "Not enough free space for download and import." : "Falta espacio libre para la descarga y la importación."
+                case BBPublicFetch.Failure.truncated:
+                    failure = en ? "Incomplete transfer. Retry." : "Descarga incompleta. Vuelve a intentarlo."
+                case is NWError, BBPublicFetch.Failure.connection, BBPublicFetch.Failure.timeout:
+                    failure = en ? "Connection failed or timed out." : "Falló la conexión o se agotó el tiempo."
+                case BBPublicFetch.Failure.response:
+                    failure = en ? "Unexpected server response or inconsistent size." : "Respuesta del servidor inesperada o tamaño incoherente."
                 case BBPublicFetch.Failure.busy:
                     failure = en ? "Another transfer is in progress." : "Hay otra transferencia en curso."
                 default:
-                    failure = en ? "No compatible static link, or file, connection or metadata check failed. View download remains available." :
-                        "No hay enlace estático compatible o falló la comprobación del archivo, la conexión o los metadatos. Puedes usar Ver descarga."
+                    failure = en ? "No compatible static link, invalid IPA format or metadata mismatch. View download remains available." :
+                        "Sin enlace estático compatible, formato de IPA inválido o metadatos distintos. Puedes usar Ver descarga."
                 }
             }
         }

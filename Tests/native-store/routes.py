@@ -61,3 +61,10 @@ assert "pageRequest ? .page : .selection" in panel and "final.absoluteString == 
 assert panel.index("BBPackageInspection.check") < panel.index("try await complete(importer")
 assert "BBStoreImportPanel(item: item" in store and "BBInstallSlide(domain: host)" in native
 print("PASS: external selection, cancellation, inspection and single importer route contracts")
+
+assert "maximumLength: 65536" in fetch and "file.write(contentsOf: bytes)" in fetch
+assert "try checkDisk(output, stored: 0" in fetch and "try checkDisk(output, stored: self.staged" in fetch
+assert "try self.reader.endOfStream()" in fetch and "256 * 1024 * 1024" not in fetch
+assert "BBPublicFetch.releaseHop(url, final)" in panel and "expected == nil && bytes > 0" in panel
+assert "try await installationChecksum(destinationURL)" in launcher and "actual == expectedSHA256" in launcher
+print("PASS: streaming, disk checks, selected redirect, indeterminate size and curated hash wiring")

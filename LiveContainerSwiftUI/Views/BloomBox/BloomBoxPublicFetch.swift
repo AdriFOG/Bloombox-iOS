@@ -7,10 +7,10 @@ import Darwin
 // Resolve once per hop, connect to the checked numeric address, and still
 // require the original DNS name for SNI and platform certificate trust.
 enum BBPublicFetch {
-    enum Failure: Error { case origin, response, size, format, busy, timeout }
+    enum Failure: Error { case origin, response, size, format, busy, timeout, redirectDenied, space, truncated, connection }
     enum Kind {
         case catalog, package, selection, page
-        var limit: Int { self == .catalog ? 262144 : 256 * 1024 * 1024 }
+        var limit: Int { self == .catalog ? 262144 : (self == .page ? 1048576 : Int.max) }
     }
 
     static func valid(_ url: URL) -> Bool {
@@ -37,7 +37,7 @@ enum BBPublicFetch {
         hints.ai_family = AF_INET
         hints.ai_socktype = SOCK_STREAM
         var list: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host + ".", nil, &hints, &list) == 0, let head = list else { throw Failure.origin }
+        guard getaddrinfo(host + ".", nil, &hints, &list) == 0, let head = list else { throw Failure.connection }
         defer { freeaddrinfo(head) }
         var result: IPv4Address?
         var current = list
@@ -57,6 +57,48 @@ enum BBPublicFetch {
         guard count < 3, !location.contains("\\"), let next = URL(string: location, relativeTo: url)?.absoluteURL,
               valid(next), next.host?.lowercased() == url.host?.lowercased() else { throw Failure.origin }
         return next
+    }
+
+    // Only trust the Location received directly over the authenticated
+    // github.com Release request. Never accept a CDN URL on name alone.
+    static func releaseHop(_ source: URL, _ target: URL) -> Bool {
+        let name = source.lastPathComponent
+        guard valid(source), valid(target), BBPackage.release(source, filename: name),
+              target.host == "release-assets.githubusercontent.com",
+              let components = URLComponents(url: target, resolvingAgainstBaseURL: false),
+              let query = components.queryItems else { return false }
+        let parts = components.percentEncodedPath.split(separator: "/")
+        guard parts.count == 3, parts[0] == "github-production-release-asset",
+              UInt64(parts[1]) != nil, UUID(uuidString: String(parts[2])) != nil else { return false }
+        func unique(_ key: String) -> String? {
+            let matches = query.filter { $0.name == key }
+            return matches.count == 1 ? matches.first?.value : nil
+        }
+        guard let sig = unique("sig"), !sig.isEmpty,
+              let disposition = unique("rscd") else { return false }
+        return disposition == "attachment; filename=\(name)" ||
+               disposition == "attachment; filename=\"\(name)\""
+    }
+
+    static func destination(_ location: String, from url: URL, kind: Kind, count: Int) throws -> URL {
+        if kind == .selection || kind == .package, count == 0,
+           !location.contains("\\"), let target = URL(string: location), releaseHop(url, target) { return target }
+        guard let next = try? redirect(location, from: url, count: count),
+              kind == .catalog || (kind == .package && url.host != "release-assets.githubusercontent.com") ||
+              next.absoluteString == url.absoluteString else { throw Failure.redirectDenied }
+        return next
+    }
+
+    static func spaceFits(free: Int, stored: Int, target: Int) -> Bool {
+        // Remaining download, two IPA sizes for import and 128 MiB headroom.
+        let margin = 128 * 1024 * 1024
+        guard free >= margin, stored >= 0, target >= stored, target - stored <= free - margin else { return false }
+        return target <= (free - margin - (target - stored)) / 2
+    }
+
+    static func checkDisk(_ file: URL, stored: Int, target: Int) throws {
+        guard let free = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity,
+              spaceFits(free: free, stored: stored, target: target) else { throw Failure.space }
     }
 
     // No caller-provided path, no persistent downloads or shared app-group files.
@@ -93,14 +135,15 @@ enum BBPublicFetch {
             let exchange = Exchange(progress: progress)
             let next = try await exchange.start(url, kind: kind, file: file)
             if let next {
-                let destination = try redirect(next, from: url, count: count)
-                // The swipe covers the named artifact, never a replacement path.
-                if (kind == .selection || kind == .page) && destination.absoluteString != url.absoluteString { throw Failure.origin }
-                url = destination
+                url = try destination(next, from: url, kind: kind, count: count)
                 continue
             }
             try Task.checkCancellation()
             guard valid(url) else { throw Failure.origin }
+            if kind == .selection && exchange.reader.page && source != url { throw Failure.format }
+            if !exchange.reader.page && kind != .catalog {
+                try checkDisk(file, stored: exchange.reader.written, target: exchange.reader.written)
+            }
             return try await inspect(file, url, exchange.reader.page)
         }
         throw Failure.origin
@@ -130,7 +173,14 @@ enum BBPublicFetch {
         var chunks = 0
         var done = false
 
-        mutating func consume(_ data: Data, write: (Data) throws -> Void) throws -> String? {
+        var untilClose = false
+
+        mutating func endOfStream() throws {
+            if header && untilClose && written > 0 { done = true }
+            guard done, expected == nil || expected == written else { throw Failure.truncated }
+        }
+
+        mutating func consume(_ data: Data, prepare: (Int?) throws -> Void = { _ in }, write: (Data) throws -> Void) throws -> String? {
             buffer.append(data)
             if !header {
                 guard let end = buffer.range(of: Data("\r\n\r\n".utf8)) else {
@@ -162,11 +212,17 @@ enum BBPublicFetch {
                 if let encoding = fields["transfer-encoding"] {
                     guard encoding.lowercased() == "chunked", fields["content-length"] == nil else { throw Failure.response }
                     chunked = true
-                } else {
-                    guard let length = Int(fields["content-length"] ?? ""), length > 0, length <= maximum else { throw Failure.size }
+                } else if let value = fields["content-length"] {
+                    guard value.utf8.allSatisfy({ (48...57).contains($0) }),
+                          let length = Int(value), length > 0 else { throw Failure.response }
+                    guard length <= maximum else { throw Failure.size }
                     expected = length
                     remaining = length
+                } else {
+                    guard maximum == Int.max else { throw Failure.response }
+                    untilClose = true
                 }
+                if maximum == Int.max { try prepare(expected) }
                 buffer.removeSubrange(..<end.upperBound)
                 header = true
             }
@@ -185,12 +241,19 @@ enum BBPublicFetch {
                         return nil
                     }
                     let size = buffer[..<end.lowerBound]
-                    guard size.count <= 16, let count = Int(String(decoding: size, as: UTF8.self), radix: 16),
-                          count >= 0, count <= maximum - written, chunks < 65536 else { throw Failure.size }
+                    guard size.count <= 16, size.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }), let count = Int(String(decoding: size, as: UTF8.self), radix: 16),
+                          count >= 0, count <= maximum - written, (maximum == Int.max || chunks < 65536) else { throw Failure.size }
                     chunks += 1
                     buffer.removeSubrange(..<end.upperBound)
                     remaining = count
                     if count == 0 { terminator = true; continue }
+                }
+                if untilClose {
+                    guard buffer.count <= Int.max - written else { throw Failure.size }
+                    try write(buffer)
+                    written += buffer.count
+                    buffer.removeAll(keepingCapacity: true)
+                    return nil
                 }
                 guard let left = remaining else { throw Failure.response }
                 let amount = min(left, buffer.count)
@@ -217,10 +280,22 @@ enum BBPublicFetch {
         private let queue = DispatchQueue(label: "BloomBox.PublicFetch")
         private var task: CheckedContinuation<String?, Error>?
         private var stream: NWConnection?
+        private var outputURL: URL?
         private var handle: FileHandle?
         private(set) var reader = Reader(kind: .catalog)
         private let progress: @Sendable (Int, Int?) -> Void
         private var lastUpdate = 0
+        private var staged = 0
+        private var nextCheck = -1
+        private var expectedBytes: Int?
+        private var activity = DispatchTime.now()
+        private func watchIdle(_ limit: Int) {
+            queue.asyncAfter(deadline: .now() + .seconds(limit)) { [weak self] in
+                guard let self, self.task != nil else { return }
+                if DispatchTime.now() >= self.activity + .seconds(limit) { self.finish(.failure(Failure.timeout)) }
+                else { self.watchIdle(limit) }
+            }
+        }
 
         init(progress: @escaping @Sendable (Int, Int?) -> Void) { self.progress = progress }
         private var cancelled = false
@@ -232,8 +307,11 @@ enum BBPublicFetch {
                         self.task = continuation
                         guard !self.cancelled, let host = url.host else { self.finish(.failure(CancellationError())); return }
                         self.reader = Reader(kind: kind)
-                        self.queue.asyncAfter(deadline: .now() + (kind == .catalog ? 15 : 120)) { [weak self] in
-                            self?.finish(.failure(Failure.timeout))
+                        if kind == .selection || kind == .package { self.watchIdle(60) }
+                        else {
+                            self.queue.asyncAfter(deadline: .now() + (kind == .catalog ? 15 : 120)) { [weak self] in
+                                self?.finish(.failure(Failure.timeout))
+                            }
                         }
                         DispatchQueue.global(qos: .utility).async {
                             let resolved = Result { try address(host) }
@@ -241,6 +319,7 @@ enum BBPublicFetch {
                                 guard self.task != nil else { return }
                                 do {
                                     let target = try resolved.get()
+                                    self.outputURL = file
                                     self.handle = try FileHandle(forWritingTo: file)
                                     try self.connect(url, host: host, ip: target)
                                 } catch { self.finish(.failure(error)) }
@@ -305,15 +384,33 @@ enum BBPublicFetch {
                 guard let self, self.task != nil, let file = self.handle else { return }
                 do {
                     if let error { throw error }
-                    if let data, let location = try self.reader.consume(data, write: { try file.write(contentsOf: $0) }) {
+                    guard let output = self.outputURL else { throw Failure.format }
+                    self.activity = .now()
+                    if let data, let location = try self.reader.consume(data, prepare: { total in
+                        self.expectedBytes = total
+                        self.nextCheck = 0
+                        try checkDisk(output, stored: 0, target: total ?? 0)
+                        self.progress(0, total)
+                    }, write: { bytes in
+                        let end = self.staged + bytes.count
+                        if self.nextCheck >= 0 && end >= self.nextCheck {
+                            try checkDisk(output, stored: self.staged, target: self.expectedBytes ?? end)
+                            self.nextCheck = end + 1048576
+                        }
+                        do { try file.write(contentsOf: bytes) }
+                        catch let error as NSError where error.code == NSFileWriteOutOfSpaceError || error.code == Int(ENOSPC) {
+                            throw Failure.space
+                        }
+                        self.staged = end
+                    }) {
                         self.finish(.success(location))
                     } else {
+                        if eof { try self.reader.endOfStream() }
                         if self.reader.done || self.reader.written - self.lastUpdate >= 262144 {
                             self.lastUpdate = self.reader.written
                             self.progress(self.lastUpdate, self.reader.expected)
                         }
                         if self.reader.done { self.finish(.success(nil)) }
-                        else if eof { throw Failure.response }
                         else { self.receive() }
                     }
                 } catch { self.finish(.failure(error)) }

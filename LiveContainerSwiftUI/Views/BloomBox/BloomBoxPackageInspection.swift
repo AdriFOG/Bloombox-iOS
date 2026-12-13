@@ -14,7 +14,6 @@ enum BBPackageInspection {
         while let bytes = try handle.read(upToCount: 262144), !bytes.isEmpty {
             try Task.checkCancellation()
             count += bytes.count
-            guard count <= BBPublicFetch.Kind.package.limit else { throw BBPublicFetch.Failure.size }
             hash.update(data: bytes)
         }
         let measured = hash.finalize().map { String(format: "%02x", $0) }.joined()

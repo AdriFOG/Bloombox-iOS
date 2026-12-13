@@ -67,6 +67,47 @@ import Foundation
             _ = try bounded.consume(Data("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 262145\r\n\r\n".utf8)) { _ in }
             preconditionFailure()
         } catch BBPublicFetch.Failure.size {}
+        let asset = URL(string: "https://github.com/sample/fixture/releases/download/v1/demo.ipa")!
+        let location = "https://release-assets.githubusercontent.com/github-production-release-asset/123/abcd0000-0000-0000-0000-000000000000?sig=fixture&rscd=attachment%3B%20filename%3Ddemo.ipa"
+        let accepted = try BBPublicFetch.destination(location, from: asset, kind: .selection, count: 0)
+        precondition(BBPublicFetch.releaseHop(asset, accepted))
+        for wrong in [location + "2", location.replacingOccurrences(of: "https:", with: "http:"),
+                      location.replacingOccurrences(of: "githubusercontent.com", with: "example.org"),
+                      location.replacingOccurrences(of: "sig=", with: "other="), "/other.ipa"] {
+            precondition((try? BBPublicFetch.destination(wrong, from: asset, kind: .selection, count: 0)) == nil)
+        }
+        precondition((try? BBPublicFetch.destination(location, from: asset, kind: .page, count: 0)) == nil)
+        precondition((try? BBPublicFetch.destination(location, from: asset, kind: .selection, count: 1)) == nil)
+        let headers = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+        var big = BBPublicFetch.Reader(kind: .selection)
+        var declared: Int?
+        _ = try big.consume(Data((headers + "Content-Length: 536870912\r\n\r\nab").utf8), prepare: { declared = $0 }) { _ in }
+        precondition(declared == 536870912 && big.written == 2)
+        do { try big.endOfStream(); preconditionFailure() } catch BBPublicFetch.Failure.truncated {}
+        for body in ["\r\nab","Transfer-Encoding: chunked\r\n\r\n2\r\nab\r\n0\r\n\r\n"] {
+            var unknown = BBPublicFetch.Reader(kind: .selection)
+            var saved = Data()
+            for byte in (headers + body).utf8 {
+                _ = try unknown.consume(Data([byte])) { saved.append($0) }
+            }
+            try unknown.endOfStream()
+            precondition(unknown.expected == nil && saved == Data("ab".utf8))
+        }
+        var noDisk = BBPublicFetch.Reader(kind: .selection)
+        do {
+            _ = try noDisk.consume(Data((headers + "Content-Length: 2\r\n\r\nab").utf8),
+                                   prepare: { _ in throw BBPublicFetch.Failure.space }) { _ in preconditionFailure() }
+            preconditionFailure()
+        } catch BBPublicFetch.Failure.space {}
+        precondition(BBPublicFetch.spaceFits(free: 2_000_000_000, stored: 0, target: 536870912))
+        precondition(!BBPublicFetch.spaceFits(free: 600_000_000, stored: 280_000_000, target: 300_000_000))
+        precondition(!BBPublicFetch.spaceFits(free: Int.max, stored: 1, target: Int.max))
+        var largePage = BBPublicFetch.Reader(kind: .selection)
+        do {
+            _ = try largePage.consume(Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 1048577\r\n\r\n".utf8)) { _ in }
+            preconditionFailure()
+        } catch BBPublicFetch.Failure.size {}
+        print("PASS: selected Release redirect policy, disk reserve, large IPA header, unknown length, truncation and page limit")
         let fixture = URL(fileURLWithPath: CommandLine.arguments[1])
         let report = try BBPackageInspection.inspect(fixture, final: origin, bundle: "org.example.bloom", digest: nil)
         precondition(report.contains("org.example.bloom") && report.contains("SHA-256"))
