@@ -1,6 +1,6 @@
 # Términos de uso / Terms of Use
 
-**v1.2 · 2026-12-13**
+**v1.3 · 2026-12-13**
 
 [Installer / Instalador](https://adrifog.github.io/Bloombox-iOS-Installer/) · [Project / Proyecto](https://github.com/AdriFOG/Bloombox-iOS-Installer)
 
@@ -16,7 +16,7 @@ El instalador es experimental. Puede fallar, dejar una aplicación sin funcionar
 
 ### Servicios independientes
 
-El proceso depende de a-Shell mini, una VPN local (Clash Mi con Loopback o LocalDevVPN previamente instalada), siboot, GitHub, Apple y los servicios de anisette. Estos servicios tienen sus propios términos, políticas y riesgos. El proyecto no controla sus decisiones, disponibilidad ni tratamiento de datos. El comando descarga una revisión fija de siboot; revisa su código y autenticación. La auditoría independiente de ese software sigue pendiente. No hay afiliación ni respaldo de Apple o de los proveedores externos.
+El proceso depende de a-Shell mini, una VPN local compatible (WireGuard + Loopback.conf para siboot o LocalDevVPN previamente instalada), siboot, GitHub, Apple y los servicios de anisette. Estos servicios tienen sus propios términos, políticas y riesgos. El proyecto no controla sus decisiones, disponibilidad ni tratamiento de datos. El comando descarga una revisión fija de siboot; revisa su código y autenticación. La auditoría independiente de ese software sigue pendiente. No hay afiliación ni respaldo de Apple o de los proveedores externos.
 
 ### Cuenta, firma y seguridad
 
@@ -46,7 +46,7 @@ The installer is experimental. It may fail, leave an app unusable or require rei
 
 ### Independent services
 
-The process relies on a-Shell mini, a local VPN (Clash Mi with Loopback or an existing LocalDevVPN installation), siboot, GitHub, Apple and anisette services. These services have their own terms, policies and risks. The project does not control their decisions, availability or data handling. The command downloads a pinned revision of siboot; review its code and authentication. An independent audit remains pending. No affiliation or endorsement by Apple or external providers is implied.
+The process relies on a-Shell mini, a compatible local VPN (WireGuard + Loopback.conf for siboot or a previously installed LocalDevVPN), siboot, GitHub, Apple and anisette services. These services have their own terms, policies and risks. The project does not control their decisions, availability or data handling. The command downloads a pinned revision of siboot; review its code and authentication. An independent audit remains pending. No affiliation or endorsement by Apple or external providers is implied.
 
 ### Account, signing and security
 

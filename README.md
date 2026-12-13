@@ -8,6 +8,13 @@
 
 <p align="center"><a href="#español">Español</a> · <a href="#english">English</a> · <a href="#technical-notes">Technical notes</a></p>
 
+**0.4.1 — Guía VPN para siboot actualizado / Updated siboot VPN guide**
+
+- Para siboot de FrizzleM, usar **WireGuard + Loopback.conf**. Si aparece «Connect LocalDevVPN», ejecutar `siboot update` y volver a abrirlo.
+- Clash Mi + Loopback.yaml queda como guía alternativa para SideStore u otros motores compatibles, no como paso obligatorio de siboot.
+- Official FrizzleM siboot uses **WireGuard + Loopback.conf**. If the old “Connect LocalDevVPN” prompt appears, run `siboot update` and reopen.
+- Clash Mi + Loopback.yaml remains available for SideStore and other compatible engines; it is not the required VPN step for official siboot.
+
 **0.4 — Clash Mi + Loopback / Alternativa a LocalDevVPN**
 
 El paso de VPN ahora guía a usuarios nuevos con Clash Mi + Loopback y cuatro capturas reales. Se conserva LocalDevVPN para quien ya la tenga. En errores de renovación, revisa SideStore → Connection Config → Use Local VPN, Device IP `10.7.0.1` y RemotePair Port `49152` (o puerto detectado). El refresco de SideStore se comprobó; la instalación inicial con siboot y JIT aún requieren validación en iPhone.
@@ -36,7 +43,7 @@ The VPN step now features Clash Mi + Loopback with four real screenshots, retain
 
 ### Requisitos
 
-iOS 27+, Wi-Fi, a-Shell mini, Clash Mi + Loopback (o LocalDevVPN ya instalada) y modo de desarrollador. No requiere computadora.
+iOS 27+, Wi-Fi, a-Shell mini, WireGuard + Loopback.conf (o LocalDevVPN ya instalada) y modo de desarrollador. No requiere computadora.
 
 ### Cómo instalar
 
@@ -44,7 +51,7 @@ Abre el [instalador oficial](https://adrifog.github.io/Bloombox-iOS-Installer/) 
 
 1. Prepara la conexión Wi-Fi.
 2. Instala y abre a-Shell mini.
-3. Instala Clash Mi, agrega `https://iamgasgass.github.io/iLoaderX/Loopback.yaml`, selecciona Loopback y conéctalo. Si ya tienes LocalDevVPN funcional, puedes conservarla.
+3. Instala WireGuard, importa Loopback.conf de https://sideinstaller.net/loopback.html y conecta Loopback. Si siboot pide LocalDevVPN, vuelve a a-Shell y ejecuta `siboot update`. Conservar LocalDevVPN es válido si ya está instalada y funciona.
 4. Activa el modo de desarrollador y reinicia si es necesario.
 5. Abre siboot desde a-Shell mini, comprueba el comando y sigue la guía; si el enlace automático no abre, pega el comando manualmente.
 6. Empareja el iPhone si se solicita, usando el código de tu propia sesión.
@@ -67,11 +74,11 @@ El avance es manual: Safari no verifica automáticamente el estado de iOS ni el 
 
 ### Requirements
 
-iOS 27+, Wi-Fi, a-Shell mini, Clash Mi + Loopback (or an existing LocalDevVPN installation) and Developer Mode. No computer required.
+iOS 27+, Wi-Fi, a-Shell mini, WireGuard + Loopback.conf (or an existing LocalDevVPN installation) and Developer Mode. No computer required.
 
 ### Installation
 
-Open the [official installer](https://adrifog.github.io/Bloombox-iOS-Installer/) in Safari. Select an app, tap **Install stable version**, review the official IPA and continue through the nine guided steps: Wi-Fi, a-Shell mini, Clash Mi + Loopback (or existing LocalDevVPN), Developer Mode, siboot installation, pairing, Apple sign-in, device trust and first launch.
+Open the [official installer](https://adrifog.github.io/Bloombox-iOS-Installer/) in Safari. Select an app, tap **Install stable version**, review the official IPA and continue through the nine guided steps: Wi-Fi, a-Shell mini, WireGuard + Loopback.conf (or existing LocalDevVPN), Developer Mode, siboot installation, pairing, Apple sign-in, device trust and first launch.
 
 Use only one local VPN at a time. Review the terminal command and press Enter yourself. If the automatic link fails to open a-Shell mini, use the manual copy method. Enter your Apple Account and verification code only in the local assistant. Progress is manually confirmed, not detected by Safari. Free signatures normally expire after seven days; do not delete a working installation to test.
 
