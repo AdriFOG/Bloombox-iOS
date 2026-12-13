@@ -359,7 +359,24 @@ struct LCSettingsView: View {
             .frame(maxWidth: .infinity)
         }
     }
+    @AppStorage(BloomBoxLaunchPreferences.primaryKey, store: LCUtils.appGroupUserDefault)
+    private var barLauncher = "ios"
+    @AppStorage("LiveBoardMode", store: LCUtils.appGroupUserDefault)
+    private var barMode = "ios"
+
     @ViewBuilder private var appearanceSettings: some View {
+                if barMode != "gamebox" && ["ios", "nova", "minimal"].contains(barLauncher) {
+                    Section {
+                        NavigationLink {
+                            BloomBoxTopBarSettings(launcher: barLauncher)
+                        } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Top bar" : "Barra superior", systemImage: "rectangle.topthird.inset.filled")
+                        }
+                        .accessibilityIdentifier("bloombox.appearance.topbar")
+                    } header: {
+                        Text(BloomBoxL10n.isEnglish ? "Appearance" : "Apariencia")
+                    }
+                }
                 if let openPersonalization {
                     Section {
                         Button { openPersonalization("interface") } label: {

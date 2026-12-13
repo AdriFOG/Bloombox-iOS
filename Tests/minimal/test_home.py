@@ -103,3 +103,13 @@ for start, target in [(0, 1), (1, 0)]:
             assert samples == sorted(samples, reverse=start > target)
             assert samples[0] == closed + release * (696 - closed)
 print("PASS: monotonic drawer settlement model in both directions")
+
+bar = (ui / "BloomBoxTopBar.swift").read_text()
+settings = (views / "Settings/LCSettingsView.swift").read_text()
+assert "BloomBoxTopBarHost(launcher: launcherPreference)" in host
+assert 'barMode != "gamebox"' in settings and 'BloomBoxTopBarSettings(launcher: barLauncher)' in settings
+assert 'launcher != "minimal" && launcher != "nova"' in bar
+assert "UIDevice.current.batteryLevel" in bar and "NWPathMonitor()" in bar
+assert "usesInterfaceType(.cellular)" in bar and "usesInterfaceType(.wifi)" in bar
+assert "ignoresSafeArea" not in bar and "HH:mm" in bar and "h:mm a" in bar
+print("PASS: launcher-specific top bar routing and public telemetry sources")
