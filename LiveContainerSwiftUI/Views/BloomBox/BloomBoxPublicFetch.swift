@@ -1,0 +1,296 @@
+import Foundation
+import Network
+import Security
+import Darwin
+
+// Narrow HTTP/1.1 client for user-requested reviews and community JSON.
+// Resolve once per hop, connect to the checked numeric address, and still
+// require the original DNS name for SNI and platform certificate trust.
+enum BBPublicFetch {
+    enum Failure: Error { case origin, response, size, format, busy, timeout }
+    enum Kind {
+        case catalog, package
+        var limit: Int { self == .catalog ? 262144 : 256 * 1024 * 1024 }
+    }
+
+    static func valid(_ url: URL) -> Bool {
+        guard BBExternalCatalog.link(url.absoluteString) == url, url.fragment == nil,
+              let host = url.host, !host.hasSuffix(".invalid"), !host.hasSuffix(".example"),
+              !host.contains(".intranet"), !host.hasSuffix(".corp"),
+              !url.absoluteString.contains("%00") else { return false }
+        return true
+    }
+
+    static func routable(_ bytes: [UInt8]) -> Bool {
+        guard bytes.count == 4 else { return false }
+        let a = bytes[0], b = bytes[1], c = bytes[2]
+        if [0, 10, 127].contains(a) || a >= 224 { return false }
+        if a == 100 && (64...127).contains(b) || a == 169 && b == 254 ||
+            a == 172 && (16...31).contains(b) || a == 192 && (b == 168 || b == 0 || (b == 88 && c == 99)) ||
+            a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100)) ||
+            a == 203 && b == 0 && c == 113 { return false }
+        return true
+    }
+
+    static func address(_ host: String) throws -> IPv4Address {
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        hints.ai_socktype = SOCK_STREAM
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host + ".", nil, &hints, &list) == 0, let head = list else { throw Failure.origin }
+        defer { freeaddrinfo(head) }
+        var result: IPv4Address?
+        var current = list
+        while let node = current {
+            guard let pointer = node.pointee.ai_addr, node.pointee.ai_family == AF_INET else { throw Failure.origin }
+            var ip = pointer.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            let bytes = withUnsafeBytes(of: &ip) { Data($0) }
+            guard routable(Array(bytes)), let candidate = IPv4Address(bytes) else { throw Failure.origin }
+            if result == nil { result = candidate }
+            current = node.pointee.ai_next
+        }
+        guard let result else { throw Failure.origin }
+        return result
+    }
+
+    static func redirect(_ location: String, from url: URL, count: Int) throws -> URL {
+        guard count < 3, !location.contains("\\"), let next = URL(string: location, relativeTo: url)?.absoluteURL,
+              valid(next), next.host?.lowercased() == url.host?.lowercased() else { throw Failure.origin }
+        return next
+    }
+
+    // No caller-provided path, no persistent downloads or shared app-group files.
+    static func staged<T: Sendable>(_ source: URL, kind: Kind,
+                                     inspect: @Sendable (URL, URL) throws -> T) async throws -> T {
+        try await gate.enter()
+        defer { Task { await gate.leave() } }
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent("BBPublicReview-v1", isDirectory: true)
+        try fm.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard try base.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else { throw Failure.format }
+        for old in try fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)
+            where UUID(uuidString: old.lastPathComponent) != nil {
+            try fm.removeItem(at: old)
+        }
+        let directory = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: directory) }
+        let file = directory.appendingPathComponent(kind == .catalog ? "catalog.json" : "candidate.ipa")
+        guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw Failure.format }
+        var url = source
+        for count in 0...3 {
+            try Task.checkCancellation()
+            guard valid(url) else { throw Failure.origin }
+            let exchange = Exchange()
+            let next = try await exchange.start(url, kind: kind, file: file)
+            if let next {
+                url = try redirect(next, from: url, count: count)
+                continue
+            }
+            try Task.checkCancellation()
+            guard valid(url) else { throw Failure.origin }
+            return try inspect(file, url)
+        }
+        throw Failure.origin
+    }
+
+    private actor Gate {
+        var active = false
+        func enter() throws {
+            guard !active else { throw Failure.busy }
+            active = true
+        }
+        func leave() { active = false }
+    }
+    private static let gate = Gate()
+
+    struct Reader {
+        let kind: Kind
+        var buffer = Data()
+        var header = false
+        var remaining: Int?
+        var written = 0
+        var chunked = false
+        var terminator = false
+        var chunks = 0
+        var done = false
+
+        mutating func consume(_ data: Data, write: (Data) throws -> Void) throws -> String? {
+            buffer.append(data)
+            if !header {
+                guard let end = buffer.range(of: Data("\r\n\r\n".utf8)) else {
+                    guard buffer.count < 32768 else { throw Failure.response }
+                    return nil
+                }
+                guard buffer.distance(from: buffer.startIndex, to: end.lowerBound) < 32768,
+                      let raw = String(data: buffer[..<end.lowerBound], encoding: .isoLatin1) else { throw Failure.response }
+                let lines = raw.components(separatedBy: "\r\n")
+                let status = lines[0].split(separator: " ")
+                guard status.count >= 2, status[0] == "HTTP/1.1" || status[0] == "HTTP/1.0",
+                      let code = Int(status[1]) else { throw Failure.response }
+                var fields = [String: String]()
+                for line in lines.dropFirst() {
+                    guard let colon = line.firstIndex(of: ":"), line.first?.isWhitespace == false else { throw Failure.response }
+                    let key = line[..<colon].lowercased()
+                    if ["location","content-length","transfer-encoding","content-encoding","content-type"].contains(key) {
+                        guard fields[key] == nil else { throw Failure.response }
+                        fields[key] = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                    }
+                }
+                if [301,302,303,307,308].contains(code), let target = fields["location"] { return target }
+                guard code == 200, (fields["content-encoding"] ?? "identity").lowercased() == "identity" else { throw Failure.response }
+                let mime = fields["content-type"]?.lowercased().components(separatedBy: ";").first ?? ""
+                let allowed = kind == .catalog ? ["application/json","text/plain","application/octet-stream"] :
+                    ["application/zip","application/x-zip-compressed","application/octet-stream","application/x-itunes-ipa","application/ipa","application/x-ios-app"]
+                guard allowed.contains(mime) else { throw Failure.format }
+                if let encoding = fields["transfer-encoding"] {
+                    guard encoding.lowercased() == "chunked", fields["content-length"] == nil else { throw Failure.response }
+                    chunked = true
+                } else {
+                    guard let length = Int(fields["content-length"] ?? ""), length > 0, length <= kind.limit else { throw Failure.size }
+                    remaining = length
+                }
+                buffer.removeSubrange(..<end.upperBound)
+                header = true
+            }
+            let crlf = Data([13,10])
+            while !buffer.isEmpty {
+                if terminator {
+                    guard buffer.count >= 2 else { return nil }
+                    guard buffer.starts(with: crlf) else { throw Failure.response }
+                    buffer.removeFirst(2)
+                    terminator = false
+                    if remaining == 0 { done = true; break }
+                }
+                if chunked && remaining == nil {
+                    guard let end = buffer.range(of: crlf) else {
+                        guard buffer.count <= 16 else { throw Failure.response }
+                        return nil
+                    }
+                    let size = buffer[..<end.lowerBound]
+                    guard size.count <= 16, let count = Int(String(decoding: size, as: UTF8.self), radix: 16),
+                          count >= 0, count <= kind.limit - written, chunks < 65536 else { throw Failure.size }
+                    chunks += 1
+                    buffer.removeSubrange(..<end.upperBound)
+                    remaining = count
+                    if count == 0 { terminator = true; continue }
+                }
+                guard let left = remaining else { throw Failure.response }
+                let amount = min(left, buffer.count)
+                if amount > 0 {
+                    try write(Data(buffer.prefix(amount)))
+                    written += amount
+                    buffer.removeFirst(amount)
+                }
+                remaining = left - amount
+                if remaining == 0 {
+                    if !chunked { done = true; break }
+                    remaining = nil
+                    terminator = true
+                }
+            }
+            guard !done || (buffer.isEmpty && written > 0) else { throw Failure.response }
+            return nil
+        }
+    }
+
+    // Every mutable field below is confined to queue. No redirects, cookies,
+    // proxies or credentials are supplied by an ambient URL session.
+    private final class Exchange: @unchecked Sendable {
+        private let queue = DispatchQueue(label: "BloomBox.PublicFetch")
+        private var task: CheckedContinuation<String?, Error>?
+        private var stream: NWConnection?
+        private var handle: FileHandle?
+        private var reader = Reader(kind: .catalog)
+        private var cancelled = false
+
+        func start(_ url: URL, kind: Kind, file: URL) async throws -> String? {
+            try await withTaskCancellationHandler(operation: {
+                try await withCheckedThrowingContinuation { continuation in
+                    queue.async {
+                        self.task = continuation
+                        guard !self.cancelled, let host = url.host else { self.finish(.failure(CancellationError())); return }
+                        self.reader = Reader(kind: kind)
+                        self.queue.asyncAfter(deadline: .now() + (kind == .catalog ? 15 : 120)) { [weak self] in
+                            self?.finish(.failure(Failure.timeout))
+                        }
+                        DispatchQueue.global(qos: .utility).async {
+                            let resolved = Result { try address(host) }
+                            self.queue.async {
+                                guard self.task != nil else { return }
+                                do {
+                                    let target = try resolved.get()
+                                    self.handle = try FileHandle(forWritingTo: file)
+                                    try self.connect(url, host: host, ip: target)
+                                } catch { self.finish(.failure(error)) }
+                            }
+                        }
+                    }
+                }
+            }, onCancel: {
+                self.queue.async {
+                    self.cancelled = true
+                    self.finish(.failure(CancellationError()))
+                }
+            })
+        }
+
+        private func finish(_ result: Result<String?, Error>) {
+            guard let task else { return }
+            self.task = nil
+            stream?.stateUpdateHandler = nil
+            stream?.cancel()
+            stream = nil
+            do { try handle?.close(); task.resume(with: result) }
+            catch { task.resume(throwing: error) }
+            handle = nil
+        }
+
+        private func connect(_ url: URL, host: String, ip: IPv4Address) throws {
+            guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw Failure.origin }
+            var path = parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath
+            if let query = parts.percentEncodedQuery { path += "?" + query }
+            guard path.hasPrefix("/"), path.utf8.allSatisfy({ (33...126).contains($0) }) else { throw Failure.origin }
+            let tls = NWProtocolTLS.Options()
+            let security = tls.securityProtocolOptions
+            sec_protocol_options_set_min_tls_protocol_version(security, .TLSv12)
+            sec_protocol_options_set_tls_server_name(security, host)
+            sec_protocol_options_add_tls_application_protocol(security, "http/1.1")
+            sec_protocol_options_set_verify_block(security, { _, trust, complete in
+                let reference = sec_trust_copy_ref(trust).takeRetainedValue()
+                let policy = SecPolicyCreateSSL(true, host as CFString)
+                complete(SecTrustSetPolicies(reference, policy) == errSecSuccess &&
+                         SecTrustEvaluateWithError(reference, nil))
+            }, DispatchQueue.global(qos: .utility))
+            let connection = NWConnection(host: .ipv4(ip), port: .https, using: NWParameters(tls: tls))
+            stream = connection
+            connection.stateUpdateHandler = { [weak self] state in
+                guard let self, self.task != nil else { return }
+                switch state {
+                case .ready:
+                    let request = "GET \(path) HTTP/1.1\r\nHost: \(host)\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+                    self.stream?.send(content: Data(request.utf8), completion: .contentProcessed { error in
+                        if let error { self.finish(.failure(error)) } else { self.receive() }
+                    })
+                case .failed(let error), .waiting(let error): self.finish(.failure(error))
+                default: break
+                }
+            }
+            connection.start(queue: queue)
+        }
+
+        private func receive() {
+            stream?.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, eof, error in
+                guard let self, self.task != nil, let file = self.handle else { return }
+                do {
+                    if let error { throw error }
+                    if let data, let location = try self.reader.consume(data, write: { try file.write(contentsOf: $0) }) {
+                        self.finish(.success(location))
+                    } else if self.reader.done { self.finish(.success(nil)) }
+                    else if eof { throw Failure.response }
+                    else { self.receive() }
+                } catch { self.finish(.failure(error)) }
+            }
+        }
+    }
+}

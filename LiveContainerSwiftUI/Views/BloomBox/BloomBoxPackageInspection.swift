@@ -1,0 +1,25 @@
+import Foundation
+import CryptoKit
+
+enum BBPackageInspection {
+    static func inspect(_ file: URL, final: URL, bundle: String?, digest: String?) throws -> String {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        var count = 0
+        while let bytes = try handle.read(upToCount: 262144), !bytes.isEmpty {
+            try Task.checkCancellation()
+            count += bytes.count
+            guard count <= BBPublicFetch.Kind.package.limit else { throw BBPublicFetch.Failure.size }
+            hash.update(data: bytes)
+        }
+        let measured = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        if let digest, measured != digest { throw BBPublicFetch.Failure.format }
+        let metadata = try BloomBoxArchive.inspectGuestIPA(file)
+        guard let identifier = metadata["bundle"] as? String, identifier.utf8.count <= 255,
+              identifier.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
+                  (97...122).contains($0) || $0 == 45 || $0 == 46 }),
+              bundle == nil || identifier.lowercased() == bundle?.lowercased() else { throw BBPublicFetch.Failure.format }
+        return "\(final.host ?? "")\n\(identifier)\n\(count) bytes\nSHA-256\n\(measured)"
+    }
+}

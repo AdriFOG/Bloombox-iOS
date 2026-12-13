@@ -1411,6 +1411,11 @@ struct BloomBoxCuratedCollection: View {
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent)
             } else {
+                if let direct = item.directDownloadURL, let url = BBExternalCatalog.link(direct),
+                   BBPackage.isReviewCandidate(url) {
+                    BBPackageReview(target: url, source: "BloomBox", expectedBundle: item.bundleID,
+                                    publisherHash: item.sha256).id(item.id)
+                }
                 Label(item.installReason(englishUI),
                       systemImage: "info.circle")
                     .font(.caption).foregroundStyle(.secondary)

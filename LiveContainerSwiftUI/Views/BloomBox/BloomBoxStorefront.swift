@@ -545,7 +545,13 @@ struct BBExternalDetails: View {
 
     private var requirement: String {
         guard let url = item.origin else { return storeLocalized("Falta un enlace HTTPS compatible.", "A compatible HTTPS link is missing.") }
-        guard item.directCandidate else { return storeLocalized("Página de descarga o enlace sin IPA directa identificable.", "Download page or no identifiable direct IPA link.") }
+        guard item.directCandidate else {
+            if BBPackage.isReviewCandidate(url) {
+                return storeLocalized("Enlace sin tipo de archivo confirmado. La revisión comprobará si contiene una IPA.",
+                                      "Unconfirmed file type. Review checks whether the response contains an IPA.")
+            }
+            return storeLocalized("Página de descarga o enlace sin IPA directa identificable.", "Download page or no identifiable direct IPA link.")
+        }
         var reasons: [String] = []
         if item.publisherDigest == nil { reasons.append("SHA-256") }
         if !BBPackage.release(url, filename: url.lastPathComponent) {
@@ -652,6 +658,11 @@ struct BBExternalDetails: View {
                 .lineLimit(4).textSelection(.enabled)
         }
         Text(requirement).font(.footnote).foregroundStyle(.secondary)
+        if approved == nil, let target = item.origin, BBPackage.isReviewCandidate(target) {
+            BBPackageReview(target: target, source: "Accretion", expectedBundle: item.bundle,
+                            publisherHash: item.publisherDigest, snapshotID: item.id)
+                .id(item.id)
+        }
         if failed || item.origin == nil {
             Text(storeLocalized("Enlace de origen no disponible.", "Source link unavailable."))
                 .font(.footnote).foregroundStyle(.secondary)

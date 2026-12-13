@@ -2,6 +2,15 @@ import Foundation
 
 // Feed metadata never grants installation authority.
 enum BBPackage {
+    static func isReviewCandidate(_ url: URL) -> Bool {
+        let leaf = url.lastPathComponent.lowercased()
+        let path = url.path.lowercased()
+        guard url.scheme == "https", !leaf.isEmpty, leaf != "/", leaf != "releases",
+              !path.contains("/releases/tag/"), !path.hasSuffix("/releases/latest") else { return false }
+        return ["ipa", ""].contains(url.pathExtension.lowercased()) ||
+            ["download.php", "download.aspx"].contains(leaf)
+    }
+
     static func digest(_ value: Any?) -> String? {
         guard let hash = value as? String, hash.utf8.count == 64,
               hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
@@ -139,8 +148,7 @@ enum BBExternalCatalog {
             entry.requiresUserConfirmation == true
     }
 
-    // Only external navigation after confirmation. Never issue an app-side
-    // request to a download host, even to test whether a link works.
+    // Parsing never contacts a publisher. Review requires a separate user action.
     static func link(_ value: Any?) -> URL? {
         guard let string = value as? String, string.utf8.count <= 2048,
               !string.contains("\\"), !string.contains(where: { $0.isWhitespace }),

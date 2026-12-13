@@ -31,3 +31,12 @@ assert 'Instalar bajo mi responsabilidad' in store and 'item.installReason(engli
 assert 'completionHandler(nil)' in transport and 'limit - data.count' in transport
 assert 'catalog/ios-sources.json' in index and 'entry.requiresUserConfirmation == true' in index
 print("PASS: Minimal + Home -> native storefront, separate details, confirmation and curated install contract.")
+
+review = (b / "BloomBoxPackageReview.swift").read_text()
+inspection = (b / "BloomBoxPackageInspection.swift").read_text()
+fetch = (b / "BloomBoxPublicFetch.swift").read_text()
+assert "BBPackageReview(target:" in store and "BBPackageReview(target:" in native
+assert "BloomBoxArchive.inspectGuestIPA" in inspection and "BBPublicFetch.staged" in review
+assert "InstallAppNotification" not in review + inspection and "installIpaFile" not in review
+assert "NWConnection(host: .ipv4(ip)" in fetch and "SecPolicyCreateSSL(true, host as CFString)" in fetch
+assert "try? fm.removeItem(at: directory)" in fetch and "count < 3" in fetch
