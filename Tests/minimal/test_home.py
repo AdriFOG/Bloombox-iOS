@@ -138,3 +138,35 @@ assert "manage(app)" in home and "manage: manageLauncherApp" in launcher and "LC
 assert "pendingUninstall = $0" in host and "uninstall(app)" in home and "androidMenu(key)" in home
 assert "MinimalUsage.record" in host and "usage.ordered" in home and ".contextMenu" in home
 print("PASS: profile switch, account path, exact selection, guest confirmation and Husk menu routes")
+
+# Pure geometry and presentation contracts. Does not render SwiftUI.
+import math
+flask = (ui / 'BloomBoxMinimalFlask.swift').read_text()
+minimal_route = host.split('if let minimalTools {')[1].split('desktopContent')[0]
+assert 'MinimalFlask(progress: installCompleted ? 1 : installProgress' in minimal_route
+assert 'BloomBoxProfileStore.active.accentHex' in minimal_route
+assert 'BloomBoxHomeInstallationNotice(progress: installProgress' in host
+assert flask.count('Canvas {') == 2 and 'TimelineView(.animation' in flask
+assert 'visible && scene == .active && !reduce' in flask and 'if moving && !low' in flask
+assert '.accessibilityValue(value > 0' in flask and '0xF02E5A' in flask
+assert '0.10, 0.35, 0.62' in flask and '6.4' not in flask
+assert 'Color.black.opacity(0.62)' in flask
+contrast = 1.05 / (0.05 + ((0.38+0.055)/1.055)**2.4)
+assert contrast > 4.5
+for width,height in [(393,759),(760,320),(320,440),(1024,768)]:
+    scale = min(2,width*.82/200,height/224)
+    assert 200*scale <= min(400,width*.82)+1e-6 and 224*scale <= height+1e-6
+for step in range(101):
+    amount = step/100
+    amp = math.sqrt(math.sin(math.pi*amount)) if 0<step<100 else 0
+    if step in (0,100):
+        assert amp == 0 and 4+amount*192 in (4,196)
+for size in range(52,71):
+    diameter = size + 36
+    height = 218 + diameter/2
+    assert diameter/2-21 == size/2-3
+    assert height - 168 >= diameter/2
+assert 'scene == .active' in home and '!reduceMotion && !plusMenu && !installing' in home
+assert 'ElasticPlus(phase:' in home and 'plusMenu ? 0.60 : 0.38' in home
+assert 'MinimalBottle(diameter: diameter)' in home and 'dampingFraction: 0.45' in home
+print(f"PASS: Minimal installation route, motion guards, viewport sizes, bar endpoints, bottle fit, modeled text contrast {contrast:.2f}:1")

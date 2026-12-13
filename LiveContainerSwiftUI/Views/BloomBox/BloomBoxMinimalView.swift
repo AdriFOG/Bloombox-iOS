@@ -522,6 +522,80 @@ struct BloomBoxMinimalView: View {
     }
 }
 
+private enum MinimalInstallKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var minimalInstallVisible: Bool {
+        get { self[MinimalInstallKey.self] }
+        set { self[MinimalInstallKey.self] = newValue }
+    }
+}
+
+// Both subpaths have the same winding, so the overlap is part of the bottle.
+private struct MinimalBottle: Shape {
+    let diameter: CGFloat
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addRoundedRect(in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height - diameter / 2),
+                            cornerSize: CGSize(width: 36, height: 36))
+        path.addEllipse(in: CGRect(x: rect.midX - diameter / 2, y: rect.maxY - diameter,
+                                   width: diameter, height: diameter))
+        return path
+    }
+}
+
+private struct BottleLevel: AnimatableModifier {
+    var fill: CGFloat
+    let height: CGFloat
+    let diameter: CGFloat
+    var animatableData: CGFloat {
+        get { fill }
+        set { fill = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.background(Color.white)
+            .mask(alignment: .bottom) { Rectangle().frame(height: max(0, height * fill)) }
+            .clipShape(MinimalBottle(diameter: diameter))
+    }
+}
+
+private struct BottleRow: AnimatableModifier {
+    var fill: CGFloat
+    let height: CGFloat
+    let index: Int
+    var animatableData: CGFloat {
+        get { fill }
+        set { fill = newValue }
+    }
+    func body(content: Content) -> some View {
+        let covered = CGFloat(62 + index * 53) - height * (1 - fill)
+        content.opacity(Double(min(1, max(0, (covered - 34) / 26))))
+            .allowsHitTesting(covered >= 52)
+    }
+}
+
+// A finite keyframe track works on the deployment target before iOS 17.
+private struct ElasticPlus: AnimatableModifier {
+    var phase: CGFloat
+    var animatableData: CGFloat {
+        get { phase }
+        set { phase = newValue }
+    }
+    static let frames: [(CGFloat, CGFloat, CGFloat)] = [
+        (0,1,1), (0.20,0.82,1.12), (0.48,1.14,0.90), (0.74,0.97,1.03), (1,1,1)
+    ]
+    func body(content: Content) -> some View {
+        let n = Self.frames.firstIndex { $0.0 >= phase } ?? 4
+        let a = Self.frames[max(0,n-1)], b = Self.frames[n]
+        let t = max(0, min(1, (phase - a.0) / max(0.001,b.0 - a.0)))
+        let k = t*t*(3 - 2*t)
+        return content.scaleEffect(x: a.1 + (b.1-a.1)*k, y: a.2 + (b.2-a.2)*k)
+    }
+}
+
 private struct MinimalDock: View {
     let layout: Metrics
     let activeTab: Section
@@ -530,6 +604,10 @@ private struct MinimalDock: View {
     let install: () -> Void
     let manage: () -> Void
     let select: (Section) -> Void
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.minimalInstallVisible) private var installing
+    @State private var visible = false
+    @State private var pulseStart = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     private var english: Bool { BloomBoxL10n.isEnglish }
@@ -553,23 +631,39 @@ private struct MinimalDock: View {
                 .background(RoundedEdge(radius: 28, corners: [.topLeft, .topRight])
                     .fill(tint.surface).ignoresSafeArea(edges: .bottom))
                 .overlay(alignment: .top) {
-                    Circle().fill(plusMenu ? Color.white : tint.surface)
+                    Circle().fill(tint.surface)
                         .frame(width: layout.size + 36, height: layout.size + 36).offset(y: -15).allowsHitTesting(false)
                 }
                 .shadow(color: .black.opacity(0.09), radius: 14, y: -5)
+            }
+            if !reduceMotion && !plusMenu && !installing && visible && scene == .active {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                    let phase = max(0, frame.date.timeIntervalSince(pulseStart)).truncatingRemainder(dividingBy: 2.6) / 2.6
+                    Circle().stroke(tint.button, lineWidth: 1.5)
+                        .frame(width: layout.size, height: layout.size)
+                        .scaleEffect(1 + 1.1 * phase)
+                        .opacity(0.6 * (1 - phase))
+                }
+                .padding(.bottom, layout.lift)
+                .allowsHitTesting(false).accessibilityHidden(true)
+                .transition(.identity)
             }
             menuSurface(layout)
             Button { setMenu(!plusMenu) } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 28, weight: .medium))
                     .rotationEffect(.degrees(plusMenu ? 45 : 0))
+                    .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.45), value: plusMenu)
                     .foregroundColor(plusMenu ? .white : tint.buttonInk)
                     .frame(width: layout.size, height: layout.size)
                     .background(plusMenu ? Color.black : tint.button, in: Circle())
                     .shadow(color: .black.opacity(0.22), radius: 12, y: 7)
             }
-            .buttonStyle(Press())
+            .buttonStyle(.plain)
+            .modifier(ElasticPlus(phase: plusMenu ? 1 : 0))
+            .animation(reduceMotion ? nil : .linear(duration: 0.55), value: plusMenu)
             .accessibilityIdentifier("minimal.plus")
+            .accessibilityValue(plusMenu ? (english ? "Expanded" : "Abierto") : (english ? "Collapsed" : "Cerrado"))
             .accessibilityLabel(english ? "More options" : "Más opciones")
             .padding(.bottom, layout.lift)
             if !layout.caption.isEmpty {
@@ -580,9 +674,14 @@ private struct MinimalDock: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .onAppear { visible = true; pulseStart = Date() }
+        .onDisappear { visible = false }
+        .onChange(of: plusMenu) { open in if !open { pulseStart = Date() } }
     }
 
     private func menuSurface(_ layout: Metrics) -> some View {
+        let diameter = layout.size + 36
+        let height = 218 + diameter / 2
         let titles = english ? ["Install app", "Create store", "Manage store"] :
                                ["Instalar app", "Crear tienda", "Administrar tienda"]
         return VStack(spacing: 0) {
@@ -602,20 +701,18 @@ private struct MinimalDock: View {
                     .frame(maxWidth: .infinity).frame(height: 52)
                 }
                 .buttonStyle(.plain).disabled(index == 1)
+                .modifier(BottleRow(fill: plusMenu ? 1 : 0, height: height, index: index))
                 if index < 2 { Divider().padding(.horizontal, 26) }
             }
         }
-        .padding(.top, 10).padding(.bottom, 50)
+        .padding(.top, 10)
         .frame(maxWidth: 300)
-        .opacity(plusMenu ? 1 : 0)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: plusMenu ? 36 : 100, style: .continuous))
+        .frame(height: height, alignment: .top)
+        .modifier(BottleLevel(fill: plusMenu ? 1 : 0, height: height, diameter: diameter))
         .shadow(color: .black.opacity(plusMenu ? 0.16 : 0), radius: 20, y: 8)
-        .scaleEffect(x: plusMenu || reduceMotion ? 1 : 0.2,
-                     y: plusMenu || reduceMotion ? 1 : 0.275, anchor: .bottom)
-        .opacity(plusMenu ? 1 : 0)
+        .animation(reduceMotion ? nil : .easeInOut(duration: plusMenu ? 0.60 : 0.38), value: plusMenu)
         .padding(.horizontal, 28)
-        .padding(.bottom, plusMenu ? layout.size / 2 + layout.lift : layout.lift)
+        .padding(.bottom, layout.lift - 21)
         .allowsHitTesting(plusMenu).accessibilityHidden(!plusMenu)
     }
 
