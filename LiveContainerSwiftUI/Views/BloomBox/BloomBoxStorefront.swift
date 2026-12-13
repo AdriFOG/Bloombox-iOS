@@ -40,7 +40,7 @@ private extension BBStoreRecord {
     }
 }
 
-private struct BBStorePalette {
+struct BBStorePalette {
     let dark: Bool
     var background: Color { Color(red: dark ? 0.043 : 0.949, green: dark ? 0.043 : 0.949, blue: dark ? 0.051 : 0.957) }
     var surface: Color { dark ? Color(red: 0.11, green: 0.11, blue: 0.122) : .white }
@@ -691,6 +691,16 @@ struct BBExternalDetails: View {
     }
 
     private func metric(_ value: String, _ label: String) -> some View {
+        BBStoreDetailMetric(value: value, label: label, palette: palette)
+    }
+}
+
+struct BBStoreDetailMetric: View {
+    let value: String
+    let label: String
+    let palette: BBStorePalette
+
+    var body: some View {
         VStack(spacing: 4) {
             Text(value).font(.footnote.bold()).lineLimit(2).minimumScaleFactor(0.8)
             Text(label).font(.caption).foregroundStyle(.secondary)
