@@ -204,3 +204,10 @@ print("PASS: proportional edge fades, top bar preview, profile-bound recovery an
 assert 'backdrop(ink)' in flask and 'RadialGradient' in flask
 assert 'Color.black.ignoresSafeArea()' not in flask
 assert '.frame(maxWidth: .infinity, maxHeight: .infinity)' in minimal_route
+
+# News article width comes from its sheet, never from the remote image.
+assert 'sheetGeometry.size.width - 32' in news
+assert 'BloomBoxRemoteNewsImage(url: url, fit: true)' in news
+assert '.frame(width: contentWidth, alignment: .leading)' in news
+assert '.fixedSize(horizontal: false, vertical: true)' in news
+print("PASS: wide news media stays inside the article sheet")
