@@ -26,6 +26,8 @@ for phrase in ['decoded.apps.count <= 120', 'data.count < 300_000', 'decoded.sch
     assert phrase in native, phrase
 for forbidden in ['InstallAppNotification', 'sourceVerified', 'LCAltStoreSourcesView', 'installFromUrl', 'WKWebView']:
     assert forbidden not in store + transport + index
+assert 'listing.verifiedGuestIPA' in store and 'matchesApprovedPackage' in store
+assert 'Instalar bajo mi responsabilidad' in store and 'item.installReason(englishUI)' in native
 assert 'completionHandler(nil)' in transport and 'limit - data.count' in transport
 assert 'catalog/ios-sources.json' in index and 'entry.requiresUserConfirmation == true' in index
 print("PASS: Minimal + Home -> native storefront, separate details, confirmation and curated install contract.")

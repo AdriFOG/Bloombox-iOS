@@ -1,6 +1,25 @@
 import Foundation
 
-// Browsing records intentionally have no install token, hash or trust switch.
+// Feed metadata never grants installation authority.
+enum BBPackage {
+    static func digest(_ value: Any?) -> String? {
+        guard let hash = value as? String, hash.utf8.count == 64,
+              hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+        else { return nil }
+        return hash
+    }
+
+    static func release(_ url: URL, filename: String) -> Bool {
+        guard url.scheme == "https", url.host?.lowercased() == "github.com",
+              url.user == nil, url.password == nil, url.port == nil,
+              url.query == nil, url.fragment == nil,
+              filename.hasSuffix(".ipa"), !filename.contains("/") else { return false }
+        let parts = url.path.split(separator: "/").map(String.init)
+        return parts.count == 6 && parts[2] == "releases" &&
+            parts[3] == "download" && parts[5] == filename
+    }
+}
+
 struct BBStoreRecord: Identifiable, Sendable {
     let id: String
     let bundle: String
@@ -12,6 +31,14 @@ struct BBStoreRecord: Identifiable, Sendable {
     let icon: URL?
     let screenshots: [URL]
     let origin: URL?
+    let publisherDigest: String?
+    var directCandidate: Bool { origin?.pathExtension.lowercased() == "ipa" }
+    func matchesApprovedPackage(url: URL, digest: String, bundleID: String?) -> Bool {
+        guard external, directCandidate, let origin, origin.absoluteString == url.absoluteString,
+              let publisherDigest, publisherDigest == digest, BBPackage.digest(digest) != nil,
+              BBPackage.release(url, filename: url.lastPathComponent) else { return false }
+        return bundleID == nil || bundleID?.lowercased() == bundle
+    }
     let featured: Bool
     let search: String
     let sortKey: String
@@ -19,7 +46,7 @@ struct BBStoreRecord: Identifiable, Sendable {
 
     init(id: String, bundle: String, title: String, author: String, summary: String,
          category: String, version: String?, icon: URL?, screenshots: [URL] = [],
-         origin: URL? = nil, featured: Bool = false) {
+         origin: URL? = nil, publisherDigest: String? = nil, featured: Bool = false) {
         self.id = id
         self.bundle = bundle.lowercased()
         self.title = title
@@ -30,6 +57,7 @@ struct BBStoreRecord: Identifiable, Sendable {
         self.icon = icon
         self.screenshots = screenshots
         self.origin = origin
+        self.publisherDigest = publisherDigest
         self.featured = featured
         sortKey = Self.fold(title)
         search = Self.fold([title, author, bundle, category, String(summary.prefix(512))].joined(separator: " "))
@@ -160,7 +188,8 @@ enum BBExternalCatalog {
                   seen.insert(bundle).inserted else { continue }
             let version = (row["versions"] as? [Object])?.first
             let release = (version?["version"] ?? row["version"]) as? String
-            let target = link(version?["downloadURL"]) ?? link(row["downloadURL"])
+            let source = version?["downloadURL"] != nil ? (version ?? row) : row
+            let target = link(source["downloadURL"])
             let shots = row["screenshotURLs"] as? [String] ?? []
             let details = field("localizedDescription", limit: 4096)
             records.append(BBStoreRecord(id: "accretion:" + bundle, bundle: bundle, title: title,
@@ -168,7 +197,8 @@ enum BBExternalCatalog {
                 summary: details.isEmpty ? field("subtitle", limit: 512) : details,
                 category: field("category", limit: 64).lowercased(),
                 version: release.map { String($0.prefix(64)) }, icon: artwork(row["iconURL"]),
-                screenshots: shots.prefix(8).compactMap { artwork($0) }, origin: target))
+                screenshots: shots.prefix(8).compactMap { artwork($0) }, origin: target,
+                publisherDigest: BBPackage.digest(source["sha256"])))
         }
         guard !records.isEmpty else { throw Failure.invalid }
         return records

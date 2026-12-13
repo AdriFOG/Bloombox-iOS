@@ -455,7 +455,48 @@ private struct BBStoreFront: View {
     }
 }
 
-private struct BBExternalDetails: View {
+struct BBExternalDetails: View {
+    @ObservedObject private var catalog = BloomBoxAppCatalog.shared
+    @State private var requestedInstall = false
+    @State private var checking = false
+
+    private var approved: BloomBoxAppListing? {
+        catalog.listings.first { listing in
+            guard let url = listing.verifiedGuestIPA, let digest = listing.sha256 else { return false }
+            return item.matchesApprovedPackage(url: url, digest: digest, bundleID: listing.bundleID)
+        }
+    }
+
+    private var requirement: String {
+        guard let url = item.origin else { return storeLocalized("Falta un enlace HTTPS compatible.", "A compatible HTTPS link is missing.") }
+        guard item.directCandidate else { return storeLocalized("Página de descarga o enlace sin IPA directa identificable.", "Download page or no identifiable direct IPA link.") }
+        var reasons: [String] = []
+        if item.publisherDigest == nil { reasons.append("SHA-256") }
+        if !BBPackage.release(url, filename: url.lastPathComponent) {
+            reasons.append(storeLocalized("origen de GitHub Releases compatible", "compatible GitHub release origin"))
+        }
+        if approved == nil { reasons.append(storeLocalized("autorización independiente del archivo por BloomBox", "independent BloomBox artifact authorization")) }
+        return reasons.isEmpty ? storeLocalized("Se comprobará el SHA-256 antes de instalar.", "SHA-256 will be checked before installation.") :
+            storeLocalized("Enlace a IPA detectado. Falta — ", "IPA link detected. Required — ") + reasons.joined(separator: ", ")
+    }
+
+    @MainActor private func proceed(_ target: URL, install: Bool) async {
+        guard !checking else { return }
+        checking = true
+        defer { checking = false }
+        let snapshot = await BBStoreRepository.shared.offline()
+        guard !Task.isCancelled, snapshot.rows.contains(where: {
+            $0.id == item.id && $0.origin == target && $0.publisherDigest == item.publisherDigest
+        }) else { failed = true; return }
+        if install {
+            guard let listing = approved else { failed = true; return }
+            dismiss()
+            DispatchQueue.main.async { listing.requestGuestInstall() }
+        } else {
+            openURL(target) { accepted in failed = !accepted }
+        }
+    }
+
     let item: BBStoreRecord
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -510,17 +551,21 @@ private struct BBExternalDetails: View {
         .buttonStyle(.plain)
         .foregroundColor(palette.ink)
         .background(palette.background.ignoresSafeArea())
-        .confirmationDialog(storeLocalized("¿Abrir el enlace externo?", "Open external link?"),
+        .confirmationDialog("Accretion · " + (item.origin?.host ?? "—"),
                             isPresented: $confirm, titleVisibility: .visible) {
-            if let target = item.origin, let host = target.host {
-                Button(storeLocalized("Abrir en ", "Open ") + host) {
-                    openURL(target) { accepted in failed = !accepted }
+            if let target = item.origin {
+                Button(requestedInstall ? storeLocalized("Instalar bajo mi responsabilidad", "Install at my own risk")
+                                        : storeLocalized("Ver descarga bajo mi responsabilidad", "View download at my own risk"),
+                       role: .destructive) {
+                    let install = requestedInstall
+                    Task { await proceed(target, install: install) }
                 }
             }
             Button(storeLocalized("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
-            Text(storeLocalized("La IPA no se ha verificado. El navegador puede seguir redirecciones o iniciar la descarga. Comprueba el destino final.",
-                           "This IPA is unverified. Your browser may follow redirects or begin downloading. Check the final destination."))
+            Text(storeLocalized("Fuente externa sin revisar. BloomBox no revisó el código ni se hace responsable del funcionamiento de la app. Una app no confiable puede poner en riesgo tus datos.",
+                                "Unreviewed external source. BloomBox has not reviewed the code and takes no responsibility for how this app works. An untrusted app may put your data at risk.") +
+                (requestedInstall ? "" : storeLocalized(" El navegador puede redirigirte o iniciar la descarga.", " Your browser may redirect or start downloading.")))
         }
     }
 
@@ -530,18 +575,23 @@ private struct BBExternalDetails: View {
             Text(target.absoluteString).font(.caption).foregroundStyle(.secondary)
                 .lineLimit(4).textSelection(.enabled)
         }
+        Text(requirement).font(.footnote).foregroundStyle(.secondary)
         if failed || item.origin == nil {
             Text(storeLocalized("Enlace de origen no disponible.", "Source link unavailable."))
                 .font(.footnote).foregroundStyle(.secondary)
         }
         HStack(spacing: 9) {
             BBStoreSave(id: item.id)
-            Button { confirm = true } label: {
-                Label(storeLocalized("Ver descarga", "View download"), systemImage: "arrow.up.right")
+            Button {
+                requestedInstall = approved != nil
+                confirm = true
+            } label: {
+                Label(approved == nil ? storeLocalized("Ver descarga", "View download") : storeLocalized("Instalar", "Install"),
+                      systemImage: approved == nil ? "arrow.up.right" : "square.and.arrow.down")
                     .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 46)
                     .foregroundColor(palette.background).background(palette.ink, in: RoundedRectangle(cornerRadius: 14))
             }
-            .disabled(item.origin == nil)
+            .disabled(item.origin == nil || checking)
             .accessibilityIdentifier("store.external.confirm")
         }
     }

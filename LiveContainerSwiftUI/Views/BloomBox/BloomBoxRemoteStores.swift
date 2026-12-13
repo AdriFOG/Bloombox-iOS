@@ -927,19 +927,34 @@ struct BloomBoxAppListing: Decodable, Identifiable {
 
     var verifiedGuestIPA: URL? {
         guard installMode == "guest", sourceVerified == true,
-              let directDownloadURL, let fileName,
-              fileName.hasSuffix(".ipa"), !fileName.contains("/"),
-              let sha256, sha256.count == 64,
-              sha256.unicodeScalars.allSatisfy({
-                  CharacterSet(charactersIn: "0123456789abcdef").contains($0)
-              }),
+              let directDownloadURL, let fileName, BBPackage.digest(sha256) != nil,
               let url = Self.safeWebsite(directDownloadURL),
-              url.host?.lowercased() == "github.com",
-              url.query == nil, url.fragment == nil else { return nil }
-        let parts = url.path.split(separator: "/").map(String.init)
-        guard parts.count == 6, parts[2] == "releases",
-              parts[3] == "download", parts[5] == fileName else { return nil }
+              BBPackage.release(url, filename: fileName) else { return nil }
         return url
+    }
+
+    func installReason(_ english: Bool) -> String {
+        guard let directDownloadURL else {
+            return english ? "Only a release page is listed." : "Solo se publicó la página de lanzamientos."
+        }
+        guard let url = Self.safeWebsite(directDownloadURL), url.pathExtension.lowercased() == "ipa" else {
+            return english ? "No compatible HTTPS IPA link." : "Falta un enlace HTTPS compatible a una IPA."
+        }
+        var missing: [String] = []
+        if BBPackage.digest(sha256) == nil { missing.append("SHA-256") }
+        if fileName == nil { missing.append(english ? "filename" : "nombre del archivo") }
+        else if !BBPackage.release(url, filename: fileName ?? "") {
+            missing.append(english ? "matching GitHub release asset" : "archivo coincidente en GitHub Releases")
+        }
+        if sourceVerified != true { missing.append(english ? "source authorization" : "autorización de origen") }
+        if installMode != "guest" { missing.append(english ? "guest installation mode" : "modo de instalación invitada") }
+        return (english ? "IPA link detected. Required — " : "Enlace a IPA detectado. Falta — ") + missing.joined(separator: ", ")
+    }
+
+    func requestGuestInstall() {
+        guard let url = verifiedGuestIPA, let sha256 else { return }
+        NotificationCenter.default.post(name: NSNotification.InstallAppNotification,
+                                        object: ["url": url, "sha256": sha256])
     }
 
     func localizedDescription(english: Bool) -> String { english ? (descriptionEn ?? description) : description }
@@ -1228,16 +1243,12 @@ struct BloomBoxCuratedCollection: View {
                                 titleVisibility: .visible) {
                 Button("Descargar e instalar bajo mi responsabilidad", role: .destructive) {
                     guard let selected = pendingInstall,
-                          let url = selected.verifiedGuestIPA,
-                          let sha256 = selected.sha256 else { return }
+                          let current = catalog.listings.first(where: { $0.id == selected.id }),
+                          let url = selected.verifiedGuestIPA, url == current.verifiedGuestIPA,
+                          selected.sha256 == current.sha256 else { return }
                     pendingInstall = nil
                     dismiss()
-                    DispatchQueue.main.async {
-                        NotificationCenter.default.post(
-                            name: NSNotification.InstallAppNotification,
-                            object: ["url": url, "sha256": sha256]
-                        )
-                    }
+                    DispatchQueue.main.async { current.requestGuestInstall() }
                 }
                 Button("Cancelar", role: .cancel) { pendingInstall = nil }
             } message: {
@@ -1396,11 +1407,11 @@ struct BloomBoxCuratedCollection: View {
                     pendingInstall = item
                     confirmInstall = true
                 } label: {
-                    Label("Descargar e instalar IPA", systemImage: "square.and.arrow.down")
+                    Label(englishUI ? "Install" : "Instalar", systemImage: "square.and.arrow.down")
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent)
             } else {
-                Label("Instalación directa no habilitada · consulta el lanzamiento",
+                Label(item.installReason(englishUI),
                       systemImage: "info.circle")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -1412,7 +1423,7 @@ struct BloomBoxCuratedCollection: View {
                 }
                 if let releases = item.releasesURL {
                     Link(destination: releases) {
-                        Label("Releases", systemImage: "arrow.up.right.square")
+                        Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right.square")
                     }
                 }
                 if let builder = item.buildToolURL {

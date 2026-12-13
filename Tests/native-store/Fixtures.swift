@@ -3,6 +3,15 @@ import Foundation
 @main struct StoreFixtures {
     static func main() async throws {
         let start = Date()
+        let asset = URL(string: "https://github.com/example/fixture/releases/download/v1/demo.ipa")!
+        let digest = String(repeating: "a", count: 64)
+        let candidate = BBStoreRecord(id: "accretion:sample", bundle: "sample", title: "Fixture", author: "",
+            summary: "", category: "", version: "1", icon: nil, origin: asset, publisherDigest: digest)
+        precondition(candidate.matchesApprovedPackage(url: asset, digest: digest, bundleID: "sample"))
+        precondition(!candidate.matchesApprovedPackage(url: asset, digest: digest, bundleID: "different"))
+        precondition(!candidate.matchesApprovedPackage(url: asset, digest: String(repeating: "b", count: 64), bundleID: nil))
+        precondition(!BBPackage.release(asset, filename: "other.ipa"))
+        precondition(BBPackage.digest("short") == nil)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let enabled = Data("""
@@ -28,6 +37,8 @@ import Foundation
         precondition(live.state == .fresh && live.rows.count == 6000)
         precondition(live.rows[3].title == "Música 3" && live.rows[3].screenshots.count == 1)
         precondition(live.rows[3].version == "1.0" && live.rows[3].origin?.host == "example.org")
+        precondition(live.rows[3].directCandidate && live.rows[3].publisherDigest == nil)
+        precondition(!live.rows[3].matchesApprovedPackage(url: asset, digest: digest, bundleID: nil))
         let own = (0..<35).map { n in
             BBStoreRecord(id:"bloom:\(n)", bundle:"ORG.EXAMPLE.FIXTURE\(n)", title:"Local \(n)", author:"Local",
                           summary:"", category:"apps", version:nil, icon:nil)
