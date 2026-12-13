@@ -427,7 +427,9 @@ jobs:
           stores = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxRemoteStores.swift").read_text()
           assert "struct BloomBoxHomeScreen: View" in home
           assert "struct BloomBoxTweakStore: View" in stores
-          assert "struct BloomBoxAppStore: View" in stores
+          storefront = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxStorefront.swift").read_text()
+          assert "struct BloomBoxAppStore: View" in storefront
+          assert "struct BloomBoxAppStore: View" not in stores
           assert "final class BloomBoxTweakCatalog: ObservableObject" in stores
           assert "private final class BloomBoxTweakCatalog" not in stores
           assert "struct BloomBoxTweakStore: View" not in home
