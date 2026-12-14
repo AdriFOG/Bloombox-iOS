@@ -137,7 +137,10 @@ private struct BBStoreEditor: View {
     @State private var sharing = false
     @State private var editMode = EditMode.inactive
     @State private var expanded: String?
-    private enum Photo: Int, Identifiable { case icon, cover; var id: Int { rawValue } }
+    private enum Photo: Hashable, Identifiable {
+        case icon, cover, app(String)
+        var id: Self { self }
+    }
 
     private var form: some View {
         Form {
@@ -187,7 +190,13 @@ private struct BBStoreEditor: View {
                 message = communityText("Elige una foto más pequeña.", "Choose a smaller photo.")
                 return
             }
-            if cover { record.content.coverJPEG = bytes } else { record.content.iconJPEG = bytes }
+            switch target {
+            case .cover: record.content.coverJPEG = bytes
+            case .icon: record.content.iconJPEG = bytes
+            case .app(let id):
+                guard let index = record.content.apps.firstIndex(where: { $0.id == id }) else { return }
+                record.content.apps[index].iconJPEG = bytes
+            }
         }
     }
 
@@ -337,7 +346,8 @@ private struct BBStoreEditor: View {
                 let key = app.id
                 DisclosureGroup(isExpanded: Binding(get: { expanded == key },
                                                      set: { expanded = $0 ? key : nil })) {
-                    BBStoreAppFields(app: $app, categories: record.content.categories)
+                    BBStoreAppFields(app: $app, categories: record.content.categories,
+                                     choosePhoto: { photo = .app(key) })
                 } label: {
                     BBCommunityCard(app: app, design: record.content)
                 }
@@ -460,11 +470,22 @@ private struct BBStoreIconPicker: View {
 private struct BBStoreAppFields: View {
     @Binding var app: BBStoreDraft.App
     let categories: [BBStoreDraft.Category]
+    let choosePhoto: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             BBStoreField(title: communityText("Nombre de la app", "App name"), value: $app.name, limit: 100)
             BBStoreField(title: communityText("Versión", "Version"), value: $app.version, limit: 40)
-            BBStoreIconPicker(selection: $app.icon)
+            if app.iconJPEG == nil { BBStoreIconPicker(selection: $app.icon) }
+            Button(action: choosePhoto) {
+                Label(communityText("Foto para el icono de la app", "Choose app icon photo"), systemImage: "photo")
+            }.buttonStyle(.borderless).accessibilityIdentifier("store.creator.appIconPhoto")
+            if app.iconJPEG != nil {
+                Button(communityText("Usar símbolo", "Use symbol")) { app.iconJPEG = nil }
+                    .buttonStyle(.borderless)
+            }
+            Text(communityText("La foto se incluye al exportar la tienda.",
+                               "The photo is included when you export this store."))
+                .font(.footnote).foregroundStyle(.secondary)
             Picker(communityText("Categoría", "Category"), selection: $app.category) {
                 Text(communityText("Sin categoría", "Uncategorized")).tag("")
                 ForEach(categories) { Text($0.name).tag($0.id) }

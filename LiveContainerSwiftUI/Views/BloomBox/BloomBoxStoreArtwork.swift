@@ -105,10 +105,17 @@ struct BBCommunityCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image(systemName: app.icon.rawValue)
-                    .frame(width: 42, height: 42)
-                    .background(design.primary.color.opacity(0.17), in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
+                Group {
+                    if let bytes = app.iconJPEG, let artwork = UIImage(data: bytes) {
+                        Image(uiImage: artwork).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: app.icon.rawValue)
+                    }
+                }
+                .frame(width: 42, height: 42)
+                .background(design.primary.color.opacity(0.17))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(app.name.isEmpty ? communityText("Nueva app", "New app") : app.name).font(.headline)
                     Text([app.version, design.categories.first { $0.id == app.category }?.name ?? ""]

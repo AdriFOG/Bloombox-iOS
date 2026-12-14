@@ -22,6 +22,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         var pageURL = ""
         var category = "" // Empty means uncategorized.
         var icon: Icon = .cube
+        var iconJPEG: Data?
     }
     var schemaVersion = 2
     var id = "s-" + UUID().uuidString.lowercased()
@@ -99,6 +100,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
             guard app.category.isEmpty || groups.contains(app.category) else { throw Problem.group(n) }
             guard Self.valid(app.pageURL, 1024),
                   let url = try? BBCommunityCatalog.link(app.pageURL, feed: false) else { throw Problem.page(n) }
+            if let bytes = app.iconJPEG, !Self.validImage(bytes, cover: false) { throw Problem.resource }
             result.append(.init(id: app.id, name: app.name, version: app.version,
                                 description: app.description, page: url))
         }
@@ -125,7 +127,10 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
               let groups = root["categories"] as? [[String: Any]], groups.count <= 24,
               groups.allSatisfy({ Set($0.keys) == ["id", "name"] }),
               let apps = root["apps"] as? [[String: Any]], (1...100).contains(apps.count),
-              apps.allSatisfy({ Set($0.keys) == ["id", "name", "version", "description", "pageURL", "category", "icon"] })
+              apps.allSatisfy({ row in
+                  Set(row.keys).subtracting(["iconJPEG"]) == ["id", "name", "version", "description", "pageURL", "category", "icon"] &&
+                      (row["iconJPEG"] == nil || row["iconJPEG"] is String)
+              })
         else { throw BBPublicFetch.Failure.format }
         return try JSONDecoder().decode(Self.self, from: data)
     }
@@ -364,7 +369,8 @@ actor BBStoreDraftLibrary {
                   Set(record.content.apps.map(\.id)).count == record.content.apps.count,
                   Set(record.content.categories.map(\.id)).count == record.content.categories.count,
                   record.content.iconJPEG.map({ BBStoreDraft.validImage($0, cover: false) }) ?? true,
-                  record.content.coverJPEG.map({ BBStoreDraft.validImage($0, cover: true) }) ?? true
+                  record.content.coverJPEG.map({ BBStoreDraft.validImage($0, cover: true) }) ?? true,
+                  record.content.apps.allSatisfy({ $0.iconJPEG.map { BBStoreDraft.validImage($0, cover: false) } ?? true })
             else { return nil }
             return record
         }.sorted { $0.modified > $1.modified }

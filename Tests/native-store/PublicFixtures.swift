@@ -145,6 +145,7 @@ import ImageIO
                       .init(name: "B", version: "2", description: "Dos", pageURL: "https://example.org/b.html")]
         draft.apps.swapAt(0, 1)
         draft.apps[0].version = "3"
+        draft.apps[0].iconJPEG = photo as Data
         record.content = draft
         try await drafts.save(record)
         let updated = try await drafts.list()
@@ -199,6 +200,21 @@ import ImageIO
         try reject { $0["primary"] = "transparent" }
         try reject { $0["iconJPEG"] = Data("not an image".utf8).base64EncodedString() }
         try reject { $0["coverJPEG"] = Data(count: 65537).base64EncodedString() }
+        try reject { root in
+            var apps = root["apps"] as! [[String: Any]]
+            apps[0]["iconJPEG"] = Data("not an app icon".utf8).base64EncodedString()
+            root["apps"] = apps
+        }
+        try reject { root in
+            var apps = root["apps"] as! [[String: Any]]
+            apps[0]["iconJPEG"] = 42
+            root["apps"] = apps
+        }
+        var withoutPhotos = draft
+        withoutPhotos.apps[0].iconJPEG = nil
+        let legacyV2 = try BBCommunityCatalog.decode(withoutPhotos.export())
+        precondition(legacyV2.design == withoutPhotos)
+
         try reject { $0["categories"] = [] }
         try reject { $0["categories"] = [["id":group.id, "name":"Tools", "verified":"yes"]] }
         try reject { $0["apps"] = [] }
