@@ -253,6 +253,22 @@ struct BBSubscription: Identifiable, Sendable {
     }
 }
 
+enum BBStoreVisibility {
+    static let bloomKey = "BloomBox.Store.CuratedEnabled.v1"
+    static let accretionKey = "BloomBox.Store.AccretionEnabled.v1"
+    static let pausedKey = "BloomBox.Store.PausedSubscriptions.v1"
+
+    static func paused(_ data: Data) -> Set<UUID> {
+        Set((try? JSONDecoder().decode([UUID].self, from: data)) ?? [])
+    }
+
+    static func setting(_ id: UUID, enabled: Bool, in data: Data) -> Data {
+        var ids = paused(data)
+        if enabled { ids.remove(id) } else { ids.insert(id) }
+        return (try? JSONEncoder().encode(ids.sorted { $0.uuidString < $1.uuidString })) ?? data
+    }
+}
+
 struct BBCommunityListing: Identifiable, Sendable {
     let store: BBSubscription
     let entry: BBCommunityCatalog.Entry

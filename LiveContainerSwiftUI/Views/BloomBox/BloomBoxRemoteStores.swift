@@ -1527,6 +1527,9 @@ struct BloomBoxMinimalRecommendations: View {
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
     @ObservedObject private var ports = BloomBoxPortCatalog.shared
     @AppStorage("BloomBox.Store.ExternalSuggestions") private var suggestions = true
+    @AppStorage(BBStoreVisibility.accretionKey) private var accretionEnabled = true
+    @AppStorage(BBStoreVisibility.bloomKey) private var bloomEnabled = true
+    private var showExternal: Bool { suggestions && accretionEnabled }
     @State private var external: [BBStoreRecord] = []
     @State private var selectedExternal: BBStoreRecord?
     @State private var requestedRefresh = false
@@ -1535,13 +1538,13 @@ struct BloomBoxMinimalRecommendations: View {
     }
 
     @MainActor private func discover() async {
-        guard suggestions else { external = []; selectedExternal = nil; return }
+        guard showExternal else { external = []; selectedExternal = nil; return }
         let excluded = curatedBundles
         for online in [false, true] {
             if online && requestedRefresh { return }
             let sample = await BBStoreRepository.shared.suggestions(
                 excluding: excluded, retaining: external.map(\.id), online: online)
-            guard !Task.isCancelled, suggestions, excluded == curatedBundles else { return }
+            guard !Task.isCancelled, showExternal, excluded == curatedBundles else { return }
             if online { requestedRefresh = true }
             external = sample
             if let selectedExternal, !sample.contains(where: { $0.id == selectedExternal.id }) {
@@ -1563,7 +1566,8 @@ struct BloomBoxMinimalRecommendations: View {
     }
 
     private var recommendations: [BloomBoxAppListing] {
-        appIDs.compactMap { id in catalog.listings.first { $0.id == id } }
+        guard bloomEnabled else { return [] }
+        return appIDs.compactMap { id in catalog.listings.first { $0.id == id } }
     }
 
     private var games: [BloomBoxCatalogPort] {
@@ -1572,8 +1576,10 @@ struct BloomBoxMinimalRecommendations: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(english ? "Recommended apps" : "Apps recomendadas").font(.headline)
-            if recommendations.isEmpty && external.isEmpty {
+            if bloomEnabled || showExternal {
+                Text(english ? "Recommended apps" : "Apps recomendadas").font(.headline)
+            }
+            if bloomEnabled && recommendations.isEmpty && (!showExternal || external.isEmpty) {
                 if catalog.refreshing {
                     ProgressView()
                 } else {
@@ -1604,7 +1610,7 @@ struct BloomBoxMinimalRecommendations: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("minimal.recommendation." + app.id)
             }
-            ForEach(suggestions ? external : []) { item in
+            ForEach(showExternal ? external : []) { item in
                 Button { selectedExternal = item } label: {
                     HStack(spacing: 12) {
                         BBStoreArtwork(url: item.icon, size: 62)
@@ -1631,10 +1637,11 @@ struct BloomBoxMinimalRecommendations: View {
         .onReceive(ports.$iosPorts) { values in
             portIDs = order(portIDs, from: values.map(\.id), limit: 6)
         }
-        .task { await catalog.refreshIfNeeded() }
+        .task(id: bloomEnabled) { if bloomEnabled { await catalog.refreshIfNeeded() } }
         .task { await ports.refresh() }
         .task(id: curatedBundles) { await discover() }
-        .onChange(of: suggestions) { _ in Task { await discover() } }
+        .onChange(of: showExternal) { _ in Task { await discover() } }
+        .onChange(of: bloomEnabled) { on in if !on { selectedApp = nil } }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxStoreSnapshotChanged"))) { _ in
             Task { @MainActor in
                 requestedRefresh = true

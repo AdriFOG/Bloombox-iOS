@@ -7,6 +7,7 @@ func communityText(_ spanish: String, _ english: String) -> String {
 }
 
 struct BBCommunityView: View {
+    @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
     @Environment(\.dismiss) private var dismiss
     @State private var items: [BBSubscription] = []
     @State private var address = ""
@@ -68,7 +69,17 @@ struct BBCommunityView: View {
                 }
                 Section {
                     ForEach(items) { item in
-                        NavigationLink { BBCommunityDetail(item: item) } label: { info(item) }
+                        Group {
+                            if BBStoreVisibility.paused(pausedStores).contains(item.id) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    info(item)
+                                    Text(communityText("Apagada en Administrar tiendas", "Turned off in Manage stores"))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            } else {
+                                NavigationLink { BBCommunityDetail(item: item) } label: { info(item) }
+                            }
+                        }
                             .swipeActions {
                                 Button(role: .destructive) { removing = item } label: {
                                     Label(communityText("Quitar", "Remove"), systemImage: "trash")
@@ -120,6 +131,7 @@ struct BBCommunityView: View {
                 Button(communityText("Quitar", "Remove"), role: .destructive) {
                     run {
                         try await cache.remove(item.id)
+                        pausedStores = BBStoreVisibility.setting(item.id, enabled: true, in: pausedStores)
                         items = await cache.list()
                         NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
                     }

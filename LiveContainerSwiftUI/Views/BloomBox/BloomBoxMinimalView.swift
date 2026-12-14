@@ -36,7 +36,12 @@ struct BloomBoxMinimalView: View {
     @State private var creatingProfile = false
     @State private var management = false
     @State private var creatingStore = false
-    @State private var communityPicks: [BBCommunityListing] = []
+    @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
+    @State private var communityStores: [BBSubscription] = []
+    private var communityPicks: [BBCommunityListing] {
+        let paused = BBStoreVisibility.paused(pausedStores)
+        return BBCommunityListing.recommendations(communityStores.filter { !paused.contains($0.id) })
+    }
     @State private var communityRevision = 0
     @State private var communitySelection: BBCommunityListing?
     @AppStorage("BloomBox.Minimal.Dock.Height") private var dockSize = 60.0
@@ -156,7 +161,12 @@ struct BloomBoxMinimalView: View {
         .task(id: communityRevision) {
             let subscriptions = await BBCommunityCache.shared.list()
             guard !Task.isCancelled else { return }
-            communityPicks = BBCommunityListing.recommendations(subscriptions)
+            communityStores = subscriptions
+        }
+        .onChange(of: pausedStores) { data in
+            if let row = communitySelection, BBStoreVisibility.paused(data).contains(row.store.id) {
+                communitySelection = nil
+            }
         }
         .sheet(isPresented: $management) { BBStoreManagement() }
         .navigationBarHidden(true)

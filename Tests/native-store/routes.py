@@ -20,7 +20,7 @@ assert 'BloomBoxAppStore(apps: launcherApps' in launcher
 assert 'BloomBoxAppStore(apps: currentGuests' in (b / 'BloomBoxHomeScreen.swift').read_text()
 for phrase in ['BBStoreFront(curated:', 'BBStoreRepository.shared.refresh()', 'BloomBoxAppCatalog.shared',
                '.sheet(item: $selection)', 'BBExternalDetails(item: item)', 'curated(.init(focusedListingID:',
-               'LazyVGrid', 'results.prefix(limit)', 'limit += 48', 'BBStoreFavorites.toggle',
+               'LazyVGrid', 'rows.prefix(limit)', 'limit += 48', 'BBStoreFavorites.toggle',
                'confirmationDialog', 'openURL(target)', 'if next.state == .disabled']:
     assert phrase in store, phrase
 for phrase in ['decoded.apps.count <= 120', 'data.count < 300_000', 'decoded.schemaVersion == 1',
@@ -53,6 +53,13 @@ for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall",
     assert name not in community + catalog, name
 assert "BBCommunityCatalog" not in native and "BBCommunityCatalog" not in home
 print("PASS: native external stores entry, importer, original pages and scope separation")
+assert "results.filter { $0.external ? accretionEnabled : bloomEnabled }" in store
+assert "communityStores.filter { !paused.contains($0.id) }" in store and "communityStores.filter { !paused.contains($0.id) }" in home
+assert "BBStoreVisibility.setting(item.id, enabled: $0, in: pausedStores)" in store
+assert "BBStoreVisibility.paused(pausedStores).contains(item.id)" in community
+assert "ForEach(showExternal ? external : [])" in native and "guard bloomEnabled else { return [] }" in native
+print("PASS: disabled sources are filtered out of store results and Home without deleting their subscriptions.")
+
 
 panel = (b / "BloomBoxStoreImport.swift").read_text()
 assert "BBStoreImporter(run: importReviewedGuest)" in launcher
