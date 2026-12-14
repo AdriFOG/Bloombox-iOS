@@ -119,6 +119,11 @@ struct BBCommunityBanner: View {
         }.frame(height: large ? 152 : 112).clipShape(RoundedRectangle(cornerRadius: large ? 28 : 20, style: .continuous))
     }
 
+    @ViewBuilder private var authorAndStatus: some View {
+        if !design.author.isEmpty { Text(communityText("de ", "by ") + design.author) }
+        Label(communityText("Sin verificar", "Unverified"), systemImage: "exclamationmark.triangle.fill")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             art.overlay(alignment: .bottomLeading) {
@@ -136,14 +141,14 @@ struct BBCommunityBanner: View {
             Text(design.name.isEmpty ? communityText("Mi tienda", "My store") : design.name)
                 .font(large ? .largeTitle.bold() : .title2.bold()).accessibilityAddTraits(.isHeader)
             if large {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        if !design.author.isEmpty { Text(communityText("de ", "by ") + design.author) }
-                        Label(communityText("Sin verificar", "Unverified"), systemImage: "exclamationmark.triangle.fill")
-                    }
-                    VStack(alignment: .leading, spacing: 5) {
-                        if !design.author.isEmpty { Text(communityText("de ", "by ") + design.author) }
-                        Label(communityText("Sin verificar", "Unverified"), systemImage: "exclamationmark.triangle.fill")
+                Group {
+                    if #available(iOS 16.0, *) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { authorAndStatus }
+                            VStack(alignment: .leading, spacing: 5) { authorAndStatus }
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 5) { authorAndStatus }
                     }
                 }.font(.subheadline).foregroundStyle(.secondary)
                 if !design.description.isEmpty { Text(design.description).font(.body).foregroundStyle(.secondary) }

@@ -115,7 +115,7 @@ struct BBCommunityView: View {
                                        "Swipe to remove a store or refresh its URL. Local copies are available offline."))
                 }.disabled(busy || draft != nil)
             }
-            .scrollContentBackground(.hidden)
+            .modifier(BBCommunityListBackdrop())
             .background {
                 if reducedTransparency { Color(uiColor: .systemGroupedBackground) }
                 else { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea() }
@@ -239,6 +239,16 @@ struct BBCommunityView: View {
                 }.font(.caption).foregroundStyle(.secondary)
             }
         }.padding(.vertical, 6)
+    }
+}
+
+private struct BBCommunityListBackdrop: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content.scrollContentBackground(.hidden)
+        } else {
+            content
+        }
     }
 }
 
