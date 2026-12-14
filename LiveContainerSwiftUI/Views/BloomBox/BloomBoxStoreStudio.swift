@@ -1,14 +1,21 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct BBStoreStudio: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var editing: BBStoredDraft? = BBStoredDraft()
+    @State private var editing: BBStoredDraft?
+    private let editingExisting: Bool
+
+    init(initialDraft: BBStoredDraft? = nil) {
+        _editing = State(initialValue: initialDraft ?? BBStoredDraft())
+        editingExisting = initialDraft != nil
+    }
 
     var body: some View {
         NavigationView {
             if let editing {
-                BBStoreEditor(record: editing) { showDrafts in
+                BBStoreEditor(record: editing, editingExisting: editingExisting || editing.exportedAt != nil) { showDrafts in
                     if showDrafts { self.editing = nil } else { dismiss() }
                 }.id(editing.id)
             } else {
@@ -101,7 +108,10 @@ private struct BBStoreShelf: View {
         message = nil
         defer { loading = false }
         do {
-            if let id { try await BBStoreDraftLibrary.shared.remove(id) }
+            if let id {
+                try await BBStoreDraftLibrary.shared.remove(id)
+                NotificationCenter.default.post(name: .bloomBoxStoreDraftExportsChanged, object: nil)
+            }
             records = try await BBStoreDraftLibrary.shared.list()
         } catch { message = communityText("No se pudo acceder a los borradores.", "Could not access drafts.") }
     }
@@ -121,7 +131,9 @@ private struct BBStoreFile: FileDocument {
 private struct BBStoreEditor: View {
     @Environment(\.scenePhase) private var phase
     @State var record: BBStoredDraft
+    let editingExisting: Bool
     let finish: (Bool) -> Void
+    @State private var exportSnapshot: BBStoredDraft?
     @State private var pane = 0
     @State private var saveTask: Task<Void, Never>?
     @State private var saving = false
@@ -165,7 +177,7 @@ private struct BBStoreEditor: View {
 
     private var editor: some View {
         form
-        .navigationTitle(communityText("Crear tienda", "Create store"))
+        .navigationTitle(editingExisting ? communityText("Editar tienda", "Edit store") : communityText("Crear tienda", "Create store"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -206,10 +218,17 @@ private struct BBStoreEditor: View {
         .fileExporter(isPresented: $exporting, document: file, contentType: .json,
                       defaultFilename: BBStoreDraft.filename) { result in
             file = nil
-            if case .failure = result { message = communityText("No se pudo exportar.", "Could not export.") }
+            switch result {
+            case .success: finishExport(completed: true)
+            case .failure:
+                finishExport(completed: false)
+                message = communityText("No se pudo exportar.", "Could not export.")
+            }
         }
         .sheet(isPresented: $sharing, onDismiss: cleanShare) {
-            if let shareURL { BloomBoxThemeShareSheet(fileURL: shareURL) }
+            if let shareURL {
+                BBStoreShareSheet(url: shareURL) { finishExport(completed: $0) }
+            }
         }
         .alert(communityText("Crear tienda", "Create store"),
                isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
@@ -455,6 +474,7 @@ private struct BBStoreEditor: View {
     private func prepare(share: Bool) {
         do {
             let bytes = try record.content.export()
+            exportSnapshot = record
             if share {
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -475,10 +495,40 @@ private struct BBStoreEditor: View {
         }
     }
 
+    private func finishExport(completed: Bool) {
+        guard let snapshot = exportSnapshot else { return }
+        exportSnapshot = nil
+        guard completed else { return }
+        Task { @MainActor in
+            do {
+                try await BBStoreDraftLibrary.shared.markExported(snapshot)
+                NotificationCenter.default.post(name: .bloomBoxStoreDraftExportsChanged, object: nil)
+            } catch {
+                message = communityText("El archivo se exportó, pero no se pudo guardar el acceso a edición.",
+                                        "The file was exported, but the edit shortcut could not be saved.")
+            }
+        }
+    }
+
     private func cleanShare() {
         if let shareURL { try? FileManager.default.removeItem(at: shareURL.deletingLastPathComponent()) }
         shareURL = nil
     }
+}
+
+private struct BBStoreShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    let completed: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, success, _, _ in
+            DispatchQueue.main.async { completed(success) }
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct BBStoreField: View {

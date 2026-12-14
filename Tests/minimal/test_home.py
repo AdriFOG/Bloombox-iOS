@@ -28,11 +28,11 @@ adapter = (views / 'BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift').read_t
 assert 'embeddedInMinimal: true' in adapter and 'modules(sharedModel, layout.dock + 15)' in home and 'BBStoreManagement()' in home
 assert 'disabled(index == 1)' not in home and 'openTool("install")' in home
 assert 'let create: () -> Void' in home.split('private struct MinimalDock: View')[1]
-assert 'if index == 1 { create() }' in home and 'create: { creatingStore = true }' in home
+assert '"minimal.createStore", english ? "Create store" : "Crear tienda", create' in home and 'create: { creatingStore = true }' in home
 assert '.sheet(isPresented: $creatingStore) { BBStoreStudio() }' in home
 studio = (ui / "BloomBoxStoreStudio.swift").read_text()
-assert 'BBStoreEditor(record: editing)' in studio and 'BBStoreDraftLibrary.shared.save(snapshot)' in studio
-assert 'record.content.export()' in studio and '.fileExporter(' in studio and 'BloomBoxThemeShareSheet' in studio
+assert 'BBStoreEditor(record: editing,' in studio and 'BBStoreDraftLibrary.shared.save(snapshot)' in studio
+assert 'record.content.export()' in studio and '.fileExporter(' in studio and 'UIActivityViewController' in studio
 assert 'BBCommunityCatalog.read(url)' in studio and 'BBCommunityBanner' in studio
 assert '.onMove' in studio and '.onDelete' in studio and 'BBStoreShelf' in studio
 for forbidden in ['URLSession', 'WKWebView', 'InstallAppNotification', 'requestGuestInstall', 'sourceVerified', 'openURL(']:
@@ -190,6 +190,8 @@ for step in range(101):
 for size in range(52,71):
     diameter = size + 36
     height = 218 + diameter/2
+    expanded_menu = height + 53
+    assert expanded_menu - height == 53
     assert diameter/2-21 == size/2-3
     assert height - 168 >= diameter/2
 assert 'scene == .active' in home and '!reduceMotion && !plusMenu && !installing' in home
@@ -273,3 +275,9 @@ assert 'scenePhase == .active && mode == "ios"' in host
 assert 'let shouldKeep = keep && saved == preview.previousAppearance' in host
 assert 'finishMinimalUpdatePreview(keep: true)' in host and 'finishMinimalUpdatePreview(keep: false)' in host
 print("PASS: Minimal defaults during onboarding and offers a one-time, profile-scoped update preview.")
+
+assert 'minimal.editStore' in home and 'if let edit { actions.append' in home
+assert 'BBStoreStudio(initialDraft: $0)' in home and 'lastExportedStore = drafts.filter' in home
+assert 'case .success: finishExport(completed: true)' in studio
+assert 'controller.completionWithItemsHandler' in studio and 'guard completed else { return }' in studio
+assert 'BBStoreDraftLibrary.shared.markExported(snapshot)' in studio

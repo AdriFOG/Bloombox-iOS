@@ -362,6 +362,7 @@ struct BBCommunityListing: Identifiable, Sendable {
 
 extension Notification.Name {
     static let bloomBoxCommunitySubscriptionsChanged = Self("BloomBox.CommunitySubscriptionsChanged")
+    static let bloomBoxStoreDraftExportsChanged = Self("BloomBox.StoreDraftExportsChanged")
 }
 
 actor BBCommunityCache {
@@ -444,6 +445,7 @@ struct BBStoredDraft: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     var content = BBStoreDraft()
     var modified = Date()
+    var exportedAt: Date?
 }
 
 actor BBStoreDraftLibrary {
@@ -491,6 +493,22 @@ actor BBStoreDraftLibrary {
         }.sorted { $0.modified > $1.modified }
     }
 
+    private func savedRecord(_ id: UUID) -> BBStoredDraft? {
+        let url = file(id)
+        guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? Int.max) <= 1_048_576,
+              let data = try? Data(contentsOf: url), data.count <= 1_048_576,
+              let record = try? PropertyListDecoder().decode(BBStoredDraft.self, from: data),
+              record.id == id else { return nil }
+        return record
+    }
+
+    func markExported(_ record: BBStoredDraft, at date: Date = Date()) throws {
+        var latest = savedRecord(record.id) ?? record
+        latest.exportedAt = max(latest.exportedAt ?? date, date)
+        try save(latest)
+    }
+
     func save(_ record: BBStoredDraft) throws {
         try Task.checkCancellation()
         let urls = try files()
@@ -501,7 +519,11 @@ actor BBStoreDraftLibrary {
         }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        let data = try encoder.encode(record)
+        var persisted = record
+        if let previous = savedRecord(record.id)?.exportedAt {
+            persisted.exportedAt = max(persisted.exportedAt ?? previous, previous)
+        }
+        let data = try encoder.encode(persisted)
         guard data.count <= 1_048_576 else { throw BBPublicFetch.Failure.size }
         try data.write(to: target, options: .atomic)
     }

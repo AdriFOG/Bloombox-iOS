@@ -154,6 +154,12 @@ import ImageIO
         record.content = draft
         try await drafts.save(record)
         let updated = try await drafts.list()
+        let exportedAt = Date(timeIntervalSince1970: 1234)
+        try await drafts.markExported(record, at: exportedAt)
+        try await drafts.save(record) // A subsequent autosave must not lose the receipt.
+        let exportedDrafts = try await drafts.list()
+        precondition(exportedDrafts.first?.id == record.id && exportedDrafts.first?.exportedAt == exportedAt)
+
         precondition(updated == [record])
         let data = try draft.export()
         let fileURL = temp.appendingPathComponent(BBStoreDraft.filename)

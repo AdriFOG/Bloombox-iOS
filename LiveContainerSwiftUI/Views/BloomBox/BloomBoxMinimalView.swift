@@ -36,6 +36,9 @@ struct BloomBoxMinimalView: View {
     @State private var creatingProfile = false
     @State private var management = false
     @State private var creatingStore = false
+    @State private var editingStore: BBStoredDraft?
+    @State private var lastExportedStore: BBStoredDraft?
+    @State private var draftExportRevision = 0
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
     @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
     @State private var communityStores: [BBSubscription] = []
@@ -158,6 +161,12 @@ struct BloomBoxMinimalView: View {
             }
         }
         .sheet(isPresented: $creatingStore) { BBStoreStudio() }
+        .sheet(item: $editingStore) { BBStoreStudio(initialDraft: $0) }
+        .task(id: draftExportRevision) { await loadExportedStore() }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxStoreDraftExportsChanged)) { _ in
+            draftExportRevision += 1
+        }
+        .onChange(of: plusMenu) { shown in if shown { draftExportRevision += 1 } }
         .sheet(item: $communitySelection) { BBCommunityListingSheet(row: $0) }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
             communityRevision += 1
@@ -623,10 +632,21 @@ struct BloomBoxMinimalView: View {
         .accessibilityIdentifier("minimal.community.recommendations")
     }
 
+    @MainActor private func loadExportedStore() async {
+        let drafts = (try? await BBStoreDraftLibrary.shared.list()) ?? []
+        let stores = await BBCommunityCache.shared.list()
+        guard !Task.isCancelled else { return }
+        let importedIDs = Set(stores.filter { $0.source == nil }.map { $0.catalog.id })
+        lastExportedStore = drafts.filter { $0.exportedAt != nil || importedIDs.contains($0.content.id) }
+            .max { ($0.exportedAt ?? $0.modified) < ($1.exportedAt ?? $1.modified) }
+    }
+
     private func dock(layout: Metrics) -> some View {
         MinimalDock(layout: layout, activeTab: activeTab, plusMenu: plusMenu,
                     setMenu: setMenu, install: { openTool("install") },
-                    create: { creatingStore = true }, manage: { management = true }) { section in
+                    create: { creatingStore = true },
+                    edit: lastExportedStore.map { draft in { editingStore = draft } },
+                    manage: { management = true }) { section in
             setMenu(false)
             setDrawer(false)
             guard activeTab != section else { return }
@@ -900,14 +920,15 @@ private struct BottleRow: AnimatableModifier {
     var fill: CGFloat
     let height: CGFloat
     let index: Int
+    var rowHeight: CGFloat = 52
     var animatableData: CGFloat {
         get { fill }
         set { fill = newValue }
     }
     func body(content: Content) -> some View {
-        let covered = CGFloat(62 + index * 53) - height * (1 - fill)
+        let covered = 10 + rowHeight + CGFloat(index) * (rowHeight + 1) - height * (1 - fill)
         content.opacity(Double(min(1, max(0, (covered - 34) / 26))))
-            .allowsHitTesting(covered >= 52)
+            .allowsHitTesting(covered >= rowHeight)
     }
 }
 
@@ -937,6 +958,7 @@ private struct MinimalDock: View {
     let setMenu: (Bool) -> Void
     let install: () -> Void
     let create: () -> Void
+    var edit: (() -> Void)? = nil
     let manage: () -> Void
     let select: (Section) -> Void
     @Environment(\.scenePhase) private var scene
@@ -1016,25 +1038,30 @@ private struct MinimalDock: View {
 
     private func menuSurface(_ layout: Metrics) -> some View {
         let diameter = layout.size + 36
-        let height = 218 + diameter / 2
-        let titles = english ? ["Install app", "Create store", "Manage store"] :
-                               ["Instalar app", "Crear tienda", "Administrar tienda"]
+        var actions: [(id: String, title: String, action: () -> Void)] = [
+            ("minimal.install", english ? "Install app" : "Instalar app", install),
+            ("minimal.createStore", english ? "Create store" : "Crear tienda", create),
+        ]
+        if let edit { actions.append(("minimal.editStore", english ? "Edit store" : "Editar tienda", edit)) }
+        actions.append(("minimal.manage", english ? "Manage store" : "Administrar tienda", manage))
+        let rowHeight = edit == nil ? CGFloat(52) :
+            max(44, min(52, (layout.height - diameter / 2 - layout.lift - 40) / CGFloat(actions.count)))
+        let height = 218 + diameter / 2 + CGFloat(actions.count) * rowHeight - 156 + CGFloat(actions.count - 3)
         return VStack(spacing: 0) {
-            ForEach(titles.indices, id: \.self) { index in
+            ForEach(actions.indices, id: \.self) { index in
+                let row = actions[index]
                 Button {
                     setMenu(false)
-                    if index == 0 { install() }
-                    if index == 1 { create() }
-                    if index == 2 { manage() }
+                    row.action()
                 } label: {
-                    Text(titles[index]).font(.body.weight(.medium))
+                    Text(row.title).font(.body.weight(.medium))
                         .foregroundColor(.black)
-                        .frame(maxWidth: .infinity).frame(height: 52)
+                        .frame(maxWidth: .infinity).frame(height: rowHeight)
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier(["minimal.install", "minimal.createStore", "minimal.manage"][index])
-                .modifier(BottleRow(fill: plusMenu ? 1 : 0, height: height, index: index))
-                if index < 2 { Divider().padding(.horizontal, 26) }
+                .accessibilityIdentifier(row.id)
+                .modifier(BottleRow(fill: plusMenu ? 1 : 0, height: height, index: index, rowHeight: rowHeight))
+                if index < actions.count - 1 { Divider().padding(.horizontal, 26) }
             }
         }
         .padding(.top, 10)
