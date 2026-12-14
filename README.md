@@ -8,6 +8,18 @@
 
 <p align="center"><a href="#español">Español</a> · <a href="#english">English</a> · <a href="#technical-notes">Technical notes</a></p>
 
+**0.4.3 — Asistente rápido de cuatro etapas / Four-stage quick installer**
+
+- El botón **«Instalar sin PC»** abre el nuevo flujo rápido: **Inicio → Preparar → Instalar → Finalizar**.
+- La etapa de preparación ofrece botones grandes **«Instalar»** para a-Shell mini y Clash Mi, **«Configurar Loopback»** y acceso opcional a LL Pair. Cada requisito se confirma manualmente.
+- Quien ya tiene BloomBox o SideStore dispone de una ruta corta que evita reinstalar las herramientas.
+- La guía original de nueve pasos, sus videotutoriales y la ayuda de errores siguen disponibles mediante **«Ver guía detallada»**.
+- Se mantiene la aceptación versionada de términos y privacidad, la selección de IPA estable validada, la advertencia de versión de respaldo y la autenticación fuera de la página.
+- Este flujo **no detecta apps instaladas, no ejecuta comandos automáticamente y todavía necesita pruebas de instalación completa en un iPhone real**.
+- Antes de este cambio se conservó main en [backup/installer-main-pre-simplificacion-2026-12-13](https://github.com/AdriFOG/Bloombox-iOS-Installer/tree/backup/installer-main-pre-simplificacion-2026-12-13). Para regresar, restaura ese commit/rama sin borrar los datos de usuarios.
+
+**English:** The main install button now opens a four-stage quick guide with direct tool-install buttons and a shorter path for existing users. The original nine-step guide and all security confirmations remain available. Device end-to-end testing is still pending.
+
 **0.4.2 — Clash Mi + Loopback recuperado / Restored**
 
 - **Solución comprobada:** Clash Mi + Loopback funcionó con siboot una vez actualizado con `siboot update`; no fue necesario instalar WireGuard.
