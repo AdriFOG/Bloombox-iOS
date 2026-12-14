@@ -246,7 +246,7 @@ struct BloomBoxMinimalView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { setDrawer(!drawer) }
                 .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
-                .offset(y: 22)
+                .offset(y: Metrics.headerHandleOverhang)
                 .accessibilityLabel(drawer ? "Cerrar cajón" : "Abrir cajón")
         }
         .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
@@ -459,15 +459,14 @@ struct BloomBoxMinimalView: View {
 
     private func news(layout: Metrics, panelHeight: CGFloat,
                       onOffset: @escaping (CGFloat) -> Void) -> some View {
-        // Clip before positioning. Only backgrounds extend into the system insets.
-        let top = panelHeight + 22
-        // Fade the feed to the Dock edge; keep the clearance inside the scroll instead.
-        let viewport = max(0, layout.height - top - layout.dock)
+        // Keep both clearances inside the feed, so there is no second seam
+        // below the header handle or above the Dock.
+        let viewport = max(0, layout.height - panelHeight - layout.dock)
         return trackedFeed(onOffset: onOffset)
             .frame(height: viewport)
             .clipped()
             .contentShape(Rectangle())
-            .padding(.top, top)
+            .padding(.top, panelHeight)
             .accessibilityIdentifier("minimal.news")
     }
 
@@ -487,7 +486,7 @@ struct BloomBoxMinimalView: View {
                 BloomBoxMinimalRecommendations(apps: apps)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.top, Metrics.headerHandleOverhang + 12)
             .padding(.bottom, 39)
         }
     }
@@ -760,6 +759,7 @@ private struct Metrics {
         self.caption = String(caption.trimmingCharacters(in: .whitespacesAndNewlines).prefix(12))
         self.lift = CGFloat(min(28, max(self.caption.isEmpty ? 0 : 18, lift)))
     }
+    static let headerHandleOverhang: CGFloat = 22
     static let tileHeight: CGFloat = 76
     static let gridOriginHeight: CGFloat = 1
     static let firstRowHeight = gridOriginHeight + tileHeight
