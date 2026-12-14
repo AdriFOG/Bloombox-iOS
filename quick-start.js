@@ -8,14 +8,14 @@
   quick.setAttribute('aria-label','BloomBox quick installer');
   byId('wizard').after(quick);
   const KEY='bloombox-quick-flow-v1';
-  const initial={stage:0,mode:'new',shell:false,vpn:false,developer:false,paired:false,finished:false};
+  const initial={stage:0,mode:'new',shell:false,vpn:false,developer:false,paired:false,finished:false,opened:false};
   let q={...initial};
   try {
     const stored=JSON.parse(localStorage.getItem(KEY)||'null');
     if(stored && typeof stored==='object') {
       q.stage=Number.isInteger(stored.stage)&&stored.stage>=0&&stored.stage<=3?stored.stage:0;
       q.mode=stored.mode==='existing'?'existing':'new';
-      for(const k of ['shell','vpn','developer','paired','finished'])q[k]=stored[k]===true;
+      for(const k of ['shell','vpn','developer','paired','finished','opened'])q[k]=stored[k]===true;
     }
   } catch {}
   let pendingConsent=null,fetching=false,loaded=false,loadFailed=false,copyStatus='';
@@ -36,13 +36,13 @@
       installedRoute:'Desde BloomBox usa su actualizador. Si necesitas reinstalar o instalar desde SideStore, descarga la IPA y ábrela desde tu instalador actual.',
       newRoute:'Descarga la IPA y guárdala en Archivos. Después abre siboot en a-Shell mini → Install → Custom .ipa → Choose File. Revisa que sea BloomBox antes de instalar.',
       openSiboot:'Abrir siboot',copyCommand:'Copiar comando de siboot',copied:'Comando copiado. Revísalo antes de pegarlo y pulsar Return.',copyFailed:'No se pudo copiar. Usa el texto del comando.',manualLaunch:'Si no abre automáticamente, inicia a-Shell mini y pega el comando manualmente.',
-      pair:'Emparejé el iPhone o siboot no lo solicitó.',done:'siboot confirmó que terminó la instalación.',
+      pair:'Emparejé el iPhone o siboot no lo solicitó.',done:'siboot confirmó que terminó la instalación.',existingDone:'Instalé la IPA con mi herramienta o completé la actualización.',
       localOnly:'Usa la cuenta de Apple y el código solo en el asistente local de siboot, nunca en esta página. No compartas archivos de emparejamiento.',
       connectionIssue:'¿siboot dice «Connect LocalDevVPN»?',connectionFix:'Con Clash Mi + Loopback conectado, vuelve a a-Shell mini, ejecuta siboot update y reintenta. No borres pairing ni certificados.',
       step3:'Comprueba que funciona',step3hint:'Abre BloomBox desde tu pantalla de inicio. Si iOS lo solicita, confía en tu cuenta desde Ajustes → General → VPN y gestión de dispositivos.',
       trust:'Las firmas gratuitas suelen durar 7 días. Conserva tu instalación y datos; no elimines la app para probar.',
       checked:'Abrí BloomBox y funciona.',complete:'Finalizar y volver al inicio',quickSupport:'Tengo un problema',supportDesc:'Abre el método detallado para ver los tutoriales y soluciones de instalación.',
-      legal:'Los términos y la privacidad se revisan antes de mostrar las instrucciones. La web no solicita contraseñas ni pairing.',
+      legal:'Los términos y la privacidad se revisan antes de mostrar las instrucciones. La web no solicita contraseñas ni pairing.',experimental:'La instalación desde cero con a-Shell mini sigue siendo experimental.',
       needConfirmation:'Confirma lo que has completado para continuar.',choose:'Selecciona una opción para empezar.',
       private:'No ejecutamos comandos automáticamente ni detectamos el éxito de la instalación desde Safari.'
     },
@@ -63,13 +63,13 @@
       newRoute:'Download the IPA and save it to Files. Open siboot in a-Shell mini → Install → Custom .ipa → Choose File. Check that it says BloomBox before installing.',
       openSiboot:'Open siboot',copyCommand:'Copy siboot command',copied:'Command copied. Review it before pasting and pressing Return.',copyFailed:'Could not copy. Use the displayed command.',
       manualLaunch:'If the shortcut fails, open a-Shell mini and paste the command manually.',
-      pair:'I paired the iPhone or siboot did not require pairing.',done:'siboot reported installation completed.',
+      pair:'I paired the iPhone or siboot did not require pairing.',done:'siboot reported installation completed.',existingDone:'I installed the IPA using my installer or finished the update.',
       localOnly:'Enter your Apple Account and verification code only in the local siboot assistant, never on this website. Do not share pairing files.',
       connectionIssue:'Does siboot say “Connect LocalDevVPN”?',connectionFix:'With Clash Mi + Loopback connected, return to a-Shell mini, run siboot update, then try again. Do not delete pairing or certificates.',
       step3:'Check that BloomBox works',step3hint:'Open BloomBox from your Home Screen. If iOS asks, trust your account in Settings → General → VPN & Device Management.',
       trust:'Free signatures usually last seven days. Keep your app and data; do not delete the installation to experiment.',
       checked:'I opened BloomBox and confirmed it works.',complete:'Finish and return home',quickSupport:'I have a problem',supportDesc:'Open the detailed guide for tutorials and troubleshooting.',
-      legal:'Terms and privacy are reviewed before installation instructions. This website never asks for passwords or pairing.',
+      legal:'Terms and privacy are reviewed before installation instructions. This website never asks for passwords or pairing.',experimental:'The first-time a-Shell mini installation is still experimental.',
       needConfirmation:'Confirm what you have completed to continue.',choose:'Select an option to begin.',
       private:'We never run commands automatically or detect installation success from Safari.'
     }
@@ -102,7 +102,7 @@
       '<small>'+tr('vpnOther')+'</small>'+check('vpn',tr('alreadyVpn'))+'</div>'+
       '<div class="q-tool"><h3>3 · '+tr('developerTitle')+'</h3><p>'+tr('developerDesc')+'</p>'+
       ext('https://apps.apple.com/mx/app/ll-pair/id6819981217',tr('llPair'),'q-button')+check('developer',tr('alreadyDev'))+'</div>'+
-      '<p class="q-note">'+tr('manually')+'</p>';
+      '<p class="q-note">'+tr('manually')+' '+tr('experimental')+'</p>';
     if(q.stage===2){
       const ipa=loaded?selectedIPA():'';
       const url=ipa?new URL(ipa):null;
@@ -122,11 +122,11 @@
            check('paired',tr('pair'))+check('finished',tr('done'))+
            '<details class="q-help"><summary>'+tr('connectionIssue')+'</summary><p>'+tr('connectionFix')+'</p><pre>siboot update</pre></details>':
            '<div class="q-tool"><p>'+tr('trust')+'</p></div>'+
-           check('finished',tr('done'))) +
+           check('finished',tr('existingDone'))) +
         '<p class="q-note">'+tr('private')+'</p>';
     }
     return '<div class="q-done"><img src="assets/mascots/bloom-happy.svg" alt="" width="115" height="115"><h2>'+tr('step3')+'</h2>'+
-      '<p>'+tr('step3hint')+'</p></div><div class="q-tool"><p>'+tr('trust')+'</p>'+check('finished',tr('checked'))+'</div>'+
+      '<p>'+tr('step3hint')+'</p></div><div class="q-tool"><p>'+tr('trust')+'</p>'+check('opened',tr('checked'))+'</div>'+
       '<div class="q-tool"><h3>'+tr('quickSupport')+'</h3><p>'+tr('supportDesc')+'</p>'+
       '<button type="button" class="q-button" data-q-action="advanced">'+tr('advanced')+'</button></div>';
   }
@@ -135,7 +135,7 @@
       q.stage===2&&(q.mode==='existing'?q.finished:q.paired&&q.finished)&&loaded;
     return '<nav class="q-navigation">'+
       '<button type="button" class="q-button q-back" data-q-action="back">'+(q.stage===0?tr('home'):tr('back'))+'</button>'+
-      '<button type="button" class="q-button q-main" data-q-action="next"'+(q.stage===3?'':canNext?'':' disabled')+'>'+
+      '<button type="button" class="q-button q-main" data-q-action="next"'+(q.stage===3?(q.opened?'':' disabled'):canNext?'':' disabled')+'>'+
         (q.stage===3?tr('complete'):tr('start'))+'</button></nav>'+
       '<button type="button" class="q-advanced" data-q-action="advanced">'+tr('advanced')+'</button>';
   }
@@ -186,7 +186,7 @@
   }
   quick.addEventListener('change',event=>{
     const el=event.target;
-    if(el.matches('[name="qMode"]')){q.mode=el.value==='existing'?'existing':'new';q.finished=false;q.paired=false}
+    if(el.matches('[name="qMode"]')){q.mode=el.value==='existing'?'existing':'new';q.finished=false;q.paired=false;q.opened=false}
     if(el.matches('[data-q-check]'))q[el.dataset.qCheck]=el.checked;
     saveQuick();renderQuick();
   });
@@ -197,7 +197,7 @@
     if(action==='back'){
       if(q.stage===0)goQuickHome();else openQuickFlow(q.stage-1);
     }else if(action==='next'){
-      if(q.stage===3){goQuickHome();return}
+      if(q.stage===3){if(q.opened)goQuickHome();return}
       const destination=q.stage+1;
       if(q.stage===0&&requestConsent(destination))return;
       if(q.stage===1&&q.mode==='new'&&!(q.shell&&q.vpn&&q.developer))return;
