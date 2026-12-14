@@ -197,7 +197,7 @@
     if(action==='back'){
       if(q.stage===0)goQuickHome();else openQuickFlow(q.stage-1);
     }else if(action==='next'){
-      if(q.stage===3){if(q.opened)goQuickHome();return}
+      if(q.stage===3){if(q.opened){q.stage=0;q.paired=false;q.finished=false;q.opened=false;saveQuick();goQuickHome()}return}
       const destination=q.stage+1;
       if(q.stage===0&&requestConsent(destination))return;
       if(q.stage===1&&q.mode==='new'&&!(q.shell&&q.vpn&&q.developer))return;
