@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-private func communityText(_ spanish: String, _ english: String) -> String {
+func communityText(_ spanish: String, _ english: String) -> String {
     BloomBoxL10n.isEnglish ? english : spanish
 }
 
@@ -169,13 +169,21 @@ private struct BBCommunityDetail: View {
 
     var body: some View {
         List {
-            Text(communityText("Tienda externa sin verificar", "Unverified external store")).font(.headline)
+            if let design = item.catalog.design {
+                BBCommunityBanner(design: design)
+            } else {
+                Text(communityText("Tienda externa sin verificar", "Unverified external store")).font(.headline)
+            }
             Text(item.source?.host ?? communityText("Archivos", "Files"))
             if failed { Text(communityText("No se pudo abrir la página.", "Could not open this page.")) }
             ForEach(item.catalog.apps) { entry in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(entry.name + " · " + entry.version).font(.headline)
-                    Text(entry.description).font(.subheadline)
+                    if let design = item.catalog.design, let app = design.apps.first(where: { $0.id == entry.id }) {
+                        BBCommunityCard(app: app, design: design)
+                    } else {
+                        Text(entry.name + " · " + entry.version).font(.headline)
+                        Text(entry.description).font(.subheadline)
+                    }
                     Text(entry.page.host ?? "").font(.caption.bold())
                     Button(communityText("Abrir página original", "Open original page")) { target = entry.page }
                         .buttonStyle(.borderless).disabled(checking)

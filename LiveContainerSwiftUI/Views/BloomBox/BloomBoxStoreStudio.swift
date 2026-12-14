@@ -1,0 +1,490 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct BBStoreStudio: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing: BBStoredDraft? = BBStoredDraft()
+
+    var body: some View {
+        NavigationView {
+            if let editing {
+                BBStoreEditor(record: editing) { showDrafts in
+                    if showDrafts { self.editing = nil } else { dismiss() }
+                }.id(editing.id)
+            } else {
+                BBStoreShelf { editing = $0 }
+            }
+        }.navigationViewStyle(.stack)
+        .interactiveDismissDisabled(editing != nil)
+    }
+}
+
+private struct BBStoreShelf: View {
+    let open: (BBStoredDraft) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var records: [BBStoredDraft] = []
+    @State private var removing: BBStoredDraft?
+    @State private var importing = false
+    @State private var loading = true
+    @State private var message: String?
+
+    var body: some View {
+        List {
+            Section {
+                Button { open(BBStoredDraft()) } label: {
+                    Label(communityText("Crear otra tienda", "Create another store"), systemImage: "plus")
+                }
+                Button { importing = true } label: {
+                    Label(communityText("Editar copia de JSON", "Edit JSON copy"), systemImage: "doc.badge.plus")
+                }
+            } footer: {
+                Text(communityText("Hasta 24 borradores locales. Abrir un JSON crea una copia sin cambiar tus suscripciones.",
+                                   "Up to 24 local drafts. Opening JSON creates a copy without changing subscriptions."))
+            }.disabled(loading || records.count >= BBStoreDraftLibrary.limit)
+            if let message { Text(message).font(.callout) }
+            if loading { ProgressView() }
+            ForEach(records) { record in
+                Button { open(record) } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(record.content.name.isEmpty ? communityText("Sin título", "Untitled") : record.content.name)
+                            .font(.headline)
+                        Text(record.modified, style: .date).font(.footnote)
+                        Text("\(record.content.apps.count) apps").font(.caption).foregroundStyle(.secondary)
+                    }
+                }.swipeActions {
+                    Button(role: .destructive) { removing = record } label: {
+                        Label(communityText("Eliminar", "Delete"), systemImage: "trash")
+                    }
+                }
+            }
+        }
+        .navigationTitle(communityText("Borradores", "Drafts"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(communityText("Listo", "Done")) { dismiss() }
+            }
+        }
+        .task { await reload() }
+        .alert(communityText("¿Eliminar este borrador?", "Delete this draft?"),
+               isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+               presenting: removing) { record in
+            Button(communityText("Eliminar", "Delete"), role: .destructive) {
+                Task { await reload(removing: record.id) }
+            }
+            Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
+        } message: { Text($0.content.name) }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            guard case .success(let url) = result else { return }
+            Task { @MainActor in
+                loading = true
+                defer { loading = false }
+                do {
+                    let copy = try await Task.detached(priority: .userInitiated) {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        let catalog = try BBCommunityCatalog.decode(BBCommunityCatalog.read(url))
+                        return BBStoredDraft(content: catalog.editableCopy)
+                    }.value
+                    try await BBStoreDraftLibrary.shared.save(copy)
+                    open(copy)
+                } catch {
+                    message = communityText("No se pudo abrir la copia. Revisa el archivo y el espacio disponible.",
+                                            "Could not open copy. Check the file and available space.")
+                }
+            }
+        }
+    }
+
+    @MainActor private func reload(removing id: UUID? = nil) async {
+        loading = true
+        message = nil
+        defer { loading = false }
+        do {
+            if let id { try await BBStoreDraftLibrary.shared.remove(id) }
+            records = try await BBStoreDraftLibrary.shared.list()
+        } catch { message = communityText("No se pudo acceder a los borradores.", "Could not access drafts.") }
+    }
+}
+
+private struct BBStoreFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        self.data = bytes
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+private struct BBStoreEditor: View {
+    @Environment(\.scenePhase) private var phase
+    @State var record: BBStoredDraft
+    let finish: (Bool) -> Void
+    @State private var pane = 0
+    @State private var saveTask: Task<Void, Never>?
+    @State private var saving = false
+    @State private var closing = false
+    @State private var failed = false
+    @State private var saved = false
+    @State private var discard = false
+    @State private var photo: Photo?
+    @State private var message: String?
+    @State private var file: BBStoreFile?
+    @State private var exporting = false
+    @State private var shareURL: URL?
+    @State private var sharing = false
+    @State private var editMode = EditMode.inactive
+    @State private var expanded: String?
+    private enum Photo: Int, Identifiable { case icon, cover; var id: Int { rawValue } }
+
+    var body: some View {
+        Form {
+            Section {
+                BBCommunityBanner(design: record.content)
+                saveStatus
+                Picker(communityText("Editor", "Editor"), selection: $pane) {
+                    Text(communityText("Diseño", "Design")).tag(0)
+                    Text("Apps").tag(1)
+                    Text(communityText("Vista previa", "Preview")).tag(2)
+                }.pickerStyle(.segmented)
+            }
+            switch pane {
+            case 0: design
+            case 1: listings
+            default: preview
+            }
+            delivery
+        }
+        .disabled(closing)
+        .navigationTitle(communityText("Crear tienda", "Create store"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(communityText("Borradores", "Drafts")) { close(toShelf: true) }.disabled(closing)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(communityText("Listo", "Done")) { close(toShelf: false) }.disabled(closing)
+            }
+        }
+        .environment(\.editMode, $editMode)
+        .onChange(of: pane) { _ in editMode = .inactive }
+        .onChange(of: record.content) { _ in queueSave() }
+        .onChange(of: phase) { if $0 != .active && saving && !closing { queueSave(immediate: true) } }
+        .sheet(item: $photo) { target in
+            BloomBoxMediaPhotosPicker { data, selected in
+                photo = nil
+                guard selected else { return }
+                let cover = target == .cover
+                guard let data, let bytes = BBStoreArtwork.prepare(data, cover: cover) else {
+                    message = communityText("Elige una foto más pequeña.", "Choose a smaller photo.")
+                    return
+                }
+                if cover { record.content.coverJPEG = bytes } else { record.content.iconJPEG = bytes }
+            }
+        }
+        .fileExporter(isPresented: $exporting, document: file, contentType: .json,
+                      defaultFilename: BBStoreDraft.filename) { result in
+            file = nil
+            if case .failure = result { message = communityText("No se pudo exportar.", "Could not export.") }
+        }
+        .sheet(isPresented: $sharing, onDismiss: cleanShare) {
+            if let shareURL { BloomBoxThemeShareSheet(fileURL: shareURL) }
+        }
+        .alert(communityText("Crear tienda", "Create store"),
+               isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK") { message = nil }
+        } message: { Text(message ?? "") }
+        .confirmationDialog(communityText("¿Descartar cambios sin guardar?", "Discard unsaved changes?"),
+                            isPresented: $discard, titleVisibility: .visible) {
+            Button(communityText("Descartar cambios", "Discard changes"), role: .destructive) { finish(true) }
+            Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder private var saveStatus: some View {
+        if failed {
+            Text(communityText("No se guardó. Revisa espacio y límite de 24 borradores. Puedes exportar tu tienda.",
+                               "Save failed. Check storage and the 24-draft limit. You can export your store."))
+                .font(.footnote)
+            Button(communityText("Reintentar", "Try again")) { queueSave(immediate: true) }
+            Button(communityText("Salir sin guardar", "Leave without saving"), role: .destructive) { discard = true }
+        } else {
+            Text(saving ? communityText("Guardando…", "Saving…") :
+                (saved ? communityText("Guardado en este dispositivo", "Saved on this device") :
+                 communityText("Los cambios se guardan automáticamente.", "Changes save automatically.")))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func queueSave(immediate: Bool = false) {
+        saveTask?.cancel()
+        record.modified = Date()
+        let snapshot = record
+        saving = true
+        failed = false
+        saveTask = Task { @MainActor in
+            do {
+                if !immediate { try await Task.sleep(nanoseconds: 300_000_000) }
+                try await BBStoreDraftLibrary.shared.save(snapshot)
+                guard !Task.isCancelled else { return }
+                saved = true
+            } catch {
+                guard !Task.isCancelled else { return }
+                failed = true
+            }
+            saving = false
+        }
+    }
+
+    private func close(toShelf: Bool) {
+        guard !closing else { return }
+        guard saving || failed else { finish(toShelf); return }
+        closing = true
+        saveTask?.cancel()
+        let snapshot = record
+        Task { @MainActor in
+            do {
+                try await BBStoreDraftLibrary.shared.save(snapshot)
+                finish(toShelf)
+            } catch {
+                saving = false
+                failed = true
+                closing = false
+            }
+        }
+    }
+
+    @ViewBuilder private var design: some View {
+        Section {
+            BBStoreField(title: communityText("Nombre de la tienda", "Store name"), value: $record.content.name, limit: 100)
+            BBStoreField(title: communityText("Autor", "Author"), value: $record.content.author, limit: 100)
+            BBStoreField(title: communityText("Descripción", "Description"), value: $record.content.description, limit: 1200)
+        } header: { Text(communityText("Identidad", "Identity")) }
+        Section {
+            if record.content.iconJPEG == nil { BBStoreIconPicker(selection: $record.content.icon) }
+            Button { photo = .icon } label: {
+                Label(communityText("Foto para el icono", "Choose icon photo"), systemImage: "photo")
+            }
+            if record.content.iconJPEG != nil {
+                Button(communityText("Usar símbolo", "Use symbol")) { record.content.iconJPEG = nil }
+            }
+            if record.content.coverJPEG == nil {
+                Picker(communityText("Portada", "Cover"), selection: $record.content.cover) {
+                    Text(communityText("Órbita", "Orbit")).tag(BBStoreDraft.Cover.orbit)
+                    Text(communityText("Rayas", "Stripes")).tag(BBStoreDraft.Cover.stripes)
+                    Text(communityText("Degradado", "Gradient")).tag(BBStoreDraft.Cover.gradient)
+                }.pickerStyle(.menu)
+            }
+            Button { photo = .cover } label: {
+                Label(communityText("Foto de portada", "Choose cover photo"), systemImage: "photo.on.rectangle")
+            }
+            if record.content.coverJPEG != nil {
+                Button(communityText("Usar diseño de portada", "Use cover design")) { record.content.coverJPEG = nil }
+            }
+            colorPicker(communityText("Color principal", "Primary color"), $record.content.primary)
+            colorPicker(communityText("Color secundario", "Secondary color"), $record.content.secondary)
+        } header: { Text(communityText("Apariencia", "Appearance")) }
+          footer: { Text(communityText("Las fotos se recortan y se incluyen en el archivo público.",
+                                       "Photos are cropped and included in the public file.")) }
+        Button(communityText("Editar categorías y apps", "Edit categories and apps")) { pane = 1 }
+    }
+
+    private func colorPicker(_ title: String, _ selection: Binding<BBStoreDraft.Ink>) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(BBStoreDraft.Ink.allCases, id: \.self) { ink in
+                Label { Text(ink.label) } icon: { Image(systemName: "circle.fill").foregroundColor(ink.color) }.tag(ink)
+            }
+        }.pickerStyle(.menu)
+    }
+
+    @ViewBuilder private var listings: some View {
+        Button {
+            expanded = nil
+            withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+        } label: {
+            Label(editMode.isEditing ? communityText("Terminar edición", "Finish editing") :
+                  communityText("Reordenar o eliminar", "Reorder or delete"), systemImage: "list.bullet")
+        }
+        Section {
+            ForEach($record.content.categories) { $group in
+                BBStoreField(title: communityText("Categoría", "Category"), value: $group.name, limit: 60)
+            }.onDelete { indices in
+                let ids = indices.map { record.content.categories[$0].id }
+                for id in ids { record.content.removeCategory(id) }
+            }.onMove { record.content.categories.move(fromOffsets: $0, toOffset: $1) }
+            if !editMode.isEditing {
+                Button { record.content.categories.append(.init()) } label: {
+                    Label(communityText("Añadir categoría", "Add category"), systemImage: "plus")
+                }.disabled(record.content.categories.count >= 24)
+            }
+        } header: { Text(communityText("Categorías", "Categories") + " · \(record.content.categories.count)/24") }
+          footer: { Text(communityText("Al eliminar una categoría, sus apps quedan sin categoría.",
+                                       "Deleting a category leaves its apps uncategorized.")) }
+        Section {
+            ForEach($record.content.apps) { $app in
+                let key = app.id
+                DisclosureGroup(isExpanded: Binding(get: { expanded == key },
+                                                     set: { expanded = $0 ? key : nil })) {
+                    BBStoreAppFields(app: $app, categories: record.content.categories)
+                } label: {
+                    BBCommunityCard(app: app, design: record.content)
+                }
+            }.onDelete { indices in
+                expanded = nil
+                record.content.apps.remove(atOffsets: indices)
+            }.onMove { record.content.apps.move(fromOffsets: $0, toOffset: $1) }
+            if !editMode.isEditing {
+                Button {
+                    let item = BBStoreDraft.App()
+                    record.content.apps.append(item)
+                    expanded = item.id
+                } label: {
+                    Label(communityText("Añadir app", "Add app"), systemImage: "plus.circle")
+                }.disabled(record.content.apps.count >= 100)
+                .accessibilityIdentifier("store.creator.addApp")
+            }
+        } header: { Text("Apps · \(record.content.apps.count)/100") }
+    }
+
+    @ViewBuilder private var preview: some View {
+        Section {
+            if record.content.apps.isEmpty {
+                Text(communityText("Añade una app para ver sus fichas aquí.", "Add an app to preview its listing."))
+            }
+            ForEach(record.content.apps) { app in
+                VStack(alignment: .leading, spacing: 8) {
+                    BBCommunityCard(app: app, design: record.content)
+                    Text((try? BBCommunityCatalog.link(app.pageURL, feed: false))?.host ??
+                         communityText("Falta una página válida", "Enter a valid page URL"))
+                        .font(.caption.bold())
+                }
+            }
+        } header: { Text(communityText("Vista previa", "Preview")) }
+    }
+
+    private var delivery: some View {
+        Section {
+            Button { prepare(share: false) } label: {
+                Label(communityText("Guardar en Archivos", "Save to Files"), systemImage: "folder")
+            }.accessibilityIdentifier("store.creator.export")
+            Button { prepare(share: true) } label: {
+                Label(communityText("Compartir JSON", "Share JSON"), systemImage: "square.and.arrow.up")
+            }
+        } header: { Text(BBStoreDraft.filename).textCase(nil) }
+          footer: {
+            Text(communityText("Para publicar, sube bloombox-store.json a tu propio repositorio público y añade el tema bloombox-store manualmente. BloomBox no publica ni conecta tu cuenta.",
+                               "To publish, upload bloombox-store.json to your public repository and add the bloombox-store topic yourself. BloomBox does not publish or connect to your account."))
+          }
+    }
+
+    private func prepare(share: Bool) {
+        do {
+            let bytes = try record.content.export()
+            if share {
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+                let url = directory.appendingPathComponent(BBStoreDraft.filename)
+                shareURL = url
+                try bytes.write(to: url, options: .atomic)
+                sharing = true
+            } else {
+                file = BBStoreFile(data: bytes)
+                exporting = true
+            }
+        } catch let problem as BBStoreDraft.Problem {
+            message = problem.hint
+        } catch {
+            cleanShare()
+            message = communityText("No se pudo preparar el archivo.", "Could not prepare the file.")
+        }
+    }
+
+    private func cleanShare() {
+        if let shareURL { try? FileManager.default.removeItem(at: shareURL.deletingLastPathComponent()) }
+        shareURL = nil
+    }
+}
+
+private struct BBStoreField: View {
+    let title: String
+    @Binding var value: String
+    let limit: Int
+    var url = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            if limit == 1200 {
+                TextEditor(text: $value).frame(minHeight: 78).accessibilityLabel(title)
+            } else if url {
+                TextField(title, text: $value).keyboardType(.URL).autocapitalization(.none).disableAutocorrection(true)
+            } else {
+                TextField(title, text: $value)
+            }
+            if value.utf8.count > limit {
+                Text(communityText("Máximo \(limit) bytes", "Maximum \(limit) bytes")).font(.caption.bold())
+            }
+        }
+        .onChange(of: value) { next in
+            if next.utf8.count > limit * 2 {
+                value = String(decoding: next.utf8.prefix(limit * 2 - 3), as: UTF8.self)
+            }
+        }
+    }
+}
+
+private struct BBStoreIconPicker: View {
+    @Binding var selection: BBStoreDraft.Icon
+    var body: some View {
+        Picker(communityText("Icono", "Icon"), selection: $selection) {
+            ForEach(BBStoreDraft.Icon.allCases, id: \.self) { item in
+                Label(item.label, systemImage: item.rawValue).tag(item)
+            }
+        }.pickerStyle(.menu)
+    }
+}
+
+private struct BBStoreAppFields: View {
+    @Binding var app: BBStoreDraft.App
+    let categories: [BBStoreDraft.Category]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            BBStoreField(title: communityText("Nombre de la app", "App name"), value: $app.name, limit: 100)
+            BBStoreField(title: communityText("Versión", "Version"), value: $app.version, limit: 40)
+            BBStoreIconPicker(selection: $app.icon)
+            Picker(communityText("Categoría", "Category"), selection: $app.category) {
+                Text(communityText("Sin categoría", "Uncategorized")).tag("")
+                ForEach(categories) { Text($0.name).tag($0.id) }
+            }.pickerStyle(.menu)
+            BBStoreField(title: communityText("Descripción", "Description"), value: $app.description, limit: 1200)
+            BBStoreField(title: communityText("Página original HTTPS", "Original HTTPS page"), value: $app.pageURL,
+                         limit: 1024, url: true)
+            Text(communityText("Usa una página pública sin parámetros ni descargas directas.",
+                               "Use a public page without query parameters or direct downloads."))
+                .font(.footnote).foregroundStyle(.secondary)
+        }.padding(.vertical, 8)
+    }
+}
+
+private extension BBStoreDraft.Problem {
+    var hint: String {
+        switch self {
+        case .name: return communityText("Revisa el nombre de la tienda.", "Check the store name.")
+        case .author: return communityText("Revisa el autor.", "Check the author.")
+        case .description: return communityText("Revisa la descripción. Usa un solo párrafo.", "Check the description. Use one paragraph.")
+        case .appCount: return communityText("Incluye entre 1 y 100 apps.", "Include 1 to 100 apps.")
+        case .categoryCount: return communityText("Elige hasta 24 categorías.", "Choose up to 24 categories.")
+        case .category(let n): return communityText("Categoría \(n) vacía, repetida o inválida.", "Category \(n) is empty, duplicated or invalid.")
+        case .resource: return communityText("Revisa las fotos.", "Check the photos.")
+        case .appName(let n): return communityText("App \(n) · Revisa el nombre.", "App \(n) · Check the name.")
+        case .version(let n): return communityText("App \(n) · Revisa la versión.", "App \(n) · Check the version.")
+        case .summary(let n): return communityText("App \(n) · Revisa la descripción de un párrafo.", "App \(n) · Check the one-paragraph description.")
+        case .page(let n): return communityText("App \(n) · Usa una página HTTPS pública sin parámetros.", "App \(n) · Use a public HTTPS page without query parameters.")
+        case .group(let n): return communityText("App \(n) · Revisa la categoría.", "App \(n) · Check the category.")
+        case .size: return communityText("El JSON supera 256 KiB. Reduce fotos o fichas.", "The JSON exceeds 256 KiB. Reduce photos or listings.")
+        }
+    }
+}

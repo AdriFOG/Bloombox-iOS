@@ -26,7 +26,18 @@ assert 'delay(Double(index) * 0.05)' in home and 'accessibilityReduceMotion' in 
 assert 'visited.contains(section)' in home and 'activeTab = section' in home
 adapter = (views / 'BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift').read_text()
 assert 'embeddedInMinimal: true' in adapter and 'modules(sharedModel, layout.dock + 15)' in home and 'BBStoreManagement()' in home
-assert 'disabled(index == 1)' in home and 'openTool("install")' in home
+assert 'disabled(index == 1)' not in home and 'openTool("install")' in home
+assert 'let create: () -> Void' in home.split('private struct MinimalDock: View')[1]
+assert 'if index == 1 { create() }' in home and 'create: { creatingStore = true }' in home
+assert '.sheet(isPresented: $creatingStore) { BBStoreStudio() }' in home
+studio = (ui / "BloomBoxStoreStudio.swift").read_text()
+assert 'BBStoreEditor(record: editing)' in studio and 'BBStoreDraftLibrary.shared.save(snapshot)' in studio
+assert 'record.content.export()' in studio and '.fileExporter(' in studio and 'BloomBoxThemeShareSheet' in studio
+assert 'BBCommunityCatalog.read(url)' in studio and 'BBCommunityBanner' in studio
+assert '.onMove' in studio and '.onDelete' in studio and 'BBStoreShelf' in studio
+for forbidden in ['URLSession', 'WKWebView', 'InstallAppNotification', 'requestGuestInstall', 'sourceVerified', 'openURL(']:
+    assert forbidden not in studio
+print("PASS: Minimal + -> creator -> drafts, reordering, preview, Files export and share routes")
 assert 'BloomBoxProfileStore.photo(for: profile)' in (ui / "BloomBoxProfileVisuals.swift").read_text()
 for entry in ['action: openInterface', 'openTool("settings")', 'BloomBoxUpdater.shared.showPanel = true']:
     assert entry in header

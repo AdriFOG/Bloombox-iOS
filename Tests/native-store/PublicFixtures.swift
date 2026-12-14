@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 @main enum PublicFixtures {
     static func main() async throws {
@@ -130,6 +131,14 @@ import Foundation
         draft.icon = .game
         draft.cover = .stripes
         draft.primary = .teal
+        let canvas = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        let photo = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(photo as CFMutableData, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, canvas.makeImage()!, nil)
+        precondition(CGImageDestinationFinalize(destination))
+        draft.iconJPEG = photo as Data
+        draft.coverJPEG = photo as Data
         let group = BBStoreDraft.Category(name: "Utilidades")
         draft.categories = [group]
         draft.apps = [.init(name: "A", version: "1", description: "Uno", pageURL: "https://example.org/a", category: group.id),
@@ -150,7 +159,12 @@ import Foundation
         precondition(local.catalog.apps.map(\.name) == ["B", "A"] && remote.catalog.apps[0].version == "3")
         let cache = BBCommunityCache(folder: temp.appendingPathComponent("Subscriptions"))
         try await cache.save(remote)
-        try await cache.save(BBSubscription(source: nil, data: legacy))
+        let original = try BBSubscription(source: nil, data: legacy)
+        try await cache.save(original)
+        var converted = original.catalog.editableCopy
+        converted.description = "Legacy copy"
+        let convertedCatalog = try BBCommunityCatalog.decode(converted.export())
+        precondition(convertedCatalog.id == original.catalog.id && convertedCatalog.apps[0].page == original.catalog.apps[0].page)
         let invalidUpdate = try BBSubscription(id: remote.id, source: source, data: legacy)
         do { try await cache.save(invalidUpdate); preconditionFailure() } catch BBPublicFetch.Failure.origin {}
         let restored = await cache.list()
@@ -174,6 +188,10 @@ import Foundation
         }
         for version: Any in [true, 0, 2.1, "2", 99] as [Any] { try reject { $0["schemaVersion"] = version } }
         try reject { $0["name"] = " " }
+        try reject { $0["name"] = String(repeating: "é", count: 51) }
+        try reject { $0["name"] = NSNull() }
+        precondition((try? BBCommunityCatalog.decode(Data("{".utf8))) == nil)
+        precondition((try? BBCommunityCatalog.decode(Data([0xff, 0xab]))) == nil)
         try reject { $0["author"] = "\u{202E}Hello" }
         try reject { $0["description"] = "<script>" }
         try reject { $0["icon"] = "../image" }

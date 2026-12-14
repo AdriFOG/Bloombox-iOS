@@ -147,6 +147,19 @@ struct BBCommunityCatalog: Sendable {
     var design: BBStoreDraft? = nil
     static let maxBytes = 262144
 
+    var editableCopy: BBStoreDraft {
+        if let design { return design }
+        var draft = BBStoreDraft()
+        draft.id = id
+        draft.name = name
+        draft.author = author
+        draft.apps = apps.map {
+            BBStoreDraft.App(id: $0.id, name: $0.name, version: $0.version,
+                             description: $0.description, pageURL: $0.page.absoluteString)
+        }
+        return draft
+    }
+
     static func link(_ raw: String, feed: Bool) throws -> URL {
         guard let url = BBExternalCatalog.link(raw), BBPublicFetch.valid(url),
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,

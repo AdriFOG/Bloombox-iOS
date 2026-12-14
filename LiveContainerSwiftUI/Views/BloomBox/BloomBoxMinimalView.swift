@@ -35,6 +35,7 @@ struct BloomBoxMinimalView: View {
     @State private var profileCardTask: Task<Void, Never>?
     @State private var creatingProfile = false
     @State private var management = false
+    @State private var creatingStore = false
     @AppStorage("BloomBox.Minimal.Dock.Height") private var dockSize = 60.0
     @AppStorage("BloomBox.Minimal.Dock.Lift") private var dockLift = 0.0
     @AppStorage("BloomBox.Minimal.Dock.Caption") private var dockCaption = ""
@@ -144,6 +145,7 @@ struct BloomBoxMinimalView: View {
                 BloomBoxProfileStore.activate(newProfile.id)
             }
         }
+        .sheet(isPresented: $creatingStore) { BBStoreStudio() }
         .sheet(isPresented: $management) { BBStoreManagement() }
         .navigationBarHidden(true)
         .accessibilityIdentifier("bloombox.minimal")
@@ -582,7 +584,8 @@ struct BloomBoxMinimalView: View {
 
     private func dock(layout: Metrics) -> some View {
         MinimalDock(layout: layout, activeTab: activeTab, plusMenu: plusMenu,
-                    setMenu: setMenu, install: { openTool("install") }, manage: { management = true }) { section in
+                    setMenu: setMenu, install: { openTool("install") },
+                    create: { creatingStore = true }, manage: { management = true }) { section in
             setMenu(false)
             setDrawer(false)
             guard activeTab != section else { return }
@@ -892,6 +895,7 @@ private struct MinimalDock: View {
     let plusMenu: Bool
     let setMenu: (Bool) -> Void
     let install: () -> Void
+    let create: () -> Void
     let manage: () -> Void
     let select: (Section) -> Void
     @Environment(\.scenePhase) private var scene
@@ -979,18 +983,15 @@ private struct MinimalDock: View {
                 Button {
                     setMenu(false)
                     if index == 0 { install() }
+                    if index == 1 { create() }
                     if index == 2 { manage() }
                 } label: {
-                    VStack(spacing: 2) {
-                        Text(titles[index]).font(.system(size: 17, weight: .medium))
-                        if index == 1 {
-                            Text(english ? "Coming soon" : "Próximamente").font(.caption)
-                        }
-                    }
-                    .foregroundColor(.black.opacity(index == 1 ? 0.55 : 1))
-                    .frame(maxWidth: .infinity).frame(height: 52)
+                    Text(titles[index]).font(.body.weight(.medium))
+                        .foregroundColor(.black)
+                        .frame(maxWidth: .infinity).frame(height: 52)
                 }
-                .buttonStyle(.plain).disabled(index == 1)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(["minimal.install", "minimal.createStore", "minimal.manage"][index])
                 .modifier(BottleRow(fill: plusMenu ? 1 : 0, height: height, index: index))
                 if index < 2 { Divider().padding(.horizontal, 26) }
             }
@@ -1230,7 +1231,7 @@ struct BloomBoxMinimalDockSettings: View {
                 if island { Capsule().fill(.black).frame(width: 125, height: 36).padding(.top, 11) }
                 MinimalDock(layout: Metrics(height: height, size: size, lift: lift, caption: caption),
                             activeTab: .inicio, plusMenu: false, setMenu: { _ in },
-                            install: {}, manage: {}, select: { _ in })
+                            install: {}, create: {}, manage: {}, select: { _ in })
                     .padding(.bottom, window?.safeAreaInsets.bottom ?? 0)
                     .background(theme.surface.frame(height: window?.safeAreaInsets.bottom ?? 0), alignment: .bottom)
             }
