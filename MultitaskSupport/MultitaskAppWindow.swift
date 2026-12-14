@@ -52,7 +52,8 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     let dataUUID: String
     let initSize: CGSize
     let onAppInitialize: (Int32, Error?) -> Void
-    
+    var onAppExit: ((Date) -> Void)? = nil
+
     class Coordinator: NSObject, AppSceneViewControllerDelegate {
         let onExit: () -> Void
         let onAppInitialize: (Int32, Error?) -> Void
@@ -104,7 +105,7 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     
     func makeCoordinator() -> Coordinator {
         Coordinator(onAppInitialize: onAppInitialize, onExit: {
-            show = false
+            if let onAppExit { onAppExit(Date()) } else { show = false }
         })
     }
     
@@ -126,7 +127,9 @@ struct MultitaskAppWindow: View {
     @State var show = true
     @State var pid = 0
     @State var appInfo: MultitaskAppInfo? = nil
-    @State var errorMessage: String? = nil
+    @State private var termination: BloomGuestTermination?
+    @State private var launchAttempt = UUID()
+    @State private var copiedLog = false
     @State private var hasScheduledAutoClose = false
     @State private var didRequestManualClose = false
     @State private var retrying = false
@@ -147,20 +150,26 @@ struct MultitaskAppWindow: View {
     
     var body: some View {
         let isVirtualWindowMode = multitaskMode == .virtualWindow
+        let attempt = launchAttempt
         Group {
             if show, let appInfo {
                 GeometryReader { geometry in
                     AppSceneViewSwiftUI(show: $show, bundleId: appInfo.bundleId, dataUUID: appInfo.dataUUID, initSize: geometry.size,
                                         onAppInitialize: { pid, error in
+                        let timestamp = Date()
                         DispatchQueue.main.async {
-                            if error == nil {
+                            guard attempt == launchAttempt, !didRequestManualClose else { return }
+                            if let error {
+                                recordTermination(.reportedError, at: timestamp, attempt: attempt, error: error)
+                            } else if show {
                                 self.pid = Int(pid)
-                            } else {
-                                self.errorMessage = error?.localizedDescription
-                                self.show = false
                             }
                             DataManager.shared.model.pidCallback?(NSNumber(value: pid), error)
                             DataManager.shared.model.pidCallback = nil
+                        }
+                    }, onAppExit: { timestamp in
+                        DispatchQueue.main.async {
+                            recordTermination(.exitObserved, at: timestamp, attempt: attempt)
                         }
                     })
                     .background(.black)
@@ -170,21 +179,27 @@ struct MultitaskAppWindow: View {
                 .navigationTitle(Text("\(appInfo.displayName) - \(String(pid))"))
                 .onReceive(pub) { out in
                     if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
-                        show = false
+                        recordTermination(.sceneDisconnected, at: Date(), attempt: attempt)
                     }
                 }
-            
-            } else if skipTerminatedScreen && isVirtualWindowMode, appInfo != nil, errorMessage == nil {
+
+            } else if skipTerminatedScreen && isVirtualWindowMode, appInfo != nil, termination?.error == nil {
                 Color.clear
                     .ignoresSafeArea(.all, edges: .all)
                     .onAppear {
                         guard !didRequestManualClose else { return }
-                        if let appInfo {
-                            MultitaskRelaunchManager.scheduleRelaunchIfNeeded(bundleId: appInfo.bundleId, dataUUID: appInfo.dataUUID, isManualTermination: false)
-                        }
                         if !hasScheduledAutoClose {
                             hasScheduledAutoClose = true
                             DispatchQueue.main.async {
+                                guard attempt == launchAttempt, !show, !didRequestManualClose,
+                                      termination?.error == nil else {
+                                    hasScheduledAutoClose = false
+                                    return
+                                }
+                                if let appInfo {
+                                    MultitaskRelaunchManager.scheduleRelaunchIfNeeded(
+                                        bundleId: appInfo.bundleId, dataUUID: appInfo.dataUUID, isManualTermination: false)
+                                }
                                 requestSceneDestruction(isManual: false)
                             }
                         }
@@ -220,36 +235,50 @@ struct MultitaskAppWindow: View {
                   let updated = MultitaskWindowManager.appDict[dataUUID],
                   updated.bundleId == appInfo.bundleId, updated.profileID == appInfo.profileID else { return }
             pid = 0
-            errorMessage = nil
+            launchAttempt = UUID()
+            termination = nil
+            copiedLog = false
+            hasScheduledAutoClose = false
             retryError = false
             show = true
         }
     }
 
+    private func recordTermination(_ kind: BloomGuestTermination.Kind, at timestamp: Date,
+                                   attempt: UUID, error: Error? = nil) {
+        guard attempt == launchAttempt, !didRequestManualClose else { return }
+        if var existing = termination {
+            if let error {
+                // The extension can report its error just after the exit notification.
+                existing.kind = .reportedError
+                existing.error = BloomGuestTermination.SafeError(error)
+                termination = existing
+                copiedLog = false
+            }
+        } else {
+            termination = BloomGuestTermination(observedAt: timestamp, kind: kind,
+                                                error: error.map { BloomGuestTermination.SafeError($0) })
+        }
+        show = false
+    }
+
     private func recovery(for app: MultitaskAppInfo) -> some View {
         GeometryReader { viewport in
             ScrollView {
-                VStack(spacing: 16) {
-                    BloomRecoveryMascot().frame(width: 104, height: 104).accessibilityHidden(true)
-                    Text(en ? "The app closed" : "La app se cerró")
-                        .font(.title.bold()).accessibilityAddTraits(.isHeader)
-                    Text(verbatim: app.displayName)
-                        .font(.subheadline).foregroundStyle(Color.white.opacity(0.75))
-                    if retryError {
-                        Text(en ? "Couldn’t reopen this app in the original profile." :
-                                "No se pudo reabrir la app en su perfil original.")
-                            .font(.footnote)
+                VStack(spacing: 14) {
+                    BloomRecoveryMascot()
+                        .frame(width: 150, height: 150)
+                        .accessibilityHidden(true)
+                        .modifier(BloomRecoveryEntrance(delay: 0))
+                    VStack(spacing: 7) {
+                        Text(en ? "Oops! Bloom bit a cable" : "¡Ups! Bloom mordió un cable")
+                            .font(.title2.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        Text(en ? "The app closed unexpectedly." : "La app se cerró inesperadamente.")
+                            .font(.subheadline)
+                            .foregroundStyle(Color(white: 0.68))
                     }
-                    Button {
-                        openWindow(id: "Main")
-                        requestSceneDestruction(isManual: true)
-                    } label: {
-                        Text(en ? "Back to menu" : "Volver al menú")
-                            .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
-                            .foregroundStyle(Color.black).background(Color.white, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(retrying)
+                    .modifier(BloomRecoveryEntrance(delay: 0.08))
                     Button {
                         guard !retrying else { return }
                         retrying = true
@@ -260,30 +289,107 @@ struct MultitaskAppWindow: View {
                             catch { retryError = true }
                         }
                     } label: {
-                        Text(retrying ? (en ? "Opening…" : "Abriendo…") : (en ? "Reopen app" : "Reabrir app"))
-                            .frame(minHeight: 44)
+                        Text(retrying ? (en ? "Restarting…" : "Reiniciando…")
+                             : (en ? "Restart app" : "Reiniciar app"))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .foregroundStyle(Color.black)
+                            .background(Color.white, in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(BloomRecoveryPress())
                     .disabled(retrying || app.profileID != BloomBoxProfileStore.active.id)
-                    if let errorMessage, !errorMessage.isEmpty {
-                        Button(en ? "Copy details" : "Copiar detalles") {
-                            UIPasteboard.general.setItems([["public.utf8-plain-text": errorMessage]],
-                                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
-                        }
-                        .font(.footnote).frame(minHeight: 44)
+                    .accessibilityIdentifier("bloom.recovery.restart")
+                    .modifier(BloomRecoveryEntrance(delay: 0.14))
+
+                    if retryError {
+                        Text(en ? "Couldn’t reopen this app in the original profile."
+                             : "No se pudo reabrir la app en su perfil original.")
+                            .font(.footnote)
+                            .foregroundStyle(Color(red: 1, green: 0.54, blue: 0.52))
                     }
+
+                    Button {
+                        openWindow(id: "Main")
+                        requestSceneDestruction(isManual: true)
+                    } label: {
+                        Text(en ? "Close and return to Home" : "Cerrar y volver al inicio")
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Color(white: 0.17), in: Capsule())
+                    }
+                    .buttonStyle(BloomRecoveryPress())
+                    .disabled(retrying)
+                    .accessibilityIdentifier("bloom.recovery.home")
+                    .modifier(BloomRecoveryEntrance(delay: 0.19))
+
+                    recoveryTerminal(for: app)
+                        .padding(.top, 8)
+                        .modifier(BloomRecoveryEntrance(delay: 0.25))
                 }
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color.white)
-                .frame(maxWidth: 340)
+                .font(.headline)
+                .frame(maxWidth: 420)
                 .frame(maxWidth: .infinity)
-                .padding(24)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 22)
                 .frame(minHeight: viewport.size.height)
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Color(red: 12 / 255, green: 12 / 255, blue: 14 / 255).ignoresSafeArea())
     }
-    
+
+    private func recoveryTerminal(for app: MultitaskAppInfo) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                HStack(spacing: 5) {
+                    Circle().fill(Color(red: 1, green: 0.37, blue: 0.34))
+                    Circle().fill(Color(red: 1, green: 0.74, blue: 0.18))
+                    Circle().fill(Color(red: 0.16, green: 0.78, blue: 0.25))
+                }
+                .frame(width: 38, height: 10)
+                .accessibilityHidden(true)
+                Text(verbatim: "crash.log")
+                    .font(.caption.monospaced())
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                Button(copiedLog ? (en ? "Copied" : "Copiado") : (en ? "Copy log" : "Copiar log")) {
+                    let safeText = BloomGuestTermination.report(termination, appName: nil, english: en)
+                    UIPasteboard.general.setItems([["public.utf8-plain-text": safeText]],
+                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+                    copiedLog = true
+                }
+                .buttonStyle(.plain)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color(red: 0.60, green: 0.78, blue: 1))
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("bloom.recovery.copyLog")
+            }
+            .padding(.horizontal, 12)
+            .background(Color(white: 0.17))
+            ScrollView(.vertical, showsIndicators: true) {
+                Text(verbatim: BloomGuestTermination.report(termination, appName: app.displayName, english: en))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Color(white: 0.84))
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .accessibilityIdentifier("bloom.recovery.log")
+            }
+            .frame(height: 132)
+            .background(Color(white: 0.085))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.17), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
     private func requestSceneDestruction(isManual: Bool = false) {
         if isManual {
             didRequestManualClose = true
@@ -295,30 +401,106 @@ struct MultitaskAppWindow: View {
     }
 }
 
+private struct BloomGuestTermination {
+    enum Kind {
+        case exitObserved, sceneDisconnected, reportedError
+
+        func text(english: Bool) -> String {
+            switch self {
+            case .exitObserved: return english ? "Guest exit reported" : "Cierre de la app reportado"
+            case .sceneDisconnected: return english ? "Guest window disconnected" : "Ventana de la app desconectada"
+            case .reportedError: return english ? "Guest process reported an error" : "El proceso de la app devolvió un error"
+            }
+        }
+    }
+
+    struct SafeError {
+        let domain: String?
+        let code: Int
+
+        init(_ error: Error) {
+            let source = error as NSError
+            // Never put localizedDescription, userInfo, or arbitrary domains in a shareable log.
+            let allowed = [NSCocoaErrorDomain, NSPOSIXErrorDomain, NSOSStatusErrorDomain,
+                           NSMachErrorDomain, NSURLErrorDomain, "LiveProcess", "BloomBox.LiveProcess",
+                           "NSExtensionErrorDomain"]
+            domain = allowed.contains(source.domain) ? source.domain : nil
+            code = source.code
+        }
+
+        func text(english: Bool) -> String {
+            if let domain { return "\(domain) (\(code))" }
+            return english ? "Code \(code) (domain withheld)" : "Código \(code) (dominio oculto)"
+        }
+    }
+
+    let observedAt: Date
+    var kind: Kind
+    var error: SafeError?
+
+    static func report(_ record: Self?, appName: String?, english: Bool) -> String {
+        let unavailable = english ? "Not available" : "No disponible"
+        // The local screen shows the name; a name can be user-supplied and is not put on the pasteboard.
+        let name = appName.map {
+            $0.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) &&
+                                      !CharacterSet.newlines.contains($0) }
+                .prefix(120).map { String($0) }.joined()
+        } ?? (english ? "Withheld from copied log" : "Omitida del log copiado")
+        let timestamp = record.map { ISO8601DateFormatter().string(from: $0.observedAt) } ?? unavailable
+        return [
+            "app: \(name.isEmpty ? unavailable : name)",
+            "\(english ? "observed at" : "detectado"): \(timestamp)",
+            "\(english ? "event" : "evento"): \(record?.kind.text(english: english) ?? unavailable)",
+            "error: \(record?.error?.text(english: english) ?? unavailable)",
+            "\(english ? "exit code / signal" : "código de salida / señal"): \(unavailable)",
+            "\(english ? "crash trace" : "traza de crash"): \(unavailable)"
+        ].joined(separator: "\n")
+    }
+}
+
+private struct BloomRecoveryEntrance: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible = false
+    let delay: Double
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(reduceMotion || visible ? 1 : 0)
+            .offset(y: reduceMotion || visible ? 0 : 22)
+            .scaleEffect(reduceMotion || visible ? 1 : 0.94)
+            .onAppear {
+                if reduceMotion { visible = true }
+                else {
+                    withAnimation(.spring(response: 0.48, dampingFraction: 0.66).delay(delay)) {
+                        visible = true
+                    }
+                }
+            }
+    }
+}
+
+private struct BloomRecoveryPress: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 private struct BloomRecoveryMascot: View {
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 23)
-                .fill(LinearGradient(colors: [Color(red: 0.63, green: 0.29, blue: 0.91),
-                                              Color(red: 0.28, green: 0.08, blue: 0.65)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-            Ellipse().fill(Color(red: 0.56, green: 0.81, blue: 0.25))
-                .frame(width: 25, height: 12).rotationEffect(.degrees(34)).offset(x: -14, y: -23)
-            Ellipse().fill(Color(red: 0.66, green: 0.87, blue: 0.31))
-                .frame(width: 27, height: 12).rotationEffect(.degrees(-32)).offset(x: 14, y: -24)
-            Ellipse().fill(Color(red: 0.52, green: 0.76, blue: 0.28))
-                .frame(width: 65, height: 48).offset(x: 2, y: 6)
-            Ellipse().fill(Color(white: 0.97))
-                .frame(width: 57, height: 48).offset(x: -2, y: 6)
-            HStack(spacing: 10) {
-                Capsule().frame(width: 7, height: 13).rotationEffect(.degrees(13))
-                Capsule().frame(width: 7, height: 13).rotationEffect(.degrees(-13))
-            }.foregroundStyle(Color(white: 0.12)).offset(x: -3, y: 2)
-            Path { path in
-                path.move(to: CGPoint(x: 1, y: 5))
-                path.addQuadCurve(to: CGPoint(x: 11, y: 5), control: CGPoint(x: 6, y: -1))
-            }.stroke(Color(white: 0.12), style: StrokeStyle(lineWidth: 1.9, lineCap: .round))
-             .frame(width: 12, height: 6).offset(x: -3, y: 15)
+        Group {
+            if let url = Bundle.main.url(forResource: "BloomBoxCrashMascot", withExtension: "png"),
+               let mascot = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: mascot).resizable().scaledToFit()
+            } else {
+                Image(systemName: "bolt.slash.circle")
+                    .resizable().scaledToFit()
+                    .padding(28)
+                    .foregroundStyle(Color(white: 0.75))
+            }
         }
     }
 }

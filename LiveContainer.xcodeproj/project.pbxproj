@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		B1001C0A0000000000000001 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = B1001C0A0000000000000002 /* AppIcon.icon */; };
+		B1001C0A0000000000000003 /* BloomBoxCrashMascot.png in Resources */ = {isa = PBXBuildFile; fileRef = B1001C0A0000000000000004 /* BloomBoxCrashMascot.png */; };
 		173545AF2E2C7913001B3B4C /* SideStoreSupport.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 173545A82E2C7913001B3B4C /* SideStoreSupport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		17413FBC2D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 17413FB52D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		174140902D9C0E8200F3F928 /* TweakLoader.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 1741403A2D9C0D0000F3F928 /* TweakLoader.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
@@ -196,6 +197,7 @@
 
  BDA100000000000000000001 /* ManzanaExpiryAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManzanaExpiryWidget/ManzanaExpiryAttributes.swift; sourceTree = "<group>"; };
  BDA100000000000000000002 /* ManzanaExpiryWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ManzanaExpiryWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1001C0A0000000000000004 /* BloomBoxCrashMascot.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = BloomBoxCrashMascot.png; path = Resources/BloomBoxCrashMascot.png; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -937,6 +939,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B1001C0A0000000000000001 /* AppIcon.icon in Resources */,
+				B1001C0A0000000000000003 /* BloomBoxCrashMascot.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
