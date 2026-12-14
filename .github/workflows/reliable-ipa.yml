@@ -1,6 +1,6 @@
 # Reproducible main/branch builds; no signer rebuild, no releases, no main writes.
 name: BloomBox - Reliable IPA (verified signer)
-run-name: Verified test IPA · ${{ github.ref_name }} · ${{ github.sha }}
+run-name: Verified community directory test IPA · ${{ github.ref_name }} · ${{ github.sha }}
 
 # Authorized integration builds only; never publish releases.
 on:
