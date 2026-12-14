@@ -52,8 +52,23 @@ catalog = (b / "BloomBoxCommunityCatalog.swift").read_text()
 assert "BBCommunityView()" in store and "store.community" in store
 assert "Abrir página original" in community and ".fileImporter" in community
 assert "BBCommunityCatalog.read(file)" in community and "BBCommunityCatalog.read(file)" in catalog
-for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall", "installFromUrl", "WKWebView", "BBStoreRepository", "https://"]:
+for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall", "installFromUrl", "WKWebView", "BBStoreRepository"]:
     assert name not in community + catalog, name
+# Manual imports do not hard-code a third-party store. Only the signed directory
+# may make requests to the fixed publisher and GitHub identity endpoints.
+manual_community, verified = community.split("actor BBVerifiedDirectory", 1)
+assert "https://" not in manual_community + catalog
+import re
+from collections import Counter
+assert Counter(re.findall(r'"(https://[^"]+)"', verified)) == Counter([
+    "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json",
+    "https://api.github.com/repos/",
+    "https://github.com/",
+])
+for check in ["loadedKey()", "isValidSignature", "incoming.revision > revisionFloor",
+              "identity.id == store.id", "identity.owner.id == store.ownerID", "completionHandler(nil)"]:
+    assert check in verified, check
+assert "BBVerifiedDirectoryHome(stores: verifiedStoreRecommendations)" in home
 assert "BBCommunityCatalog" not in native and "BBCommunityCatalog" not in home
 print("PASS: native external stores entry, importer, original pages and scope separation")
 assert "BBCommunityListing.matching(enabledCommunityStores, query: query" in store
