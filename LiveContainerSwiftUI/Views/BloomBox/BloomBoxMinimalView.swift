@@ -36,6 +36,9 @@ struct BloomBoxMinimalView: View {
     @State private var creatingProfile = false
     @State private var management = false
     @State private var creatingStore = false
+    @State private var communityPicks: [BBCommunityListing] = []
+    @State private var communityRevision = 0
+    @State private var communitySelection: BBCommunityListing?
     @AppStorage("BloomBox.Minimal.Dock.Height") private var dockSize = 60.0
     @AppStorage("BloomBox.Minimal.Dock.Lift") private var dockLift = 0.0
     @AppStorage("BloomBox.Minimal.Dock.Caption") private var dockCaption = ""
@@ -146,6 +149,15 @@ struct BloomBoxMinimalView: View {
             }
         }
         .sheet(isPresented: $creatingStore) { BBStoreStudio() }
+        .sheet(item: $communitySelection) { BBCommunityListingSheet(row: $0) }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
+            communityRevision += 1
+        }
+        .task(id: communityRevision) {
+            let subscriptions = await BBCommunityCache.shared.list()
+            guard !Task.isCancelled else { return }
+            communityPicks = BBCommunityListing.recommendations(subscriptions)
+        }
         .sheet(isPresented: $management) { BBStoreManagement() }
         .navigationBarHidden(true)
         .accessibilityIdentifier("bloombox.minimal")
@@ -573,6 +585,7 @@ struct BloomBoxMinimalView: View {
     private func trackedFeed(onOffset: @escaping (CGFloat) -> Void) -> some View {
         MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset) {
             VStack(alignment: .leading, spacing: 20) {
+                if !communityPicks.isEmpty { communityRecommendations }
                 BloomBoxGameBoxNewsView()
                 recommendations()
             }
@@ -580,6 +593,25 @@ struct BloomBoxMinimalView: View {
             .padding(.top, Metrics.headerHandleOverhang + 12)
             .padding(.bottom, 39)
         }
+    }
+
+    private var communityRecommendations: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(english ? "From your stores" : "Recomendadas de tus tiendas").font(.headline)
+            Text(english ? "Unverified external stores" : "Tiendas externas sin verificar")
+                .font(.caption).foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(communityPicks) { row in
+                        Button { communitySelection = row } label: {
+                            BBCommunityListingLabel(row: row).frame(width: 175)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .foregroundColor(tint.ink)
+        .accessibilityIdentifier("minimal.community.recommendations")
     }
 
     private func dock(layout: Metrics) -> some View {

@@ -178,6 +178,10 @@ private struct BBStoreFront: View {
     @State private var limit = 48
     @State private var selection: BBStoreRecord?
     @State private var community = false
+    @State private var communityStores: [BBSubscription] = []
+    @State private var communityRevision = 0
+    @State private var communityLimit = 12
+    @State private var communitySelection: BBCommunityListing?
     @State private var collections = false
     @State private var info = false
     @State private var customScheme: ColorScheme?
@@ -214,6 +218,16 @@ private struct BBStoreFront: View {
                 }
             }
             .sheet(isPresented: $community) { BBCommunityView() }
+            .sheet(item: $communitySelection) { BBCommunityListingSheet(row: $0).preferredColorScheme(customScheme) }
+            .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
+                communityRevision += 1
+            }
+            .onChange(of: query) { _ in communityLimit = 12 }
+            .task(id: communityRevision) {
+                let subscriptions = await BBCommunityCache.shared.list()
+                guard !Task.isCancelled else { return }
+                communityStores = subscriptions
+            }
             .sheet(isPresented: $collections) {
                 curated(.init(focusedListingID: nil, openSources: {
                     collections = false
@@ -298,7 +312,8 @@ private struct BBStoreFront: View {
     }
 
     private var store: some View {
-        ScrollViewReader { proxy in
+        let communityRows = filter == .all ? BBCommunityListing.matching(communityStores, query: query, reverse: reverse) : []
+        return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
                     header
@@ -310,12 +325,13 @@ private struct BBStoreFront: View {
                             .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
                     }.accessibilityIdentifier("store.community")
                     chips
+                    if !communityRows.isEmpty { communityListings(communityRows) }
                     if discovery {
                         hero { withAnimation(transition) { proxy.scrollTo("store.grid", anchor: .top) } }
                         if !highlights.isEmpty { featured }
                     }
                     gridHeader.id("store.grid")
-                    VStack(spacing: 12) { grid }
+                    VStack(spacing: 12) { grid(hasCommunityMatches: !communityRows.isEmpty) }
                         .id(filter)
                         .transition(.opacity)
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: filter)
@@ -501,11 +517,30 @@ private struct BBStoreFront: View {
         }
     }
 
-    @ViewBuilder private var grid: some View {
+    private func communityListings(_ rows: [BBCommunityListing]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(storeLocalized("Apps de tus tiendas", "Apps from your stores")).font(.title3.bold())
+            Text(storeLocalized("Tiendas externas sin verificar", "Unverified external stores"))
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(rows.prefix(communityLimit)) { row in
+                Button { communitySelection = row } label: { BBCommunityListingLabel(row: row) }
+            }
+            if rows.count > communityLimit {
+                Button { communityLimit += 12 } label: {
+                    Text(storeLocalized("Ver más apps externas", "Show more external apps")).font(.subheadline.bold())
+                }
+            }
+        }
+        .accessibilityIdentifier("store.community.listings")
+    }
+
+    @ViewBuilder private func grid(hasCommunityMatches: Bool) -> some View {
         if searching || (loading && results.isEmpty) {
             ProgressView().frame(maxWidth: .infinity)
         } else if results.isEmpty {
-            Text(storeLocalized("Sin resultados. Prueba otra búsqueda o categoría.", "No results. Try another search or category."))
+            Text(hasCommunityMatches ?
+                 storeLocalized("Sin coincidencias en el catálogo general.", "No matches in the main catalog.") :
+                 storeLocalized("Sin resultados. Prueba otra búsqueda o categoría.", "No results. Try another search or category."))
                 .foregroundStyle(.secondary).padding(.vertical, 20)
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 134, maximum: 218), spacing: 12)], spacing: 12) {

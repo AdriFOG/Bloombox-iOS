@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 func communityText(_ spanish: String, _ english: String) -> String {
@@ -55,6 +56,7 @@ struct BBCommunityView: View {
                             run {
                                 try await cache.save(draft)
                                 items = await cache.list()
+                                NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
                                 self.draft = nil
                                 address = ""
                             }
@@ -116,7 +118,11 @@ struct BBCommunityView: View {
                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                 presenting: removing) { item in
                 Button(communityText("Quitar", "Remove"), role: .destructive) {
-                    run { try await cache.remove(item.id); items = await cache.list() }
+                    run {
+                        try await cache.remove(item.id)
+                        items = await cache.list()
+                        NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
+                    }
                 }
                 Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
             } message: { item in Text(item.catalog.name) }
@@ -160,8 +166,62 @@ struct BBCommunityView: View {
     }
 }
 
+struct BBCommunityListingLabel: View {
+    let row: BBCommunityListing
+
+    var body: some View {
+        HStack(spacing: 10) {
+            artwork.frame(width: 38, height: 38)
+                .background(Color.secondary.opacity(0.15))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(row.entry.name).font(.subheadline.bold()).lineLimit(1)
+                Text(row.store.catalog.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var artwork: some View {
+        if let bytes = row.designApp?.iconJPEG, let image = UIImage(data: bytes) {
+            Image(uiImage: image).resizable().scaledToFill()
+        } else {
+            Image(systemName: row.designApp?.icon.rawValue ?? "cube.fill")
+        }
+    }
+}
+
+struct BBCommunityListingSheet: View {
+    let row: BBCommunityListing
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationView {
+            BBCommunityDetail(item: row.store, focusedEntryID: row.entry.id)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(communityText("Listo", "Done")) { dismiss() }
+                    }
+                }
+        }.navigationViewStyle(.stack)
+    }
+}
+
 private struct BBCommunityDetail: View {
     let item: BBSubscription
+    var focusedEntryID: String? = nil
+
+    private var entries: [BBCommunityCatalog.Entry] {
+        guard let focusedEntryID, let highlighted = item.catalog.apps.first(where: { $0.id == focusedEntryID }) else {
+            return item.catalog.apps
+        }
+        return [highlighted] + item.catalog.apps.filter { $0.id != focusedEntryID }
+    }
     @Environment(\.openURL) private var openURL
     @State private var target: URL?
     @State private var failed = false
@@ -176,7 +236,7 @@ private struct BBCommunityDetail: View {
             }
             Text(item.source?.host ?? communityText("Archivos", "Files"))
             if failed { Text(communityText("No se pudo abrir la página.", "Could not open this page.")) }
-            ForEach(item.catalog.apps) { entry in
+            ForEach(entries) { entry in
                 VStack(alignment: .leading, spacing: 8) {
                     if let design = item.catalog.design, let app = design.apps.first(where: { $0.id == entry.id }) {
                         BBCommunityCard(app: app, design: design)

@@ -253,6 +253,46 @@ struct BBSubscription: Identifiable, Sendable {
     }
 }
 
+struct BBCommunityListing: Identifiable, Sendable {
+    let store: BBSubscription
+    let entry: BBCommunityCatalog.Entry
+    var id: String { store.id.uuidString + ":" + entry.id }
+    var designApp: BBStoreDraft.App? { store.catalog.design?.apps.first { $0.id == entry.id } }
+
+    static func matching(_ stores: [BBSubscription], query: String, reverse: Bool = false) -> [Self] {
+        let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return stores.flatMap { store in
+            store.catalog.apps.compactMap { entry -> Self? in
+                let fields = [entry.name, entry.description, store.catalog.name, store.catalog.author]
+                return terms.allSatisfy { term in fields.contains { $0.range(of: term, options: options) != nil } }
+                    ? Self(store: store, entry: entry) : nil
+            }
+        }.sorted { a, b in
+            let order = a.entry.name.localizedStandardCompare(b.entry.name)
+            if order == .orderedSame { return a.id < b.id }
+            return reverse ? order == .orderedDescending : order == .orderedAscending
+        }
+    }
+
+    static func recommendations(_ stores: [BBSubscription]) -> [Self] {
+        // Rotate through subscribed stores in saved order instead of filling the row from one source.
+        let levelCount = stores.map { $0.catalog.apps.count }.max() ?? 0
+        var rows: [Self] = []
+        for index in 0..<levelCount {
+            for store in stores where store.catalog.apps.indices.contains(index) {
+                rows.append(Self(store: store, entry: store.catalog.apps[index]))
+                if rows.count == 6 { return rows }
+            }
+        }
+        return rows
+    }
+}
+
+extension Notification.Name {
+    static let bloomBoxCommunitySubscriptionsChanged = Self("BloomBox.CommunitySubscriptionsChanged")
+}
+
 actor BBCommunityCache {
     static let shared = BBCommunityCache(folder: FileManager.default.urls(for: .applicationSupportDirectory,
         in: .userDomainMask)[0].appendingPathComponent("BloomBoxCommunity-v1", isDirectory: true))

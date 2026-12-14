@@ -157,6 +157,15 @@ import ImageIO
         let source = URL(string: "https://example.org/bloombox-store.json")!
         let remote = try BBSubscription(source: source, data: data)
         precondition(local.catalog.design == draft && remote.catalog.design == draft)
+        let byName = BBCommunityListing.matching([local], query: "dos")
+        precondition(byName.count == 1 && byName[0].entry.name == "B" && byName[0].store.id == local.id)
+        let byStore = BBCommunityListing.matching([local, remote], query: "orbita")
+        precondition(byStore.count == 4 && Set(byStore.map(\.id)).count == 4)
+        precondition(BBCommunityListing.matching([local], query: "missing app").isEmpty)
+        let suggestions = BBCommunityListing.recommendations([local, remote])
+        precondition(suggestions.count == 4 && suggestions[0].store.id == local.id && suggestions[1].store.id == remote.id)
+        precondition(BBCommunityListing.recommendations([]).isEmpty)
+
         precondition(local.catalog.apps.map(\.name) == ["B", "A"] && remote.catalog.apps[0].version == "3")
         let cache = BBCommunityCache(folder: temp.appendingPathComponent("Subscriptions"))
         try await cache.save(remote)
