@@ -477,7 +477,7 @@ $('media-open-guide').addEventListener('click',()=>{
   $('media-install-question').close();
   showMediaBloomHelp(true);
 });
-$('begin').addEventListener('click',()=>window.openQuickFlow());$('home').addEventListener('click',goHome);$('termsCheck').addEventListener('change',()=>{$('termsAccept').disabled=!$('termsCheck').checked});$('termsAccept').addEventListener('click',acceptTerms);$('termsReject').addEventListener('click',()=>{revokeTerms();clearConfirmations();reset();goHome()});
+$('begin').addEventListener('click',()=>{if(typeof window.openQuickFlow==='function')window.openQuickFlow();else openWizard()});$('home').addEventListener('click',goHome);$('termsCheck').addEventListener('change',()=>{$('termsAccept').disabled=!$('termsCheck').checked});$('termsAccept').addEventListener('click',acceptTerms);$('termsReject').addEventListener('click',()=>{revokeTerms();clearConfirmations();reset();goHome()});
 $('guide').addEventListener('click',()=>openWizard(1,true));
 for(const card of document.querySelectorAll('.mascot-card'))card.addEventListener('click',()=>{if(!selectInstallerApp(card.dataset.app))return;card.classList.remove('celebrate');void card.offsetWidth;card.classList.add('celebrate');});
 for(const card of document.querySelectorAll('.mascot-card'))card.addEventListener('animationend',e=>{if(e.animationName==='jelly')card.classList.remove('celebrate');});
