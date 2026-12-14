@@ -21,7 +21,7 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
     
     var displayName: String {
         switch self {
-        case .BuiltIn: "Built-in JIT (LocalDevVPN)"
+        case .BuiltIn: "Built-in JIT (Local VPN)"
         case .StikJIT: "StikDebug"
         case .StikJITLC: "StikDebug (Another LiveContainer/Multitask)"
         case .StosDebug: "StosDebug"

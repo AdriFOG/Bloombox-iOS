@@ -42,12 +42,10 @@ jobs:
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
           test "$sha" = "$GITHUB_SHA"
-          git fetch --no-tags origin 4c9e45677767e4838a9d027cc5b8d45b7d363b5a
-          # The pinned release signer is valid only for these unchanged inputs.
-          git diff --exit-code 4c9e45677767e4838a9d027cc5b8d45b7d363b5a HEAD -- Vendor/BloomSign SideStoreSupport .github/sidelc Scripts/build-intel-dylibify.sh
-          # Main changed workflow orchestration only; pin that reviewed configuration separately.
-          git fetch --no-tags origin 1d1932a785a212f4343d7eb0b8a10b1d6709e319
-          git diff --exit-code 1d1932a785a212f4343d7eb0b8a10b1d6709e319 HEAD -- .github/workflows/build.yml
+          stable=f113d6d27bc909cbcf8c713d4692fb98ad2ceae0
+          git fetch --no-tags origin "$stable"
+          # Reuse the released v4.2.5 signer only if all signer inputs match its published source.
+          git diff --exit-code "$stable" HEAD -- Vendor/BloomSign SideStoreSupport .github/sidelc Scripts/build-intel-dylibify.sh .github/workflows/build.yml
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Building source $sha" >> "$GITHUB_STEP_SUMMARY"
 
@@ -104,6 +102,7 @@ jobs:
           python3 Tests/nikaido-runtime/test_contract.py
           python3 Tests/husk-apk/test_husk_launch.py
           python3 Tests/jitless-recovery/test_contract.py
+          python3 Tests/jit-vpn-autofix/test_contract.py
           python3 Tests/security-phase23/test_portable.py
           python3 Tests/security-phase23/test_staging.py
           python3 Tests/security-phase23/test_keychain_review.py
@@ -307,9 +306,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release download v4.2.3 --repo "$GITHUB_REPOSITORY" --pattern BloomBox-SideStore-unsigned.ipa --dir "$RUNNER_TEMP" --clobber
-          printf '%s  %s\n' 'c09d07d9a496e57f578ffec03362e532265b65bc3fc9f730dc69981471d3a02a' "$RUNNER_TEMP/BloomBox-SideStore-unsigned.ipa" | shasum -a 256 -c -
-          echo 'Reused exactly verified SideStore from v4.2.3 (SHA256 pinned)' >> "$GITHUB_STEP_SUMMARY"
+          gh release download v4.2.5 --repo "$GITHUB_REPOSITORY" --pattern BloomBox-SideStore-unsigned.ipa --dir "$RUNNER_TEMP" --clobber
+          printf '%s  %s\n' 'f43a0774475337f18fa5dd06ae11c950b7b0ec2bbb0d4b084bd9826cf598e63e' "$RUNNER_TEMP/BloomBox-SideStore-unsigned.ipa" | shasum -a 256 -c -
+          echo 'Reused exactly verified SideStore from v4.2.5 (SHA256 pinned)' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify reuse of exact branded PNGs from native archive
         run: |
           set -euo pipefail
@@ -347,6 +346,7 @@ jobs:
               assert si.get('BloomSignSourceAPIVersion')==1
               assert b'BloomSignEngineV1' in z.read(signer+'SideStore')
               assert base+'PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension' in z.namelist()
+              assert z.read(base+'BloomBoxCrashMascot.png')[:8].hex() == '89504e470d0a1a0a'
           PY
           shasum -a 256 LiveContainer+SideStore.ipa LiveContainer.ipa > fast-ipa.sha256
           echo "Built and verified source commit $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"

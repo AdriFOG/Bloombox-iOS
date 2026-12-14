@@ -145,6 +145,106 @@ enum BloomSignNativeInstallAdapter {
 }
 
 
+
+/**
+ Error-driven, at-most-once signer recovery.
+
+ The source engine returns "vpn-connection" only for typed device/VPN
+ failures, never for Apple ID, certificates, invalid pairing or a generic timeout.
+ We never change user-defined IP/port or pairing; "configure" cold-starts
+ the embedded signer after applying only the allowlisted Local VPN boolean.
+ */
+@MainActor
+enum BloomSignVPNRecovery {
+    static func isConnectionFailure(_ error: Error) -> Bool {
+        let value = error as NSError
+        return value.domain == "BloomSignSource" && value.localizedDescription == "vpn-connection"
+    }
+
+    private static var prerequisites: Bool {
+        BloomBoxAutoRenewal.tunnelPresent &&
+        BloomSignSourceAdapter.available &&
+        BloomSignPreferencesAdapter.pairingStatus().signer
+    }
+
+    static func canRetryApp(_ error: Error, bundle: String, expiration: Date) -> Bool {
+        guard prerequisites, isConnectionFailure(error),
+              let app = BloomSignEmbeddedStatusAdapter.readPublishedApps()?.apps.first(where: { $0.id == bundle })
+        else { return false }
+        // Avoid re-signing when the engine completed the work before it failed.
+        return app.isActive && app.expiration == expiration
+    }
+
+    static func canRetryBatch(_ error: Error, baseline: BloomSignPublishedApps?) -> Bool {
+        guard prerequisites, isConnectionFailure(error),
+              let baseline, let published = BloomSignEmbeddedStatusAdapter.readPublishedApps()
+        else { return false }
+        let before = baseline.apps.filter { $0.isActive }
+        let after = published.apps.filter { $0.isActive }
+        guard !before.isEmpty, before.count == after.count else { return false }
+        // Batch is retried only if every active record is still unchanged.
+        // A partial renewal, missing snapshot or concurrent inventory change
+        // requires user review, not an automatic second signing run.
+        return before.allSatisfy { old in
+            after.contains { $0.id == old.id && $0.expiration == old.expiration }
+        }
+    }
+
+    static func repairConnection() async throws {
+        guard prerequisites else { throw CocoaError(.featureUnsupported) }
+        let state = BloomSignPreferencesAdapter.status(.localVPN)
+        if !state.value || !state.known || state.pending {
+            try BloomSignPreferencesAdapter.set(.localVPN, value: true)
+        }
+        // The "configure" operation relaunches BloomSign and rebinds network
+        // preferences; it never signs/reinstalls an app or resets pairing.
+        try await BloomSignSourceAdapter.applyPreferences()
+        let confirmed = BloomSignPreferencesAdapter.status(.localVPN)
+        guard confirmed.value && confirmed.known && !confirmed.pending else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
+    static func renewApp(
+        id: UUID, bundle: String, expiration: Date,
+        progress: @escaping (Double) -> Void = { _ in },
+        onRepair: (() -> Void)? = nil
+    ) async throws {
+        do {
+            _ = try await BloomSignSourceAdapter.manage(
+                id: id, action: "app-refresh", target: bundle, progress: progress
+            )
+        } catch {
+            guard canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
+            onRepair?()
+            try await repairConnection()
+            // Exactly one second attempt; never recurse on a second failure.
+            _ = try await BloomSignSourceAdapter.manage(
+                id: id, action: "app-refresh", target: bundle, progress: progress
+            )
+        }
+    }
+
+    static func renewHost(
+        id: UUID, bundle: String, expiration: Date,
+        onRepair: (() -> Void)? = nil
+    ) async throws {
+        do {
+            _ = try await BloomSignSourceAdapter.manage(
+                id: id, action: "app-refresh-host", target: bundle
+            )
+        } catch {
+            guard canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
+            onRepair?()
+            try await repairConnection()
+            // The host is refreshed only once more, using the exact bundle ID.
+            _ = try await BloomSignSourceAdapter.manage(
+                id: id, action: "app-refresh-host", target: bundle
+            )
+        }
+    }
+}
+
 /// Local, non-secret receipt survives the embedded app switching processes.
 @MainActor
 enum BloomSignRenewalAdapter {
@@ -159,20 +259,30 @@ enum BloomSignRenewalAdapter {
 
     static func renewDirectly(progress: @escaping (Double) -> Void) async throws {
         let previous = defaults.data(forKey: key)
-        if let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
+        let originalSnapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps()
+        if let snapshot = originalSnapshot,
            let baseline = BloomSignRenewalReceipt(snapshot: snapshot),
            let data = try? JSONEncoder().encode(baseline) {
             defaults.set(data, forKey: key)
         } else {
             clear()
         }
-        do { try await BloomSignSourceAdapter.refresh(progress: progress) }
-        catch {
+        do {
+            try await BloomSignSourceAdapter.refresh(progress: progress)
+        } catch {
             // A competing operation did not start a new renewal.
             if (error as NSError).localizedDescription == "busy" {
                 if let previous { defaults.set(previous, forKey: key) } else { clear() }
+                throw error
             }
-            throw error
+            // BloomSign publishes its actual dates even after batch failure.
+            // Retry only if the failure is VPN-specific and NO app was renewed.
+            guard BloomSignVPNRecovery.canRetryBatch(error, baseline: originalSnapshot) else {
+                throw error
+            }
+            try await BloomSignVPNRecovery.repairConnection()
+            try await BloomSignSourceAdapter.refresh(progress: progress)
+            // Second failure propagates without another repair or retry.
         }
     }
 
@@ -525,7 +635,8 @@ enum BloomSignSourceAdapter {
 }
 
 
-/// Foreground only. A tunnel is a hint, not proof of a working LocalDevVPN connection.
+/// Foreground only. A tunnel is a hint, not proof of a working
+/// LocalDevVPN or Clash Mi + Loopback connection.
 /// The original signing pipeline still performs its own connection/preflight checks.
 @MainActor
 final class BloomBoxAutoRenewal: ObservableObject {
@@ -577,7 +688,12 @@ final class BloomBoxAutoRenewal: ObservableObject {
         }
         defer { running = false; promptGuard.cancel() }
         do {
-            _ = try await BloomSignSourceAdapter.manage(id: id, action: "app-refresh-host", target: bundle)
+            try await BloomSignVPNRecovery.renewHost(
+                id: id, bundle: bundle, expiration: likelyHost.expiration,
+                onRepair: { self.message = english
+                    ? "VPN connection failed · Auto Fix applied, retrying…"
+                    : "Falló la conexión VPN · aplicando Auto Fix y reintentando…" }
+            )
             // The engine resolved exactly one active record by its signed bundle ID.
             // No claim of an extended expiry without a new published record.
             let updated = BloomSignEmbeddedStatusAdapter.readPublishedApps()?.apps.first(where: { $0.id == likelyHost.id })
@@ -585,7 +701,9 @@ final class BloomBoxAutoRenewal: ObservableObject {
             message = extended ? (english ? "BloomBox renewed" : "BloomBox renovado")
                 : (english ? "Renewal not yet verified" : "Renovación aún no comprobada")
         } catch {
-            message = english ? "Automatic renewal not confirmed; check the signing VPN" : "Renovación automática no confirmada; revisa la VPN de firma"
+            message = english
+                ? "Automatic renewal not confirmed. Check VPN, pairing and expiration before retrying."
+                : "Renovación no confirmada. Revisa VPN, pairing y fecha de caducidad antes de reintentar."
         }
         let result = message
         Task { @MainActor in

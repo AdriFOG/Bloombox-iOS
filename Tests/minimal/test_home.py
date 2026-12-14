@@ -14,11 +14,18 @@ assert 'BloomBoxMinimalView(apps: apps,' in (ui / 'BloomBoxHomeScreen.swift').re
 assert 'minimalTools: currentLauncherPreference == "minimal" ? openGameBoxTool : nil' in launcher
 header = home.split('private func headerPanel')[1].split('private func topButton')[0]
 assert header.count('topButton(') == 3
-assert 'let profile = BloomBoxProfileStore.active' in header
-assert 'BloomBoxProfileAvatar(profile: profile, size: minimized && !drawer ? 26 : 40)' in header
-assert 'Text(profile.name)' in header
+card = home.split('private struct MinimalProfileCard: View')[1].split('private struct MinimalProfileRowReveal')[0]
+assert 'MinimalProfileAnchorKey.self' in header
+assert 'profileCardSelection ?? BloomBoxProfileStore.active' in home
+assert card.count('BloomBoxProfileAvatar(profile: profile, size: 40)') == 1
+assert 'Text(profile.name)' in card and 'profilePicker' not in home
+assert 'BloomBoxAddProfileFlow' in home and 'case .accounts:' in home
+assert 'if case let .activate(profile) = exit' in home and '100_000_000' in home
+assert 'case let .activate(profile): BloomBoxProfileStore.activate(profile.id)' in home
+assert 'delay(Double(index) * 0.05)' in home and 'accessibilityReduceMotion' in card
 assert 'visited.contains(section)' in home and 'activeTab = section' in home
-assert 'embeddedInMinimal: true' in home and 'BBStoreManagement()' in home
+adapter = (views / 'BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift').read_text()
+assert 'embeddedInMinimal: true' in adapter and 'modules(sharedModel, layout.dock + 15)' in home and 'BBStoreManagement()' in home
 assert 'disabled(index == 1)' in home and 'openTool("install")' in home
 assert 'BloomBoxProfileStore.photo(for: profile)' in (ui / "BloomBoxProfileVisuals.swift").read_text()
 for entry in ['action: openInterface', 'openTool("settings")', 'BloomBoxUpdater.shared.showPanel = true']:
@@ -26,54 +33,58 @@ for entry in ['action: openInterface', 'openTool("settings")', 'BloomBoxUpdater.
 assert '.frame(width: 44, height: 44)' in home and '.background(Color.white, in: Circle())' in home
 assert 'coordinateSpace: .global' in home
 feed = home.split('private func news(')[1].split('private func dock(')[0]
-assert feed.index('.frame(height: viewport)') < feed.index('.clipped()') < feed.index('.padding(.top, top)')
-assert 'let top = panelHeight + 22' in feed and 'layout.height - top - layout.dock - 15' in feed
-assert '.padding(.bottom, 24)' in feed
+assert feed.index('.frame(height: viewport)') < feed.index('.clipped()') < feed.index('.padding(.top, panelHeight)')
+assert 'layout.height - panelHeight - layout.dock' in feed
+assert '.padding(.top, Metrics.headerHandleOverhang + 12)' in feed
+assert '.padding(.bottom, 39)' in feed
 viewport_code = home.split('private struct MinimalScrollViewport')[1].split('struct BloomBoxMinimalDockSettings')[0]
 assert 'onScrollGeometryChange' in viewport_code
 assert 'geometry.contentOffset.y + geometry.contentInsets.top' in viewport_code
 assert 'geometry.frame(in: .named(space))' in viewport_code
 assert 'height: viewport.size.height' in viewport_code
-assert 'minimized ? distance > 3 : distance >= 56' in feed
+assert 'min(1, max(0, distance / 56))' in feed
+track = feed.split('private func trackFeed')[1].split('private func trackedFeed')[0]
+assert 'withAnimation' not in track and 'transaction.disablesAnimations = true' in track
 assert 'FeedPosition' not in home
 assert 'let visible = q.isEmpty ? apps : apps.filter' in home
 assert 'grid.scrollDisabled(!drawer)' in home
 assert 'proxy.scrollTo("minimal.apps.origin", anchor: .top)' in home
 assert 'var dock: CGFloat { size + lift }' in home and '.frame(height: layout.dock)' in home
 assert '.frame(width: layout.size, height: layout.size)' in home and 'minHeight: 44' in home
-# Mirror a scroll, viewport expansion by 50pt, deceleration and top bounce.
-compact = False
-changes = []
-for offset in [-20, 0, 5, 55, 56, 6, 55, 60, 180, 8, 4, 3, 7, -12, 0]:
-    new = offset > 3 if compact else offset >= 56
-    if compact != new:
-        changes.append(offset)
-    compact = new
-assert changes == [56, 3]
-# A full row fits when closed. Further rows appear while the gesture is active.
-assert 'let slot = minimized ? 50 * reveal : 50' in header
+# The gesture drives the same geometry without a threshold, a clipped first row,
+# or a feed gap above the Dock / below the header.
+assert 'let slot = 50 * (1 - contraction)' in header
+assert 'max(Metrics.firstRowHeight, height - Metrics.fixedHeaderHeight - slot)' in header
+assert '.clipped()' not in header
+assert home.index('let grid = drawerGrid') < home.index('MinimalHomeScrollDriver {')
+offsets = [-20, 0, 5, 28, 55, 56, 120, 56, 55, 6, 0, -4]
+progress = [min(1, max(0, x / 56)) for x in offsets]
+assert progress[0] == progress[-1] == 0 and progress[3] == 0.5
+assert progress[4] == progress[8] and progress[5] == progress[7] == 1
 for height in (548, 647, 759, 818, 932):
     expanded = height - 60 - 37
-    for compact in (False, True):
-        closed = 166 if compact else 216
+    for compact in (0, .125, .5, .875, 1):
+        closed = 216 - 50 * compact
         previous = 0
         rows = set()
-        for panel in range(closed, expanded + 1):
-            top = panel + 22
-            viewport = max(0, height - top - 60 - 15)
-            assert top + viewport == height - 75
-            reveal = min(1, (panel - closed) / min(140, expanded - closed))
-            slot = 50 * reveal if compact else 50
-            grid = panel - (4 + 44 + 8 + 20 + 1 + 13) - slot
-            assert grid >= previous
-            if panel == closed:
-                assert grid == 76
-            if panel < expanded:
-                rows.add(int((grid + 14) // 90))
+        for frame in range(121):
+            panel = closed + (expanded-closed) * frame / 120
+            viewport = max(0, height - panel - 60)
+            assert abs(panel + viewport - (height - 60)) < 1e-8
+            reveal = min(1, max(0, (panel - closed) / min(140, expanded - closed)))
+            contraction = compact * (1 - reveal)
+            slot = 50 * (1 - contraction)
+            grid = max(77, panel - 89 - slot)
+            assert grid >= previous - 1e-8 and grid >= 77
+            assert abs(panel - (89 + slot + grid)) < 1e-8
+            assert .9 <= 1 - .1 * contraction <= 1
+            if frame == 0:
+                assert abs(grid - 77) < 1e-8
+            rows.add(int((grid + 13) // 90))
             previous = grid
         assert {1, 2, 3} <= rows
 assert 'BloomBoxGameBoxNewsView()' in feed and 'BloomBoxRemoteNewsSection()' in news
-assert 'BloomBoxMinimalRecommendations(apps: apps)' in feed
+assert 'recommendations()' in feed and 'BloomBoxMinimalRecommendations(apps: apps)' in adapter
 shelf = store.split('struct BloomBoxMinimalRecommendations')[1]
 assert 'catalog.$listings' in shelf and 'ports.$iosPorts' in shelf
 assert 'retained + Array(remaining.shuffled()' in shelf
@@ -123,22 +134,23 @@ assert "guard policy.draw else { removeLine(); return }" in bar
 assert "root.presentedViewController == nil" in bar and "viewWillDisappear" in bar
 
 shortcut = (ui / "BloomBoxGuestShortcut.swift").read_text()
-assert "shortcuts://create-shortcut" in shortcut and "profile == BloomBoxProfileStore.active.id" in shortcut
-assert "matches.count == 1" in shortcut and "liveBoardAppKey($0) == key" in shortcut
+shortcut_adapter = (views / "BloomBoxAdapters/BloomBoxGuestShortcutAdapter.swift").read_text()
+assert "shortcuts://create-shortcut" in shortcut and "profile == BloomBoxProfileStore.active.id" in shortcut_adapter
+assert "matches.count == 1" in shortcut_adapter and "liveBoardAppKey($0) == key" in shortcut_adapter
 assert "BBGuestShortcut.target(url)" in launcher and 'url.host == "bb-guest"' in (views / "LCTabView.swift").read_text()
 assert "signSuccess && signError == nil" in launcher and "shortcutOffer = pendingShortcut" in launcher
 
 assert 'MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer)' in home
-assert 'MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: trackFeed)' in home
+assert 'MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset)' in home
 assert ".mask {" in home and "MinimalBoundsKey" in home
 
 assert home.count("MinimalDock(layout:") == 2
 assert "BloomBoxMinimalDockSettings()" in settings and "size = 60; lift = 0" in home
 
-assert "BloomBoxProfileStore.activate(item.id)" in home and "startInAccounts: openAccounts" in root
+assert "BloomBoxProfileStore.activate(profile.id)" in home and "startInAccounts: openAccounts" in root
 assert "BloomBoxProfileManagementView()" in settings and "isActive: $showAccounts" in settings
-assert "manage(app)" in home and "manage: manageLauncherApp" in launcher and "LCAppSettingsView(model: app)" in launcher
-assert "pendingUninstall = $0" in host and "uninstall(app)" in home and "androidMenu(key)" in home
+assert "app.manage()" in home and "manage(app)" in adapter and "manage: manageLauncherApp" in launcher and "LCAppSettingsView(model: app)" in launcher
+assert "pendingUninstall = $0" in host and "uninstall()" in home and "uninstall(app)" in adapter and "androidMenu(key)" in home
 assert "MinimalUsage.record" in host and "usage.ordered" in home and ".contextMenu" in home
 print("PASS: profile switch, account path, exact selection, guest confirmation and Husk menu routes")
 
@@ -193,7 +205,16 @@ assert 'Usar barra de iOS' in bar and 'Emoji o mensaje corto' in bar
 project = views.parents[1]
 recovery = (project / "MultitaskSupport/MultitaskAppWindow.swift").read_text()
 assert '"lc.multitaskAppWindow.appTerminated".loc' not in recovery
-assert 'BloomRecoveryMascot()' in recovery and 'Reabrir app' in recovery and 'Volver al menú' in recovery
+assert 'BloomRecoveryMascot()' in recovery and 'Reiniciar app' in recovery and 'Cerrar y volver al inicio' in recovery
+assert 'reopen(app)' in recovery and 'requestSceneDestruction(isManual: true)' in recovery
+assert 'exit code / signal' in recovery and 'Date()' in recovery
+assert 'BloomGuestTermination.report(termination, appName: nil' in recovery
+assert 'source.localizedDescription' not in recovery and 'UIPasteboard.general.string' not in recovery
+assert 'accessibilityReduceMotion' in recovery and 'BloomRecoveryEntrance' in recovery
+png = project / 'Resources/BloomBoxCrashMascot.png'
+assert png.read_bytes()[:8].hex() == '89504e470d0a1a0a'
+proj = (project / 'LiveContainer.xcodeproj/project.pbxproj').read_text()
+assert 'BloomBoxCrashMascot.png in Resources */,' in proj
 assert 'info.profileID == BloomBoxProfileStore.active.id' in recovery
 assert '$0.folderName == info.dataUUID' in recovery and 'containerFolderName: info.dataUUID' in recovery
 store_import = (ui / "BloomBoxStoreImport.swift").read_text()

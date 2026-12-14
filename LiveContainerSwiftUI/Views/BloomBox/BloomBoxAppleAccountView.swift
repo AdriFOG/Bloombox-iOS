@@ -727,8 +727,17 @@ struct BloomSignNativeAppsView: View {
             }
             defer { poll.cancel(); promptWindow = nil; prompt = nil; busy = false; reload() }
             do {
-                _ = try await BloomSignSourceAdapter.manage(id: id, action: selected.rawValue, target: app.id) { value in
-                    Task { @MainActor in progress = value }
+                if selected == .refresh {
+                    try await BloomSignVPNRecovery.renewApp(
+                        id: id, bundle: app.id, expiration: app.expiration,
+                        progress: { value in Task { @MainActor in progress = value } }
+                    )
+                } else {
+                    _ = try await BloomSignSourceAdapter.manage(
+                        id: id, action: selected.rawValue, target: app.id
+                    ) { value in
+                        Task { @MainActor in progress = value }
+                    }
                 }
                 if selected == .refresh {
                     let refreshed = BloomSignEmbeddedStatusAdapter.readPublishedApps()?.apps.first(where: { $0.id == app.id })
@@ -972,6 +981,8 @@ struct BloomSignRenewalView: View {
             return tr("Operación interrumpida o fuera de tiempo. Actualiza la lista antes de reintentar.", "Operation interrupted or timed out. Update the list before retrying.")
         case "refresh-not-confirmed":
             return tr("El motor informó un fallo. Algunas apps podrían haberse renovado; revisa las fechas.", "Engine reported a failure. Some apps may have refreshed; check dates.")
+        case "vpn-connection":
+            return tr("Falló la conexión VPN. Auto Fix reintenta una sola vez si ninguna app fue renovada; revisa las fechas y la VPN.", "VPN connection failed. Auto Fix retries once only when no app was renewed; check dates and VPN.")
         default: return tr("No se confirmó la operación. Revisa la cuenta y la conexión.", "Operation not confirmed. Check account and connection.")
         }
     }
@@ -1036,6 +1047,7 @@ struct BloomSignNativePreferencesView: View {
     @State private var choosePairing = false
     @State private var confirmSync = false
     @State private var applied = false
+    @State private var localVPNRepairResult: String?
     private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
 
     private func label(_ key: BloomSignPreference) -> String {
@@ -1061,7 +1073,7 @@ struct BloomSignNativePreferencesView: View {
                     Toggle(isOn: $automaticRenewal) {
                         Label(tr("Renovación automática de BloomBox", "Automatic BloomBox renewal"), systemImage: "arrow.clockwise")
                     }
-                    Text(tr("Comprueba la firma al abrir BloomBox con la VPN de firma disponible.", "Checks the signature when BloomBox opens with the signing VPN available."))
+                    Text(tr("Comprueba la firma al abrir BloomBox. Si la renovación falla por conexión VPN, Auto Fix repara la conexión y reintenta una sola vez cuando la firma no cambió.", "Checks the signature when BloomBox opens. On a VPN connection failure, Auto Fix repairs the connection and retries once only if the signature did not change."))
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle(isOn: $automaticCleanup) {
                         Label(tr("Limpieza automática", "Automatic cleanup"), systemImage: "trash")
@@ -1119,6 +1131,55 @@ struct BloomSignNativePreferencesView: View {
                 }
             } header: { EmptyView() } footer: {
                 Text(tr("Los cambios se guardan en BloomBox. Pulsa Aplicar para iniciar el motor sin mostrar su interfaz y confirmar los ajustes.", "Changes are saved in BloomBox. Tap Apply to start the engine without showing its UI and confirm settings."))
+            }
+            // Signer Auto Fix is separate from JIT Auto Fix. The only automated
+            // change is the signer's allowlisted "Use Local VPN" boolean.
+            if keys.contains(.localVPN) {
+                bloomSignPanel(glass: showAutomation, accentHex: accentHex) {
+                    Label(tr("VPN de firma · LocalDevVPN o Clash Mi", "Signing VPN · LocalDevVPN or Clash Mi"),
+                          systemImage: "network")
+                    Text(tr(
+                        "Clash Mi requiere el perfil Loopback. Para la renovación con SideStore/BloomSign, comprueba Use Local VPN y, si la conexión falla, Device IP 10.7.0.1 y RemotePair Port 49152 (o el puerto descubierto).",
+                        "Clash Mi requires the Loopback profile. For SideStore/BloomSign renewal, check Use Local VPN and, if the connection fails, Device IP 10.7.0.1 and RemotePair Port 49152 (or the discovered port)."
+                    )).font(.footnote).foregroundStyle(.secondary)
+                    Label(
+                        BloomBoxAutoRenewal.tunnelPresent
+                            ? tr("Túnel VPN detectado (renovación aún sin comprobar)", "VPN tunnel detected (renewal not yet verified)")
+                            : tr("No se detecta túnel VPN local", "No local VPN tunnel detected"),
+                        systemImage: BloomBoxAutoRenewal.tunnelPresent ? "checkmark.circle" : "exclamationmark.triangle"
+                    ).font(.footnote).foregroundStyle(.secondary)
+                    Button {
+                        repairLocalVPNForSigning()
+                    } label: {
+                        Label(tr("Auto Fix · VPN de firma", "Auto Fix · Signing VPN"), systemImage: "wrench.and.screwdriver")
+                    }
+                    .disabled(applying || !available || !BloomSignSourceAdapter.available)
+                    .accessibilityIdentifier("bloombox.signing.vpnAutoFix")
+                    if let localVPNRepairResult {
+                        Text(localVPNRepairResult).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Link(destination: URL(string: "https://iamgasgass.github.io/iLoaderX/loopback.html")!) {
+                        Label(tr("Configurar Loopback en Clash Mi", "Set up Loopback in Clash Mi"),
+                              systemImage: "arrow.up.right.square")
+                    }
+                    Text(tr(
+                        "Auto Fix solo activa y aplica el ajuste de VPN local del motor de firma si hace falta. No modifica ajustes de Clash Mi, la IP de SideStore, el pairing, la cuenta ni las apps.",
+                        "Auto Fix only enables and applies the signer's local VPN preference if needed. It cannot change Clash Mi settings, SideStore's device IP, pairing, your account or installed apps."
+                    )).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if showAutomation {
+                bloomSignPanel(glass: true, accentHex: accentHex) {
+                    NavigationLink {
+                        BloomSignNativePreferencesView(
+                            keys: [.localVPN], heading: tr("Conexión y Auto Fix", "Connection & Auto Fix"),
+                            showPairing: true, accentHex: accentHex
+                        )
+                    } label: {
+                        Label(tr("Reparar VPN de renovación", "Repair renewal VPN"),
+                              systemImage: "network.badge.shield.half.filled")
+                    }
+                }
             }
             if showPairing {
                 bloomSignPanel(glass: showAutomation, accentHex: accentHex) {
@@ -1184,6 +1245,44 @@ struct BloomSignNativePreferencesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { reload() }
         .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
+    }
+
+    /// An explicit, reversible repair of one signer preference. It never
+    /// resets pairing, alters VPN profiles or triggers a renewal attempt.
+    @MainActor private func repairLocalVPNForSigning() {
+        guard !applying, available, BloomSignSourceAdapter.available else { return }
+        applying = true
+        failed = false
+        localVPNRepairResult = nil
+        Task { @MainActor in
+            defer { applying = false; reload() }
+            do {
+                let current = BloomSignPreferencesAdapter.status(.localVPN)
+                if !current.value || current.pending || !current.known {
+                    try BloomSignPreferencesAdapter.set(.localVPN, value: true)
+                    try await BloomSignSourceAdapter.applyPreferences()
+                }
+                let verified = BloomSignPreferencesAdapter.status(.localVPN)
+                guard verified.value && verified.known && !verified.pending else {
+                    localVPNRepairResult = tr(
+                        "Ajuste enviado, pero el motor aún no lo confirma. Revisa el estado antes de renovar.",
+                        "Setting submitted, but not yet confirmed by the engine. Check status before refreshing."
+                    )
+                    return
+                }
+                localVPNRepairResult = BloomBoxAutoRenewal.tunnelPresent
+                    ? tr("VPN local habilitada en BloomSign. Comprueba la renovación; aún no se ha realizado una firma.",
+                         "Local VPN enabled in BloomSign. Test a refresh; no signature has been refreshed yet.")
+                    : tr("VPN local habilitada. Ahora conecta LocalDevVPN o Clash Mi con Loopback.",
+                         "Local VPN enabled. Now connect LocalDevVPN or Clash Mi with Loopback.")
+            } catch {
+                failed = true
+                localVPNRepairResult = tr(
+                    "No se pudo confirmar el ajuste. Conservamos pairing y certificados. Revisa la conexión.",
+                    "Could not confirm the setting. Pairing and certificates were preserved. Check the connection."
+                )
+            }
+        }
     }
 
     @MainActor private func performApply(pairing: Bool = false, url: URL? = nil) {

@@ -69,27 +69,23 @@ struct BBStoreSave: View {
     }
 }
 
+struct BBStoreCuratedRoute {
+    let focusedListingID: String?
+    let openSources: () -> Void
+}
+
 struct BloomBoxAppStore: View {
-    let apps: [LCAppModel]
+    let curated: (BBStoreCuratedRoute) -> AnyView
     let focusedListingID: String?
     let embedded: Bool
-    let minimalInset: CGFloat
+    var minimalInset: CGFloat = 0
     let openSources: () -> Void
-
-    init(apps: [LCAppModel], focusedListingID: String? = nil, embedded: Bool = false,
-         minimalInset: CGFloat = 0, openSources: @escaping () -> Void) {
-        self.apps = apps
-        self.focusedListingID = focusedListingID
-        self.embedded = embedded
-        self.minimalInset = minimalInset
-        self.openSources = openSources
-    }
 
     var body: some View {
         if let focusedListingID {
-            BloomBoxCuratedCollection(apps: apps, focusedListingID: focusedListingID, openSources: openSources)
+            curated(.init(focusedListingID: focusedListingID, openSources: openSources))
         } else {
-            BBStoreFront(apps: apps, embedded: embedded, minimalInset: minimalInset, openSources: openSources)
+            BBStoreFront(curated: curated, embedded: embedded, minimalInset: minimalInset, openSources: openSources)
         }
     }
 }
@@ -158,7 +154,7 @@ struct BBStoreManagement: View {
 }
 
 private struct BBStoreFront: View {
-    let apps: [LCAppModel]
+    let curated: (BBStoreCuratedRoute) -> AnyView
     let embedded: Bool
     let minimalInset: CGFloat
     let openSources: () -> Void
@@ -213,18 +209,17 @@ private struct BBStoreFront: View {
                 if item.external {
                     BBExternalDetails(item: item).preferredColorScheme(customScheme)
                 } else {
-                    BloomBoxCuratedCollection(apps: apps, focusedListingID: String(item.id.dropFirst(6)),
-                                              openSources: openSources)
+                    curated(.init(focusedListingID: String(item.id.dropFirst(6)), openSources: openSources))
                         .preferredColorScheme(customScheme)
                 }
             }
             .sheet(isPresented: $community) { BBCommunityView() }
             .sheet(isPresented: $collections) {
-                BloomBoxCuratedCollection(apps: apps, openSources: {
+                curated(.init(focusedListingID: nil, openSources: {
                     collections = false
                     if !embedded { dismiss() }
                     openSources()
-                })
+                }))
             }
             .alert(storeLocalized("Origen de las apps", "App sources"), isPresented: $info) {
                 Button(storeLocalized("Entendido", "OK"), role: .cancel) {}

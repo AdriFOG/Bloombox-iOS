@@ -12,11 +12,14 @@ transport = (b / "BloomBoxStoreTransport.swift").read_text()
 assert 'LiveBoardHomeScreen(apps: launcherApps' in launcher
 assert 'BloomBoxMinimalView(apps: apps' in (b / 'BloomBoxHomeScreen.swift').read_text()
 assert 'tab(.tiendas)' in home and 'tab(.inicio)' in home and 'activeTab = section' in home
-assert 'BloomBoxAppStore(apps: apps, embedded: true' in home and 'dock(layout: layout)' in home
+adapter = (b.parent / 'BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift').read_text()
+assert 'BloomBoxAppStore(apps: apps, embedded: true' in adapter and 'storefront(layout.dock + 15)' in home and 'dock(layout: layout)' in home
+assert 'minimalInset: inset' in adapter
+assert store.index('.padding(.bottom, minimalInset)') < store.index('.background(palette.background.ignoresSafeArea())')
 assert 'BloomBoxAppStore(apps: launcherApps' in launcher
 assert 'BloomBoxAppStore(apps: currentGuests' in (b / 'BloomBoxHomeScreen.swift').read_text()
-for phrase in ['BBStoreFront(apps:', 'BBStoreRepository.shared.refresh()', 'BloomBoxAppCatalog.shared',
-               '.sheet(item: $selection)', 'BBExternalDetails(item: item)', 'BloomBoxCuratedCollection(apps:',
+for phrase in ['BBStoreFront(curated:', 'BBStoreRepository.shared.refresh()', 'BloomBoxAppCatalog.shared',
+               '.sheet(item: $selection)', 'BBExternalDetails(item: item)', 'curated(.init(focusedListingID:',
                'LazyVGrid', 'results.prefix(limit)', 'limit += 48', 'BBStoreFavorites.toggle',
                'confirmationDialog', 'openURL(target)', 'if next.state == .disabled']:
     assert phrase in store, phrase
