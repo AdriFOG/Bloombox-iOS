@@ -28,7 +28,6 @@ struct BloomBoxMinimalView: View {
     @AppStorage("BloomBox.Minimal.Dock.Caption") private var dockCaption = ""
     @State private var drawer = false
     @State private var plusMenu = false
-    @State private var minimized = false
     @State private var search = ""
     @State private var drawerProgress: CGFloat = 0
     @GestureState private var draggingDrawer = false
@@ -54,17 +53,27 @@ struct BloomBoxMinimalView: View {
                         .ignoresSafeArea().allowsHitTesting(false)
                 }
                 tab(.inicio) {
-                    let height = panelHeight(layout)
-                    ZStack(alignment: .top) {
-                        news(layout: layout, panelHeight: height)
+                    // Construct the grid from app, profile and search state outside the
+                    // scroll-driven view. A scroll tick changes layout, not its data.
+                    let grid = drawerGrid
+                    let profile = BloomBoxProfileStore.active
+                    MinimalHomeScrollDriver { compact, progress in
+                        let closed = layout.closed - (layout.closed - layout.small) * compact
+                        let height = closed + drawerProgress * (layout.expanded - closed)
+                        ZStack(alignment: .top) {
+                            news(layout: layout, panelHeight: height) { distance in
+                                trackFeed(distance, progress: progress)
+                            }
                             .allowsHitTesting(!drawer && !plusMenu)
                             .accessibilityHidden(drawer || plusMenu)
-                        if drawer {
-                            Color.black.opacity(0.28).ignoresSafeArea()
-                                .onTapGesture { setDrawer(false) }
-                                .zIndex(1)
+                            if drawer {
+                                Color.black.opacity(0.28).ignoresSafeArea()
+                                    .onTapGesture { setDrawer(false) }
+                                    .zIndex(1)
+                            }
+                            headerPanel(layout: layout, height: height, closed: closed,
+                                        compact: compact, profile: profile, grid: grid).zIndex(2)
                         }
-                        headerPanel(layout: layout, height: height).zIndex(2)
                     }
                 }
                 tab(.tiendas) {
@@ -160,26 +169,26 @@ struct BloomBoxMinimalView: View {
         }.navigationViewStyle(.stack)
     }
 
-    private func panelHeight(_ layout: Metrics) -> CGFloat {
-        let closed = minimized ? layout.small : layout.closed
-        return closed + drawerProgress * (layout.expanded - closed)
-    }
-
-    private func headerPanel(layout: Metrics, height: CGFloat) -> some View {
-        let closed = minimized ? layout.small : layout.closed
+    private func headerPanel<Grid: View>(layout: Metrics, height: CGFloat, closed: CGFloat,
+                                         compact: CGFloat, profile: BloomBoxUserProfile,
+                                         grid: Grid) -> some View {
         let travel = min(140, max(1, layout.expanded - closed))
         let reveal = min(1, max(0, (height - closed) / travel))
-        let slot = minimized ? 50 * reveal : 50
-        let profile = BloomBoxProfileStore.active
+        let contraction = compact * (1 - reveal)
+        let slot = 50 * (1 - contraction)
+        let gridHeight = max(Metrics.firstRowHeight, height - Metrics.fixedHeaderHeight - slot)
+        let iconScale = 1 - (reduceMotion ? 0 : 0.10 * contraction)
         return VStack(spacing: 8) {
             HStack(spacing: 2) {
                 Button { showProfiles = true } label: {
                     HStack(spacing: 2) {
-                        BloomBoxProfileAvatar(profile: profile, size: minimized && !drawer ? 26 : 40)
+                        BloomBoxProfileAvatar(profile: profile, size: 40)
+                            .scaleEffect(1 - 0.35 * contraction)
+                            .frame(width: 40 - 14 * contraction)
                             .padding(.trailing, 6)
                             .accessibilityHidden(true)
                         Text(profile.name)
-                            .font(.system(size: minimized && !drawer ? 17 : 21, weight: .semibold))
+                            .font(.system(size: 21 - 4 * contraction, weight: .semibold))
                             .lineLimit(1).minimumScaleFactor(0.7)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .id(profileID + profileRevision)
@@ -201,17 +210,17 @@ struct BloomBoxMinimalView: View {
             }
             .frame(height: 44)
             .contentShape(Rectangle())
-            .simultaneousGesture(dragDrawer(layout: layout))
+            .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
 
             VStack(alignment: .leading, spacing: 0) {
-                // Title and search share one slot. Releasing a drag never
-                // inserts another row above the icons.
-                drawerHeading(progress: Double(reveal))
-                .frame(height: slot, alignment: .top)
-                .clipped()
-                drawerGrid
-                    .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
-                    .clipped()
+                drawerHeading(reveal: reveal, contraction: contraction, height: slot)
+                    .frame(height: slot, alignment: .top)
+                // The unscaled viewport always fits a complete first row.
+                // Transform that row as a unit, including labels and tap targets.
+                grid
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .frame(height: gridHeight, alignment: .top)
+                    .scaleEffect(iconScale, anchor: .top)
                     .contentShape(Rectangle())
             }
             .padding(.horizontal, 14)
@@ -236,24 +245,25 @@ struct BloomBoxMinimalView: View {
                 .background(tint.panel, in: RoundedEdge(radius: 16, corners: [.bottomLeft, .bottomRight]))
                 .contentShape(Rectangle())
                 .onTapGesture { setDrawer(!drawer) }
-                .simultaneousGesture(dragDrawer(layout: layout))
+                .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
                 .offset(y: 22)
                 .accessibilityLabel(drawer ? "Cerrar cajón" : "Abrir cajón")
         }
         .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
     }
 
-    private func drawerHeading(progress: Double) -> some View {
-        let titleOpacity: Double = max(0, 1 - 2 * progress)
-        let searchOpacity: Double = max(0, 2 * progress - 1)
+    private func drawerHeading(reveal: CGFloat, contraction: CGFloat, height: CGFloat) -> some View {
+        let titleRoom = min(1, max(0, (height - 18) / 18))
+        let searchRoom = min(1, max(0, (height - 40) / 10))
+        let titleOpacity = Double(titleRoom * (1 - contraction) * max(0, 1 - 2 * reveal))
+        let searchOpacity = Double(searchRoom * max(0, 2 * reveal - 1))
         return ZStack(alignment: .leading) {
-            if !minimized {
-                Text(verbatim: english ? "Your apps" : "Tus aplicaciones")
-                    .padding(.leading, 4)
-                    .font(SwiftUI.Font.system(size: 15, weight: .semibold))
-                    .opacity(titleOpacity)
-                    .accessibilityHidden(drawer)
-            }
+            Text(verbatim: english ? "Your apps" : "Tus aplicaciones")
+                .padding(.leading, 4)
+                .font(SwiftUI.Font.system(size: 15, weight: .semibold))
+                .scaleEffect(reduceMotion ? 1 : 1 - 0.12 * contraction, anchor: .leading)
+                .opacity(titleOpacity)
+                .accessibilityHidden(drawer || titleOpacity == 0)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundColor(tint.secondary)
                 TextField(english ? "Search apps" : "Buscar aplicaciones", text: $search)
@@ -285,11 +295,12 @@ struct BloomBoxMinimalView: View {
     }
 
     @ViewBuilder private var drawerGrid: some View {
+        let fullGrid = appsGrid()
         let grid = ScrollViewReader { proxy in
             MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer) {
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: 1).id("minimal.apps.origin")
-                    appsGrid.padding(.bottom, 26)
+                    Color.clear.frame(height: Metrics.gridOriginHeight).id("minimal.apps.origin")
+                    fullGrid.padding(.bottom, 26)
                 }
             }
             .onChange(of: drawer) { open in
@@ -303,18 +314,20 @@ struct BloomBoxMinimalView: View {
         } else if drawer {
             grid
         } else {
-            appsGrid.padding(.top, 1).fixedSize(horizontal: false, vertical: true)
+            appsGrid(homeOnly: true).padding(.top, Metrics.gridOriginHeight)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var appsGrid: some View {
+    private func appsGrid(homeOnly: Bool = false) -> some View {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let visible = q.isEmpty ? apps : apps.filter { $0.displayName.localizedCaseInsensitiveContains(q) }
         let android = q.isEmpty ? androidApps : androidApps.filter { $0.title.localizedCaseInsensitiveContains(q) }
         let guests = Dictionary(visible.map { (liveBoardAppKey($0), $0) }, uniquingKeysWith: { first, _ in first })
         let games = Dictionary(android.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let order = usage.ordered(apps.map(liveBoardAppKey) + androidApps.map(\.key))
-        let filtered = order.filter { guests[$0] != nil || games[$0] != nil }
+        let matching = order.filter { guests[$0] != nil || games[$0] != nil }
+        let filtered = homeOnly ? Array(matching.prefix(4)) : matching
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 14) {
             ForEach(filtered, id: \.self) { key in
                 if let app = guests[key] {
@@ -328,7 +341,7 @@ struct BloomBoxMinimalView: View {
                             .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 76)
+                    .frame(height: Metrics.tileHeight)
                 }
                 .buttonStyle(Press())
                 .accessibilityLabel(app.displayName)
@@ -365,7 +378,7 @@ struct BloomBoxMinimalView: View {
                             .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 76)
+                    .frame(height: Metrics.tileHeight)
                 }
                 .buttonStyle(Press())
                 .accessibilityIdentifier("minimal.android." + game.key)
@@ -410,11 +423,10 @@ struct BloomBoxMinimalView: View {
         } label: { Label(english ? "Pin on Home" : "Fijar en Inicio", systemImage: "pin") }
     }
 
-    private func dragDrawer(layout: Metrics) -> some Gesture {
+    private func dragDrawer(layout: Metrics, closed: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($draggingDrawer) { _, active, _ in active = true }
             .onChanged { value in
-                let closed = minimized ? layout.small : layout.closed
                 let range = max(1, layout.expanded - closed)
                 let progress = (drawer ? CGFloat(1) : 0) + value.translation.height / range
                 var transaction = Transaction(animation: nil)
@@ -424,7 +436,6 @@ struct BloomBoxMinimalView: View {
                 }
             }
             .onEnded { value in
-                let closed = minimized ? layout.small : layout.closed
                 let range = max(1, layout.expanded - closed)
                 let fraction = (drawer ? CGFloat(1) : 0) + value.translation.height / range
                 setDrawer(drawer ? fraction > 0.75 : fraction > 0.25)
@@ -446,12 +457,13 @@ struct BloomBoxMinimalView: View {
         if open { setDrawer(false) }
     }
 
-    private func news(layout: Metrics, panelHeight: CGFloat) -> some View {
+    private func news(layout: Metrics, panelHeight: CGFloat,
+                      onOffset: @escaping (CGFloat) -> Void) -> some View {
         // Clip before positioning. Only backgrounds extend into the system insets.
         let top = panelHeight + 22
         // Fade the feed to the Dock edge; keep the clearance inside the scroll instead.
         let viewport = max(0, layout.height - top - layout.dock)
-        return trackedFeed
+        return trackedFeed(onOffset: onOffset)
             .frame(height: viewport)
             .clipped()
             .contentShape(Rectangle())
@@ -459,16 +471,17 @@ struct BloomBoxMinimalView: View {
             .accessibilityIdentifier("minimal.news")
     }
 
-    private func trackFeed(_ distance: CGFloat) {
+    private func trackFeed(_ distance: CGFloat, progress: Binding<CGFloat>) {
         guard !drawer, !draggingDrawer, drawerProgress == 0, !plusMenu else { return }
-        // Ignore elastic overscroll and stay compact until the actual top.
-        let compact = minimized ? distance > 3 : distance >= 56
-        guard compact != minimized else { return }
-        withAnimation(movement) { minimized = compact }
+        let compact = min(1, max(0, distance / 56))
+        guard compact != progress.wrappedValue else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { progress.wrappedValue = compact }
     }
 
-    private var trackedFeed: some View {
-        MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: trackFeed) {
+    private func trackedFeed(onOffset: @escaping (CGFloat) -> Void) -> some View {
+        MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset) {
             VStack(alignment: .leading, spacing: 20) {
                 BloomBoxGameBoxNewsView()
                 BloomBoxMinimalRecommendations(apps: apps)
@@ -492,6 +505,13 @@ struct BloomBoxMinimalView: View {
             }
         }
     }
+}
+
+private struct MinimalHomeScrollDriver<Content: View>: View {
+    @State private var progress: CGFloat = 0
+    @ViewBuilder let content: (CGFloat, Binding<CGFloat>) -> Content
+
+    var body: some View { content(progress, $progress) }
 }
 
 private enum MinimalInstallKey: EnvironmentKey {
@@ -740,9 +760,13 @@ private struct Metrics {
         self.caption = String(caption.trimmingCharacters(in: .whitespacesAndNewlines).prefix(12))
         self.lift = CGFloat(min(28, max(self.caption.isEmpty ? 0 : 18, lift)))
     }
+    static let tileHeight: CGFloat = 76
+    static let gridOriginHeight: CGFloat = 1
+    static let firstRowHeight = gridOriginHeight + tileHeight
+    // Top inset, profile row, spacing, card insets, bottom inset.
+    static let fixedHeaderHeight: CGFloat = 4 + 44 + 8 + 20 + 13
     var closed: CGFloat { small + 50 }
-    // Header, spacing, card insets, scroll origin, one app row, bottom inset.
-    var small: CGFloat { 4 + 44 + 8 + 20 + 1 + 76 + 13 }
+    var small: CGFloat { Self.fixedHeaderHeight + Self.firstRowHeight }
     var expanded: CGFloat { max(closed, height - dock - 37) }
 }
 
