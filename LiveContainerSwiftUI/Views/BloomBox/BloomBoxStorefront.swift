@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private func storeLocalized(_ spanish: String, _ english: String) -> String {
     BloomBoxL10n.isEnglish ? english : spanish
@@ -81,10 +82,8 @@ struct BloomBoxAppStore: View {
     var minimalInset: CGFloat = 0
     let openSources: () -> Void
 
-    @AppStorage(BBStoreVisibility.bloomKey) private var bloomEnabled = true
-
     var body: some View {
-        if let focusedListingID, bloomEnabled {
+        if let focusedListingID {
             curated(.init(focusedListingID: focusedListingID, openSources: openSources))
         } else {
             BBStoreFront(curated: curated, embedded: embedded, minimalInset: minimalInset, openSources: openSources)
@@ -94,103 +93,180 @@ struct BloomBoxAppStore: View {
 
 struct BBStoreManagement: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
-    @AppStorage("BloomBox.Store.ExternalSuggestions") private var suggestions = true
     @AppStorage(BBStoreVisibility.bloomKey) private var bloomEnabled = true
-    @AppStorage(BBStoreVisibility.accretionKey) private var accretionEnabled = true
-    @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
+    @AppStorage(BBStoreVisibility.accretionHomeKey) private var accretionHome = true
+    @AppStorage(BBStoreVisibility.pausedKey) private var legacyPaused = Data()
+    @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
+    @AppStorage("BloomBox.Store.Favorites.v1") private var saved = Data()
     @State private var communityStores: [BBSubscription] = []
     @State private var communityRevision = 0
-    @AppStorage("BloomBox.Store.Favorites.v1") private var saved = Data()
     @State private var snapshot = BBStoreRepository.Snapshot(rows: [], state: .unavailable)
     @State private var refreshing = false
 
+    private var palette: BBStorePalette { BBStorePalette(dark: scheme == .dark) }
+
     var body: some View {
-        NavigationView {
-            Form {
-                Section {
-                    Toggle("BloomBox · \(catalog.listings.count)", isOn: $bloomEnabled)
-                    if let sync = catalog.lastSync {
-                        Text(sync, style: .relative).foregroundStyle(.secondary)
-                    }
-                    if catalog.lastError != nil {
-                        Text(storeLocalized("No se pudo actualizar BloomBox.", "BloomBox refresh failed."))
-                    }
-                    Toggle("Accretion · \(snapshot.rows.count)", isOn: $accretionEnabled)
-                    Text(sourceStatus).font(.footnote).foregroundStyle(.secondary)
-                    Button(storeLocalized("Actualizar catálogos", "Refresh catalogs")) {
-                        refreshing = true
-                        Task { @MainActor in
-                            defer { refreshing = false }
-                            if bloomEnabled { await catalog.refreshIfNeeded(force: true) }
-                            if accretionEnabled {
-                                let updated = await BBStoreRepository.shared.refresh()
-                                snapshot = updated
-                                NotificationCenter.default.post(name: Notification.Name("BloomBoxManagedCatalog"), object: updated)
-                                NotificationCenter.default.post(name: Notification.Name("BloomBoxStoreSnapshotChanged"), object: nil)
-                            }
-                        }
-                    }.disabled(refreshing || catalog.refreshing || (!bloomEnabled && !accretionEnabled))
-                    if refreshing { ProgressView() }
-                } header: { Text(storeLocalized("Catálogos", "Catalogs")) }
-                Section {
-                    if communityStores.isEmpty {
-                        Text(storeLocalized("No has añadido tiendas externas.", "No external stores added yet."))
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(communityStores) { item in
-                        Toggle(isOn: Binding(
-                            get: { !BBStoreVisibility.paused(pausedStores).contains(item.id) },
-                            set: { pausedStores = BBStoreVisibility.setting(item.id, enabled: $0, in: pausedStores) }
-                        )) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.catalog.name)
-                                Text(storeLocalized("Externa sin verificar", "Unverified external") + " · \(item.catalog.apps.count)")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .accessibilityIdentifier("store.manage.source." + item.id.uuidString)
-                    }
-                } header: { Text(storeLocalized("Mis tiendas externas", "My external stores")) }
-                  footer: {
-                    Text(storeLocalized("Apagar oculta las apps en Tiendas e Inicio sin quitar la fuente ni desinstalar nada.",
-                                        "Turning a store off hides its apps in Stores and Home without removing the source or uninstalling anything."))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(storeLocalized("Mis catálogos", "My catalogs")).font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    BBCommunityRoundControl(symbol: "xmark", inverse: true) { dismiss() }
                 }
-                Section {
-                    Toggle(storeLocalized("Mostrar Accretion en Inicio", "Show Accretion on Home"), isOn: $suggestions)
-                        .disabled(!accretionEnabled)
-                    Text(storeLocalized("Favoritos guardados", "Saved favorites") + " · \(BBStoreFavorites.read(saved).count)")
-                } footer: {
-                    Text(storeLocalized("Accretion es una fuente externa sin revisar. Las sugerencias se eligen al azar.",
-                                        "Accretion is an unreviewed external source. Suggestions are selected at random."))
-                }
-            }
-            .navigationTitle(storeLocalized("Administrar tienda", "Manage store"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(storeLocalized("Listo", "Done")) { dismiss() }
-                }
-            }
-            .task { snapshot = await BBStoreRepository.shared.offline() }
-            .task(id: communityRevision) {
-                let stores = await BBCommunityCache.shared.list()
-                if !Task.isCancelled { communityStores = stores }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
-                communityRevision += 1
-            }
-        }.navigationViewStyle(.stack)
+                Text(storeLocalized("Elige qué tiendas aparecen en Inicio.", "Choose which stores appear on Home."))
+                    .foregroundStyle(.secondary).padding(.bottom, 6)
+                catalogs
+                actions
+                Text(storeLocalized("Las fuentes externas no están revisadas. Las sugerencias se eligen al azar.",
+                                    "External sources are not reviewed. Suggestions are selected at random."))
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.top, 4)
+            }.padding(.horizontal, 16).padding(.vertical, 22)
+        }
+        .background(palette.background.ignoresSafeArea())
+        .foregroundColor(palette.ink)
+        .task { snapshot = await BBStoreRepository.shared.offline() }
+        .task(id: communityRevision) {
+            let stores = await BBCommunityCache.shared.list()
+            if !Task.isCancelled { communityStores = stores }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
+            communityRevision += 1
+        }
     }
 
-    private var sourceStatus: String {
-        if !accretionEnabled { return storeLocalized("Fuente desactivada", "Source disabled") }
+    private var catalogs: some View {
+        VStack(spacing: 10) {
+            card("BloomBox", detail: appCount(catalog.listings.count) + " · " + bloomStatus,
+                 toggle: $bloomEnabled, id: "bloom") {
+                builtinIcon("🌸", color: .purple)
+            }
+            card("Accretion", detail: appCount(snapshot.rows.count) + " · " + accretionStatus,
+                 toggle: $accretionHome, id: "accretion") {
+                builtinIcon("A", color: .blue)
+            }
+            ForEach(communityStores) { item in
+                let origin = item.source?.host ?? storeLocalized("Local", "Local")
+                card(item.catalog.name,
+                     detail: appCount(item.catalog.apps.count) + " · " + item.catalog.author + " · " + origin,
+                     toggle: Binding(get: {
+                         BBStoreVisibility.onHome(item, overrides: BBStoreVisibility.overrides(homeOverrides),
+                                                  legacyPaused: BBStoreVisibility.paused(legacyPaused))
+                     }, set: {
+                         homeOverrides = BBStoreVisibility.settingHome(item.id, enabled: $0, in: homeOverrides)
+                     }), id: item.id.uuidString) {
+                    BBCommunityStoreIcon(design: item.catalog.design, size: 48)
+                }
+            }
+        }
+    }
+
+    private func card<Icon: View>(_ title: String, detail: String, toggle: Binding<Bool>, id: String,
+                                  @ViewBuilder icon: () -> Icon) -> some View {
+        Toggle(isOn: Binding(get: { toggle.wrappedValue }, set: { newValue in
+            guard newValue != toggle.wrappedValue else { return }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            toggle.wrappedValue = newValue
+        })) {
+            HStack(spacing: 12) {
+                icon().accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }.fixedSize(horizontal: false, vertical: true)
+            }.accessibilityElement(children: .combine)
+        }
+        .toggleStyle(BBStoreHomeSwitchStyle())
+        .padding(12)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 22))
+        .accessibilityIdentifier("store.manage.source." + id)
+    }
+
+    private func builtinIcon(_ symbol: String, color: Color) -> some View {
+        Text(symbol).font(.title2.bold()).foregroundStyle(.white)
+            .frame(width: 48, height: 48)
+            .background(color, in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private func appCount(_ count: Int) -> String { count == 1 ? "1 app" : "\(count) apps" }
+
+    private var bloomStatus: String {
+        if catalog.lastError != nil { return storeLocalized("No se pudo actualizar", "Refresh failed") }
+        if catalog.lastSync != nil { return storeLocalized("Actualizado", "Up to date") }
+        return storeLocalized("Sin actualizar", "Not refreshed")
+    }
+
+    private var accretionStatus: String {
         switch snapshot.state {
-        case .fresh: return storeLocalized("Actualizado", "Up to date")
-        case .cached: return storeLocalized("Copia local", "Cached copy")
-        case .disabled: return storeLocalized("Fuente desactivada", "Source disabled")
+        case .fresh: return storeLocalized("⚠ Sin revisar", "⚠ Unreviewed")
+        case .cached: return storeLocalized("⚠ Copia local sin revisar", "⚠ Unreviewed cached copy")
+        case .disabled: return storeLocalized("Fuente no disponible", "Source disabled")
         case .unavailable: return storeLocalized("Sin copia disponible", "No copy available")
         }
+    }
+
+    private var actions: some View {
+        VStack(spacing: 10) {
+            Button(action: refresh) {
+                Group {
+                    if refreshing { ProgressView() }
+                    else { Label(storeLocalized("Actualizar catálogos", "Refresh catalogs"), systemImage: "arrow.clockwise") }
+                }
+                .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundColor(palette.background)
+                .background(palette.ink, in: Capsule())
+            }.buttonStyle(.plain).disabled(refreshing || catalog.refreshing)
+            Label(storeLocalized("Favoritos guardados", "Saved favorites") + " · \(BBStoreFavorites.read(saved).count)",
+                  systemImage: "heart")
+                .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                .background(palette.panel, in: Capsule())
+        }.padding(.top, 6)
+    }
+
+    @MainActor private func refresh() {
+        guard !refreshing else { return }
+        refreshing = true
+        Task { @MainActor in
+            defer { refreshing = false }
+            await catalog.refreshIfNeeded(force: true)
+            let updated = await BBStoreRepository.shared.refresh()
+            snapshot = updated
+            NotificationCenter.default.post(name: Notification.Name("BloomBoxManagedCatalog"), object: updated)
+            NotificationCenter.default.post(name: Notification.Name("BloomBoxStoreSnapshotChanged"), object: nil)
+        }
+    }
+}
+
+private struct BBStoreHomeSwitchStyle: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 12) {
+                configuration.label
+                Spacer(minLength: 2)
+                Capsule().fill(configuration.isOn ? Color.green : Color.secondary.opacity(0.35))
+                    .frame(width: 52, height: 32)
+                    .overlay {
+                        Circle().fill(.white)
+                            .frame(width: 25, height: 25)
+                            .offset(x: configuration.isOn ? 10 : -10)
+                    }
+                    .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.62),
+                               value: configuration.isOn)
+                    .frame(minHeight: 44)
+                    .accessibilityHidden(true)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+         .accessibilityRepresentation {
+             Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch)
+                 .accessibilityHint(storeLocalized("Solo cambia las recomendaciones en Inicio.",
+                                                   "Only changes Home recommendations."))
+         }
     }
 }
 
@@ -218,9 +294,6 @@ private struct BBStoreFront: View {
     @State private var reverse = false
     @State private var limit = 48
     @State private var selection: BBStoreRecord?
-    @AppStorage(BBStoreVisibility.bloomKey) private var bloomEnabled = true
-    @AppStorage(BBStoreVisibility.accretionKey) private var accretionEnabled = true
-    @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
     @State private var community = false
     @State private var communityStores: [BBSubscription] = []
     @State private var communityRevision = 0
@@ -295,38 +368,13 @@ private struct BBStoreFront: View {
                 sourceRevision += 1
             }
             .task(id: refreshID) { await loadExternal() }
-            .task(id: refreshID) {
-                if bloomEnabled { await catalog.refreshIfNeeded(force: refreshID > 0) }
-            }
-            .onChange(of: bloomEnabled) { enabled in
-                if !enabled {
-                    if selection?.external == false { selection = nil }
-                    collections = false
-                    if filter == .bloom { filter = .all }
-                }
-                sourceRevision += 1
-                if enabled { refreshID += 1 }
-            }
-            .onChange(of: accretionEnabled) { enabled in
-                if !enabled {
-                    if selection?.external == true { selection = nil }
-                    if filter == .accretion { filter = .all }
-                }
-                sourceRevision += 1
-                refreshID += 1
-            }
-            .onChange(of: pausedStores) { data in
-                if let row = communitySelection, BBStoreVisibility.paused(data).contains(row.store.id) {
-                    communitySelection = nil
-                }
-            }
+            .task(id: refreshID) { await catalog.refreshIfNeeded(force: refreshID > 0) }
             .onReceive(catalog.$listings) { _ in sourceRevision += 1 }
             .task(id: sourceRevision) { await rebuild() }
             .task(id: search) { await runSearch(search) }
     }
 
     @MainActor private func loadExternal() async {
-        guard accretionEnabled else { loading = false; return }
         loading = true
         if refreshID == 0 {
             let cached = await BBStoreRepository.shared.offline()
@@ -348,13 +396,13 @@ private struct BBStoreFront: View {
 
     @MainActor private func rebuild() async {
         let english = BloomBoxL10n.isEnglish
-        let local = (bloomEnabled ? catalog.listings : []).map { row in
+        let local = catalog.listings.map { row in
             BBStoreRecord(id: "bloom:" + row.id, bundle: row.bundleID ?? "", title: row.name,
                           author: row.creator, summary: row.localizedDescription(english: english),
                           category: row.category, version: row.currentOfficialRelease,
                           icon: row.catalogIcon, featured: row.featured == true)
         }
-        let additional = accretionEnabled ? snapshot.rows : []
+        let additional = snapshot.rows
         let updated = await Task.detached(priority: .userInitiated) {
             BBStoreIndex(curated: local, external: additional)
         }.value
@@ -381,9 +429,7 @@ private struct BBStoreFront: View {
     }
 
     private var store: some View {
-        let paused = BBStoreVisibility.paused(pausedStores)
-        let available = communityStores.filter { !paused.contains($0.id) }
-        let communityRows = filter == .all ? BBCommunityListing.matching(available, query: query, reverse: reverse) : []
+        let communityRows = filter == .all ? BBCommunityListing.matching(communityStores, query: query, reverse: reverse) : []
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
@@ -399,19 +445,19 @@ private struct BBStoreFront: View {
                     if !communityRows.isEmpty { communityListings(communityRows) }
                     if discovery {
                         hero { withAnimation(transition) { proxy.scrollTo("store.grid", anchor: .top) } }
-                        if bloomEnabled && !highlights.isEmpty { featured }
+                        if !highlights.isEmpty { featured }
                     }
                     gridHeader.id("store.grid")
                     VStack(spacing: 12) { grid(hasCommunityMatches: !communityRows.isEmpty) }
                         .id(filter)
                         .transition(.opacity)
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: filter)
-                    if bloomEnabled { Button { collections = true } label: {
+                    Button { collections = true } label: {
                         Label(storeLocalized("Colecciones de BloomBox y ports de iPhone", "BloomBox collections and iPhone ports"),
                               systemImage: "square.stack.3d.up")
                             .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 48)
                             .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
-                    } }
+                    }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 18)
             }
@@ -467,7 +513,6 @@ private struct BBStoreFront: View {
     }
 
     private var status: String {
-        if !accretionEnabled { return storeLocalized("Accretion desactivado", "Accretion disabled") }
         switch snapshot.state {
         case .cached: return storeLocalized("Accretion · caché", "Accretion · cached")
         case .fresh: return storeLocalized("Accretion · externo", "Accretion · external")
@@ -505,7 +550,7 @@ private struct BBStoreFront: View {
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(BBStoreFilter.allCases.filter { ($0 != .bloom || bloomEnabled) && ($0 != .accretion || accretionEnabled) }, id: \.self) { option in
+                ForEach(BBStoreFilter.allCases, id: \.self) { option in
                     Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { filter = option } } label: {
                         Text(option.label).font(.system(size: 13, weight: .semibold))
                             .foregroundColor(filter == option ? palette.background : palette.ink)
@@ -575,13 +620,9 @@ private struct BBStoreFront: View {
         }
     }
 
-    private var visibleResults: [BBStoreRecord] {
-        results.filter { $0.external ? accretionEnabled : bloomEnabled }
-    }
-
     private var gridHeader: some View {
         HStack {
-            Text(discovery ? storeLocalized("Explorar apps", "Explore apps") : "\(visibleResults.count) apps").font(.title3.bold())
+            Text(discovery ? storeLocalized("Explorar apps", "Explore apps") : "\(results.count) apps").font(.title3.bold())
             Spacer()
             Menu {
                 Button("A–Z") { reverse = false }
@@ -611,8 +652,8 @@ private struct BBStoreFront: View {
     }
 
     @ViewBuilder private func grid(hasCommunityMatches: Bool) -> some View {
-        let rows = visibleResults
-        if searching || (accretionEnabled && loading && rows.isEmpty) {
+        let rows = results
+        if searching || (loading && rows.isEmpty) {
             ProgressView().frame(maxWidth: .infinity)
         } else if rows.isEmpty {
             Text(hasCommunityMatches ?

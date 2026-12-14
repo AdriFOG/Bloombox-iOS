@@ -37,10 +37,14 @@ struct BloomBoxMinimalView: View {
     @State private var management = false
     @State private var creatingStore = false
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
+    @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
     @State private var communityStores: [BBSubscription] = []
     private var communityPicks: [BBCommunityListing] {
-        let paused = BBStoreVisibility.paused(pausedStores)
-        return BBCommunityListing.recommendations(communityStores.filter { !paused.contains($0.id) })
+        let legacyPaused = BBStoreVisibility.paused(pausedStores)
+        let overrides = BBStoreVisibility.overrides(homeOverrides)
+        return BBCommunityListing.recommendations(communityStores.filter {
+            BBStoreVisibility.onHome($0, overrides: overrides, legacyPaused: legacyPaused)
+        })
     }
     @State private var communityRevision = 0
     @State private var communitySelection: BBCommunityListing?
@@ -162,11 +166,6 @@ struct BloomBoxMinimalView: View {
             let subscriptions = await BBCommunityCache.shared.list()
             guard !Task.isCancelled else { return }
             communityStores = subscriptions
-        }
-        .onChange(of: pausedStores) { data in
-            if let row = communitySelection, BBStoreVisibility.paused(data).contains(row.store.id) {
-                communitySelection = nil
-            }
         }
         .sheet(isPresented: $management) { BBStoreManagement() }
         .navigationBarHidden(true)

@@ -278,24 +278,43 @@ struct BBSubscription: Identifiable, Sendable {
     let data: Data
     let catalog: BBCommunityCatalog
     let saved: Date
+    let defaultVisibleOnHome: Bool
 
-    init(id: UUID = UUID(), source: URL?, data: Data, saved: Date = Date()) throws {
+    init(id: UUID = UUID(), source: URL?, data: Data, saved: Date = Date(),
+         defaultVisibleOnHome: Bool = false) throws {
         if let source { _ = try BBCommunityCatalog.link(source.absoluteString, feed: true) }
         self.id = id
         self.source = source
         self.data = data
         self.catalog = try BBCommunityCatalog.decode(data)
         self.saved = saved
+        self.defaultVisibleOnHome = defaultVisibleOnHome
     }
 }
 
 enum BBStoreVisibility {
     static let bloomKey = "BloomBox.Store.CuratedEnabled.v1"
-    static let accretionKey = "BloomBox.Store.AccretionEnabled.v1"
+    // Reuse the original Accretion Home preference, not the removed storefront switch.
+    static let accretionHomeKey = "BloomBox.Store.ExternalSuggestions"
+    static let homeOverridesKey = "BloomBox.Store.HomeSubscriptionOverrides.v1"
     static let pausedKey = "BloomBox.Store.PausedSubscriptions.v1"
 
     static func paused(_ data: Data) -> Set<UUID> {
         Set((try? JSONDecoder().decode([UUID].self, from: data)) ?? [])
+    }
+
+    static func onHome(_ item: BBSubscription, overrides: [String: Bool], legacyPaused: Set<UUID>) -> Bool {
+        overrides[item.id.uuidString] ?? (item.defaultVisibleOnHome && !legacyPaused.contains(item.id))
+    }
+
+    static func overrides(_ data: Data) -> [String: Bool] {
+        (try? JSONDecoder().decode([String: Bool].self, from: data)) ?? [:]
+    }
+
+    static func settingHome(_ id: UUID, enabled: Bool?, in data: Data) -> Data {
+        var values = overrides(data)
+        values[id.uuidString] = enabled
+        return (try? JSONEncoder().encode(values)) ?? data
     }
 
     static func setting(_ id: UUID, enabled: Bool, in data: Data) -> Data {
@@ -356,6 +375,7 @@ actor BBCommunityCache {
         let source: URL?
         let data: Data
         let saved: Date
+        let defaultVisibleOnHome: Bool?
     }
 
     private func path(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".plist") }
@@ -370,13 +390,15 @@ actor BBCommunityCache {
                   info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? Int.max) < 300000,
                   let bytes = try? Data(contentsOf: url), bytes.count < 300000,
                   let record = try? PropertyListDecoder().decode(Record.self, from: bytes) else { return nil }
-            return try? BBSubscription(id: id, source: record.source, data: record.data, saved: record.saved)
+            return try? BBSubscription(id: id, source: record.source, data: record.data, saved: record.saved,
+                                       defaultVisibleOnHome: record.defaultVisibleOnHome ?? true)
         }.sorted { $0.saved > $1.saved }
     }
 
     func save(_ subscription: BBSubscription) throws {
         let current = list()
-        if let prior = current.first(where: { $0.id == subscription.id }) {
+        let prior = current.first(where: { $0.id == subscription.id })
+        if let prior {
             guard prior.source == subscription.source && prior.catalog.id == subscription.catalog.id else {
                 throw BBPublicFetch.Failure.origin
             }
@@ -393,7 +415,8 @@ actor BBCommunityCache {
         #endif
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        let bytes = try encoder.encode(Record(source: subscription.source, data: subscription.data, saved: subscription.saved))
+        let bytes = try encoder.encode(Record(source: subscription.source, data: subscription.data, saved: subscription.saved,
+                                              defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? false))
         try bytes.write(to: path(subscription.id), options: .atomic)
     }
 

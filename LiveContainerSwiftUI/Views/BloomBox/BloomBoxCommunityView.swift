@@ -28,6 +28,7 @@ struct BBCommunityRoundControl: View {
 
 struct BBCommunityView: View {
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
+    @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
@@ -94,17 +95,7 @@ struct BBCommunityView: View {
                 }
                 Section {
                     ForEach(items) { item in
-                        Group {
-                            if BBStoreVisibility.paused(pausedStores).contains(item.id) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    info(item)
-                                    Text(communityText("Apagada en Administrar tiendas", "Turned off in Manage stores"))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            } else {
-                                NavigationLink { BBCommunityDetail(item: item) } label: { info(item) }
-                            }
-                        }
+                        NavigationLink { BBCommunityDetail(item: item) } label: { info(item) }
                             .listRowBackground(panel)
                         .swipeActions {
                                 Button(role: .destructive) { removing = item } label: {
@@ -157,6 +148,7 @@ struct BBCommunityView: View {
                     run {
                         try await cache.remove(item.id)
                         pausedStores = BBStoreVisibility.setting(item.id, enabled: true, in: pausedStores)
+                        homeOverrides = BBStoreVisibility.settingHome(item.id, enabled: nil, in: homeOverrides)
                         items = await cache.list()
                         NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
                     }

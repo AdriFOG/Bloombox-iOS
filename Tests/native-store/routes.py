@@ -15,7 +15,8 @@ assert 'tab(.tiendas)' in home and 'tab(.inicio)' in home and 'activeTab = secti
 adapter = (b.parent / 'BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift').read_text()
 assert 'BloomBoxAppStore(apps: apps, embedded: true' in adapter and 'storefront(layout.dock + 15)' in home and 'dock(layout: layout)' in home
 assert 'minimalInset: inset' in adapter
-assert store.index('.padding(.bottom, minimalInset)') < store.index('.background(palette.background.ignoresSafeArea())')
+storefront = store.split("private struct BBStoreFront:", 1)[1]
+assert storefront.index('.padding(.bottom, minimalInset)') < storefront.index('.background(palette.background.ignoresSafeArea())')
 assert 'BloomBoxAppStore(apps: launcherApps' in launcher
 assert 'BloomBoxAppStore(apps: currentGuests' in (b / 'BloomBoxHomeScreen.swift').read_text()
 for phrase in ['BBStoreFront(curated:', 'BBStoreRepository.shared.refresh()', 'BloomBoxAppCatalog.shared',
@@ -53,13 +54,14 @@ for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall",
     assert name not in community + catalog, name
 assert "BBCommunityCatalog" not in native and "BBCommunityCatalog" not in home
 print("PASS: native external stores entry, importer, original pages and scope separation")
-assert "results.filter { $0.external ? accretionEnabled : bloomEnabled }" in store
-assert "communityStores.filter { !paused.contains($0.id) }" in store and "communityStores.filter { !paused.contains($0.id) }" in home
-assert "BBStoreVisibility.setting(item.id, enabled: $0, in: pausedStores)" in store
-assert "BBStoreVisibility.paused(pausedStores).contains(item.id)" in community
+assert "BBCommunityListing.matching(communityStores, query: query" in store
+assert "BBStoreVisibility.onHome" not in store.split("private struct BBStoreFront:", 1)[1]
+assert "BBStoreVisibility.onHome" in home and "BBStoreVisibility.settingHome" in store
+assert "NavigationLink { BBCommunityDetail(item: item) }" in community
+assert "BloomBox.Store.ExternalSuggestions" in catalog and "BBStoreVisibility.accretionHomeKey" in store and "BBStoreVisibility.accretionHomeKey" in native
 assert "ForEach(showExternal ? external : [])" in native and "guard bloomEnabled else { return [] }" in native
-print("PASS: disabled sources are filtered out of store results and Home without deleting their subscriptions.")
-
+assert "reduceMotion ? nil : .spring" in store and ".accessibilityRepresentation" in store
+print("PASS: Home switches keep the original Accretion preference without filtering storefront search.")
 
 panel = (b / "BloomBoxStoreImport.swift").read_text()
 assert "BBStoreImporter(run: importReviewedGuest)" in launcher

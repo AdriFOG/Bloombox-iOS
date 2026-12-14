@@ -1526,10 +1526,9 @@ struct BloomBoxMinimalRecommendations: View {
     let apps: [LCAppModel]
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
     @ObservedObject private var ports = BloomBoxPortCatalog.shared
-    @AppStorage("BloomBox.Store.ExternalSuggestions") private var suggestions = true
-    @AppStorage(BBStoreVisibility.accretionKey) private var accretionEnabled = true
+    @AppStorage(BBStoreVisibility.accretionHomeKey) private var suggestions = true
     @AppStorage(BBStoreVisibility.bloomKey) private var bloomEnabled = true
-    private var showExternal: Bool { suggestions && accretionEnabled }
+    private var showExternal: Bool { suggestions }
     @State private var external: [BBStoreRecord] = []
     @State private var selectedExternal: BBStoreRecord?
     @State private var requestedRefresh = false

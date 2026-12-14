@@ -188,6 +188,27 @@ import ImageIO
         do { try await cache.save(invalidUpdate); preconditionFailure() } catch BBPublicFetch.Failure.origin {}
         let restored = await cache.list()
         precondition(restored.count == 2 && restored.contains { $0.catalog.design == draft })
+        let newlySaved = restored.first { $0.id == remote.id }!
+        precondition(!BBStoreVisibility.onHome(newlySaved, overrides: [:], legacyPaused: []))
+        let override = BBStoreVisibility.settingHome(newlySaved.id, enabled: true, in: Data())
+        precondition(BBStoreVisibility.onHome(newlySaved, overrides: BBStoreVisibility.overrides(override), legacyPaused: []))
+        precondition(BBCommunityListing.matching([newlySaved], query: "orbita").count == 2)
+
+        struct OldSubscription: Encodable { let data: Data; let saved: Date }
+        let oldFolder = temp.appendingPathComponent("LegacyHomeVisibility")
+        try FileManager.default.createDirectory(at: oldFolder, withIntermediateDirectories: true)
+        let oldID = UUID()
+        try PropertyListEncoder().encode(OldSubscription(data: data, saved: Date()))
+            .write(to: oldFolder.appendingPathComponent(oldID.uuidString + ".plist"))
+        let oldCache = BBCommunityCache(folder: oldFolder)
+        let oldItems = await oldCache.list()
+        let oldItem = oldItems.first!
+        precondition(oldItem.id == oldID && BBStoreVisibility.onHome(oldItem, overrides: [:], legacyPaused: []))
+        precondition(!BBStoreVisibility.onHome(oldItem, overrides: [:], legacyPaused: [oldID]))
+        try await oldCache.save(oldItem)
+        let refreshed = await oldCache.list()
+        precondition(refreshed.first?.defaultVisibleOnHome == true)
+
         precondition(restored.contains { $0.catalog.design == nil && $0.data == legacy })
         typealias Object = [String: Any]
         let root = try JSONSerialization.jsonObject(with: data) as! Object
