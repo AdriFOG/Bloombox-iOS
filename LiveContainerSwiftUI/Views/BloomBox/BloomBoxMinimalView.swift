@@ -20,8 +20,12 @@ struct BloomBoxMinimalView: View {
     let launchAndroid: (String) -> Void
     @State private var activeTab = Section.inicio
     @State private var visited: Set<Section> = [.inicio]
-    @State private var showProfiles = false
-    @State private var accountOptions = false
+    @State private var profileCardPresented = false
+    @State private var profileCardExpanded = false
+    @State private var profileCardSelection: BloomBoxUserProfile?
+    @State private var profileCardRevision = UUID()
+    @State private var profileCardTask: Task<Void, Never>?
+    @State private var creatingProfile = false
     @State private var management = false
     @AppStorage("BloomBox.Minimal.Dock.Height") private var dockSize = 60.0
     @AppStorage("BloomBox.Minimal.Dock.Lift") private var dockLift = 0.0
@@ -45,6 +49,8 @@ struct BloomBoxMinimalView: View {
         GeometryReader { geo in
             // GeometryReader already measures the safe content rectangle.
             let layout = Metrics(height: geo.size.height, size: dockSize, lift: dockLift, caption: dockCaption)
+            let activeProfile = profileCardSelection ?? BloomBoxProfileStore.active
+            let profiles = profileCardPresented ? BloomBoxProfileStore.profiles : []
             ZStack(alignment: .top) {
                 tint.background.ignoresSafeArea()
                 if activeTab == .inicio {
@@ -56,7 +62,6 @@ struct BloomBoxMinimalView: View {
                     // Construct the grid from app, profile and search state outside the
                     // scroll-driven view. A scroll tick changes layout, not its data.
                     let grid = drawerGrid
-                    let profile = BloomBoxProfileStore.active
                     MinimalHomeScrollDriver { compact, progress in
                         let closed = layout.closed - (layout.closed - layout.small) * compact
                         let height = closed + drawerProgress * (layout.expanded - closed)
@@ -72,7 +77,7 @@ struct BloomBoxMinimalView: View {
                                     .zIndex(1)
                             }
                             headerPanel(layout: layout, height: height, closed: closed,
-                                        compact: compact, profile: profile, grid: grid).zIndex(2)
+                                        compact: compact, grid: grid).zIndex(2)
                         }
                     }
                 }
@@ -96,6 +101,12 @@ struct BloomBoxMinimalView: View {
                 dock(layout: layout).zIndex(4)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            .accessibilityHidden(profileCardPresented)
+            .overlayPreferenceValue(MinimalProfileAnchorKey.self) { anchor in
+                if let anchor, activeTab == .inicio, !plusMenu {
+                    profileCardLayer(anchor, layout: layout, profile: activeProfile, profiles: profiles)
+                }
+            }
             .onChange(of: draggingDrawer) { active in
                 // A cancelled gesture does not call onEnded. Only settle if
                 // the gesture ended without committing an endpoint.
@@ -116,12 +127,19 @@ struct BloomBoxMinimalView: View {
         .onChange(of: drawer) { open in
             if !open { usage = MinimalUsage.read(profileID) }
         }
-        .sheet(isPresented: $showProfiles, onDismiss: {
-            if accountOptions {
-                accountOptions = false
-                NotificationCenter.default.post(name: Notification.Name("BloomBox.OpenAccounts"), object: nil)
+        .onDisappear {
+            profileCardTask?.cancel()
+            profileCardRevision = UUID()
+            profileCardPresented = false
+            profileCardExpanded = false
+            profileCardSelection = nil
+        }
+        .fullScreenCover(isPresented: $creatingProfile) {
+            BloomBoxAddProfileFlow(onCancel: { creatingProfile = false }) { newProfile in
+                creatingProfile = false
+                BloomBoxProfileStore.activate(newProfile.id)
             }
-        }) { profilePicker }
+        }
         .sheet(isPresented: $management) { BBStoreManagement() }
         .navigationBarHidden(true)
         .accessibilityIdentifier("bloombox.minimal")
@@ -140,38 +158,115 @@ struct BloomBoxMinimalView: View {
         }
     }
 
-    private var profilePicker: some View {
-        NavigationView {
-            List {
-                ForEach(BloomBoxProfileStore.profiles, id: \.id) { item in
-                    Button {
-                        BloomBoxProfileStore.activate(item.id)
-                        showProfiles = false
-                    } label: {
-                        HStack(spacing: 12) {
-                            BloomBoxProfileAvatar(profile: item, size: 34)
-                            Text(item.name).foregroundColor(.primary)
-                            Spacer()
-                            if item.id == profileID { Image(systemName: "checkmark") }
-                        }.frame(minHeight: 44)
-                    }
-                }
-                Button {
-                    accountOptions = true
-                    showProfiles = false
-                } label: {
-                    Label(english ? "Account options" : "Opciones de cuenta", systemImage: "person.crop.circle")
-                }
+    private enum ProfileCardExit {
+        case close, activate(BloomBoxUserProfile), add, accounts
+    }
+
+    private var profileCardSpring: Animation? {
+        reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.7)
+    }
+
+    private func openProfileCard() {
+        profileCardTask?.cancel()
+        profileCardRevision = UUID()
+        profileCardSelection = nil
+        profileCardPresented = true
+        withAnimation(profileCardSpring) { profileCardExpanded = true }
+    }
+
+    private func closeProfileCard(_ exit: ProfileCardExit = .close) {
+        guard profileCardPresented, profileCardExpanded else { return }
+        profileCardTask?.cancel()
+        let revision = UUID()
+        profileCardRevision = revision
+        if case let .activate(profile) = exit {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.10)) {
+                profileCardSelection = profile
             }
-            .navigationTitle(english ? "Profiles" : "Perfiles")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(english ? "Done" : "Listo") { showProfiles = false } }
-        }.navigationViewStyle(.stack)
+            if !reduceMotion {
+                profileCardTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    guard !Task.isCancelled, profileCardRevision == revision else { return }
+                    collapseProfileCard(exit, revision: revision)
+                }
+                return
+            }
+        }
+        collapseProfileCard(exit, revision: revision)
+    }
+
+    private func collapseProfileCard(_ exit: ProfileCardExit, revision: UUID) {
+        guard profileCardRevision == revision else { return }
+        if reduceMotion {
+            profileCardExpanded = false
+            finishProfileCard(exit, revision: revision)
+        } else if #available(iOS 17.0, *) {
+            withAnimation(profileCardSpring, completionCriteria: .logicallyComplete) {
+                profileCardExpanded = false
+            } completion: {
+                finishProfileCard(exit, revision: revision)
+            }
+        } else {
+            withAnimation(profileCardSpring) { profileCardExpanded = false }
+            profileCardTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                guard !Task.isCancelled else { return }
+                finishProfileCard(exit, revision: revision)
+            }
+        }
+    }
+
+    private func finishProfileCard(_ exit: ProfileCardExit, revision: UUID) {
+        guard profileCardRevision == revision, !profileCardExpanded else { return }
+        profileCardTask = nil
+        profileCardPresented = false
+        switch exit {
+        case .close: break
+        case let .activate(profile): BloomBoxProfileStore.activate(profile.id)
+        case .add: creatingProfile = true
+        case .accounts:
+            NotificationCenter.default.post(name: Notification.Name("BloomBox.OpenAccounts"), object: nil)
+        }
+        profileCardSelection = nil
+    }
+
+    private func profileCardLayer(_ anchor: MinimalProfileAnchor, layout: Metrics,
+                                  profile: BloomBoxUserProfile, profiles: [BloomBoxUserProfile]) -> some View {
+        GeometryReader { geometry in
+            let frame = geometry[anchor.bounds]
+            let width = min(358, max(frame.width, geometry.size.width - frame.minX - 16))
+            let availableHeight = max(44, geometry.size.height - frame.minY - 12)
+            let height = min(availableHeight, 130 + CGFloat(profiles.count + 1) * 64)
+            ZStack(alignment: .topLeading) {
+                if profileCardPresented {
+                    Color.black.opacity(profileCardExpanded ? 0.40 : 0)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { closeProfileCard() }
+                        .accessibilityHidden(true)
+                }
+                MinimalProfileCard(
+                    profile: profile, profiles: profiles, revision: profileRevision,
+                    compact: anchor.compact, ink: tint.ink, english: english,
+                    expanded: profileCardExpanded, presented: profileCardPresented,
+                    width: profileCardExpanded ? width : frame.width,
+                    height: profileCardExpanded ? height : frame.height,
+                    toggle: {
+                        if profileCardExpanded { closeProfileCard() } else { openProfileCard() }
+                    },
+                    select: { closeProfileCard(.activate($0)) },
+                    add: { closeProfileCard(.add) },
+                    accounts: { closeProfileCard(.accounts) }
+                )
+                .simultaneousGesture(dragDrawer(layout: layout, closed: anchor.closed),
+                                     including: profileCardPresented ? .none : .all)
+                .offset(x: frame.minX, y: frame.minY)
+            }
+        }
     }
 
     private func headerPanel<Grid: View>(layout: Metrics, height: CGFloat, closed: CGFloat,
-                                         compact: CGFloat, profile: BloomBoxUserProfile,
-                                         grid: Grid) -> some View {
+                                         compact: CGFloat, grid: Grid) -> some View {
         let travel = min(140, max(1, layout.expanded - closed))
         let reveal = min(1, max(0, (height - closed) / travel))
         let contraction = compact * (1 - reveal)
@@ -180,23 +275,13 @@ struct BloomBoxMinimalView: View {
         let iconScale = 1 - (reduceMotion ? 0 : 0.10 * contraction)
         return VStack(spacing: 8) {
             HStack(spacing: 2) {
-                Button { showProfiles = true } label: {
-                    HStack(spacing: 2) {
-                        BloomBoxProfileAvatar(profile: profile, size: 40)
-                            .scaleEffect(1 - 0.35 * contraction)
-                            .frame(width: 40 - 14 * contraction)
-                            .padding(.trailing, 6)
-                            .accessibilityHidden(true)
-                        Text(profile.name)
-                            .font(.system(size: 21 - 4 * contraction, weight: .semibold))
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id(profileID + profileRevision)
-                            .accessibilityIdentifier("minimal.profile")
-                    }.frame(height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("minimal.profile.switch")
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .anchorPreference(key: MinimalProfileAnchorKey.self, value: .bounds) {
+                        MinimalProfileAnchor(bounds: $0, compact: contraction, closed: closed)
+                    }
+                    .accessibilityHidden(true)
                 topButton("rectangle.grid.2x2", label: english ? "Change interface" : "Cambiar interfaz",
                           action: openInterface)
                     .accessibilityIdentifier("minimal.interface")
@@ -503,6 +588,216 @@ struct BloomBoxMinimalView: View {
                 activeTab = section
             }
         }
+    }
+}
+
+private struct MinimalProfileAnchor {
+    let bounds: Anchor<CGRect>
+    let compact: CGFloat
+    let closed: CGFloat
+}
+
+private struct MinimalProfileAnchorKey: PreferenceKey {
+    static var defaultValue: MinimalProfileAnchor? { nil }
+    static func reduce(value: inout MinimalProfileAnchor?, nextValue: () -> MinimalProfileAnchor?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+private struct MinimalProfileCard: View {
+    let profile: BloomBoxUserProfile
+    let profiles: [BloomBoxUserProfile]
+    let revision: String
+    let compact: CGFloat
+    let ink: Color
+    let english: Bool
+    let expanded: Bool
+    let presented: Bool
+    let width: CGFloat
+    let height: CGFloat
+    let toggle: () -> Void
+    let select: (BloomBoxUserProfile) -> Void
+    let add: () -> Void
+    let accounts: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selectionMotion
+    @State private var showRows = false
+    private var linkColor: Color { Color(red: 0.39, green: 0.69, blue: 1) }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        VStack(spacing: 0) {
+            header
+            if presented {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(profiles.enumerated()), id: \.element.id) { index, item in
+                            selectionRow(item)
+                                .modifier(rowReveal(index))
+                        }
+                        Button(action: add) {
+                            HStack(spacing: 14) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 20, weight: .medium))
+                                    .frame(width: 44, height: 44)
+                                    .overlay {
+                                        Circle().strokeBorder(Color.white.opacity(0.46),
+                                                              style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                                    }
+                                    .accessibilityHidden(true)
+                                Text(english ? "Add profile" : "Añadir perfil")
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 64)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(MinimalProfileRowPress())
+                        .accessibilityIdentifier("minimal.profile.add")
+                        .modifier(rowReveal(profiles.count))
+                        Rectangle().fill(Color.white.opacity(0.14))
+                            .frame(height: 1)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 5)
+                            .accessibilityHidden(true)
+                            .modifier(rowReveal(profiles.count + 1))
+                        Button(action: accounts) {
+                            Text(english ? "Account options" : "Opciones de cuenta")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(linkColor)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(MinimalProfileRowPress())
+                        .accessibilityIdentifier("minimal.profile.accounts")
+                        .modifier(rowReveal(profiles.count + 1))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundColor(.white)
+                }
+                .scrollBounceIfAvailable()
+                .opacity(expanded ? 1 : 0)
+                .allowsHitTesting(expanded && showRows)
+                .accessibilityHidden(!expanded || !showRows)
+            }
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: expanded ? 28 : 22, style: .continuous))
+        .background {
+            shape.fill(.ultraThinMaterial)
+                .overlay(shape.fill(Color.black.opacity(0.50)))
+                .shadow(color: .black.opacity(0.36), radius: 18, x: 0, y: 12)
+                .opacity(expanded ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .overlay {
+            shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                .opacity(expanded ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .accessibilityAction(.escape) { if presented { toggle() } }
+        .onChange(of: expanded) { open in if !open { showRows = false } }
+        .task(id: expanded) {
+            guard expanded else { return }
+            if !reduceMotion { await Task.yield() }
+            guard !Task.isCancelled else { return }
+            showRows = true
+        }
+    }
+
+    private var header: some View {
+        let compression = expanded ? 0 : compact
+        return Button(action: toggle) {
+            HStack(spacing: 2) {
+                BloomBoxProfileAvatar(profile: profile, size: 40)
+                    .scaleEffect(1 - 0.35 * compression)
+                    .frame(width: 40 - 14 * compression)
+                    .padding(.trailing, 6)
+                    .accessibilityHidden(true)
+                Text(profile.name)
+                    .font(.system(size: 21 - 4 * compression, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("minimal.profile")
+            }
+            .foregroundColor(expanded ? .white : ink)
+            .padding(.horizontal, expanded ? 12 : 0)
+            .frame(height: expanded ? 58 : 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("minimal.profile.switch")
+        .accessibilityValue(expanded ? (english ? "Expanded" : "Abierto") : "")
+    }
+
+    private func selectionRow(_ item: BloomBoxUserProfile) -> some View {
+        let active = item.id == profile.id
+        return Button { select(item) } label: {
+            HStack(spacing: 14) {
+                BloomBoxProfileAvatar(profile: item, size: 44)
+                    .accessibilityHidden(true)
+                Text(item.name).lineLimit(1).minimumScaleFactor(0.75)
+                Spacer(minLength: 5)
+                Color.clear.frame(width: 24, height: 24)
+                    .overlay {
+                        if active {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(linkColor)
+                                .matchedGeometryEffect(id: "profile-check", in: selectionMotion)
+                        }
+                    }
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 64)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MinimalProfileRowPress())
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("minimal.profile.select." + item.id)
+    }
+
+    private func rowReveal(_ index: Int) -> MinimalProfileRowReveal {
+        MinimalProfileRowReveal(visible: showRows, reduceMotion: reduceMotion, index: index)
+    }
+}
+
+private struct MinimalProfileRowReveal: ViewModifier {
+    let visible: Bool
+    let reduceMotion: Bool
+    let index: Int
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(visible ? 1 : 0)
+            .offset(y: visible || reduceMotion ? 0 : -9)
+            .animation(reduceMotion ? nil : visible
+                       ? .easeOut(duration: 0.20).delay(Double(index) * 0.05)
+                       : .easeOut(duration: 0.10), value: visible)
+    }
+}
+
+private struct MinimalProfileRowPress: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { pressed in
+                if pressed { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            }
+    }
+}
+
+private extension View {
+    @ViewBuilder func scrollBounceIfAvailable() -> some View {
+        if #available(iOS 16.4, *) { self.scrollBounceBehavior(.basedOnSize) } else { self }
     }
 }
 

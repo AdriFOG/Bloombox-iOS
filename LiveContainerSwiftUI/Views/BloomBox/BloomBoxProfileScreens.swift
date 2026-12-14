@@ -458,15 +458,32 @@ private struct BloomBoxProfilePhotoPicker: UIViewControllerRepresentable {
     }
 }
 
+struct BloomBoxAddProfileFlow: View {
+    @State private var name = ""
+    @State private var accent = BloomBoxProfileStore.palette[0]
+    @State private var photo: UIImage?
+    let onCancel: () -> Void
+    let onCreate: (BloomBoxUserProfile) -> Void
+
+    var body: some View {
+        BloomBoxProfileEditorView(
+            name: $name, accentHex: $accent, photo: $photo,
+            isPreview: false, isWizardPage: false, isEditing: false,
+            onBack: onCancel,
+            onContinue: {
+                onCreate(BloomBoxProfileStore.add(name: name, accentHex: accent, image: photo))
+            }
+        )
+        .preferredColorScheme(BloomBoxWizardSystemAppearance.current)
+    }
+}
+
 /// Switches the active profile without replacing or deleting any guest data.
 /// Secondary containers are created lazily by the launch adapter, per app.
 struct BloomBoxProfileManagementView: View {
     @State private var profiles = BloomBoxProfileStore.profiles
     @State private var activeID = BloomBoxProfileStore.active.id
     @State private var creating = false
-    @State private var draftName = ""
-    @State private var draftAccent = BloomBoxProfileStore.palette[0]
-    @State private var draftPhoto: UIImage?
     @State private var editingProfile: BloomBoxUserProfile?
     @State private var editName = ""
     @State private var editAccent = BloomBoxProfileStore.palette[0]
@@ -497,12 +514,7 @@ struct BloomBoxProfileManagementView: View {
                     profileRow(profile)
                 }
 
-                Button {
-                    draftName = ""
-                    draftAccent = BloomBoxProfileStore.palette[0]
-                    draftPhoto = nil
-                    creating = true
-                } label: {
+                Button { creating = true } label: {
                     Label(spanish ? "Crear otro perfil" : "Create another profile",
                           systemImage: "person.crop.circle.badge.plus")
                         .font(.headline)
@@ -533,21 +545,12 @@ struct BloomBoxProfileManagementView: View {
             }
         }
         .fullScreenCover(isPresented: $creating) {
-            BloomBoxProfileEditorView(
-                name: $draftName, accentHex: $draftAccent, photo: $draftPhoto,
-                isPreview: false, isWizardPage: false, isEditing: false,
-                onBack: { creating = false },
-                onContinue: {
-                    let new = BloomBoxProfileStore.add(name: draftName,
-                                                       accentHex: draftAccent,
-                                                       image: draftPhoto)
-                    BloomBoxProfileStore.activate(new.id)
-                    reload()
-                    creating = false
-                    playProfileIntro(new)
-                }
-            )
-            .preferredColorScheme(BloomBoxWizardSystemAppearance.current)
+            BloomBoxAddProfileFlow(onCancel: { creating = false }) { new in
+                BloomBoxProfileStore.activate(new.id)
+                reload()
+                creating = false
+                playProfileIntro(new)
+            }
         }
         .fullScreenCover(item: $editingProfile) { original in
             BloomBoxProfileEditorView(
