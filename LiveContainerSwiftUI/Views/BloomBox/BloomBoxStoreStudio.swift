@@ -139,7 +139,7 @@ private struct BBStoreEditor: View {
     @State private var expanded: String?
     private enum Photo: Int, Identifiable { case icon, cover; var id: Int { rawValue } }
 
-    var body: some View {
+    private var form: some View {
         Form {
             Section {
                 BBCommunityBanner(design: record.content)
@@ -158,6 +158,10 @@ private struct BBStoreEditor: View {
             delivery
         }
         .disabled(closing)
+    }
+
+    private var editor: some View {
+        form
         .navigationTitle(communityText("Crear tienda", "Create store"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -172,18 +176,24 @@ private struct BBStoreEditor: View {
         .onChange(of: pane) { _ in editMode = .inactive }
         .onChange(of: record.content) { _ in queueSave() }
         .onChange(of: phase) { if $0 != .active && saving && !closing { queueSave(immediate: true) } }
-        .sheet(item: $photo) { target in
-            BloomBoxMediaPhotosPicker { data, selected in
-                photo = nil
-                guard selected else { return }
-                let cover = target == .cover
-                guard let data, let bytes = BBStoreArtwork.prepare(data, cover: cover) else {
-                    message = communityText("Elige una foto más pequeña.", "Choose a smaller photo.")
-                    return
-                }
-                if cover { record.content.coverJPEG = bytes } else { record.content.iconJPEG = bytes }
+    }
+
+    private func picker(_ target: Photo) -> some View {
+        BloomBoxMediaPhotosPicker { data, selected in
+            photo = nil
+            guard selected else { return }
+            let cover = target == .cover
+            guard let data, let bytes = BBCommunityArtworkEncoder.prepare(data, cover: cover) else {
+                message = communityText("Elige una foto más pequeña.", "Choose a smaller photo.")
+                return
             }
+            if cover { record.content.coverJPEG = bytes } else { record.content.iconJPEG = bytes }
         }
+    }
+
+    var body: some View {
+        editor
+        .sheet(item: $photo) { target in picker(target) }
         .fileExporter(isPresented: $exporting, document: file, contentType: .json,
                       defaultFilename: BBStoreDraft.filename) { result in
             file = nil

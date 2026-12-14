@@ -120,7 +120,7 @@ struct BBCommunityCard: View {
     }
 }
 
-enum BBStoreArtwork {
+enum BBCommunityArtworkEncoder {
     static func prepare(_ data: Data, cover: Bool) -> Data? {
         guard data.count <= 32 * 1024 * 1024,
               let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
