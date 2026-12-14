@@ -460,12 +460,14 @@ private struct BBStoreFront: View {
                     }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 18)
+                // Reserve room after the last card, not below the ScrollView.
+                // The live storefront must keep drawing behind Minimal's Dock.
+                .padding(.bottom, minimalInset)
             }
             .clipped()
         }
         .foregroundColor(palette.ink)
         .buttonStyle(.plain)
-        .padding(.bottom, minimalInset)
         .background(palette.background.ignoresSafeArea())
         .accessibilityIdentifier("bloombox.native.store")
     }

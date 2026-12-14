@@ -16,7 +16,9 @@ adapter = (b.parent / 'BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift').rea
 assert 'BloomBoxAppStore(apps: apps, embedded: true' in adapter and 'storefront(layout.dock + 15)' in home and 'dock(layout: layout)' in home
 assert 'minimalInset: inset' in adapter
 storefront = store.split("private struct BBStoreFront:", 1)[1]
-assert storefront.index('.padding(.bottom, minimalInset)') < storefront.index('.background(palette.background.ignoresSafeArea())')
+store_scroll = storefront.split("private var store: some View", 1)[1].split("private var header", 1)[0]
+assert store_scroll.index(".padding(.vertical, 18)") < store_scroll.index(".padding(.bottom, minimalInset)") < store_scroll.index(".clipped()")
+assert ".padding(.bottom, minimalInset)" not in store_scroll.split(".clipped()", 1)[1]
 assert 'BloomBoxAppStore(apps: launcherApps' in launcher
 assert 'BloomBoxAppStore(apps: currentGuests' in (b / 'BloomBoxHomeScreen.swift').read_text()
 for phrase in ['BBStoreFront(curated:', 'BBStoreRepository.shared.refresh()', 'BloomBoxAppCatalog.shared',
