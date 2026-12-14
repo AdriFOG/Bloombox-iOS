@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 import UIKit
 import UniformTypeIdentifiers
 
@@ -33,6 +34,7 @@ struct BBCommunityView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
     @State private var items: [BBSubscription] = []
+    @State private var recommendedStores: [BBVerifiedDirectory.Store] = []
     @State private var address = ""
     @State private var files = false
     @State private var request: URL?
@@ -68,6 +70,7 @@ struct BBCommunityView: View {
                           systemImage: "exclamationmark.triangle")
                         .textCase(nil)
                 }
+                BBVerifiedDirectorySection(stores: recommendedStores)
                 if busy {
                     HStack {
                         ProgressView()
@@ -169,7 +172,14 @@ struct BBCommunityView: View {
         }
         .navigationViewStyle(.stack)
         .modifier(BBCommunitySheetBackground(opaque: reducedTransparency))
-        .task { items = await cache.list() }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in
+            Task { @MainActor in recommendedStores = await BBVerifiedDirectory.shared.cached() }
+        }
+        .task {
+            items = await cache.list()
+            recommendedStores = await BBVerifiedDirectory.shared.cached()
+            recommendedStores = await BBVerifiedDirectory.shared.refresh()
+        }
         .onDisappear { job?.cancel() }
     }
 
@@ -450,4 +460,269 @@ private struct BBCommunityDetail: View {
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background { glass }
     }
 
+}
+
+// The only trust anchor is shipped with BloomBox. Leave unset until the
+// operator has generated a key on their device; no fetch or display in that state.
+extension Notification.Name {
+    static let bloomBoxVerifiedDirectoryUpdated = Self("BloomBox.VerifiedCommunityDirectoryUpdated")
+}
+
+actor BBVerifiedDirectory {
+    static let shared = BBVerifiedDirectory()
+    private static let pinnedKey = ""
+    private static let endpoint = URL(string: "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json")!
+    private static let limit = 512 * 1024
+
+    struct Store: Decodable, Identifiable, Sendable {
+        let repoID: Int64
+        let ownerID: Int64
+        let repository: String
+        let name: String
+        let featured: Bool
+        var id: Int64 { repoID }
+        var repoURL: URL { URL(string: "https://github.com/" + repository)! }
+
+        var valid: Bool {
+            guard repoID > 0, ownerID > 0, (1...120).contains(name.utf8.count),
+                  name == name.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.unicodeScalars.contains(where: {
+                      CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
+                  }),
+                  repository.utf8.count <= 140,
+                  repository.range(of: #"\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}\z"#,
+                                   options: .regularExpression) != nil
+            else { return false }
+            let repo = repository.split(separator: "/")[1]
+            return repo != "." && repo != ".." && !repo.lowercased().hasSuffix(".git")
+        }
+    }
+
+    private struct Envelope: Decodable {
+        let payload: Data
+        let signature: Data
+    }
+
+    private struct Directory: Decodable {
+        let schemaVersion: Int
+        let revision: Int64
+        let stores: [Store]
+        let blockedRepoIDs: [Int64]
+        let blockedOwnerIDs: [Int64]
+
+        func approved() throws -> [Store] {
+            let repoBlocks = Set(blockedRepoIDs)
+            let ownerBlocks = Set(blockedOwnerIDs)
+            guard schemaVersion == 1, revision > 0, stores.count <= 1_000,
+                  blockedRepoIDs.count <= 5_000, blockedOwnerIDs.count <= 5_000,
+                  repoBlocks.count == blockedRepoIDs.count, ownerBlocks.count == blockedOwnerIDs.count,
+                  repoBlocks.allSatisfy({ $0 > 0 }), ownerBlocks.allSatisfy({ $0 > 0 }),
+                  stores.allSatisfy(\.valid), Set(stores.map(\.id)).count == stores.count,
+                  Set(stores.map { $0.repository.lowercased() }).count == stores.count
+            else { throw Invalid.directory }
+            return stores.filter { !repoBlocks.contains($0.id) && !ownerBlocks.contains($0.ownerID) }
+        }
+    }
+
+    private struct GitHubIdentity: Decodable {
+        struct Owner: Decodable { let id: Int64 }
+        let id: Int64
+        let owner: Owner
+        let full_name: String
+        let `private`: Bool
+    }
+
+    // Revalidate the signed association only on a deliberate tap.
+    func checkedRepository(_ store: Store) async throws -> URL {
+        let endpoint = URL(string: "https://api.github.com/repos/" + store.repository)!
+        let metadata = try await read(endpoint, limit: 128 * 1024)
+        let identity = try JSONDecoder().decode(GitHubIdentity.self, from: metadata)
+        guard identity.id == store.id, identity.owner.id == store.ownerID,
+              !identity.`private`, identity.full_name.lowercased() == store.repository.lowercased()
+        else { throw Invalid.directory }
+        return store.repoURL
+    }
+
+    private enum Invalid: Error { case directory }
+    private struct Snapshot {
+        let revision: Int64
+        let stores: [Store]
+    }
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    private var last: Snapshot?
+    private var initialized = false
+    private var refreshing = false
+    private var lastAttempt: Date?
+    private let revisionKey = "BloomBox.VerifiedCommunityDirectory.Revision.v1"
+    private let cacheURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("VerifiedCommunityDirectory-v1.json")
+    private lazy var session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = 15
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+    }()
+
+    private func verify(_ data: Data, key: P256.Signing.PublicKey) throws -> Snapshot {
+        guard data.count <= Self.limit else { throw Invalid.directory }
+        let decoder = JSONDecoder()
+        let envelope = try decoder.decode(Envelope.self, from: data)
+        guard envelope.payload.count <= Self.limit / 2, (8...80).contains(envelope.signature.count),
+              key.isValidSignature(try P256.Signing.ECDSASignature(derRepresentation: envelope.signature),
+                                   for: envelope.payload)
+        else { throw Invalid.directory }
+        let directory = try decoder.decode(Directory.self, from: envelope.payload)
+        return Snapshot(revision: directory.revision, stores: try directory.approved())
+    }
+
+    private func loadedKey() -> P256.Signing.PublicKey? {
+        guard let keyData = Data(base64Encoded: Self.pinnedKey), keyData.count == 65
+        else { return nil }
+        return try? P256.Signing.PublicKey(x963Representation: keyData)
+    }
+
+    private var revisionFloor: Int64 {
+        Int64(UserDefaults.standard.string(forKey: revisionKey) ?? "") ?? 0
+    }
+
+    func cached() -> [Store] {
+        guard let key = loadedKey() else { return [] }
+        if !initialized {
+            initialized = true
+            if let values = try? cacheURL.resourceValues(forKeys: [.fileSizeKey]),
+               let size = values.fileSize, size <= Self.limit,
+               let data = try? Data(contentsOf: cacheURL),
+               let result = try? verify(data, key: key), result.revision >= revisionFloor {
+                last = result
+                UserDefaults.standard.set(String(result.revision), forKey: revisionKey)
+            }
+        }
+        return last?.stores ?? []
+    }
+
+    func refresh(force: Bool = false) async -> [Store] {
+        _ = cached()
+        guard let key = loadedKey(), !refreshing,
+              force || (lastAttempt.map { Date().timeIntervalSince($0) >= 60 } ?? true)
+        else { return last?.stores ?? [] }
+        refreshing = true
+        lastAttempt = Date()
+        defer { refreshing = false }
+        do {
+            let data = try await read(Self.endpoint, limit: Self.limit)
+            let incoming = try verify(data, key: key)
+            guard incoming.revision > revisionFloor,
+                  last.map({ incoming.revision > $0.revision }) ?? true
+            else { return last?.stores ?? [] }
+            try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try data.write(to: cacheURL, options: .atomic)
+            UserDefaults.standard.set(String(incoming.revision), forKey: revisionKey)
+            last = incoming
+            await MainActor.run {
+                NotificationCenter.default.post(name: .bloomBoxVerifiedDirectoryUpdated, object: nil)
+            }
+        } catch { /* An invalid or unavailable feed never replaces a verified snapshot. */ }
+        return last?.stores ?? []
+    }
+
+    private func read(_ url: URL, limit: Int) async throws -> Data {
+        let (bytes, response) = try await session.bytes(from: url)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.url == url, http.expectedContentLength <= Int64(limit)
+        else { throw Invalid.directory }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { throw Invalid.directory }
+            data.append(byte)
+        }
+        return data
+    }
+
+}
+
+private struct BBVerifiedDirectorySection: View {
+    let stores: [BBVerifiedDirectory.Store]
+
+    var body: some View {
+        if !stores.isEmpty {
+            Section {
+                ForEach(stores) { store in
+                    BBVerifiedDirectoryLink(store: store)
+                }
+            } header: {
+                Text(communityText("Tiendas recomendadas", "Recommended stores")).font(.title2.bold()).textCase(nil)
+            } footer: {
+                Text(communityText("Lista publicada por BloomBox. No certifica cada app. Los enlaces abren GitHub y no instalan nada.",
+                                   "List published by BloomBox. Individual apps are not certified. Links open GitHub and do not install anything."))
+            }
+        }
+    }
+}
+
+
+struct BBVerifiedDirectoryHome: View {
+    let stores: [BBVerifiedDirectory.Store]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(communityText("Tiendas recomendadas", "Recommended stores")).font(.headline)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(stores) { store in
+                        BBVerifiedDirectoryLink(store: store)
+                            .frame(width: 180)
+                            .padding(10)
+                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct BBVerifiedDirectoryLink: View {
+    @Environment(\.openURL) private var openURL
+    let store: BBVerifiedDirectory.Store
+    @State private var checking = false
+    @State private var failed = false
+
+    var body: some View {
+        Button {
+            checking = true
+            Task { @MainActor in
+                defer { checking = false }
+                do { openURL(try await BBVerifiedDirectory.shared.checkedRepository(store)) }
+                catch { failed = true }
+            }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(store.name, systemImage: store.featured ? "star.fill" : "bag")
+                        .font(.headline).foregroundStyle(.primary).lineLimit(1)
+                    Text(store.repository).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                if checking { ProgressView() }
+                else { Image(systemName: "arrow.up.right").accessibilityHidden(true) }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(checking)
+        .accessibilityHint(communityText("Abre el repositorio externo en GitHub", "Opens the external GitHub repository"))
+        .alert(communityText("No se pudo confirmar el repositorio", "Could not confirm the repository"), isPresented: $failed) {
+            Button(communityText("Aceptar", "OK"), role: .cancel) {}
+        }
+    }
 }

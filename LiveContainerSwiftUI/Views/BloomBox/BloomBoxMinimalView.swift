@@ -42,6 +42,7 @@ struct BloomBoxMinimalView: View {
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
     @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
     @State private var communityStores: [BBSubscription] = []
+    @State private var verifiedStoreRecommendations: [BBVerifiedDirectory.Store] = []
     private var communityPicks: [BBCommunityListing] {
         let legacyPaused = BBStoreVisibility.paused(pausedStores)
         let overrides = BBStoreVisibility.overrides(homeOverrides)
@@ -175,6 +176,13 @@ struct BloomBoxMinimalView: View {
             let subscriptions = await BBCommunityCache.shared.list()
             guard !Task.isCancelled else { return }
             communityStores = subscriptions
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in
+            Task { @MainActor in verifiedStoreRecommendations = await BBVerifiedDirectory.shared.cached() }
+        }
+        .task {
+            verifiedStoreRecommendations = await BBVerifiedDirectory.shared.cached()
+            verifiedStoreRecommendations = await BBVerifiedDirectory.shared.refresh()
         }
         .sheet(isPresented: $management) { BBStoreManagement() }
         .navigationBarHidden(true)
@@ -604,6 +612,9 @@ struct BloomBoxMinimalView: View {
         MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset) {
             VStack(alignment: .leading, spacing: 20) {
                 if !communityPicks.isEmpty { communityRecommendations }
+                if !verifiedStoreRecommendations.isEmpty {
+                    BBVerifiedDirectoryHome(stores: verifiedStoreRecommendations)
+                }
                 BloomBoxGameBoxNewsView()
                 recommendations()
             }
@@ -1308,3 +1319,4 @@ struct BloomBoxMinimalDockSettings: View {
         }
     }
 }
+
