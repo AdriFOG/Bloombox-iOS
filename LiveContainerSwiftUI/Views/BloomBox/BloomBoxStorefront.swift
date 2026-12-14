@@ -73,13 +73,15 @@ struct BloomBoxAppStore: View {
     let apps: [LCAppModel]
     let focusedListingID: String?
     let embedded: Bool
+    let minimalInset: CGFloat
     let openSources: () -> Void
 
     init(apps: [LCAppModel], focusedListingID: String? = nil, embedded: Bool = false,
-         openSources: @escaping () -> Void) {
+         minimalInset: CGFloat = 0, openSources: @escaping () -> Void) {
         self.apps = apps
         self.focusedListingID = focusedListingID
         self.embedded = embedded
+        self.minimalInset = minimalInset
         self.openSources = openSources
     }
 
@@ -87,7 +89,7 @@ struct BloomBoxAppStore: View {
         if let focusedListingID {
             BloomBoxCuratedCollection(apps: apps, focusedListingID: focusedListingID, openSources: openSources)
         } else {
-            BBStoreFront(apps: apps, embedded: embedded, openSources: openSources)
+            BBStoreFront(apps: apps, embedded: embedded, minimalInset: minimalInset, openSources: openSources)
         }
     }
 }
@@ -158,6 +160,7 @@ struct BBStoreManagement: View {
 private struct BBStoreFront: View {
     let apps: [LCAppModel]
     let embedded: Bool
+    let minimalInset: CGFloat
     let openSources: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
@@ -334,6 +337,7 @@ private struct BBStoreFront: View {
         }
         .foregroundColor(palette.ink)
         .buttonStyle(.plain)
+        .padding(.bottom, minimalInset)
         .background(palette.background.ignoresSafeArea())
         .accessibilityIdentifier("bloombox.native.store")
     }

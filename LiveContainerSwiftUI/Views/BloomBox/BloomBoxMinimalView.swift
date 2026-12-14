@@ -68,8 +68,8 @@ struct BloomBoxMinimalView: View {
                     }
                 }
                 tab(.tiendas) {
-                    BloomBoxAppStore(apps: apps, embedded: true, openSources: { openTool("sources") })
-                        .padding(.bottom, layout.dock + 15)
+                    BloomBoxAppStore(apps: apps, embedded: true, minimalInset: layout.dock + 15,
+                                     openSources: { openTool("sources") })
                 }
                 tab(.modulos) {
                     BloomBoxModulesPanel(apps: LiveContainerHomeAdapter.moduleGuests(apps, sharedModel: sharedModel),
@@ -78,7 +78,7 @@ struct BloomBoxMinimalView: View {
                     }
                 }
                 tab(.archivos) {
-                    BloomBoxFilesHubView(embeddedInMinimal: true).padding(.bottom, layout.dock + 15)
+                    BloomBoxFilesHubView(embeddedInMinimal: true, minimalInset: layout.dock + 15)
                 }
                 if plusMenu {
                     Color.black.opacity(0.13).ignoresSafeArea()
@@ -449,7 +449,8 @@ struct BloomBoxMinimalView: View {
     private func news(layout: Metrics, panelHeight: CGFloat) -> some View {
         // Clip before positioning. Only backgrounds extend into the system insets.
         let top = panelHeight + 22
-        let viewport = max(0, layout.height - top - layout.dock - 15)
+        // Fade the feed to the Dock edge; keep the clearance inside the scroll instead.
+        let viewport = max(0, layout.height - top - layout.dock)
         return trackedFeed
             .frame(height: viewport)
             .clipped()
@@ -474,7 +475,7 @@ struct BloomBoxMinimalView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .padding(.bottom, 24)
+            .padding(.bottom, 39)
         }
     }
 

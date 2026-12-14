@@ -1046,6 +1046,7 @@ private struct BloomBoxFilesHubBackdrop: ViewModifier {
 
 struct BloomBoxFilesHubView: View {
     var embeddedInMinimal = false
+    var minimalInset: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     @State private var ios = false
     @State private var android = false
@@ -1076,6 +1077,7 @@ struct BloomBoxFilesHubView: View {
                             : "Solo se pueden administrar archivos accesibles para BloomBox.")
                 }
             }
+            .padding(.bottom, minimalInset)
             .modifier(BloomBoxFilesHubBackdrop())
             .navigationTitle(en ? "Files" : "Archivos")
             .navigationBarTitleDisplayMode(.inline)
