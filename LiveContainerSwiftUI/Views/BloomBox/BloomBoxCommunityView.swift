@@ -95,7 +95,18 @@ struct BBCommunityView: View {
                 }
                 Section {
                     ForEach(items) { item in
-                        NavigationLink { BBCommunityDetail(item: item) } label: { info(item) }
+                        Group {
+                            if BBStoreVisibility.onHome(item, overrides: BBStoreVisibility.overrides(homeOverrides),
+                                                       legacyPaused: BBStoreVisibility.paused(pausedStores)) {
+                                NavigationLink { BBCommunityDetail(item: item) } label: { info(item) }
+                            } else {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    info(item)
+                                    Text(communityText("Apagada · Mis catálogos", "Off · My catalogs"))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                             .listRowBackground(panel)
                         .swipeActions {
                                 Button(role: .destructive) { removing = item } label: {
