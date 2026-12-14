@@ -222,6 +222,22 @@ assert 'exit code / signal' in recovery and 'Date()' in recovery
 assert 'BloomGuestTermination.report(termination, appName: nil' in recovery
 assert 'source.localizedDescription' not in recovery and 'UIPasteboard.general.string' not in recovery
 assert 'accessibilityReduceMotion' in recovery and 'BloomRecoveryEntrance' in recovery
+decorated = (project / "MultitaskSupport/DecoratedAppSceneViewController.m").read_text()
+exit_path = decorated.split("- (void)appSceneVCAppDidExit:", 1)[1].split("- (void)showGuestRecoveryAt:", 1)[0]
+assert "isManual || skipTerminationScreen" in exit_path
+assert exit_path.index("isManual || skipTerminationScreen") < exit_path.index("[self showGuestRecoveryAt:")
+assert "value:@\"The app closed unexpectedly.\"" in exit_path
+bridge = decorated.split("- (void)showGuestRecoveryAt:", 1)[1].split("- (void)appSceneVC:", 1)[0]
+assert "makeControllerWithObservedAt:" in bridge and "[self addChildViewController:host]" in bridge
+assert "self.contentView.hidden = YES" in bridge and "[host didMoveToParentViewController:self]" in bridge
+assert "[controller returnToLauncher]" in bridge and "removeRecoveredWindow" in bridge
+assert "removeRunningApp" not in bridge.split("- (void)removeRecoveredWindow", 1)[1]
+assert "UIHostingController(rootView: BloomUIKitRecoveryHost(" in recovery
+assert "BloomGuestRecoveryScreen(app: context.app, termination: context.termination" in recovery
+assert "BloomGuestRecoveryScreen(app: app, termination: termination" in recovery
+assert "initWithDisplayName:dataUUID:bundleId:" in recovery and "self.app = MultitaskAppInfo" in recovery
+assert "[self.recoveryContext recordError:error]" in decorated
+
 png = project / 'Resources/BloomBoxCrashMascot.png'
 assert png.read_bytes()[:8].hex() == '89504e470d0a1a0a'
 proj = (project / 'LiveContainer.xcodeproj/project.pbxproj').read_text()

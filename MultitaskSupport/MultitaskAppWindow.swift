@@ -129,11 +129,9 @@ struct MultitaskAppWindow: View {
     @State var appInfo: MultitaskAppInfo? = nil
     @State private var termination: BloomGuestTermination?
     @State private var launchAttempt = UUID()
-    @State private var copiedLog = false
     @State private var hasScheduledAutoClose = false
     @State private var didRequestManualClose = false
     @State private var retrying = false
-    @State private var retryError = false
     static let reopenRequested = Notification.Name("BloomBox.Multitask.ReopenRequested")
     private var en: Bool { BloomBoxL10n.isEnglish }
     @EnvironmentObject var sceneDelegate: SceneDelegate
@@ -237,9 +235,8 @@ struct MultitaskAppWindow: View {
             pid = 0
             launchAttempt = UUID()
             termination = nil
-            copiedLog = false
             hasScheduledAutoClose = false
-            retryError = false
+            retrying = false
             show = true
         }
     }
@@ -253,7 +250,6 @@ struct MultitaskAppWindow: View {
                 existing.kind = .reportedError
                 existing.error = BloomGuestTermination.SafeError(error)
                 termination = existing
-                copiedLog = false
             }
         } else {
             termination = BloomGuestTermination(observedAt: timestamp, kind: kind,
@@ -263,6 +259,37 @@ struct MultitaskAppWindow: View {
     }
 
     private func recovery(for app: MultitaskAppInfo) -> some View {
+        BloomGuestRecoveryScreen(app: app, termination: termination, onRestarted: {}, onHome: {
+            openWindow(id: "Main")
+            requestSceneDestruction(isManual: true)
+        }, retrying: $retrying)
+        .id(launchAttempt)
+    }
+
+    private func requestSceneDestruction(isManual: Bool = false) {
+        if isManual {
+            didRequestManualClose = true
+        }
+        guard let session = sceneDelegate.window?.windowScene?.session else { return }
+        UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { error in
+            print(error)
+        }
+    }
+}
+
+// Both real UIKit virtual windows and the separate SwiftUI WindowGroup use this screen.
+@available(iOS 16.1, *)
+private struct BloomGuestRecoveryScreen: View {
+    let app: MultitaskAppInfo
+    let termination: BloomGuestTermination?
+    let onRestarted: () -> Void
+    let onHome: () -> Void
+    @State private var copiedLog = false
+    @Binding var retrying: Bool
+    @State private var retryError = false
+    private var en: Bool { BloomBoxL10n.isEnglish }
+
+    var body: some View {
         GeometryReader { viewport in
             ScrollView {
                 VStack(spacing: 14) {
@@ -285,8 +312,10 @@ struct MultitaskAppWindow: View {
                         retryError = false
                         Task { @MainActor in
                             defer { retrying = false }
-                            do { try await MultitaskRelaunchManager.reopen(app) }
-                            catch { retryError = true }
+                            do {
+                                try await MultitaskRelaunchManager.reopen(app)
+                                onRestarted()
+                            } catch { retryError = true }
                         }
                     } label: {
                         Text(retrying ? (en ? "Restarting…" : "Reiniciando…")
@@ -310,8 +339,7 @@ struct MultitaskAppWindow: View {
                     }
 
                     Button {
-                        openWindow(id: "Main")
-                        requestSceneDestruction(isManual: true)
+                        onHome()
                     } label: {
                         Text(en ? "Close and return to Home" : "Cerrar y volver al inicio")
                             .padding(.horizontal, 14)
@@ -339,6 +367,7 @@ struct MultitaskAppWindow: View {
             }
         }
         .background(Color(red: 12 / 255, green: 12 / 255, blue: 14 / 255).ignoresSafeArea())
+        .onChange(of: termination?.error?.code) { _ in copiedLog = false }
     }
 
     private func recoveryTerminal(for app: MultitaskAppInfo) -> some View {
@@ -390,18 +419,54 @@ struct MultitaskAppWindow: View {
         }
     }
 
-    private func requestSceneDestruction(isManual: Bool = false) {
-        if isManual {
-            didRequestManualClose = true
+}
+
+@available(iOS 16.1, *)
+@MainActor @objc final class BloomGuestRecoveryContext: NSObject, ObservableObject {
+    fileprivate let app: MultitaskAppInfo
+    @Published fileprivate var termination: BloomGuestTermination?
+
+    @objc(initWithDisplayName:dataUUID:bundleId:)
+    init(displayName: String, dataUUID: String, bundleId: String) {
+        self.app = MultitaskAppInfo(displayName: displayName, dataUUID: dataUUID, bundleId: bundleId)
+        super.init()
+    }
+
+    @objc(recordError:)
+    func recordError(_ error: NSError) {
+        if let current = termination {
+            termination = BloomGuestTermination(observedAt: current.observedAt, kind: .reportedError,
+                                                error: .init(error))
+        } else {
+            termination = BloomGuestTermination(observedAt: Date(), kind: .reportedError, error: .init(error))
         }
-        guard let session = sceneDelegate.window?.windowScene?.session else { return }
-        UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { error in
-            print(error)
+    }
+
+    @objc(makeControllerWithObservedAt:onRestarted:onHome:)
+    func makeController(observedAt: Date, onRestarted: @escaping () -> Void,
+                        onHome: @escaping () -> Void) -> UIViewController {
+        if termination == nil {
+            termination = BloomGuestTermination(observedAt: observedAt, kind: .exitObserved, error: nil)
         }
+        return UIHostingController(rootView: BloomUIKitRecoveryHost(
+            context: self, onRestarted: onRestarted, onHome: onHome))
     }
 }
 
-private struct BloomGuestTermination {
+@available(iOS 16.1, *)
+private struct BloomUIKitRecoveryHost: View {
+    @ObservedObject var context: BloomGuestRecoveryContext
+    let onRestarted: () -> Void
+    let onHome: () -> Void
+    @State private var retrying = false
+
+    var body: some View {
+        BloomGuestRecoveryScreen(app: context.app, termination: context.termination,
+                                 onRestarted: onRestarted, onHome: onHome, retrying: $retrying)
+    }
+}
+
+fileprivate struct BloomGuestTermination {
     enum Kind {
         case exitObserved, sceneDisconnected, reportedError
 
