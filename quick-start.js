@@ -105,8 +105,7 @@
       '<p class="q-note">'+tr('manually')+' '+tr('experimental')+'</p>';
     if(q.stage===2){
       const ipa=loaded?selectedIPA():'';
-      const url=ipa?new URL(ipa):null;
-      const releaseURL=url?url.origin+url.pathname.slice(0,url.pathname.lastIndexOf('/')).replace('/releases/download/','/releases/tag/'):'https://github.com/AdriFOG/Bloombox-iOS/releases/latest';
+      const releaseURL=ipa?ipa.slice(0,ipa.lastIndexOf('/')).replace('/releases/download/','/releases/tag/'):'https://github.com/AdriFOG/Bloombox-iOS/releases/latest';
       const download=ipa?ext(ipa,tr('downloadIPA'),'q-button q-main'):'<p class="q-note" role="status">'+tr(fetching?'loading':'noIPA')+'</p>';
       return '<h2>'+tr('stage2')+'</h2><p class="q-muted">'+tr(q.mode==='existing'?'installedRoute':'newRoute')+'</p>'+
         '<div class="q-tool"><h3>BloomBox · IPA</h3>'+download+
