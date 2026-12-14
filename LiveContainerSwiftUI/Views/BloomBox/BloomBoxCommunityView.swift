@@ -6,6 +6,26 @@ func communityText(_ spanish: String, _ english: String) -> String {
     BloomBoxL10n.isEnglish ? english : spanish
 }
 
+struct BBCommunityRoundControl: View {
+    @Environment(\.colorScheme) private var scheme
+    let symbol: String
+    let inverse: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let foreground: Color = inverse && scheme == .dark ? .black : .white
+        let background: Color = inverse && scheme == .dark ? .white : .black.opacity(inverse ? 1 : 0.78)
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 16, weight: .bold))
+                .foregroundStyle(foreground)
+                .frame(width: 46, height: 46)
+                .background(background, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(symbol == "xmark" ? communityText("Cerrar", "Close") : communityText("Volver", "Back"))
+    }
+}
+
 struct BBCommunityView: View {
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
     @Environment(\.dismiss) private var dismiss
@@ -26,32 +46,27 @@ struct BBCommunityView: View {
     var body: some View {
         NavigationView {
             List {
-                Section {
-                    Button { files = true } label: {
-                        Label(communityText("Importar desde Archivos", "Import from Files"), systemImage: "doc")
-                    }
-                    TextField(communityText("URL HTTPS del JSON", "HTTPS catalog URL"), text: $address)
-                        .autocapitalization(.none).disableAutocorrection(true).keyboardType(.URL)
-                        .padding(12)
-                        .background(.background, in: RoundedRectangle(cornerRadius: 15))
-                    Button(communityText("Revisar origen", "Review source")) {
-                        previous = nil
-                        do { request = try BBCommunityCatalog.link(address, feed: true) }
-                        catch { message = communityText("Usa una URL HTTPS pública que termine en .json, sin parámetros.",
-                                                        "Use a public HTTPS URL ending in .json without query parameters.") }
-                    }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                    .tint(scheme == .dark ? .white : .black)
-                    .foregroundStyle(scheme == .dark ? .black : .white)
-                    .disabled(address.isEmpty)
-                } header: {
-                    Text(communityText("Añadir tienda", "Add store"))
-                } footer: {
-                    Text(communityText("Fuentes independientes sin verificar. Solo fichas y páginas originales. Hasta 100 fichas y 256 KiB por catálogo.",
-                                       "Independent, unverified sources. Listings and original pages only. Up to 100 listings and 256 KiB per catalog."))
+                HStack {
+                    Text(communityText("Tiendas", "Stores"))
+                        .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    BBCommunityRoundControl(symbol: "xmark", inverse: true) { dismiss() }
                 }
-                .listRowBackground(panel)
-                .disabled(busy || draft != nil)
+                .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 10, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                Section {
+                    addStoreCard
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .disabled(busy || draft != nil)
+                } footer: {
+                    Label(communityText("Fuentes independientes sin verificar. Solo fichas y páginas originales. Hasta 100 fichas y 256 KiB por catálogo.",
+                                        "Independent, unverified sources. Listings and original pages only. Up to 100 listings and 256 KiB per catalog."),
+                          systemImage: "exclamationmark.triangle")
+                        .textCase(nil)
+                }
                 if busy {
                     HStack {
                         ProgressView()
@@ -103,7 +118,7 @@ struct BBCommunityView: View {
                             }
                     }
                 } header: {
-                    Text(communityText("Mis tiendas", "My stores"))
+                    Text(communityText("Mis tiendas", "My stores")).font(.title2.bold()).textCase(nil)
                 } footer: {
                     Text(communityText("Desliza una tienda para quitarla o actualizar su URL. Las copias locales se pueden leer sin conexión.",
                                        "Swipe to remove a store or refresh its URL. Local copies are available offline."))
@@ -114,13 +129,7 @@ struct BBCommunityView: View {
                 if reducedTransparency { Color(uiColor: .systemGroupedBackground) }
                 else { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea() }
             }
-            .navigationTitle(communityText("Tiendas externas", "External stores"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(communityText("Listo", "Done")) { dismiss() }
-                }
-            }
+            .navigationBarHidden(true)
             .fileImporter(isPresented: $files, allowedContentTypes: [.json]) { result in
                 guard case .success(let file) = result else { return }
                 run {
@@ -161,6 +170,38 @@ struct BBCommunityView: View {
         .onDisappear { job?.cancel() }
     }
 
+    private var addStoreCard: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text(communityText("Añadir tienda", "Add store")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            TextField(communityText("Enlace de tu catálogo JSON", "Link to your JSON catalog"), text: $address)
+                .accessibilityLabel(communityText("URL HTTPS del JSON", "HTTPS catalog URL"))
+                .autocapitalization(.none).disableAutocorrection(true).keyboardType(.URL)
+                .padding(.horizontal, 14).frame(minHeight: 45)
+                .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.secondary.opacity(0.2)))
+            Button {
+                previous = nil
+                do { request = try BBCommunityCatalog.link(address, feed: true) }
+                catch {
+                    message = communityText("Usa una URL HTTPS pública que termine en .json, sin parámetros.",
+                                            "Use a public HTTPS URL ending in .json without query parameters.")
+                }
+            } label: {
+                Text(communityText("Revisar origen", "Review source")).font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+                    .background(scheme == .dark ? Color.white : Color.black, in: Capsule())
+            }.buttonStyle(.plain).disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button { files = true } label: {
+                Text(communityText("Importar desde Archivos", "Import from Files")).font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(Color.secondary.opacity(0.16), in: Capsule())
+            }.buttonStyle(.plain)
+        }.padding(16)
+         .background { panel }
+         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.secondary.opacity(0.15)))
+    }
+
     @MainActor private func run(_ action: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
         busy = true
@@ -194,9 +235,9 @@ struct BBCommunityView: View {
 
     private func info(_ item: BBSubscription) -> some View {
         HStack(spacing: 14) {
-            BBCommunityStoreIcon(design: item.catalog.design, size: 54)
+            BBCommunityStoreIcon(design: item.catalog.design, size: 58)
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.catalog.name).font(.headline)
+                Text(item.catalog.name).font(.title3.bold())
                 Text(item.catalog.author + " · \(item.catalog.apps.count) apps")
                     .font(.subheadline).foregroundStyle(.secondary)
                 HStack(spacing: 4) {
@@ -257,12 +298,7 @@ struct BBCommunityListingSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationView {
-            BBCommunityDetail(item: row.store, focusedEntryID: row.entry.id)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(communityText("Listo", "Done")) { dismiss() }
-                    }
-                }
+            BBCommunityDetail(item: row.store, focusedEntryID: row.entry.id, closeSheet: { dismiss() })
         }.navigationViewStyle(.stack)
     }
 }
@@ -270,6 +306,14 @@ struct BBCommunityListingSheet: View {
 private struct BBCommunityDetail: View {
     let item: BBSubscription
     var focusedEntryID: String? = nil
+    var closeSheet: (() -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    private var closeSymbol: String { closeSheet == nil ? "chevron.left" : "xmark" }
+
+    private func close() {
+        if let closeSheet { closeSheet() } else { dismiss() }
+    }
 
     private var entries: [BBCommunityCatalog.Entry] {
         guard let focusedEntryID, let highlighted = item.catalog.apps.first(where: { $0.id == focusedEntryID }) else {
@@ -288,9 +332,10 @@ private struct BBCommunityDetail: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if let design = item.catalog.design {
-                    BBCommunityBanner(design: design, large: true)
+                    BBCommunityBanner(design: design, large: true, close: close, closeSymbol: closeSymbol)
                     if let links = design.creatorLinks, !links.isEmpty { creatorButtons(links) }
                 } else {
+                    BBCommunityRoundControl(symbol: closeSymbol, inverse: false, action: close)
                     HStack {
                         BBCommunityStoreIcon(design: nil, size: 66)
                         VStack(alignment: .leading) {
@@ -313,8 +358,8 @@ private struct BBCommunityDetail: View {
                 ForEach(entries) { entry in appCard(entry) }
             }.padding(16)
         }
-        .navigationTitle(item.catalog.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .background((scheme == .dark ? Color(white: 0.055) : Color(uiColor: .systemGroupedBackground)).ignoresSafeArea())
+        .navigationBarHidden(true)
         .confirmationDialog(communityText("¿Abrir en el navegador?", "Open in browser?"),
             isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
             titleVisibility: .visible, presenting: target) { url in
@@ -341,13 +386,13 @@ private struct BBCommunityDetail: View {
         if reducedTransparency {
             RoundedRectangle(cornerRadius: 22).fill(Color(uiColor: .secondarySystemGroupedBackground))
         } else {
-            RoundedRectangle(cornerRadius: 22).fill(.thinMaterial)
+            RoundedRectangle(cornerRadius: 22).fill(scheme == .dark ? Color.white.opacity(0.065) : Color.white.opacity(0.75))
         }
     }
 
     private func metric<Content: View>(_ title: String, @ViewBuilder value: () -> Content) -> some View {
         VStack(spacing: 4) {
-            value().font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+            value().font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.65)
             Text(title).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -362,7 +407,7 @@ private struct BBCommunityDetail: View {
                         Label(link.label, systemImage: link.kind.symbol)
                             .font(.subheadline.bold()).lineLimit(2)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Color.secondary.opacity(0.17), in: Capsule())
+                            .background(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), in: Capsule())
                     }.buttonStyle(.plain).disabled(checking)
                       .accessibilityHint(url.host ?? "")
                       .accessibilityIdentifier("store.community.link." + link.kind.rawValue)
@@ -374,18 +419,21 @@ private struct BBCommunityDetail: View {
     private func appCard(_ entry: BBCommunityCatalog.Entry) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let design = item.catalog.design, let app = design.apps.first(where: { $0.id == entry.id }) {
-                BBCommunityCard(app: app, design: design)
+                BBCommunityCard(app: app, design: design, prominent: true)
             } else {
                 Text(entry.name + " · " + entry.version).font(.headline)
                 Text(entry.description).font(.subheadline)
             }
             Button { target = entry.page } label: {
-                Label(communityText("Abrir página original", "Open original page"), systemImage: "arrow.up.right")
-                    .font(.subheadline.bold())
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Color.secondary.opacity(0.17), in: Capsule())
+                VStack(spacing: 3) {
+                    Text(communityText("Abrir página original", "Open original page")).font(.subheadline.bold())
+                    if let host = entry.page.host { Text(host).font(.caption).lineLimit(1) }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+                .background(scheme == .dark ? Color.white : Color.black, in: Capsule())
             }.buttonStyle(.plain).disabled(checking)
-            Text(entry.page.host ?? "").font(.caption).foregroundStyle(.secondary)
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background { glass }
     }
 

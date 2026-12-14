@@ -87,6 +87,8 @@ struct BBCommunityBanner: View {
     let design: BBStoreDraft
 
     var large = false
+    var close: (() -> Void)? = nil
+    var closeSymbol = "chevron.left"
 
     private var art: some View {
         ZStack {
@@ -127,14 +129,31 @@ struct BBCommunityBanner: View {
                     .padding(.leading, 14)
                     .offset(y: large ? 24 : -8)
             }
-            .padding(.bottom, large ? 24 : 0)
+            .overlay(alignment: .topLeading) {
+                if let close { BBCommunityRoundControl(symbol: closeSymbol, inverse: false, action: close).padding(10) }
+            }
+            .padding(.bottom, large ? 29 : 0)
             Text(design.name.isEmpty ? communityText("Mi tienda", "My store") : design.name)
                 .font(large ? .largeTitle.bold() : .title2.bold()).accessibilityAddTraits(.isHeader)
-            if !design.author.isEmpty { Text(design.author).font(.subheadline).foregroundStyle(.secondary) }
-            if !design.description.isEmpty { Text(design.description).font(.body) }
-            Label(communityText("Tienda externa sin verificar", "Unverified external store"),
-                  systemImage: "person.crop.circle.badge.questionmark").font(.footnote.bold())
-                .foregroundStyle(.secondary)
+            if large {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        if !design.author.isEmpty { Text(communityText("de ", "by ") + design.author) }
+                        Label(communityText("Sin verificar", "Unverified"), systemImage: "exclamationmark.triangle.fill")
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        if !design.author.isEmpty { Text(communityText("de ", "by ") + design.author) }
+                        Label(communityText("Sin verificar", "Unverified"), systemImage: "exclamationmark.triangle.fill")
+                    }
+                }.font(.subheadline).foregroundStyle(.secondary)
+                if !design.description.isEmpty { Text(design.description).font(.body).foregroundStyle(.secondary) }
+            } else {
+                if !design.author.isEmpty { Text(design.author).font(.subheadline).foregroundStyle(.secondary) }
+                if !design.description.isEmpty { Text(design.description).font(.body) }
+                Label(communityText("Tienda externa sin verificar", "Unverified external store"),
+                      systemImage: "person.crop.circle.badge.questionmark").font(.footnote.bold())
+                    .foregroundStyle(.secondary)
+            }
         }.padding(.vertical, 6)
     }
 }
@@ -142,8 +161,10 @@ struct BBCommunityBanner: View {
 struct BBCommunityCard: View {
     let app: BBStoreDraft.App
     let design: BBStoreDraft
+    var prominent = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let iconSize: CGFloat = prominent ? 55 : 42
+        VStack(alignment: .leading, spacing: prominent ? 12 : 6) {
             HStack {
                 Group {
                     if let bytes = app.iconJPEG, let artwork = UIImage(data: bytes) {
@@ -152,12 +173,12 @@ struct BBCommunityCard: View {
                         Image(systemName: app.icon.rawValue)
                     }
                 }
-                .frame(width: 42, height: 42)
+                .frame(width: iconSize, height: iconSize)
                 .background(design.primary.color.opacity(0.17))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(app.name.isEmpty ? communityText("Nueva app", "New app") : app.name).font(.headline)
+                    Text(app.name.isEmpty ? communityText("Nueva app", "New app") : app.name).font(prominent ? .title3.bold() : .headline)
                     Text([app.version, design.categories.first { $0.id == app.category }?.name ?? ""]
                         .filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                 }
