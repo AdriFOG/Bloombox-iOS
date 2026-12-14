@@ -21,6 +21,7 @@ import Foundation
         let remaining = await cache.list()
         precondition(remaining.count == 1 && remaining.first?.source == source)
         print("PASS: synthetic Community JSON, local and HTTPS schema parity, offline cache and removal")
+        try await creatorFixtures(temp, legacy: sample)
         let origin = URL(string: "https://example.org/download")!
         precondition(BBPackage.isReviewCandidate(origin))
         precondition(!BBPackage.isReviewCandidate(URL(string: "https://example.org/releases")!))
@@ -113,5 +114,96 @@ import Foundation
         precondition(report.contains("org.example.bloom") && report.contains("SHA-256"))
         precondition((try? BBPackageInspection.inspect(fixture, final: origin, bundle: "org.example.other", digest: nil)) == nil)
         print("PASS: public transport framing and limits, read-only synthetic guest IPA review")
+    }
+
+    static func creatorFixtures(_ temp: URL, legacy: Data) async throws {
+        var draft = BBStoreDraft()
+        draft.name = "Órbita"
+        draft.author = "Eva"
+        let draftsURL = temp.appendingPathComponent("Drafts")
+        let drafts = BBStoreDraftLibrary(folder: draftsURL)
+        var record = BBStoredDraft(content: draft)
+        try await drafts.save(record)
+        let partial = try await BBStoreDraftLibrary(folder: draftsURL).list()
+        precondition(partial == [record] && (try? draft.export()) == nil)
+        draft.description = "Selección para iPhone"
+        draft.icon = .game
+        draft.cover = .stripes
+        draft.primary = .teal
+        let group = BBStoreDraft.Category(name: "Utilidades")
+        draft.categories = [group]
+        draft.apps = [.init(name: "A", version: "1", description: "Uno", pageURL: "https://example.org/a", category: group.id),
+                      .init(name: "B", version: "2", description: "Dos", pageURL: "https://example.org/b.html")]
+        draft.apps.swapAt(0, 1)
+        draft.apps[0].version = "3"
+        record.content = draft
+        try await drafts.save(record)
+        let updated = try await drafts.list()
+        precondition(updated == [record])
+        let data = try draft.export()
+        let fileURL = temp.appendingPathComponent(BBStoreDraft.filename)
+        try data.write(to: fileURL)
+        let local = try BBSubscription(source: nil, data: BBCommunityCatalog.read(fileURL))
+        let source = URL(string: "https://example.org/bloombox-store.json")!
+        let remote = try BBSubscription(source: source, data: data)
+        precondition(local.catalog.design == draft && remote.catalog.design == draft)
+        precondition(local.catalog.apps.map(\.name) == ["B", "A"] && remote.catalog.apps[0].version == "3")
+        let cache = BBCommunityCache(folder: temp.appendingPathComponent("Subscriptions"))
+        try await cache.save(remote)
+        try await cache.save(BBSubscription(source: nil, data: legacy))
+        let invalidUpdate = try BBSubscription(id: remote.id, source: source, data: legacy)
+        do { try await cache.save(invalidUpdate); preconditionFailure() } catch BBPublicFetch.Failure.origin {}
+        let restored = await cache.list()
+        precondition(restored.count == 2 && restored.contains { $0.catalog.design == draft })
+        precondition(restored.contains { $0.catalog.design == nil && $0.data == legacy })
+        typealias Object = [String: Any]
+        let root = try JSONSerialization.jsonObject(with: data) as! Object
+        func reject(_ mutate: (inout Object) -> Void) throws {
+            var bad = root
+            mutate(&bad)
+            let bytes = try JSONSerialization.data(withJSONObject: bad)
+            precondition((try? BBCommunityCatalog.decode(bytes)) == nil)
+        }
+        for flag in ["verified", "sourceVerified", "trust", "downloadURL", "script"] {
+            try reject { $0[flag] = true }
+            try reject { object in
+                var rows = object["apps"] as! [Object]
+                rows[0][flag] = true
+                object["apps"] = rows
+            }
+        }
+        for version: Any in [true, 0, 2.1, "2", 99] as [Any] { try reject { $0["schemaVersion"] = version } }
+        try reject { $0["name"] = " " }
+        try reject { $0["author"] = "\u{202E}Hello" }
+        try reject { $0["description"] = "<script>" }
+        try reject { $0["icon"] = "../image" }
+        try reject { $0["cover"] = "https://example.org/file" }
+        try reject { $0["primary"] = "transparent" }
+        try reject { $0["iconJPEG"] = Data("not an image".utf8).base64EncodedString() }
+        try reject { $0["coverJPEG"] = Data(count: 65537).base64EncodedString() }
+        try reject { $0["categories"] = [] }
+        try reject { $0["categories"] = [["id":group.id, "name":"Tools", "verified":"yes"]] }
+        try reject { $0["apps"] = [] }
+        try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 2) }
+        try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 101) }
+        for path in ["file:///tmp/demo", "javascript:demo", "http://example.org", "https://127.0.0.1",
+                     "https://example.org/test.ipa", "https://example.org/%2Fdownload", "https://example.org/a?b",
+                     "https://example.org/../file", "https://user@example.org/file", "https://example.org/file#test"] {
+            var invalid = draft
+            invalid.apps[0].pageURL = path
+            precondition((try? invalid.export()) == nil)
+            try reject { object in
+                var rows = object["apps"] as! [Object]
+                rows[0]["pageURL"] = path
+                object["apps"] = rows
+            }
+        }
+        draft.removeCategory(group.id)
+        draft.apps.removeFirst()
+        precondition(draft.apps[0].category.isEmpty && (try? draft.export()) != nil)
+        try await drafts.remove(record.id)
+        let empty = try await drafts.list()
+        precondition(empty.isEmpty)
+        print("PASS: create, autosave incomplete, reopen, edit, export, reimport, v1/v2 coexistence and invalid inputs")
     }
 }

@@ -1,4 +1,136 @@
 import Foundation
+import ImageIO
+
+// A draft may be incomplete. A subscription always passes the same validator as an export.
+struct BBStoreDraft: Codable, Equatable, Sendable {
+    enum Icon: String, Codable, CaseIterable, Sendable {
+        case cube = "cube.fill", star = "star.fill", game = "gamecontroller.fill", music = "music.note"
+        case book = "book.fill", wand = "wand.and.stars", leaf = "leaf.fill", heart = "heart.fill"
+    }
+    enum Cover: String, Codable, CaseIterable, Sendable { case orbit, stripes, gradient }
+    enum Ink: String, Codable, CaseIterable, Sendable { case blue, purple, pink, orange, teal, green, graphite }
+
+    struct Category: Codable, Equatable, Identifiable, Sendable {
+        var id = "c-" + UUID().uuidString.lowercased()
+        var name = ""
+    }
+    struct App: Codable, Equatable, Identifiable, Sendable {
+        var id = "a-" + UUID().uuidString.lowercased()
+        var name = ""
+        var version = ""
+        var description = ""
+        var pageURL = ""
+        var category = "" // Empty means uncategorized.
+        var icon: Icon = .cube
+    }
+    var schemaVersion = 2
+    var id = "s-" + UUID().uuidString.lowercased()
+    var name = ""
+    var author = ""
+    var description = ""
+    var icon: Icon = .star
+    var cover: Cover = .orbit
+    var primary: Ink = .blue
+    var secondary: Ink = .purple
+    var iconJPEG: Data?
+    var coverJPEG: Data?
+    var categories = [Category]()
+    var apps = [App]()
+    static let filename = "bloombox-store.json"
+
+    enum Problem: Error, Equatable {
+        case name, author, description, appCount, categoryCount, category(Int), resource
+        case appName(Int), version(Int), summary(Int), page(Int), group(Int), size
+    }
+
+    mutating func removeCategory(_ id: String) {
+        categories.removeAll { $0.id == id }
+        for index in apps.indices where apps[index].category == id { apps[index].category = "" }
+    }
+
+    static func validImage(_ bytes: Data, cover: Bool) -> Bool {
+        guard bytes.count <= (cover ? 65536 : 24576), bytes.starts(with: [0xff, 0xd8]),
+              bytes.suffix(2) == Data([0xff, 0xd9]),
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              CGImageSourceGetType(source) as String? == "public.jpeg",
+              CGImageSourceGetCount(source) == 1,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = properties[kCGImagePropertyPixelWidth] as? Int,
+              let h = properties[kCGImagePropertyPixelHeight] as? Int,
+              (1...(cover ? 960 : 256)).contains(w), (1...(cover ? 540 : 256)).contains(h),
+              CGImageSourceCreateImageAtIndex(source, 0, nil) != nil,
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { return false }
+        return true
+    }
+
+    private static func validID(_ id: String) -> Bool {
+        id.utf8.count <= 80 && id.first?.isLetter == true &&
+            id.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || "-._".contains($0)) }
+    }
+
+    private static func valid(_ text: String, _ limit: Int) -> Bool {
+        !text.isEmpty && text.utf8.count <= limit &&
+        text == text.trimmingCharacters(in: .whitespacesAndNewlines) &&
+        !text.contains("<") && !text.contains(">") &&
+        !text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) ||
+            $0.properties.generalCategory == .format }
+    }
+
+    fileprivate func checkedApps() throws -> [BBCommunityCatalog.Entry] {
+        guard schemaVersion == 2, Self.validID(id), Self.valid(name, 100) else { throw Problem.name }
+        guard Self.valid(author, 100) else { throw Problem.author }
+        guard Self.valid(description, 1200) else { throw Problem.description }
+        guard categories.count <= 24 else { throw Problem.categoryCount }
+        var groups = Set<String>(), titles = Set<String>()
+        for (n, group) in categories.enumerated() {
+            guard Self.validID(group.id), Self.valid(group.name, 60),
+                  groups.insert(group.id).inserted, titles.insert(group.name.lowercased()).inserted
+            else { throw Problem.category(n + 1) }
+        }
+        guard (1...100).contains(apps.count) else { throw Problem.appCount }
+        var seen = Set<String>()
+        var result = [BBCommunityCatalog.Entry]()
+        for (index, app) in apps.enumerated() {
+            let n = index + 1
+            guard Self.validID(app.id), seen.insert(app.id).inserted,
+                  Self.valid(app.name, 100) else { throw Problem.appName(n) }
+            guard Self.valid(app.version, 40) else { throw Problem.version(n) }
+            guard Self.valid(app.description, 1200) else { throw Problem.summary(n) }
+            guard app.category.isEmpty || groups.contains(app.category) else { throw Problem.group(n) }
+            guard Self.valid(app.pageURL, 1024),
+                  let url = try? BBCommunityCatalog.link(app.pageURL, feed: false) else { throw Problem.page(n) }
+            result.append(.init(id: app.id, name: app.name, version: app.version,
+                                description: app.description, page: url))
+        }
+        if let iconJPEG, !Self.validImage(iconJPEG, cover: false) { throw Problem.resource }
+        if let coverJPEG, !Self.validImage(coverJPEG, cover: true) { throw Problem.resource }
+        return result
+    }
+
+    func export() throws -> Data {
+        _ = try checkedApps()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(self)
+        guard data.count <= BBCommunityCatalog.maxBytes else { throw Problem.size }
+        return data
+    }
+
+    // Reject undeclared fields at every level, including any assertion of trust.
+    fileprivate static func parse(_ data: Data, root: [String: Any]) throws -> Self {
+        let keys: Set<String> = ["schemaVersion", "id", "name", "author", "description", "icon",
+                                 "cover", "primary", "secondary", "categories", "apps"]
+        guard Set(root.keys).subtracting(["iconJPEG", "coverJPEG"]) == keys,
+              ["iconJPEG", "coverJPEG"].allSatisfy({ root[$0] == nil || root[$0] is String }),
+              let groups = root["categories"] as? [[String: Any]], groups.count <= 24,
+              groups.allSatisfy({ Set($0.keys) == ["id", "name"] }),
+              let apps = root["apps"] as? [[String: Any]], (1...100).contains(apps.count),
+              apps.allSatisfy({ Set($0.keys) == ["id", "name", "version", "description", "pageURL", "category", "icon"] })
+        else { throw BBPublicFetch.Failure.format }
+        return try JSONDecoder().decode(Self.self, from: data)
+    }
+}
+
 
 struct BBCommunityCatalog: Sendable {
     struct Entry: Identifiable, Sendable {
@@ -12,10 +144,15 @@ struct BBCommunityCatalog: Sendable {
     let name: String
     let author: String
     let apps: [Entry]
+    var design: BBStoreDraft? = nil
     static let maxBytes = 262144
 
     static func link(_ raw: String, feed: Bool) throws -> URL {
         guard let url = BBExternalCatalog.link(raw), BBPublicFetch.valid(url),
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+              let decoded = path.removingPercentEncoding,
+              !decoded.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
+              !path.lowercased().contains("%2f"), !path.lowercased().contains("%5c"),
               url.query == nil, !url.path.contains("\\"), !url.path.contains("%"),
               !url.path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
               !url.pathComponents.contains(".."), !url.pathComponents.contains(".") else { throw BBPublicFetch.Failure.origin }
@@ -33,9 +170,15 @@ struct BBCommunityCatalog: Sendable {
         guard data.count <= maxBytes, let raw = String(data: data, encoding: .utf8),
               raw.trimmingCharacters(in: .whitespacesAndNewlines).first == "{",
               let root = try JSONSerialization.jsonObject(with: data) as? Object,
-              Set(root.keys) == ["schemaVersion", "id", "name", "author", "apps"],
-              let version = root["schemaVersion"] as? NSNumber, CFGetTypeID(version) != CFBooleanGetTypeID(),
-              version == 1, let rows = root["apps"] as? [Object], (1...100).contains(rows.count)
+              let version = root["schemaVersion"] as? NSNumber, CFGetTypeID(version) != CFBooleanGetTypeID()
+        else { throw BBPublicFetch.Failure.format }
+        if version == 2 {
+            let design = try BBStoreDraft.parse(data, root: root)
+            return try Self(id: design.id, name: design.name, author: design.author,
+                            apps: design.checkedApps(), design: design)
+        }
+        guard version == 1, Set(root.keys) == ["schemaVersion", "id", "name", "author", "apps"],
+              let rows = root["apps"] as? [Object], (1...100).contains(rows.count)
         else { throw BBPublicFetch.Failure.format }
         func field(_ object: Object, _ key: String, _ length: Int) throws -> String {
             guard let value = object[key] as? String, !value.isEmpty, value.utf8.count <= length,
@@ -160,5 +303,79 @@ actor BBCommunityCache {
             if let previous, previous.catalog.id != item.catalog.id { throw BBPublicFetch.Failure.origin }
             return item
         }
+    }
+}
+
+// Local identifiers are independent from any IDs read from a manifest.
+struct BBStoredDraft: Codable, Identifiable, Equatable, Sendable {
+    var id = UUID()
+    var content = BBStoreDraft()
+    var modified = Date()
+}
+
+actor BBStoreDraftLibrary {
+    static let shared = BBStoreDraftLibrary(folder: FileManager.default.urls(for: .applicationSupportDirectory,
+        in: .userDomainMask)[0].appendingPathComponent("BloomBoxStoreDrafts-v1", isDirectory: true))
+    static let limit = 24
+    private let folder: URL
+    init(folder: URL) { self.folder = folder }
+
+    private func file(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".plist") }
+
+    private func files() throws -> [URL] {
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
+            throw BBPublicFetch.Failure.origin
+        }
+        #if os(iOS)
+        var directory = folder
+        var attributes = URLResourceValues()
+        attributes.isExcludedFromBackup = true
+        try directory.setResourceValues(attributes)
+        #endif
+        return try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "plist" }
+    }
+
+    func list() throws -> [BBStoredDraft] {
+        try files().compactMap { url -> BBStoredDraft? in
+            guard let uuid = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+                  url.lastPathComponent == file(uuid).lastPathComponent,
+                  let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                  info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? Int.max) <= 1_048_576,
+                  let bytes = try? Data(contentsOf: url), bytes.count <= 1_048_576,
+                  let record = try? PropertyListDecoder().decode(BBStoredDraft.self, from: bytes),
+                  record.id == uuid, record.content.schemaVersion == 2,
+                  record.content.apps.count <= 100, record.content.categories.count <= 24,
+                  Set(record.content.apps.map(\.id)).count == record.content.apps.count,
+                  Set(record.content.categories.map(\.id)).count == record.content.categories.count,
+                  record.content.iconJPEG.map({ BBStoreDraft.validImage($0, cover: false) }) ?? true,
+                  record.content.coverJPEG.map({ BBStoreDraft.validImage($0, cover: true) }) ?? true
+            else { return nil }
+            return record
+        }.sorted { $0.modified > $1.modified }
+    }
+
+    func save(_ record: BBStoredDraft) throws {
+        try Task.checkCancellation()
+        let urls = try files()
+        let target = file(record.id)
+        guard urls.count < Self.limit || urls.contains(where: { $0.lastPathComponent == target.lastPathComponent }),
+              record.content.apps.count <= 100, record.content.categories.count <= 24 else {
+            throw BBPublicFetch.Failure.size
+        }
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        let data = try encoder.encode(record)
+        guard data.count <= 1_048_576 else { throw BBPublicFetch.Failure.size }
+        try data.write(to: target, options: .atomic)
+    }
+
+    func remove(_ id: UUID) throws {
+        guard try files().contains(where: { $0.lastPathComponent == file(id).lastPathComponent }) else {
+            throw BBPublicFetch.Failure.format
+        }
+        try FileManager.default.removeItem(at: file(id))
     }
 }
