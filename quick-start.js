@@ -153,6 +153,7 @@
     byId('wizard').hidden=true;
     quick.hidden=false;
     if(Number.isInteger(stage))q.stage=Math.max(0,Math.min(3,stage));
+    if(q.stage>0&&!termsAccepted()){requestConsent(q.stage);return}
     if(q.stage===2&&!loaded&&!fetching)void prepareIPA();
     saveQuick();renderQuick();window.scrollTo(0,0);
   }
