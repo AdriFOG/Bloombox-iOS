@@ -307,7 +307,53 @@ private struct BBStoreEditor: View {
         } header: { Text(communityText("Apariencia", "Appearance")) }
           footer: { Text(communityText("Las fotos se recortan y se incluyen en el archivo público.",
                                        "Photos are cropped and included in the public file.")) }
+        creatorLinksEditor
         Button(communityText("Editar categorías y apps", "Edit categories and apps")) { pane = 1 }
+    }
+
+    private var creatorLinksEditor: some View {
+        Section {
+            ForEach(BBStoreDraft.LinkKind.allCases, id: \.self) { kind in
+                Toggle(kind.title, isOn: Binding(
+                    get: { link(kind) != nil },
+                    set: { enabled in
+                        if enabled { setLink(.init(kind: kind, label: kind.title, address: "")) }
+                        else {
+                            let remaining = (record.content.creatorLinks ?? []).filter { $0.kind != kind }
+                            record.content.creatorLinks = remaining.isEmpty ? nil : remaining
+                        }
+                    }
+                ))
+                if link(kind) != nil {
+                    BBStoreField(title: communityText("Texto del botón", "Button text"),
+                                 value: linkField(kind, \.label), limit: 32)
+                    BBStoreField(title: communityText("Enlace HTTPS", "HTTPS link"),
+                                 value: linkField(kind, \.address), limit: 1024, url: true)
+                }
+            }
+        } header: { Text(communityText("Botones de la tienda", "Store buttons")) }
+          footer: { Text(communityText("Opcionales. Usa páginas públicas. Los enlaces no se abren hasta que el usuario los toca.",
+                                       "Optional. Use public pages. Links only open when tapped.")) }
+    }
+
+    private func link(_ kind: BBStoreDraft.LinkKind) -> BBStoreDraft.CreatorLink? {
+        record.content.creatorLinks?.first { $0.kind == kind }
+    }
+
+    private func setLink(_ value: BBStoreDraft.CreatorLink) {
+        var links = record.content.creatorLinks ?? []
+        if let index = links.firstIndex(where: { $0.kind == value.kind }) { links[index] = value }
+        else { links.append(value) }
+        record.content.creatorLinks = links
+    }
+
+    private func linkField(_ kind: BBStoreDraft.LinkKind,
+                           _ field: WritableKeyPath<BBStoreDraft.CreatorLink, String>) -> Binding<String> {
+        Binding(get: { link(kind)?[keyPath: field] ?? "" }, set: { value in
+            guard var entry = link(kind) else { return }
+            entry[keyPath: field] = value
+            setLink(entry)
+        })
     }
 
     private func colorPicker(_ title: String, _ selection: Binding<BBStoreDraft.Ink>) -> some View {
@@ -369,6 +415,13 @@ private struct BBStoreEditor: View {
     }
 
     @ViewBuilder private var preview: some View {
+        if let links = record.content.creatorLinks, !links.isEmpty {
+            Section(communityText("Botones de la tienda", "Store buttons")) {
+                ForEach(links) { row in
+                    Label(row.label.isEmpty ? row.kind.title : row.label, systemImage: row.kind.symbol)
+                }
+            }
+        }
         Section {
             if record.content.apps.isEmpty {
                 Text(communityText("Añade una app para ver sus fichas aquí.", "Add an app to preview its listing."))
@@ -510,6 +563,8 @@ private extension BBStoreDraft.Problem {
         case .categoryCount: return communityText("Elige hasta 24 categorías.", "Choose up to 24 categories.")
         case .category(let n): return communityText("Categoría \(n) vacía, repetida o inválida.", "Category \(n) is empty, duplicated or invalid.")
         case .resource: return communityText("Revisa las fotos.", "Check the photos.")
+        case .creatorLinks: return communityText("Revisa el texto y la URL HTTPS de los botones. YouTube y GitHub requieren sus dominios oficiales.",
+                                                "Check the button labels and HTTPS URLs. YouTube and GitHub require their official domains.")
         case .appName(let n): return communityText("App \(n) · Revisa el nombre.", "App \(n) · Check the name.")
         case .version(let n): return communityText("App \(n) · Revisa la versión.", "App \(n) · Check the version.")
         case .summary(let n): return communityText("App \(n) · Revisa la descripción de un párrafo.", "App \(n) · Check the one-paragraph description.")

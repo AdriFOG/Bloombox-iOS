@@ -9,6 +9,8 @@ func communityText(_ spanish: String, _ english: String) -> String {
 struct BBCommunityView: View {
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
     @State private var items: [BBSubscription] = []
     @State private var address = ""
     @State private var files = false
@@ -30,18 +32,26 @@ struct BBCommunityView: View {
                     }
                     TextField(communityText("URL HTTPS del JSON", "HTTPS catalog URL"), text: $address)
                         .autocapitalization(.none).disableAutocorrection(true).keyboardType(.URL)
+                        .padding(12)
+                        .background(.background, in: RoundedRectangle(cornerRadius: 15))
                     Button(communityText("Revisar origen", "Review source")) {
                         previous = nil
                         do { request = try BBCommunityCatalog.link(address, feed: true) }
                         catch { message = communityText("Usa una URL HTTPS pública que termine en .json, sin parámetros.",
                                                         "Use a public HTTPS URL ending in .json without query parameters.") }
-                    }.disabled(address.isEmpty)
+                    }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .tint(scheme == .dark ? .white : .black)
+                    .foregroundStyle(scheme == .dark ? .black : .white)
+                    .disabled(address.isEmpty)
                 } header: {
                     Text(communityText("Añadir tienda", "Add store"))
                 } footer: {
                     Text(communityText("Fuentes independientes sin verificar. Solo fichas y páginas originales. Hasta 100 fichas y 256 KiB por catálogo.",
                                        "Independent, unverified sources. Listings and original pages only. Up to 100 listings and 256 KiB per catalog."))
-                }.disabled(busy || draft != nil)
+                }
+                .listRowBackground(panel)
+                .disabled(busy || draft != nil)
                 if busy {
                     HStack {
                         ProgressView()
@@ -80,7 +90,8 @@ struct BBCommunityView: View {
                                 NavigationLink { BBCommunityDetail(item: item) } label: { info(item) }
                             }
                         }
-                            .swipeActions {
+                            .listRowBackground(panel)
+                        .swipeActions {
                                 Button(role: .destructive) { removing = item } label: {
                                     Label(communityText("Quitar", "Remove"), systemImage: "trash")
                                 }
@@ -97,6 +108,11 @@ struct BBCommunityView: View {
                     Text(communityText("Desliza una tienda para quitarla o actualizar su URL. Las copias locales se pueden leer sin conexión.",
                                        "Swipe to remove a store or refresh its URL. Local copies are available offline."))
                 }.disabled(busy || draft != nil)
+            }
+            .scrollContentBackground(.hidden)
+            .background {
+                if reducedTransparency { Color(uiColor: .systemGroupedBackground) }
+                else { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea() }
             }
             .navigationTitle(communityText("Tiendas externas", "External stores"))
             .navigationBarTitleDisplayMode(.inline)
@@ -140,6 +156,7 @@ struct BBCommunityView: View {
             } message: { item in Text(item.catalog.name) }
         }
         .navigationViewStyle(.stack)
+        .modifier(BBCommunitySheetBackground(opaque: reducedTransparency))
         .task { items = await cache.list() }
         .onDisappear { job?.cancel() }
     }
@@ -167,13 +184,39 @@ struct BBCommunityView: View {
         Set(draft.catalog.apps.compactMap { $0.page.host }).sorted().joined(separator: " · ")
     }
 
+    @ViewBuilder private var panel: some View {
+        if reducedTransparency {
+            RoundedRectangle(cornerRadius: 20).fill(Color(uiColor: .secondarySystemGroupedBackground))
+        } else {
+            RoundedRectangle(cornerRadius: 20).fill(.thinMaterial)
+        }
+    }
+
     private func info(_ item: BBSubscription) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(item.catalog.name).font(.headline)
-            Text(item.catalog.author + " · \(item.catalog.apps.count)").font(.subheadline)
-            Text(item.source?.absoluteString ?? communityText("Archivos · local", "Files · local"))
-                .font(.caption).foregroundStyle(.secondary)
-            Text(item.saved, style: .date).font(.caption2)
+        HStack(spacing: 14) {
+            BBCommunityStoreIcon(design: item.catalog.design, size: 54)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.catalog.name).font(.headline)
+                Text(item.catalog.author + " · \(item.catalog.apps.count) apps")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(item.source?.host ?? communityText("Local", "Local")).lineLimit(1)
+                    Text("·")
+                    Text(item.saved, style: .date)
+                }.font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(.vertical, 6)
+    }
+}
+
+private struct BBCommunitySheetBackground: ViewModifier {
+    let opaque: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.4, *), !opaque {
+            content.presentationBackground(.ultraThinMaterial)
+        } else {
+            content
         }
     }
 }
@@ -239,30 +282,39 @@ private struct BBCommunityDetail: View {
     @State private var failed = false
     @State private var checking = false
 
+    @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
+
     var body: some View {
-        List {
-            if let design = item.catalog.design {
-                BBCommunityBanner(design: design)
-            } else {
-                Text(communityText("Tienda externa sin verificar", "Unverified external store")).font(.headline)
-            }
-            Text(item.source?.host ?? communityText("Archivos", "Files"))
-            if failed { Text(communityText("No se pudo abrir la página.", "Could not open this page.")) }
-            ForEach(entries) { entry in
-                VStack(alignment: .leading, spacing: 8) {
-                    if let design = item.catalog.design, let app = design.apps.first(where: { $0.id == entry.id }) {
-                        BBCommunityCard(app: app, design: design)
-                    } else {
-                        Text(entry.name + " · " + entry.version).font(.headline)
-                        Text(entry.description).font(.subheadline)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                if let design = item.catalog.design {
+                    BBCommunityBanner(design: design, large: true)
+                    if let links = design.creatorLinks, !links.isEmpty { creatorButtons(links) }
+                } else {
+                    HStack {
+                        BBCommunityStoreIcon(design: nil, size: 66)
+                        VStack(alignment: .leading) {
+                            Text(item.catalog.name).font(.title.bold())
+                            Text(item.catalog.author).foregroundStyle(.secondary)
+                            Text(communityText("Tienda externa sin verificar", "Unverified external store"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
-                    Text(entry.page.host ?? "").font(.caption.bold())
-                    Button(communityText("Abrir página original", "Open original page")) { target = entry.page }
-                        .buttonStyle(.borderless).disabled(checking)
-                }.padding(.vertical, 6)
-            }
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    metric(communityText("Apps", "Apps")) { Text("\(entries.count)") }
+                    metric(communityText("Actualizada", "Updated")) { Text(item.saved, style: .date) }
+                    metric(communityText("Origen", "Source")) {
+                        Text(item.source?.host ?? communityText("Local", "Local")).lineLimit(1)
+                    }
+                }.padding(14).background { glass }
+                if failed { Text(communityText("No se pudo abrir la página.", "Could not open this page.")) }
+                Text("Apps").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                ForEach(entries) { entry in appCard(entry) }
+            }.padding(16)
         }
         .navigationTitle(item.catalog.name)
+        .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(communityText("¿Abrir en el navegador?", "Open in browser?"),
             isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
             titleVisibility: .visible, presenting: target) { url in
@@ -284,4 +336,57 @@ private struct BBCommunityDetail: View {
                                                          "The browser controls redirects. Check the final destination."))
         }
     }
+
+    @ViewBuilder private var glass: some View {
+        if reducedTransparency {
+            RoundedRectangle(cornerRadius: 22).fill(Color(uiColor: .secondarySystemGroupedBackground))
+        } else {
+            RoundedRectangle(cornerRadius: 22).fill(.thinMaterial)
+        }
+    }
+
+    private func metric<Content: View>(_ title: String, @ViewBuilder value: () -> Content) -> some View {
+        VStack(spacing: 4) {
+            value().font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func creatorButtons(_ links: [BBStoreDraft.CreatorLink]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+            ForEach(links) { link in
+                if let url = try? link.checkedURL() {
+                    Button { target = url } label: {
+                        Label(link.label, systemImage: link.kind.symbol)
+                            .font(.subheadline.bold()).lineLimit(2)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Color.secondary.opacity(0.17), in: Capsule())
+                    }.buttonStyle(.plain).disabled(checking)
+                      .accessibilityHint(url.host ?? "")
+                      .accessibilityIdentifier("store.community.link." + link.kind.rawValue)
+                }
+            }
+        }
+    }
+
+    private func appCard(_ entry: BBCommunityCatalog.Entry) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let design = item.catalog.design, let app = design.apps.first(where: { $0.id == entry.id }) {
+                BBCommunityCard(app: app, design: design)
+            } else {
+                Text(entry.name + " · " + entry.version).font(.headline)
+                Text(entry.description).font(.subheadline)
+            }
+            Button { target = entry.page } label: {
+                Label(communityText("Abrir página original", "Open original page"), systemImage: "arrow.up.right")
+                    .font(.subheadline.bold())
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color.secondary.opacity(0.17), in: Capsule())
+            }.buttonStyle(.plain).disabled(checking)
+            Text(entry.page.host ?? "").font(.caption).foregroundStyle(.secondary)
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background { glass }
+    }
+
 }

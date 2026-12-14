@@ -121,6 +121,11 @@ import ImageIO
         var draft = BBStoreDraft()
         draft.name = "Órbita"
         draft.author = "Eva"
+        draft.creatorLinks = [
+            .init(kind: .youtube, label: "Mi canal", address: "https://www.youtube.com/@example"),
+            .init(kind: .github, label: "Código", address: "https://github.com/octocat"),
+            .init(kind: .web, label: "Mi página", address: "https://example.org/"),
+        ]
         let draftsURL = temp.appendingPathComponent("Drafts")
         let drafts = BBStoreDraftLibrary(folder: draftsURL)
         var record = BBStoredDraft(content: draft)
@@ -223,7 +228,11 @@ import ImageIO
             apps[0]["iconJPEG"] = 42
             root["apps"] = apps
         }
+        try reject { $0["creatorLinks"] = [["kind": "youtube", "label": "Canal", "address": "https://example.org/"]] }
+        try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "http://example.org/"]] }
+        try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "https://example.org/", "verified": true]] }
         var withoutPhotos = draft
+        withoutPhotos.creatorLinks = nil
         withoutPhotos.apps[0].iconJPEG = nil
         let legacyV2 = try BBCommunityCatalog.decode(withoutPhotos.export())
         precondition(legacyV2.design == withoutPhotos)

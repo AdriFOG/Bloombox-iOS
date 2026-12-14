@@ -42,9 +42,51 @@ extension BBStoreDraft.Icon {
     }
 }
 
+struct BBCommunityStoreIcon: View {
+    let design: BBStoreDraft?
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.23)
+                .fill(design?.primary.color.opacity(0.24) ?? Color.secondary.opacity(0.18))
+            if let bytes = design?.iconJPEG, let image = UIImage(data: bytes) {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: size, height: size)
+            } else {
+                Image(systemName: design?.icon.rawValue ?? "storefront.fill")
+                    .font(.system(size: size * 0.45, weight: .semibold))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
+        .accessibilityHidden(true)
+    }
+}
+
+extension BBStoreDraft.LinkKind {
+    var title: String {
+        switch self {
+        case .youtube: return "YouTube"
+        case .github: return "GitHub"
+        case .web: return "Web"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .youtube: return "play.fill"
+        case .github: return "chevron.left.forwardslash.chevron.right"
+        case .web: return "globe"
+        }
+    }
+}
+
 // Shared between the editor, preview and imported stores. No remote image loaders.
 struct BBCommunityBanner: View {
     let design: BBStoreDraft
+
+    var large = false
 
     private var art: some View {
         ZStack {
@@ -72,24 +114,22 @@ struct BBCommunityBanner: View {
                     }
                 }.rotationEffect(.degrees(30)).frame(width: 180, height: 100)
             }
-        }.frame(height: 112).clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }.frame(height: large ? 152 : 112).clipShape(RoundedRectangle(cornerRadius: large ? 28 : 20, style: .continuous))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             art.overlay(alignment: .bottomLeading) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16).fill(Color(uiColor: .systemBackground))
-                    if let bytes = design.iconJPEG, let photo = UIImage(data: bytes) {
-                        Image(uiImage: photo).resizable().scaledToFill().frame(width: 60, height: 60)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                    } else {
-                        Image(systemName: design.icon.rawValue).font(.system(size: 30)).foregroundStyle(.primary)
-                    }
-                }.frame(width: 66, height: 66).padding(12)
-            }.accessibilityHidden(true)
+                BBCommunityStoreIcon(design: design, size: large ? 76 : 60)
+                    .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
+                    .padding(5)
+                    .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 23))
+                    .padding(.leading, 14)
+                    .offset(y: large ? 24 : -8)
+            }
+            .padding(.bottom, large ? 24 : 0)
             Text(design.name.isEmpty ? communityText("Mi tienda", "My store") : design.name)
-                .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                .font(large ? .largeTitle.bold() : .title2.bold()).accessibilityAddTraits(.isHeader)
             if !design.author.isEmpty { Text(design.author).font(.subheadline).foregroundStyle(.secondary) }
             if !design.description.isEmpty { Text(design.description).font(.body) }
             Label(communityText("Tienda externa sin verificar", "Unverified external store"),

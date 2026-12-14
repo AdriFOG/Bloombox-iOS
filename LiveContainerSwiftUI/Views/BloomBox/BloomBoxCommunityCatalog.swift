@@ -24,6 +24,31 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         var icon: Icon = .cube
         var iconJPEG: Data?
     }
+    enum LinkKind: String, Codable, CaseIterable, Sendable {
+        case youtube, github, web
+    }
+    struct CreatorLink: Codable, Equatable, Identifiable, Sendable {
+        let kind: LinkKind
+        var label: String
+        var address: String
+        var id: LinkKind { kind }
+
+        func checkedURL() throws -> URL {
+            guard address.utf8.count <= 1024 else { throw Problem.creatorLinks }
+            let url = try BBCommunityCatalog.link(address, feed: false)
+            let host = url.host?.lowercased() ?? ""
+            switch kind {
+            case .youtube:
+                guard ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"].contains(host) else { throw Problem.creatorLinks }
+            case .github:
+                guard ["github.com", "www.github.com"].contains(host) else { throw Problem.creatorLinks }
+            case .web: break
+            }
+            return url
+        }
+    }
+
+    var creatorLinks: [CreatorLink]?
     var schemaVersion = 2
     var id = "s-" + UUID().uuidString.lowercased()
     var name = ""
@@ -40,7 +65,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
     static let filename = "bloombox-store.json"
 
     enum Problem: Error, Equatable {
-        case name, author, description, appCount, categoryCount, category(Int), resource
+        case name, author, description, appCount, categoryCount, category(Int), resource, creatorLinks
         case appName(Int), version(Int), summary(Int), page(Int), group(Int), size
     }
 
@@ -104,6 +129,12 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
             result.append(.init(id: app.id, name: app.name, version: app.version,
                                 description: app.description, page: url))
         }
+        if let creatorLinks {
+            guard creatorLinks.count <= LinkKind.allCases.count,
+                  Set(creatorLinks.map(\.kind)).count == creatorLinks.count,
+                  creatorLinks.allSatisfy({ Self.valid($0.label, 32) && (try? $0.checkedURL()) != nil })
+            else { throw Problem.creatorLinks }
+        }
         if let iconJPEG, !Self.validImage(iconJPEG, cover: false) { throw Problem.resource }
         if let coverJPEG, !Self.validImage(coverJPEG, cover: true) { throw Problem.resource }
         return result
@@ -122,7 +153,12 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
     fileprivate static func parse(_ data: Data, root: [String: Any]) throws -> Self {
         let keys: Set<String> = ["schemaVersion", "id", "name", "author", "description", "icon",
                                  "cover", "primary", "secondary", "categories", "apps"]
-        guard Set(root.keys).subtracting(["iconJPEG", "coverJPEG"]) == keys,
+        if let rawLinks = root["creatorLinks"] {
+            guard let links = rawLinks as? [[String: Any]], links.count <= LinkKind.allCases.count,
+                  links.allSatisfy({ Set($0.keys) == ["kind", "label", "address"] })
+            else { throw BBPublicFetch.Failure.format }
+        }
+        guard Set(root.keys).subtracting(["iconJPEG", "coverJPEG", "creatorLinks"]) == keys,
               ["iconJPEG", "coverJPEG"].allSatisfy({ root[$0] == nil || root[$0] is String }),
               let groups = root["categories"] as? [[String: Any]], groups.count <= 24,
               groups.allSatisfy({ Set($0.keys) == ["id", "name"] }),
