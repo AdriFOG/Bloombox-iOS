@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 directory="$(cd "$(dirname "$0")" && pwd)"
-consumer="${1:?Supply the exact BloomBoxCommunityView.swift source to test}"
+consumer="${1:?Supply the exact BloomBoxCommunityCatalog.swift source to test}"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 python3 - "$consumer" "$directory/signed-fixture.json" "$scratch/check.swift" "$scratch/payload.json" <<'PY'

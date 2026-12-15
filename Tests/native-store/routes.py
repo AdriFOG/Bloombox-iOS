@@ -56,7 +56,8 @@ for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall",
     assert name not in community + catalog, name
 # Manual imports do not hard-code a third-party store. Only the signed directory
 # may make requests to the fixed publisher and GitHub identity endpoints.
-manual_community, verified = community.split("actor BBVerifiedDirectory", 1)
+manual_community, radar_views = community.split("private struct BBVerifiedDirectorySection:", 1)
+catalog, verified = catalog.split("actor BBVerifiedDirectory", 1)
 assert "https://" not in manual_community + catalog
 import re
 from collections import Counter
@@ -70,17 +71,17 @@ for check in ["loadedKey()", "isValidSignature", "incoming.revision > revisionFl
               "identity.id == store.id", "identity.owner.id == store.ownerID", "completionHandler(nil)"]:
     assert check in verified, check
 assert "BBVerifiedDirectoryHome(stores: verifiedStoreRecommendations)" in home
-assert verified.count("BBVerifiedDirectoryLink(store: store)") == 2
+assert radar_views.count("BBVerifiedDirectoryLink(store: store)") == 2
 assert 'file.path == "bloombox-store.json"' in verified and "data.count == file.size" in verified
 assert "BBCommunityCatalog.maxBytes" in verified and "stillApproved(store)" in verified
-assert "BBCommunityDetail(item: item, closeSheet:" in verified
-assert "previewDesign?.coverJPEG" in verified and "BBCommunityStoreIcon(design: previewDesign" in verified
-assert "openURL(" not in verified
+assert "BBCommunityDetail(item: item, closeSheet:" in radar_views
+assert "previewDesign?.coverJPEG" in radar_views and "BBCommunityStoreIcon(design: previewDesign" in radar_views
+assert "openURL(" not in radar_views
 assert 'if let radarStore {' in manual_community and 'Button { target = radarStore.repoURL }' in manual_community
-assert verified.count(r'ForEach(stores, id: \.catalogKey)') == 2
-assert '.task(id: checking)' in verified and 'guard !Task.isCancelled, allowed else' in verified
+assert radar_views.count(r'ForEach(stores, id: \.catalogKey)') == 2
+assert '.task(id: checking)' in radar_views and 'guard !Task.isCancelled, allowed else' in radar_views
 assert 'let requestKey = store.catalogKey' in verified and 'let approvedKeys = Set(' in verified
-assert 'BBCommunityDetail(item: item, closeSheet: { selected = nil }, radarStore: store)' in verified
+assert 'BBCommunityDetail(item: item, closeSheet: { selected = nil }, radarStore: store)' in radar_views
 assert 'BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin, url: url, console: group)' in manual_community
 rom_button = manual_community.split('private struct BBRomDownloadButton:', 1)[1]
 assert '.confirmationDialog(' in rom_button and 'action: start' in rom_button
@@ -92,7 +93,7 @@ assert 'throw BBPublicFetch.Failure.origin' in radar_check and 'BBCommunityCache
 assert 'BBCommunityCache.shared.list()' in local_check
 assert '$0.id == subscription.id && $0.data == subscription.data' in local_check
 assert 'try Task.checkCancellation()' in local_check and 'guard allowed else { return }' in local_check
-assert 'BBCommunityCache.shared.save' not in verified
+assert 'BBCommunityCache.shared.save' not in radar_views
 print("PASS: native Radar ROMs revalidate their signed catalog; manual stores keep the saved-subscription check")
 
 assert "BBCommunityCatalog" not in native and "BBCommunityCatalog" not in home
@@ -284,7 +285,7 @@ print("PASS: refresh uses each linked source or signed Radar repository and reta
 app_root = (root / "LiveContainerSwiftUI/App/LiveContainerSwiftUIApp.swift").read_text()
 main_window = app_root.split('WindowGroup(id: "Main")', 1)[1].split('WindowGroup(id: "appView"', 1)[0]
 assert ".modifier(BBStoreStartupRefresh())" in main_window
-startup_refresh = community.split("struct BBStoreStartupRefresh:", 1)[1].split("actor BBVerifiedDirectory", 1)[0]
+startup_refresh = community.split("struct BBStoreStartupRefresh:", 1)[1].split("private struct BBVerifiedDirectorySection:", 1)[0]
 assert "scenePhase == .active" in startup_refresh and "BBExternalStoreConsent.accepted" in startup_refresh
 assert "timeIntervalSince($0) >= 300" in startup_refresh and "BBStoreVisibility.onHome" in startup_refresh
 assert "refreshLinked(ids: ids)" in startup_refresh and "stores.prefix(8)" in startup_refresh
