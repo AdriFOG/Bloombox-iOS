@@ -294,6 +294,12 @@ struct BBStoreManagement: View {
         Task { @MainActor in
             defer { refreshing = false }
             await catalog.refreshIfNeeded(force: true)
+            if externalAccepted {
+                if await BBCommunityCache.shared.refreshLinked() {
+                    NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
+                }
+                _ = await BBVerifiedDirectory.shared.refresh(force: true)
+            }
             guard BBExternalStoreConsent.permits(accretionHome, version: externalVersion) else { return }
             let updated = await BBStoreRepository.shared.refresh()
             guard BBExternalStoreConsent.permits(accretionHome, version: externalVersion) else { return }
@@ -385,6 +391,7 @@ private struct BBStoreFront: View {
     @State private var recommendedROMStores: [(store: BBVerifiedDirectory.Store, item: BBSubscription)] = []
     @State private var romCatalogRevision = 0
     @State private var checkingROMCatalogs = false
+    @State private var previousROMRefresh = 0
 
     private var searchingROMs: Bool {
         externalAccepted && filter == .all
@@ -671,19 +678,36 @@ private struct BBStoreFront: View {
                 }
             }
             .task(id: romSearchKey) { await loadRecommendedROMs() }
+            .task(id: "\(externalVersion):\(refreshID)") { await refreshLinkedCatalogs() }
+    }
+
+    @MainActor private func refreshLinkedCatalogs() async {
+        guard externalAccepted else { return }
+        let stores = await BBCommunityCache.shared.list()
+        let overrides = BBStoreVisibility.overrides(homeOverrides)
+        let paused = BBStoreVisibility.paused(legacyPaused)
+        let ids = Set(stores.filter {
+            BBStoreVisibility.onHome($0, overrides: overrides, legacyPaused: paused)
+        }.map(\.id))
+        guard !Task.isCancelled, externalAccepted, !ids.isEmpty else { return }
+        if await BBCommunityCache.shared.refreshLinked(ids: ids) {
+            NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
+        }
     }
 
     @MainActor private func loadRecommendedROMs() async {
         guard searchingROMs else { checkingROMCatalogs = false; return }
         checkingROMCatalogs = true
         defer { if !Task.isCancelled { checkingROMCatalogs = false } }
-        let directory = await BBVerifiedDirectory.shared.refresh()
+        let reload = previousROMRefresh != refreshID
+        previousROMRefresh = refreshID
+        let directory = await BBVerifiedDirectory.shared.refresh(force: reload)
         guard !Task.isCancelled, searchingROMs else { return }
         let approved = Set(directory.map(\.catalogKey))
         recommendedROMStores.removeAll { !approved.contains($0.store.catalogKey) }
         for store in directory.prefix(8) {
             guard !Task.isCancelled, searchingROMs else { return }
-            guard let item = try? await BBVerifiedDirectory.shared.catalog(store, preview: true),
+            guard let item = try? await BBVerifiedDirectory.shared.catalog(store, preview: true, reloadPreview: reload),
                   !Task.isCancelled, searchingROMs else { continue }
             recommendedROMStores.removeAll { $0.store.id == store.id }
             if item.catalog.isROMStore { recommendedROMStores.append((store, item)) }

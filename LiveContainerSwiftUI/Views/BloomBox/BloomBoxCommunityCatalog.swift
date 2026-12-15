@@ -547,6 +547,26 @@ actor BBCommunityCache {
         try FileManager.default.removeItem(at: path(id))
     }
 
+    // Refresh only an existing link and keep the last valid copy on errors.
+    func refreshLinked(ids: Set<UUID>? = nil) async -> Bool {
+        func allowed() -> Bool {
+            BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+        }
+        var changed = false
+        for prior in list() where ids?.contains(prior.id) ?? true {
+            guard allowed(), !Task.isCancelled else { break }
+            guard let source = prior.source, let updated = try? await fetch(source, previous: prior),
+                  allowed(), !Task.isCancelled, updated.data != prior.data,
+                  let current = list().first(where: { $0.id == prior.id }),
+                  current.source == source, current.saved == prior.saved, current.data == prior.data else { continue }
+            do {
+                try save(updated)
+                changed = true
+            } catch { /* Keep the last saved catalog. */ }
+        }
+        return changed
+    }
+
     func fetch(_ source: URL, previous: BBSubscription?) async throws -> BBSubscription {
         _ = try BBCommunityCatalog.link(source.absoluteString, feed: true)
         attempts = attempts.filter { Date().timeIntervalSince($0.value) < 60 }

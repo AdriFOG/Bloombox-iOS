@@ -272,3 +272,11 @@ assert "externalAccepted && filter == .all" in storefront
 assert "focusedEntryID: result.entry.id" in storefront and "radarStore: result.radar" in storefront
 assert "ForEach(romEntries(in: group))" in community
 print("PASS: storefront lists ROMs separately and searches by title, source and console, opening native details.")
+
+linked_refresh = catalog.split("func refreshLinked(ids:", 1)[1].split("func fetch(", 1)[0]
+assert "prior.source" in linked_refresh and "fetch(source, previous: prior)" in linked_refresh
+assert "current.saved == prior.saved" in linked_refresh and "current.source == source" in linked_refresh
+assert "try save(updated)" in linked_refresh and "BBExternalStoreConsent.accepted" in linked_refresh
+assert "BBCommunityCache.shared.refreshLinked(ids: ids)" in storefront
+assert "reloadPreview: reload" in storefront and "if !reloadPreview, let entry = catalogCache" in verified
+print("PASS: refresh uses each linked source or signed Radar repository and retains the last saved catalog on failure.")

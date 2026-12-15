@@ -871,7 +871,7 @@ actor BBVerifiedDirectory {
         }
     }
 
-    func catalog(_ store: Store, preview: Bool) async throws -> BBSubscription {
+    func catalog(_ store: Store, preview: Bool, reloadPreview: Bool = false) async throws -> BBSubscription {
         guard stillApproved(store) else { throw Invalid.directory }
         try Task.checkCancellation()
         let requestKey = store.catalogKey
@@ -882,7 +882,7 @@ actor BBVerifiedDirectory {
             return result
         }
         if preview {
-            if let entry = catalogCache[store.id], entry.ownerID == store.ownerID,
+            if !reloadPreview, let entry = catalogCache[store.id], entry.ownerID == store.ownerID,
                entry.repository == store.repository, Date().timeIntervalSince(entry.item.saved) < 300 {
                 return entry.item
             }
