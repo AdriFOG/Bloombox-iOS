@@ -76,7 +76,24 @@ assert "BBCommunityCatalog.maxBytes" in verified and "stillApproved(store)" in v
 assert "BBCommunityDetail(item: item, closeSheet:" in verified
 assert "previewDesign?.coverJPEG" in verified and "BBCommunityStoreIcon(design: previewDesign" in verified
 assert "openURL(" not in verified
-assert 'if let repository {' in manual_community and 'Button { target = repository }' in manual_community
+assert 'if let radarStore {' in manual_community and 'Button { target = radarStore.repoURL }' in manual_community
+assert verified.count(r'ForEach(stores, id: \.catalogKey)') == 2
+assert '.task(id: checking)' in verified and 'guard !Task.isCancelled, allowed else' in verified
+assert 'let requestKey = store.catalogKey' in verified and 'let approvedKeys = Set(' in verified
+assert 'BBCommunityDetail(item: item, closeSheet: { selected = nil }, radarStore: store)' in verified
+assert 'BBRomDownloadButton(subscription: item, radarStore: radarStore, url: url, console: group)' in manual_community
+rom_button = manual_community.split('private struct BBRomDownloadButton:', 1)[1]
+assert '.confirmationDialog(' in rom_button and 'action: start' in rom_button
+before_download = rom_button.split('@MainActor private func start()', 1)[1].split('BBPublicFetch.downloadROM(', 1)[0]
+radar_check, local_check = before_download.split('if let radarStore {', 1)[1].split('} else {', 1)
+assert 'BBVerifiedDirectory.shared.catalog(radarStore, preview: false)' in radar_check
+assert 'current.source == subscription.source, current.data == subscription.data' in radar_check
+assert 'throw BBPublicFetch.Failure.origin' in radar_check and 'BBCommunityCache' not in radar_check
+assert 'BBCommunityCache.shared.list()' in local_check
+assert '$0.id == subscription.id && $0.data == subscription.data' in local_check
+assert 'try Task.checkCancellation()' in local_check and 'guard allowed else { return }' in local_check
+assert 'BBCommunityCache.shared.save' not in verified
+print("PASS: native Radar ROMs revalidate their signed catalog; manual stores keep the saved-subscription check")
 
 assert "BBCommunityCatalog" not in native and "BBCommunityCatalog" not in home
 print("PASS: native external stores entry, importer, original pages and scope separation")
