@@ -63,12 +63,21 @@ from collections import Counter
 assert Counter(re.findall(r'"(https://[^"]+)"', verified)) == Counter([
     "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json",
     "https://api.github.com/repos/",
+    r"https://api.github.com/repositories/\(store.id)/contents/bloombox-store.json",
     "https://github.com/",
 ])
 for check in ["loadedKey()", "isValidSignature", "incoming.revision > revisionFloor",
               "identity.id == store.id", "identity.owner.id == store.ownerID", "completionHandler(nil)"]:
     assert check in verified, check
 assert "BBVerifiedDirectoryHome(stores: verifiedStoreRecommendations)" in home
+assert verified.count("BBVerifiedDirectoryLink(store: store)") == 2
+assert 'file.path == "bloombox-store.json"' in verified and "data.count == file.size" in verified
+assert "BBCommunityCatalog.maxBytes" in verified and "stillApproved(store)" in verified
+assert "BBCommunityDetail(item: item, closeSheet:" in verified
+assert "previewDesign?.coverJPEG" in verified and "BBCommunityStoreIcon(design: previewDesign" in verified
+assert "openURL(" not in verified
+assert 'if let repository {' in manual_community and 'Button { target = repository }' in manual_community
+
 assert "BBCommunityCatalog" not in native and "BBCommunityCatalog" not in home
 print("PASS: native external stores entry, importer, original pages and scope separation")
 assert "BBCommunityListing.matching(enabledCommunityStores, query: query" in store

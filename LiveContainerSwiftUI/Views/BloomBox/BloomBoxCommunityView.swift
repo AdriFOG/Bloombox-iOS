@@ -457,6 +457,7 @@ private struct BBCommunityDetail: View {
     let item: BBSubscription
     var focusedEntryID: String? = nil
     var closeSheet: (() -> Void)? = nil
+    var repository: URL? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     private var closeSymbol: String { closeSheet == nil ? "chevron.left" : "xmark" }
@@ -497,6 +498,12 @@ private struct BBCommunityDetail: View {
                             Text(communityText("Tienda externa sin verificar", "Unverified external store"))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                }
+                if let repository {
+                    Button { target = repository } label: {
+                        Label(communityText("Ver en GitHub", "View on GitHub"), systemImage: "arrow.up.right")
+                            .font(.subheadline.weight(.semibold))
                     }
                 }
                 HStack(alignment: .top, spacing: 8) {
@@ -775,7 +782,72 @@ actor BBVerifiedDirectory {
         let `private`: Bool
     }
 
-    // Revalidate the signed association only on a deliberate tap.
+    private struct GitHubCatalogFile: Decodable {
+        let path: String
+        let type: String
+        let size: Int
+        let encoding: String
+        let content: String
+    }
+
+    private struct LoadedCatalog {
+        let ownerID: Int64
+        let repository: String
+        let item: BBSubscription
+    }
+    private var catalogCache: [Int64: LoadedCatalog] = [:]
+    private var catalogRequests: [String: Task<BBSubscription, Error>] = [:]
+    private var previewAttempts: [Date] = []
+
+    private func stillApproved(_ store: Store) -> Bool {
+        cached().contains {
+            $0.id == store.id && $0.ownerID == store.ownerID && $0.repository == store.repository
+        }
+    }
+
+    func catalog(_ store: Store, preview: Bool) async throws -> BBSubscription {
+        guard stillApproved(store) else { throw Invalid.directory }
+        let requestKey = String(store.id) + ":" + String(store.ownerID) + ":" + store.repository
+        if let pending = catalogRequests[requestKey] {
+            let result = try await pending.value
+            guard stillApproved(store) else { throw Invalid.directory }
+            return result
+        }
+        if preview {
+            if let entry = catalogCache[store.id], entry.ownerID == store.ownerID,
+               entry.repository == store.repository, Date().timeIntervalSince(entry.item.saved) < 300 {
+                return entry.item
+            }
+            previewAttempts = previewAttempts.filter { Date().timeIntervalSince($0) < 60 }
+            guard previewAttempts.count < 8 else { throw Invalid.directory }
+            previewAttempts.append(Date())
+        }
+        let pending = Task<BBSubscription, Error> { try await self.fetchCatalog(store) }
+        catalogRequests[requestKey] = pending
+        defer { catalogRequests[requestKey] = nil }
+        let item = try await pending.value
+        guard stillApproved(store) else { throw Invalid.directory }
+        if catalogCache.count >= 12, let oldest = catalogCache.min(by: { $0.value.item.saved < $1.value.item.saved }) {
+            catalogCache.removeValue(forKey: oldest.key)
+        }
+        catalogCache[store.id] = LoadedCatalog(ownerID: store.ownerID, repository: store.repository, item: item)
+        return item
+    }
+
+    private func fetchCatalog(_ store: Store) async throws -> BBSubscription {
+        _ = try await checkedRepository(store)
+        // Address the repository by its signed numeric ID, not a redirectable name.
+        let url = URL(string: "https://api.github.com/repositories/\(store.id)/contents/bloombox-store.json")!
+        let bytes = try await read(url, limit: 400 * 1024)
+        let file = try JSONDecoder().decode(GitHubCatalogFile.self, from: bytes)
+        guard file.path == "bloombox-store.json", file.type == "file", file.encoding == "base64",
+              (1...BBCommunityCatalog.maxBytes).contains(file.size),
+              let data = Data(base64Encoded: file.content.filter { !$0.isNewline }),
+              data.count == file.size else { throw Invalid.directory }
+        return try BBSubscription(source: url, data: data)
+    }
+
+    // Revalidate the association between the signed directory and GitHub.
     func checkedRepository(_ store: Store) async throws -> URL {
         let endpoint = URL(string: "https://api.github.com/repos/" + store.repository)!
         let metadata = try await read(endpoint, limit: 128 * 1024)
@@ -907,8 +979,8 @@ private struct BBVerifiedDirectorySection: View {
             } header: {
                 Text(communityText("Tiendas recomendadas", "Recommended stores")).font(.title2.bold()).textCase(nil)
             } footer: {
-                Text(communityText("Lista publicada por BloomBox. No certifica cada app. Los enlaces abren GitHub y no instalan nada.",
-                                   "List published by BloomBox. Individual apps are not certified. Links open GitHub and do not install anything."))
+                Text(communityText("Lista publicada por BloomBox. Puedes abrir la tienda sin instalar nada. Las apps y ROMs no están verificadas.",
+                                   "List published by BloomBox. You can open a store without installing anything. Apps and ROMs are not verified."))
             }
         }
     }
@@ -922,7 +994,7 @@ struct BBVerifiedDirectoryHome: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(communityText("Tiendas recomendadas", "Recommended stores")).font(.headline)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                LazyHStack(spacing: 8) {
                     ForEach(stores) { store in
                         BBVerifiedDirectoryLink(store: store)
                             .frame(width: 180)
@@ -936,36 +1008,77 @@ struct BBVerifiedDirectoryHome: View {
 }
 
 private struct BBVerifiedDirectoryLink: View {
-    @Environment(\.openURL) private var openURL
     let store: BBVerifiedDirectory.Store
+    @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
+    @State private var previewDesign: BBStoreDraft?
+    @State private var selected: BBSubscription?
     @State private var checking = false
     @State private var failed = false
 
+    private var allowed: Bool { BBExternalStoreConsent.accepted(externalVersion) }
+
     var body: some View {
-        Button {
-            checking = true
-            Task { @MainActor in
-                defer { checking = false }
-                do { openURL(try await BBVerifiedDirectory.shared.checkedRepository(store)) }
-                catch { failed = true }
-            }
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label(store.name, systemImage: store.featured ? "star.fill" : "bag")
-                        .font(.headline).foregroundStyle(.primary).lineLimit(1)
-                    Text(store.repository).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        Button(action: openStore) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let bytes = previewDesign?.coverJPEG, let cover = UIImage(data: bytes) {
+                    GeometryReader { size in
+                        Image(uiImage: cover).resizable().scaledToFill()
+                            .frame(width: size.size.width, height: size.size.height)
+                            .clipped()
+                    }
+                    .frame(height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
                 }
-                Spacer()
-                if checking { ProgressView() }
-                else { Image(systemName: "arrow.up.right").accessibilityHidden(true) }
+                HStack(spacing: 8) {
+                    BBCommunityStoreIcon(design: previewDesign, size: 32)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: store.name).font(.headline).lineLimit(2)
+                        Text(verbatim: store.repository).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if checking { ProgressView() }
+                    else { Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true) }
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(checking)
-        .accessibilityHint(communityText("Abre el repositorio externo en GitHub", "Opens the external GitHub repository"))
-        .alert(communityText("No se pudo confirmar el repositorio", "Could not confirm the repository"), isPresented: $failed) {
+        .disabled(checking || !allowed)
+        .accessibilityHint(communityText("Abre el catálogo en BloomBox", "Opens the catalog in BloomBox"))
+        .task(id: externalVersion) {
+            guard allowed else { previewDesign = nil; selected = nil; return }
+            let item = try? await BBVerifiedDirectory.shared.catalog(store, preview: true)
+            guard !Task.isCancelled, allowed, let item else { return }
+            previewDesign = item.catalog.design
+        }
+        .sheet(item: $selected) { item in
+            if allowed {
+                BBCommunityDetail(item: item, closeSheet: { selected = nil }, repository: store.repoURL)
+            }
+        }
+        .alert(communityText("No se pudo abrir la tienda", "Could not open the store"), isPresented: $failed) {
             Button(communityText("Aceptar", "OK"), role: .cancel) {}
+        } message: {
+            Text(communityText("Revisa tu conexión o confirma que la tienda publicó un catálogo válido.",
+                               "Check your connection or make sure the store published a valid catalog."))
+        }
+    }
+
+    private func openStore() {
+        guard allowed, !checking else { return }
+        checking = true
+        Task { @MainActor in
+            defer { checking = false }
+            do {
+                let item = try await BBVerifiedDirectory.shared.catalog(store, preview: false)
+                guard allowed else { return }
+                previewDesign = item.catalog.design
+                selected = item
+            } catch {
+                if allowed { failed = true }
+            }
         }
     }
 }
