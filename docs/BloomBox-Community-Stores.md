@@ -14,6 +14,11 @@ Crea y comparte catálogos de apps o ROMs. BloomBox genera el JSON; cada creador
 2. Elige **Aplicaciones** o **ROMs**. Completa el nombre, autor y descripción de la tienda. Puedes añadir icono, portada y botones con tus enlaces.
 3. Añade una ficha por título. Escribe su nombre y su propia descripción. En una tienda de ROMs elige la consola, por ejemplo NES o NDS.
 
+<img src="https://raw.githubusercontent.com/AdriFOG/Bloombox-iOS-Installer/main/assets/tiendas/vista-tiendas.png" width="240" alt="Maqueta de Tiendas con el botón + Tienda a la derecha del contador de apps">
+<img src="https://raw.githubusercontent.com/AdriFOG/Bloombox-iOS-Installer/main/assets/tiendas/menu-mas-tienda.png" width="240" alt="Maqueta de la hoja inferior: Añadir tienda externa y Crear tienda">
+
+*Maquetas de la interfaz de prueba: ubicación de **+ Tienda** y sus dos opciones.*
+
 ### Pon cada enlace en su campo
 
 1. **Página original HTTPS:** una página pública del proyecto o repositorio, sin parámetros. Se usa para conocer el proyecto y es obligatoria.
@@ -54,6 +59,11 @@ Create and share app or ROM catalogs. BloomBox generates the JSON; creators host
 1. In Stores, tap **+ Store → Create store**. On earlier builds, use **+ → Create store** from Minimal.
 2. Choose **Apps** or **ROMs**. Add your store name, author and description. You can add an icon, banner and buttons for your links.
 3. Add one listing per title, with its own name and description. For a ROM store select the console, such as NES or NDS.
+
+<img src="https://raw.githubusercontent.com/AdriFOG/Bloombox-iOS-Installer/main/assets/tiendas/vista-tiendas.png" width="240" alt="Stores mockup showing the + Store button next to the app count">
+<img src="https://raw.githubusercontent.com/AdriFOG/Bloombox-iOS-Installer/main/assets/tiendas/menu-mas-tienda.png" width="240" alt="Bottom sheet mockup showing Add external store and Create store">
+
+*Test interface mockups: the **+ Store** button and its two options.*
 
 ### Use the right link in each field
 
