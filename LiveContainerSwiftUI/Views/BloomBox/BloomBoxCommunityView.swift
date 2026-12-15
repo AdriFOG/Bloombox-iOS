@@ -359,7 +359,6 @@ struct BBCommunityListingSheet: View {
     let row: BBCommunityListing
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.openURL) private var openURL
     @Environment(\.bbMiniImport) private var miniImporter
     @State private var miniRequest: BBMiniDownloadRequest?
     @State private var confirm = false
@@ -413,8 +412,8 @@ struct BBCommunityListingSheet: View {
             }.value
             guard !Task.isCancelled else { return }
             guard valid, page == row.downloadPage else { failed = true; return }
-            if miniImporter != nil, BBPublicFetch.valid(page) { miniRequest = .init(page: page) }
-            else { openURL(page) { accepted in failed = !accepted } }
+            guard miniImporter != nil, BBPublicFetch.valid(page) else { failed = true; return }
+            miniRequest = .init(page: page, directKind: BBMiniDownloadKind.infer(url: page))
         }
     }
 
@@ -437,14 +436,14 @@ struct BBCommunityListingSheet: View {
             .buttonStyle(.plain)
             .disabled(pending != nil)
             .accessibilityIdentifier("store.community.app.download")
-            .confirmationDialog(communityText("¿Abrir en el navegador?", "Open in browser?"),
+            .confirmationDialog(communityText("¿Abrir descarga en BloomBox?", "Open download in BloomBox?"),
                                 isPresented: $confirm, titleVisibility: .visible) {
-                Button(communityText("Abrir página original", "Open original page")) { pending = page }
+                Button(communityText("Abrir mininavegador", "Open mini browser")) { pending = page }
                 Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
             } message: {
                 Text(verbatim: page.absoluteString + "\n" + warning + " " +
-                    communityText("El navegador controla las redirecciones. Revisa el destino final.",
-                                  "The browser controls redirects. Check the final destination."))
+                    communityText("Revisa el origen antes de descargar.",
+                                  "Check the source before downloading."))
             }
             if failed {
                 Text(communityText("No se pudo abrir la página.", "Could not open this page.")).font(.footnote)
@@ -511,6 +510,8 @@ struct BBCommunityDetail: View {
         return [highlighted] + item.catalog.apps.filter { $0.id != focusedEntryID }
     }
     @Environment(\.openURL) private var openURL
+    @Environment(\.bbMiniImport) private var miniImporter
+    @State private var miniRequest: BBMiniDownloadRequest?
     @State private var target: URL?
     @State private var failed = false
     @State private var checking = false
@@ -583,8 +584,9 @@ struct BBCommunityDetail: View {
             guard savingRadar, let radarStore else { return }
             await addRadarStore(radarStore)
         }
+        .bbMiniDownload($miniRequest) { close() }
         .onChange(of: externalAccepted) { accepted in
-            if !accepted { target = nil; confirmRadarSave = false; savingRadar = false; close() }
+            if !accepted { miniRequest = nil; target = nil; confirmRadarSave = false; savingRadar = false; close() }
         }
         .confirmationDialog(communityText("¿Añadir esta tienda?", "Add this store?"),
                             isPresented: $confirmRadarSave, titleVisibility: .visible) {
@@ -724,9 +726,20 @@ struct BBCommunityDetail: View {
                 Text(entry.name + " · " + entry.version).font(.headline)
                 Text(entry.description).font(.subheadline)
             }
-            Button { target = entry.page } label: {
+            Button {
+                if item.catalog.isROMStore {
+                    target = entry.page
+                } else {
+                    let row = BBCommunityListing(store: item, entry: entry)
+                    guard externalAccepted, miniImporter != nil, let page = row.downloadPage,
+                          BBPublicFetch.valid(page) else { failed = true; return }
+                    miniRequest = .init(page: page, directKind: BBMiniDownloadKind.infer(url: page))
+                }
+            } label: {
                 VStack(spacing: 3) {
-                    Text(communityText("Abrir página original", "Open original page")).font(.subheadline.bold())
+                    Text(item.catalog.isROMStore ? communityText("Abrir página original", "Open original page") :
+                                                   communityText("Ver descarga en BloomBox", "View download in BloomBox"))
+                        .font(.subheadline.bold())
                     if let host = entry.page.host { Text(host).font(.caption).lineLimit(1) }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)

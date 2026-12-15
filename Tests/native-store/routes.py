@@ -24,11 +24,11 @@ assert 'BloomBoxAppStore(apps: currentGuests' in (b / 'BloomBoxHomeScreen.swift'
 for phrase in ['BBStoreFront(curated:', 'BBStoreRepository.shared.refresh()', 'BloomBoxAppCatalog.shared',
                '.sheet(item: $selection)', 'BBExternalDetails(item: item)', 'curated(.init(focusedListingID:',
                'LazyVGrid', 'rows.prefix(limit)', 'limit += 48', 'BBStoreFavorites.toggle',
-               'confirmationDialog', 'openURL(target)', 'if next.state == .disabled']:
+               'confirmationDialog', 'matchesCurrentSource(target)', 'if next.state == .disabled']:
     assert phrase in store, phrase
 for phrase in ['decoded.apps.count <= 120', 'data.count < 300_000', 'decoded.schemaVersion == 1',
                'sourceVerified == true', 'selected.verifiedGuestIPA', 'selected.sha256',
-               'NSNotification.InstallAppNotification', 'BloomBoxIOSPortsSection(search: query)']:
+               'openCuratedDownload(item)', 'BloomBoxIOSPortsSection(search: query)']:
     assert phrase in native, phrase
 for forbidden in ['InstallAppNotification', 'sourceVerified', 'LCAltStoreSourcesView', 'installFromUrl', 'WKWebView']:
     assert forbidden not in store + transport + index
@@ -118,7 +118,19 @@ assert route.index("installationChecksum(file)") < route.index("installIpaFile(f
 assert "links.contains(url)" in panel and "transfer?.cancel()" in panel
 assert "pageRequest ? .page : .selection" in panel and "final.absoluteString == url.absoluteString" in panel
 assert panel.index("BBPackageInspection.check") < panel.index("try await complete(importer")
-assert "BBStoreImportPanel(item: item" in store and "BBInstallSlide(domain: host)" in native
+assert "BBStoreImportPanel(item: item" not in store and "BBInstallSlide(domain: host)" in native
+assert "requestGuestInstall" not in store + native
+mini = (b / "BloomBoxMiniDownload.swift").read_text()
+assert "else if pageAllowed, let directKind" in mini and "candidate = .init(url: page, kind: directKind)" in mini
+assert "if let total, total > 0" in mini and "ByteCountFormatter" in mini
+assert mini.count("guard await stillAllowed()") == 2 and "BBPackageInspection.check" in mini
+assert "digest: current.sha256" in native and "latest.sha256 == current.sha256" in native
+assert "item.publisherDigest" in store and "stillAllowed: { await matchesCurrentSource(target) }" in store
+assert "await matchesCurrentSource(target)" in store
+assert "showMiniDownloadInstaller" in launcher and "importer.open(file, profile)" in mini
+for view in ["struct BBCommunityListingSheet", "struct BBCommunityDetail"]:
+    assert ".bbMiniDownload($miniRequest)" in (b / "BloomBoxCommunityView.swift").read_text().split(view, 1)[1].split("\nstruct ", 1)[0]
+print("PASS: official, Accretion and community store downloads open the same progress sheet and preserve verification.")
 print("PASS: external selection, cancellation, inspection and single importer route contracts")
 
 assert "maximumLength: 65536" in fetch and "file.write(contentsOf: bytes)" in fetch
@@ -135,7 +147,7 @@ detail = native.split("private func curatedDetail(", 1)[1].split("private func l
 assert detail.count("BBStoreDetailMetric(") == 3
 assert "curatedActions(item)" in detail and "BBStoreSave" in detail and "detailCloseButton" in detail
 assert "BBStoreDetailMetric(value: value, label: label, palette: palette)" in store
-print("PASS: curated details share store metrics without changing the verified install action.")
+print("PASS: curated details share store metrics and keep publisher integrity checks.")
 
 # Both community entry points carry the selected app, never just its parent store.
 shelf = home.split("private var communityRecommendations:", 1)[1].split("private func loadExportedStore", 1)[0]
@@ -156,8 +168,8 @@ assert "BBCommunityDetail(" not in cards and "creatorLinks" not in cards and "ro
 assert "Tienda externa sin revisar" in cards and "Ver descarga" in cards
 assert "if let page = row.downloadPage" in cards and "BBCommunityCatalog.link(entry.page.absoluteString, feed: false)" in catalog
 assert cards.index(".confirmationDialog(") < cards.index("pending = page")
-assert cards.index("guard let page = pending") < cards.index("BBPublicFetch.address(") < cards.index("openURL(page)")
-assert cards.count("openURL(") == 1 and "Link(destination:" not in cards
+assert cards.index("guard let page = pending") < cards.index("BBPublicFetch.address(") < cards.index("miniRequest = .init(page: page")
+assert "openURL(" not in cards and "Link(destination:" not in cards
 print("PASS: full community cards and app-specific, confirmed browser action in both entry points")
 
 wizard = (b / "BloomBoxProfileScreens.swift").read_text()

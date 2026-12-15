@@ -47,6 +47,9 @@ struct BBMiniDownloadSheet: View {
     let page: URL
     var bundle: String? = nil
     var digest: String? = nil
+    var directKind: BBMiniDownloadKind? = nil
+    var needsExternalConsent = true
+    var stillAllowed: @MainActor () async -> Bool = { true }
     let finished: @MainActor (BBMiniDownloadFile, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -94,8 +97,13 @@ struct BBMiniDownloadSheet: View {
                 Button(t("Cancelar descarga", "Cancel download"), role: .cancel) { task?.cancel() }
             } else if let failure {
                 Text(failure).font(.footnote).foregroundStyle(.secondary)
-                Button(t("Volver a la página", "Back to page")) { self.failure = nil }
+                Button(directKind == nil ? t("Volver a la página", "Back to page") : t("Volver a la descarga", "Back to download")) { self.failure = nil }
                     .disabled(!pageAllowed)
+            } else if pageAllowed, let directKind {
+                Text(page.lastPathComponent).font(.subheadline.monospaced()).lineLimit(2)
+                Button(t("Descargar ", "Download ") + directKind.rawValue.uppercased()) {
+                    candidate = .init(url: page, kind: directKind)
+                }.buttonStyle(.borderedProminent)
             } else if pageAllowed {
                 BBMiniDownloadWeb(page: page, pick: { candidate = $0 },
                                   failed: { failure = t("No se pudo abrir esta página en BloomBox.", "This page could not open in BloomBox.") })
@@ -103,7 +111,7 @@ struct BBMiniDownloadSheet: View {
             } else {
                 ProgressView()
             }
-            if !transferring {
+            if !transferring && directKind == nil {
                 Button(t("Abrir página original en el navegador", "Open original page in browser")) {
                     guard BBPublicFetch.valid(page), pageAllowed else { return }
                     openURL(page)
@@ -131,7 +139,7 @@ struct BBMiniDownloadSheet: View {
             }
             Button(t("Cancelar", "Cancel"), role: .cancel) { candidate = nil }
         } message: { choice in
-            Text(t("Origen sin revisar: ", "Unreviewed source: ") + (choice.url.host ?? "") +
+            Text((needsExternalConsent ? t("Origen sin revisar: ", "Unreviewed source: ") : t("Origen: ", "Source: ")) + (choice.url.host ?? "") +
                  t(". BloomBox verificará el archivo antes de abrir el instalador.", ". BloomBox will check the file before opening the installer."))
         }
         .onDisappear { task?.cancel() }
@@ -155,8 +163,10 @@ struct BBMiniDownloadSheet: View {
                     bytes = 0
                     total = nil
                 }) {
-                    try await transfer(choice, bundle: bundle, digest: digest, profile: profile)
+                    guard await stillAllowed() else { throw BBPublicFetch.Failure.origin }
+                    return try await transfer(choice, bundle: bundle, digest: digest, profile: profile)
                 }
+                guard await stillAllowed() else { throw BBPublicFetch.Failure.origin }
                 try Task.checkCancellation()
                 guard BloomBoxProfileStore.active.id == profile else { throw BBPublicFetch.Failure.origin }
                 finished(file, profile)
@@ -331,6 +341,8 @@ struct BBMiniDownloadRequest: Identifiable {
     var bundle: String? = nil
     var digest: String? = nil
     var needsExternalConsent = true
+    var directKind: BBMiniDownloadKind? = nil
+    var stillAllowed: @MainActor () async -> Bool = { true }
     let id = UUID()
 }
 
@@ -342,7 +354,13 @@ private struct BBMiniDownloadRoute: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(item: $request, onDismiss: handoff) { current in
-            BBMiniDownloadSheet(page: current.page, bundle: current.bundle, digest: current.digest) { file, profile in
+            BBMiniDownloadSheet(page: current.page, bundle: current.bundle, digest: current.digest,
+                                directKind: current.directKind, needsExternalConsent: current.needsExternalConsent,
+                                stillAllowed: {
+                                    if current.needsExternalConsent && !BBExternalStoreConsent.accepted(
+                                        UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)) { return false }
+                                    return await current.stillAllowed()
+                                }) { file, profile in
                 ready = (file, profile, current.needsExternalConsent)
                 request = nil
             }

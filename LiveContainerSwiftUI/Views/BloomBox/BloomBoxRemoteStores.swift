@@ -951,12 +951,6 @@ struct BloomBoxAppListing: Decodable, Identifiable {
         return (english ? "IPA link detected. Required — " : "Enlace a IPA detectado. Falta — ") + missing.joined(separator: ", ")
     }
 
-    func requestGuestInstall() {
-        guard let url = verifiedGuestIPA, let sha256 else { return }
-        NotificationCenter.default.post(name: NSNotification.InstallAppNotification,
-                                        object: ["url": url, "sha256": sha256])
-    }
-
     func localizedDescription(english: Bool) -> String { english ? (descriptionEn ?? description) : description }
     func localizedNotes(english: Bool) -> String? { english ? (notesEn ?? notes) : notes }
 
@@ -1160,8 +1154,6 @@ struct BloomBoxCuratedCollection: View {
 
     @State private var section = 0
     @State private var query = ""
-    @State private var pendingInstall: BloomBoxAppListing?
-    @State private var confirmInstall = false
     @State private var miniRequest: BBMiniDownloadRequest?
     @Environment(\.bbMiniImport) private var miniImporter
 
@@ -1246,22 +1238,7 @@ struct BloomBoxCuratedCollection: View {
             }
             .task { if focusedListingID == nil { await catalog.refreshIfNeeded(force: true) } }
             .bbMiniDownload($miniRequest) { dismiss() }
-            .confirmationDialog(englishUI ? "Install IPA in BloomBox" : "Instalar IPA en BloomBox",
-                                isPresented: $confirmInstall,
-                                titleVisibility: .visible) {
-                Button(englishUI ? "Download and install at my own risk" : "Descargar e instalar bajo mi responsabilidad", role: .destructive) {
-                    guard let selected = pendingInstall,
-                          let current = catalog.listings.first(where: { $0.id == selected.id }),
-                          let url = selected.verifiedGuestIPA, url == current.verifiedGuestIPA,
-                          selected.sha256 == current.sha256 else { return }
-                    pendingInstall = nil
-                    dismiss()
-                    DispatchQueue.main.async { current.requestGuestInstall() }
-                }
-                Button(englishUI ? "Cancel" : "Cancelar", role: .cancel) { pendingInstall = nil }
-            } message: {
-                Text(englishUI ? "Download from the original release and verify SHA-256 before installing. Back up your data first." : "La IPA se descargará desde el release original. Se verificará su SHA-256 antes de instalarla. Puede requerir JIT o permisos no disponibles en BloomBox; haz un respaldo de tus datos.")
-            }
+
         }
     }
 
@@ -1364,25 +1341,51 @@ struct BloomBoxCuratedCollection: View {
             .font(.footnote).foregroundStyle(.secondary)
     }
 
+    private func curatedTarget(_ item: BloomBoxAppListing) -> URL? {
+        let direct = item.directDownloadURL.flatMap { BBExternalCatalog.link($0) }
+        if let verified = item.verifiedGuestIPA, BBPublicFetch.valid(verified) { return verified }
+        if let direct, BBPublicFetch.valid(direct), BBMiniDownloadKind.infer(url: direct) == .ipa {
+            return direct
+        }
+        return item.releasesURL.flatMap { BBPublicFetch.valid($0) ? $0 : nil }
+    }
+
+    @MainActor private func openCuratedDownload(_ selected: BloomBoxAppListing) {
+        guard miniImporter != nil,
+              let current = catalog.listings.first(where: { $0.id == selected.id }),
+              let target = curatedTarget(selected), curatedTarget(current) == target,
+              selected.sha256 == current.sha256, selected.bundleID == current.bundleID,
+              selected.verifiedGuestIPA == current.verifiedGuestIPA else { return }
+        miniRequest = .init(page: target, bundle: current.bundleID, digest: current.sha256,
+                            needsExternalConsent: false,
+                            directKind: BBMiniDownloadKind.infer(url: target) == .ipa ? .ipa : nil,
+                            stillAllowed: {
+            guard let latest = catalog.listings.first(where: { $0.id == current.id }) else { return false }
+            return curatedTarget(latest) == target && latest.sha256 == current.sha256 &&
+                latest.bundleID == current.bundleID && latest.verifiedGuestIPA == current.verifiedGuestIPA
+        })
+    }
+
     @ViewBuilder private func curatedActions(_ item: BloomBoxAppListing) -> some View {
         if installed(item) {
             Label(englishUI ? "Detected in BloomBox" : "Detectada en BloomBox", systemImage: "checkmark.circle")
                 .font(.footnote).foregroundStyle(.green)
-        } else if let url = item.verifiedGuestIPA, let host = url.host {
+        } else if miniImporter != nil, let target = curatedTarget(item), let host = target.host {
             Text(verbatim: host).font(.subheadline.bold())
-            Text(englishUI ? "Guest IPA · SHA-256 required. Sliding requests installation of this file. Integrity does not guarantee safety."
-                           : "IPA invitada · SHA-256 obligatorio. Deslizar solicita instalar este archivo. La integridad no garantiza su seguridad.")
+            Text(item.verifiedGuestIPA == nil
+                 ? (englishUI ? "The original download will open in BloomBox. Compatibility is not verified." :
+                                "Se abrirá la descarga original en BloomBox. La compatibilidad no está verificada.")
+                 : (englishUI ? "Guest IPA · SHA-256 required. Integrity does not guarantee safety." :
+                                "IPA invitada · SHA-256 obligatorio. La integridad no garantiza su seguridad."))
                 .font(.footnote).foregroundStyle(.secondary)
-            BBInstallSlide(domain: host) {
-                pendingInstall = item
-                confirmInstall = true
+            BBInstallSlide(domain: host) { openCuratedDownload(item) }
+            if item.verifiedGuestIPA == nil, BBPackage.isReviewCandidate(target) {
+                DisclosureGroup(englishUI ? "Review without installing" : "Solo revisar sin instalar") {
+                    BBPackageReview(target: target, source: "BloomBox", expectedBundle: item.bundleID,
+                                    publisherHash: item.sha256).id(item.id)
+                }.font(.caption)
             }
         } else {
-            if let direct = item.directDownloadURL, let url = BBExternalCatalog.link(direct),
-               BBPackage.isReviewCandidate(url) {
-                BBPackageReview(target: url, source: "BloomBox", expectedBundle: item.bundleID,
-                                publisherHash: item.sha256).id(item.id)
-            }
             Label(item.installReason(englishUI), systemImage: "info.circle")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -1425,17 +1428,8 @@ struct BloomBoxCuratedCollection: View {
             HStack {
                 BBStoreSave(id: "bloom:" + item.id)
                 Spacer()
-                if let releases = item.releasesURL, miniImporter != nil, BBPublicFetch.valid(releases),
-                   item.verifiedGuestIPA == nil {
-                    Button {
-                        miniRequest = .init(page: releases, bundle: item.bundleID,
-                                            digest: item.sha256, needsExternalConsent: false)
-                    } label: {
-                        Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right")
-                            .font(.subheadline.bold()).frame(minHeight: 44)
-                    }
-                } else if let releases = item.releasesURL {
-                    Link(destination: releases) {
+                if miniImporter != nil, curatedTarget(item) != nil {
+                    Button { openCuratedDownload(item) } label: {
                         Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right")
                             .font(.subheadline.bold()).frame(minHeight: 44)
                     }
@@ -1516,8 +1510,8 @@ struct BloomBoxCuratedCollection: View {
                     Label("Autor", systemImage: "person.crop.circle")
                 }
             }
-            if includeDownload, let releases = item.releasesURL {
-                Link(destination: releases) {
+            if includeDownload, miniImporter != nil, curatedTarget(item) != nil {
+                Button { openCuratedDownload(item) } label: {
                     Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right.square")
                 }
             }

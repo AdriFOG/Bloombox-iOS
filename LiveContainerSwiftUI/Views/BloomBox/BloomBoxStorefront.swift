@@ -1083,34 +1083,32 @@ struct BBExternalDetails: View {
         }
     }
 
-    @State private var transferring = false
     private var warning: String {
         storeLocalized("Accretion · Origen externo sin verificar. BloomBox no revisó el código ni se hace responsable del funcionamiento. Una app no confiable puede poner en riesgo tus datos.",
                        "Accretion · Unverified external source. BloomBox has not reviewed the code and takes no responsibility for its operation. Untrusted apps can put your data at risk.")
     }
 
-    @MainActor private func proceed(_ target: URL, install: Bool) async {
+    @MainActor private func matchesCurrentSource(_ target: URL) async -> Bool {
+        let snapshot = await BBStoreRepository.shared.offline()
+        return !Task.isCancelled && allowed && snapshot.rows.contains {
+            $0.id == item.id && $0.version == item.version && $0.origin == target &&
+            $0.bundle == item.bundle && $0.publisherDigest == item.publisherDigest
+        }
+    }
+
+    @MainActor private func proceed(_ target: URL) async {
         guard allowed, !checking else { return }
         checking = true
         defer { checking = false }
-        let snapshot = await BBStoreRepository.shared.offline()
-        guard !Task.isCancelled, allowed, snapshot.rows.contains(where: {
-            $0.id == item.id && $0.origin == target && $0.publisherDigest == item.publisherDigest
-        }) else { failed = true; return }
-        if install {
-            guard let listing = approved else { failed = true; return }
-            dismiss()
-            DispatchQueue.main.async { listing.requestGuestInstall() }
-        } else if miniImporter != nil, BBPublicFetch.valid(target), item.publisherDigest != "invalid" {
-            miniRequest = .init(page: target, bundle: item.bundle, digest: item.publisherDigest)
-        } else {
-            openURL(target) { accepted in failed = !accepted }
-        }
+        guard await matchesCurrentSource(target), miniImporter != nil, BBPublicFetch.valid(target),
+              item.publisherDigest != "invalid" else { failed = true; return }
+        miniRequest = .init(page: target, bundle: item.bundle, digest: item.publisherDigest,
+                            directKind: BBMiniDownloadKind.infer(url: target) == .ipa ? .ipa : nil,
+                            stillAllowed: { await matchesCurrentSource(target) })
     }
 
     let item: BBStoreRecord
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var scheme
     @Environment(\.bbMiniImport) private var miniImporter
     @State private var miniRequest: BBMiniDownloadRequest?
@@ -1126,7 +1124,7 @@ struct BBExternalDetails: View {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").frame(width: 36, height: 36)
                             .background(palette.panel, in: Circle())
-                    }.disabled(transferring).accessibilityLabel(storeLocalized("Cerrar", "Close"))
+                    }.accessibilityLabel(storeLocalized("Cerrar", "Close"))
                 }
                 HStack(spacing: 14) {
                     BBStoreArtwork(url: item.icon, size: 75)
@@ -1160,7 +1158,6 @@ struct BBExternalDetails: View {
         .buttonStyle(.plain)
         .foregroundColor(palette.ink)
         .background(palette.background.ignoresSafeArea())
-        .interactiveDismissDisabled(transferring)
         .bbMiniDownload($miniRequest) { dismiss() }
         .onChange(of: allowed) { value in if !value { confirm = false; miniRequest = nil; dismiss() } }
         .confirmationDialog("Accretion · " + (item.origin?.host ?? "—"),
@@ -1169,15 +1166,14 @@ struct BBExternalDetails: View {
                 Button(requestedInstall ? storeLocalized("Instalar bajo mi responsabilidad", "Install at my own risk")
                                         : storeLocalized("Ver descarga bajo mi responsabilidad", "View download at my own risk"),
                        role: .destructive) {
-                    let install = requestedInstall
-                    Task { await proceed(target, install: install) }
+                    Task { await proceed(target) }
                 }
             }
             Button(storeLocalized("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
             Text(storeLocalized("Fuente externa sin revisar. BloomBox no revisó el código ni se hace responsable del funcionamiento de la app. Una app no confiable puede poner en riesgo tus datos.",
                                 "Unreviewed external source. BloomBox has not reviewed the code and takes no responsibility for how this app works. An untrusted app may put your data at risk.") +
-                (requestedInstall ? "" : storeLocalized(" El navegador puede redirigirte o iniciar la descarga.", " Your browser may redirect or start downloading.")))
+                (requestedInstall ? "" : storeLocalized(" La descarga se abrirá dentro de BloomBox.", " The download will open inside BloomBox.")))
         }
     }
 
@@ -1186,17 +1182,14 @@ struct BBExternalDetails: View {
             if let target = item.origin, let host = target.host {
                 Text(verbatim: host).font(.subheadline.bold()).textSelection(.enabled)
                 Text(warning).font(.footnote).foregroundStyle(.secondary)
-                if approved != nil {
+                if miniImporter != nil && BBPublicFetch.valid(target) && item.publisherDigest != "invalid" {
                     BBInstallSlide(domain: host) {
                         requestedInstall = true
                         confirm = true
                     }
                     .disabled(checking)
-                } else if BBPublicFetch.valid(target) {
-                    BBStoreImportPanel(item: item, origin: target, busy: $transferring)
-                        .id(item.id)
                 }
-                if !transferring {
+                if miniImporter != nil {
                     HStack {
                         BBStoreSave(id: item.id)
                         Spacer()
