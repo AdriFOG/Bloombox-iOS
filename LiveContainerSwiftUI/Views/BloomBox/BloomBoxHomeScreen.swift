@@ -560,187 +560,200 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
+    private var novaDesktop: some View {
+        let novaApps = appMap
+        let novaKeys = Array(Set(appKeys)).sorted()
+        let novaNames = Dictionary(uniqueKeysWithValues: novaKeys.map {
+            ($0, BloomBoxL10n.t(title($0, appsByKey: novaApps)))
+        })
+        let novaSorted = novaKeys.sorted {
+            (novaNames[$0] ?? $0).localizedStandardCompare(novaNames[$1] ?? $1) == .orderedAscending
+        }
+        let novaRevision = "\(darkIcons):\(appCustomization.revision):" +
+            novaKeys.compactMap { novaApps[$0].map { String(describing: ObjectIdentifier($0)) } }.joined(separator: "|")
+        return BloomBoxNovaV2View(profileID: themeActiveID,
+            keys: novaKeys, names: novaNames, orderedKeys: novaSorted,
+            iconRevision: novaRevision,
+            icon: { key, size in AnyView(novaIcon(key, size: size, appsByKey: novaApps)) },
+            isGuest: { key in
+                if let app = appMap[key] { return !LiveContainerHomeAdapter.isEmbeddedSigner(app) }
+                return huskGames.contains { $0.key == key }
+            },
+            giftKeys: unopenedGiftKeys.intersection(novaKeys),
+            canJIT: { key in
+                launchWithJIT != nil && (appMap[key].map { !LiveContainerHomeAdapter.isEmbeddedSigner($0) } ?? false)
+            },
+            jitEnabled: { key in
+                guard let app = appMap[key] else { return false }
+                let mode = BloomBoxJITGuestPolicy.mode(for: app.appInfo.relativeBundlePath,
+                    defaults: LiveContainerPreferencesAdapter.defaults)
+                let guest = Bundle(path: app.appInfo.bundlePath())
+                let melon = BloomBoxMeloNXProfile.matches(bundleID: app.bundleIdentifier,
+                    version: guest?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+                return BloomBoxJITGuestPolicy.wantsJIT(
+                    automatic: app.appInfo.isJITNeeded || app.appInfo.is32bit || melon,
+                    forced: nil, mode: mode)
+            },
+            setJIT: { key, enabled in
+                if let app = appMap[key] {
+                    BloomBoxJITGuestPolicy.setMode(enabled ? .enabled : .disabled,
+                        for: app.appInfo.relativeBundlePath, defaults: LiveContainerPreferencesAdapter.defaults)
+                }
+            },
+            rename: { key in renameValue = title(key); renameKey = key },
+            changeIcon: { key in if let app = appMap[key] { appearanceApp = LiveBoardAppearanceSelection(app: app) } },
+            toggleFavorite: { key in favorites = BloomBoxHomeAppPolicy.toggledFavorite(key, in: favorites) },
+            favorite: { key in favoriteKeys.contains(key) },
+            toggleNetwork: { key in
+                if let app = appMap[key] { _ = LiveContainerHomeAdapter.toggleNetwork(app) }
+            },
+            networkBlocked: { key in
+                guard let app = appMap[key] else { return false }
+                return LiveContainerHomeAdapter.snapshot(app, displayName: title(key)).isNetworkBlocked
+            },
+            addTweak: { key in
+                if let app = appMap[key] {
+                    pendingTweakApp = app
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        if pendingTweakApp === app { choosingAppTweak = true }
+                    }
+                }
+            },
+            toggleAudio: { key in
+                if let app = appMap[key] {
+                    let defaults = LiveContainerPreferencesAdapter.defaults
+                    let previous = BloomBoxAudioMixStore.isEnabled(for: app.bundleIdentifier, defaults: defaults)
+                    BloomBoxAudioMixStore.setEnabled(!previous, for: app.bundleIdentifier, defaults: defaults)
+                    simultaneousAudioVersion &+= 1
+                }
+            },
+            audioEnabled: { key in
+                guard let app = appMap[key] else { return false }
+                return BloomBoxAudioMixStore.isEnabled(for: app.bundleIdentifier, defaults: LiveContainerPreferencesAdapter.defaults)
+            },
+            isAndroid: { key in huskGames.contains { $0.key == key } },
+            launch: launchLibraryKey,
+            launchJIT: { key in if let app = appMap[key] { requestLaunch(app, jit: true) } },
+            manage: { key in if let app = appMap[key] { performGuest(.manage(key: key), selected: app) } },
+            uninstall: { key in
+                if let game = huskGames.first(where: { $0.key == key }) { pendingHuskUninstall = game }
+                else if let app = appMap[key], !LiveContainerHomeAdapter.isEmbeddedSigner(app) { pendingUninstall = app }
+            },
+            orientation: { key, mode in
+                if let game = huskGames.first(where: { $0.key == key }) {
+                    UserDefaults.standard.set(mode, forKey: orientationKey(game))
+                }
+            },
+            openInstall: openInstall, openInterface: openInterface,
+            openManagement: openManagement, openGameBox: openGameBox,
+            openSettings: { openTab(.settings) },
+            newsPage: { AnyView(sharedNewsPage) })
+            .id(themeActiveID)
+            .allowsHitTesting(!installInProgress && huskStartingGame == nil)
+            .accessibilityHidden(installInProgress || huskStartingGame != nil)
+    }
+
+    @ViewBuilder
+    private func standardDesktop(size: CGSize) -> some View {
+        background
+            .blur(radius: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: page == libraryPageIndex)
+        // Dock belongs to each Home page, not a floating overlay.
+        // Swiping to News or App Library moves the Dock away with Home.
+        TabView(selection: $page) {
+            sharedNewsPage
+                .tag(0)
+            ForEach(visiblePageIndices, id: \.self) { index in
+                ZStack(alignment: .bottom) {
+                    // Reserve the real height of page controls + Dock. Negative
+                    // Dock padding used to push its glass outside its layout.
+                    homePage(index,
+                             width: size.width,
+                             height: max(400, size.height - (largeIcons ? 178 : 164)))
+                        .padding(.bottom, largeIcons ? 178 : 164)
+                    VStack(spacing: 0) {
+                        pageControl
+                            .padding(.bottom, 12)
+                        dock(width: size.width, homePageIndex: index)
+                            .padding(.horizontal, 12)
+                    }
+                    .padding(.bottom, 4)
+                }
+                .frame(width: size.width, height: size.height)
+                .environment(\.liveBoardPageVisible, page == index + 1 && !pageManager && openFolder == nil && !searching)
+                .tag(index + 1)
+            }
+            appLibrary(width: size.width)
+                .tag(libraryPageIndex)
+        }
+        .frame(width: size.width, height: size.height)
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .blur(radius: openFolder == nil ? 0 : 18)
+        .blur(radius: searching ? 14 : 0)
+        .allowsHitTesting(!searching && !installInProgress && huskStartingGame == nil)
+        .accessibilityHidden(searching || installInProgress || huskStartingGame != nil)
+    }
+
+    private func desktopCanvas(size: CGSize) -> some View {
+        ZStack(alignment: .top) {
+            if isNova {
+                novaDesktop
+            } else {
+                standardDesktop(size: size)
+            }
+            if installInProgress {
+                BloomBoxHomeInstallationNotice(progress: installProgress,
+                                                completed: installCompleted,
+                                                reduceMotion: reduceMotion,
+                                                accentColor: profileAccent)
+                .transition(.opacity)
+                .zIndex(30)
+            }
+            huskProgress
+            if !isNova && aliveEnabled && aliveBooting && aliveStartupPage == page && !reduceMotion {
+                BloomBoxHomeWelcome(message: aliveSplashLine, visible: aliveIntroVisible)
+                    .zIndex(20)
+            }
+            if !isNova && editing && !searching {
+                BloomBoxHomeEditorToolbar(
+                    exportURL: $themeExportURL,
+                    addWidget: { showWidgetGallery = true },
+                    customize: { iconCustomization = true },
+                    exportTheme: exportCurrentTheme,
+                    addPage: addPage,
+                    managePages: { pageManager = true },
+                    openLibrary: {
+                        finishEditing()
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
+                            page = libraryPageIndex
+                        }
+                    },
+                    finish: finishEditing
+                )
+                .zIndex(15)
+            }
+            if let exportError = themeExportError {
+                Color.clear.frame(width: 0, height: 0).alert("Exportar tema", isPresented: Binding(
+                    get: { themeExportError != nil }, set: { if !$0 { themeExportError = nil } })) {
+                    Button("Aceptar", role: .cancel) { themeExportError = nil }
+                } message: { Text(exportError) }
+            }
+            if !isNova && searching { searchOverlay(height: size.height) }
+            if !isNova, let id = openFolder, let folder = layout.folders.first(where: { $0.id == id }) {
+                folderOverlay(folder, width: size.width)
+            }
+            if !isNova && showGameBoxShortcut && !editing && !searching &&
+                !pageManager && !customizing && !desktopSettings &&
+                openFolder == nil && page > 0 && page < libraryPageIndex {
+                gameBoxShortcut(width: size.width, height: size.height)
+                    .zIndex(16)
+            }
+        }
+    }
+
     private var desktopContent: some View {
         GeometryReader { geometry in
-            ZStack(alignment: .top) {
-                if isNova {
-                    let novaApps = appMap
-                    let novaKeys = Array(Set(appKeys)).sorted()
-                    let novaNames = Dictionary(uniqueKeysWithValues: novaKeys.map {
-                        ($0, BloomBoxL10n.t(title($0, appsByKey: novaApps)))
-                    })
-                    let novaSorted = novaKeys.sorted {
-                        (novaNames[$0] ?? $0).localizedStandardCompare(novaNames[$1] ?? $1) == .orderedAscending
-                    }
-                    let novaRevision = "\(darkIcons):\(appCustomization.revision):" +
-                        novaKeys.compactMap { novaApps[$0].map { String(describing: ObjectIdentifier($0)) } }.joined(separator: "|")
-                    BloomBoxNovaV2View(profileID: themeActiveID,
-                        keys: novaKeys, names: novaNames, orderedKeys: novaSorted,
-                        iconRevision: novaRevision,
-                        icon: { key, size in AnyView(novaIcon(key, size: size, appsByKey: novaApps)) },
-                        isGuest: { key in
-                            if let app = appMap[key] { return !LiveContainerHomeAdapter.isEmbeddedSigner(app) }
-                            return huskGames.contains { $0.key == key }
-                        },
-                        giftKeys: unopenedGiftKeys.intersection(novaKeys),
-                        canJIT: { key in
-                            launchWithJIT != nil && (appMap[key].map { !LiveContainerHomeAdapter.isEmbeddedSigner($0) } ?? false)
-                        },
-                        jitEnabled: { key in
-                            guard let app = appMap[key] else { return false }
-                            let mode = BloomBoxJITGuestPolicy.mode(for: app.appInfo.relativeBundlePath,
-                                defaults: LiveContainerPreferencesAdapter.defaults)
-                            let guest = Bundle(path: app.appInfo.bundlePath())
-                            let melon = BloomBoxMeloNXProfile.matches(bundleID: app.bundleIdentifier,
-                                version: guest?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-                            return BloomBoxJITGuestPolicy.wantsJIT(
-                                automatic: app.appInfo.isJITNeeded || app.appInfo.is32bit || melon,
-                                forced: nil, mode: mode)
-                        },
-                        setJIT: { key, enabled in
-                            if let app = appMap[key] {
-                                BloomBoxJITGuestPolicy.setMode(enabled ? .enabled : .disabled,
-                                    for: app.appInfo.relativeBundlePath, defaults: LiveContainerPreferencesAdapter.defaults)
-                            }
-                        },
-                        rename: { key in renameValue = title(key); renameKey = key },
-                        changeIcon: { key in if let app = appMap[key] { appearanceApp = LiveBoardAppearanceSelection(app: app) } },
-                        toggleFavorite: { key in favorites = BloomBoxHomeAppPolicy.toggledFavorite(key, in: favorites) },
-                        favorite: { key in favoriteKeys.contains(key) },
-                        toggleNetwork: { key in
-                            if let app = appMap[key] { _ = LiveContainerHomeAdapter.toggleNetwork(app) }
-                        },
-                        networkBlocked: { key in
-                            guard let app = appMap[key] else { return false }
-                            return LiveContainerHomeAdapter.snapshot(app, displayName: title(key)).isNetworkBlocked
-                        },
-                        addTweak: { key in
-                            if let app = appMap[key] {
-                                pendingTweakApp = app
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                    if pendingTweakApp === app { choosingAppTweak = true }
-                                }
-                            }
-                        },
-                        toggleAudio: { key in
-                            if let app = appMap[key] {
-                                let defaults = LiveContainerPreferencesAdapter.defaults
-                                let previous = BloomBoxAudioMixStore.isEnabled(for: app.bundleIdentifier, defaults: defaults)
-                                BloomBoxAudioMixStore.setEnabled(!previous, for: app.bundleIdentifier, defaults: defaults)
-                                simultaneousAudioVersion &+= 1
-                            }
-                        },
-                        audioEnabled: { key in
-                            guard let app = appMap[key] else { return false }
-                            return BloomBoxAudioMixStore.isEnabled(for: app.bundleIdentifier, defaults: LiveContainerPreferencesAdapter.defaults)
-                        },
-                        isAndroid: { key in huskGames.contains { $0.key == key } },
-                        launch: launchLibraryKey,
-                        launchJIT: { key in if let app = appMap[key] { requestLaunch(app, jit: true) } },
-                        manage: { key in if let app = appMap[key] { performGuest(.manage(key: key), selected: app) } },
-                        uninstall: { key in
-                            if let game = huskGames.first(where: { $0.key == key }) { pendingHuskUninstall = game }
-                            else if let app = appMap[key], !LiveContainerHomeAdapter.isEmbeddedSigner(app) { pendingUninstall = app }
-                        },
-                        orientation: { key, mode in
-                            if let game = huskGames.first(where: { $0.key == key }) {
-                                UserDefaults.standard.set(mode, forKey: orientationKey(game))
-                            }
-                        },
-                        openInstall: openInstall, openInterface: openInterface,
-                        openManagement: openManagement, openGameBox: openGameBox,
-                        openSettings: { openTab(.settings) },
-                        newsPage: { AnyView(sharedNewsPage) })
-                        .id(themeActiveID)
-                        .allowsHitTesting(!installInProgress && huskStartingGame == nil)
-                        .accessibilityHidden(installInProgress || huskStartingGame != nil)
-                } else {
-                background
-                    .blur(radius: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0))
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: page == libraryPageIndex)
-                // Dock belongs to each Home page, not a floating overlay.
-                // Swiping to News or App Library moves the Dock away with Home.
-                TabView(selection: $page) {
-                    sharedNewsPage
-                        .tag(0)
-                    ForEach(visiblePageIndices, id: \.self) { index in
-                        ZStack(alignment: .bottom) {
-                            // Reserve the real height of page controls + Dock. Negative
-                            // Dock padding used to push its glass outside its layout.
-                            homePage(index,
-                                     width: geometry.size.width,
-                                     height: max(400, geometry.size.height - (largeIcons ? 178 : 164)))
-                                .padding(.bottom, largeIcons ? 178 : 164)
-                            VStack(spacing: 0) {
-                                pageControl
-                                    .padding(.bottom, 12)
-                                dock(width: geometry.size.width, homePageIndex: index)
-                                    .padding(.horizontal, 12)
-                            }
-                            .padding(.bottom, 4)
-                        }
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                        .environment(\.liveBoardPageVisible, page == index + 1 && !pageManager && openFolder == nil && !searching)
-                        .tag(index + 1)
-                    }
-                    appLibrary(width: geometry.size.width)
-                        .tag(libraryPageIndex)
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .blur(radius: openFolder == nil ? 0 : 18)
-                .blur(radius: searching ? 14 : 0)
-                .allowsHitTesting(!searching && !installInProgress && huskStartingGame == nil)
-                .accessibilityHidden(searching || installInProgress || huskStartingGame != nil)
-                }
-                if installInProgress {
-                    BloomBoxHomeInstallationNotice(progress: installProgress,
-                                                    completed: installCompleted,
-                                                    reduceMotion: reduceMotion,
-                                                    accentColor: profileAccent)
-                    .transition(.opacity)
-                    .zIndex(30)
-                }
-                huskProgress
-                if !isNova && aliveEnabled && aliveBooting && aliveStartupPage == page && !reduceMotion {
-                    BloomBoxHomeWelcome(message: aliveSplashLine, visible: aliveIntroVisible)
-                        .zIndex(20)
-                }
-                if !isNova && editing && !searching {
-                    BloomBoxHomeEditorToolbar(
-                        exportURL: $themeExportURL,
-                        addWidget: { showWidgetGallery = true },
-                        customize: { iconCustomization = true },
-                        exportTheme: exportCurrentTheme,
-                        addPage: addPage,
-                        managePages: { pageManager = true },
-                        openLibrary: {
-                            finishEditing()
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
-                                page = libraryPageIndex
-                            }
-                        },
-                        finish: finishEditing
-                    )
-                    .zIndex(15)
-                }
-                if let exportError = themeExportError {
-                    Color.clear.frame(width: 0, height: 0).alert("Exportar tema", isPresented: Binding(
-                        get: { themeExportError != nil }, set: { if !$0 { themeExportError = nil } })) {
-                        Button("Aceptar", role: .cancel) { themeExportError = nil }
-                    } message: { Text(exportError) }
-                }
-                if !isNova && searching { searchOverlay(height: geometry.size.height) }
-                if !isNova, let id = openFolder, let folder = layout.folders.first(where: { $0.id == id }) {
-                    folderOverlay(folder, width: geometry.size.width)
-                }
-                if !isNova && showGameBoxShortcut && !editing && !searching &&
-                    !pageManager && !customizing && !desktopSettings &&
-                    openFolder == nil && page > 0 && page < libraryPageIndex {
-                    gameBoxShortcut(width: geometry.size.width, height: geometry.size.height)
-                        .zIndex(16)
-                }
-            }
+            desktopCanvas(size: geometry.size)
             .foregroundColor(.white)
             .frame(width: geometry.size.width, height: geometry.size.height)
             .coordinateSpace(name: "bloombox.alive.viewport")

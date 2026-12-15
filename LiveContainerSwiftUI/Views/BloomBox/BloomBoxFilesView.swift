@@ -569,7 +569,7 @@ private struct BloomBoxHuskFolderView: View {
 
     private var english: Bool { BloomBoxL10n.isEnglish }
 
-    var body: some View {
+    private var folderList: some View {
         List {
             Section {
                 Label((english ? "File manager · " : "Gestor de archivos · ") + sourceLabel,
@@ -603,20 +603,25 @@ private struct BloomBoxHuskFolderView: View {
                 }
                 .contextMenu {
                     if !directory {
-                        Button(english ? "Share / Export" : "Compartir / Exportar",
-                               systemImage: "square.and.arrow.up") {
+                        Button {
                             exporting = BloomBoxFileSelection(url: entry)
+                        } label: {
+                            Label(english ? "Share / Export" : "Compartir / Exportar",
+                                  systemImage: "square.and.arrow.up")
                         }
                     }
-                    Button(english ? "Rename" : "Renombrar", systemImage: "pencil") {
+                    Button {
                         renameItem = entry
                         newName = entry.lastPathComponent
                         renameVisible = true
+                    } label: {
+                        Label(english ? "Rename" : "Renombrar", systemImage: "pencil")
                     }
-                    Button(english ? "Delete" : "Eliminar", systemImage: "trash",
-                           role: .destructive) {
+                    Button(role: .destructive) {
                         deleteItem = entry
                         deleteVisible = true
+                    } label: {
+                        Label(english ? "Delete" : "Eliminar", systemImage: "trash")
                     }
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -633,6 +638,10 @@ private struct BloomBoxHuskFolderView: View {
                 if busy { ProgressView(english ? "Importing…" : "Importando…") }
             }
         }
+    }
+
+    var body: some View {
+        folderList
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
