@@ -9,10 +9,16 @@ final class BloomBoxFilesModel: ObservableObject {
     @Published var error: String?
     @Published var busy = false
     private(set) var store: BloomBoxFileStore?
-    init() {
+    init(roms: Bool = false) {
         do {
-            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            let store = try BloomBoxFileStore(root: BloomBoxFileStore.preferredRoot(in: documents))
+            let store: BloomBoxFileStore
+            if roms {
+                let documents = try BloomBoxFileStore.romDocuments()
+                store = try BloomBoxFileStore(root: try documents.romFolder())
+            } else {
+                let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                store = try BloomBoxFileStore(root: BloomBoxFileStore.preferredRoot(in: documents))
+            }
             self.store = store
             folder = store.root
             reload()
@@ -60,7 +66,12 @@ struct BloomBoxFileSelection: Identifiable { let id = UUID(); let url: URL }
 struct BloomBoxFileTransfer: Identifiable { let id = UUID(); let url: URL; let copying: Bool }
 
 struct BloomBoxFilesView: View {
-    @StateObject private var model = BloomBoxFilesModel()
+    @StateObject private var model: BloomBoxFilesModel
+    private let isROMBrowser: Bool
+    init(roms: Bool = false) {
+        isROMBrowser = roms
+        _model = StateObject(wrappedValue: BloomBoxFilesModel(roms: roms))
+    }
     @Environment(\.dismiss) private var dismiss
     @State private var importing = false
     @State private var newFolder = false
@@ -75,7 +86,7 @@ struct BloomBoxFilesView: View {
     var body: some View {
         NavigationView {
             List {
-                Section {
+                if !isROMBrowser { Section {
                     Button { showingAndroidFiles = true } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "folder.badge.gearshape")
@@ -97,7 +108,7 @@ struct BloomBoxFilesView: View {
                     .accessibilityIdentifier("bloombox.files.android.entry")
                 } header: {
                     Text(BloomBoxL10n.isEnglish ? "Storage" : "Almacenamiento")
-                }
+                } }
                 if model.busy { ProgressView("Importando archivos…") }
                 if model.entries.isEmpty && !model.busy {
                     Text(model.isTrash ? "La papelera está vacía." : "Importa documentos o crea tu primera carpeta.").foregroundStyle(.secondary)
@@ -108,7 +119,7 @@ struct BloomBoxFilesView: View {
             }
             .disabled(model.busy)
             .searchable(text: $search, prompt: "Buscar en esta carpeta")
-            .navigationTitle(model.isTrash ? "Papelera" : (model.folder == model.store?.root ? "Archivos" : model.folder?.lastPathComponent ?? "Archivos"))
+            .navigationTitle(model.isTrash ? "Papelera" : (model.folder == model.store?.root ? (isROMBrowser ? "ROMs" : "Archivos") : model.folder?.lastPathComponent ?? "Archivos"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -558,7 +569,7 @@ private struct BloomBoxHuskFolderView: View {
 
     private var english: Bool { BloomBoxL10n.isEnglish }
 
-    var body: some View {
+    private var folderList: some View {
         List {
             Section {
                 Label((english ? "File manager · " : "Gestor de archivos · ") + sourceLabel,
@@ -592,20 +603,25 @@ private struct BloomBoxHuskFolderView: View {
                 }
                 .contextMenu {
                     if !directory {
-                        Button(english ? "Share / Export" : "Compartir / Exportar",
-                               systemImage: "square.and.arrow.up") {
+                        Button {
                             exporting = BloomBoxFileSelection(url: entry)
+                        } label: {
+                            Label(english ? "Share / Export" : "Compartir / Exportar",
+                                  systemImage: "square.and.arrow.up")
                         }
                     }
-                    Button(english ? "Rename" : "Renombrar", systemImage: "pencil") {
+                    Button {
                         renameItem = entry
                         newName = entry.lastPathComponent
                         renameVisible = true
+                    } label: {
+                        Label(english ? "Rename" : "Renombrar", systemImage: "pencil")
                     }
-                    Button(english ? "Delete" : "Eliminar", systemImage: "trash",
-                           role: .destructive) {
+                    Button(role: .destructive) {
                         deleteItem = entry
                         deleteVisible = true
+                    } label: {
+                        Label(english ? "Delete" : "Eliminar", systemImage: "trash")
                     }
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -622,6 +638,10 @@ private struct BloomBoxHuskFolderView: View {
                 if busy { ProgressView(english ? "Importing…" : "Importando…") }
             }
         }
+    }
+
+    var body: some View {
+        folderList
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1046,9 +1066,11 @@ private struct BloomBoxFilesHubBackdrop: ViewModifier {
 
 struct BloomBoxFilesHubView: View {
     var embeddedInMinimal = false
+    var minimalInset: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     @State private var ios = false
     @State private var android = false
+    @State private var roms = false
     private var en: Bool { BloomBoxL10n.isEnglish }
 
     var body: some View {
@@ -1069,6 +1091,11 @@ struct BloomBoxFilesHubView: View {
                                           : "Juegos Husk, datos y OBB")
                     }
                     .accessibilityIdentifier("bloombox.files.choose.android")
+                    Button { roms = true } label: {
+                        item("gamecontroller.fill", color: .indigo, title: "ROMs",
+                             subtitle: en ? "BloomBox downloads by console" : "Descargas de BloomBox por consola")
+                    }
+                    .accessibilityIdentifier("bloombox.files.choose.roms")
                 } header: {
                     Text(en ? "Choose storage" : "Elige el almacenamiento")
                 } footer: {
@@ -1076,6 +1103,7 @@ struct BloomBoxFilesHubView: View {
                             : "Solo se pueden administrar archivos accesibles para BloomBox.")
                 }
             }
+            .padding(.bottom, minimalInset)
             .modifier(BloomBoxFilesHubBackdrop())
             .navigationTitle(en ? "Files" : "Archivos")
             .navigationBarTitleDisplayMode(.inline)
@@ -1088,6 +1116,7 @@ struct BloomBoxFilesHubView: View {
         .navigationViewStyle(.stack)
         .sheet(isPresented: $ios) { BloomBoxIOSFilesView() }
         .sheet(isPresented: $android) { BloomBoxAndroidFilesView() }
+        .sheet(isPresented: $roms) { BloomBoxFilesView(roms: true) }
     }
 
     private func item(_ systemImage: String, color: Color,

@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 @main enum PublicFixtures {
     static func main() async throws {
@@ -21,6 +22,9 @@ import Foundation
         let remaining = await cache.list()
         precondition(remaining.count == 1 && remaining.first?.source == source)
         print("PASS: synthetic Community JSON, local and HTTPS schema parity, offline cache and removal")
+        try communityAppFixtures()
+        try storeConsentAndROMFixtures()
+        try await creatorFixtures(temp, legacy: sample)
         let origin = URL(string: "https://example.org/download")!
         precondition(BBPackage.isReviewCandidate(origin))
         precondition(!BBPackage.isReviewCandidate(URL(string: "https://example.org/releases")!))
@@ -113,5 +117,319 @@ import Foundation
         precondition(report.contains("org.example.bloom") && report.contains("SHA-256"))
         precondition((try? BBPackageInspection.inspect(fixture, final: origin, bundle: "org.example.other", digest: nil)) == nil)
         print("PASS: public transport framing and limits, read-only synthetic guest IPA review")
+    }
+
+    static func communityAppFixtures() throws {
+        // Synthetic data. The store website, feed, first app and selected page all differ.
+        let source = URL(string: "https://example.org/bloombox-store.json")!
+        let page = "https://apps.example.org/refile.html"
+        var draft = BBStoreDraft()
+        draft.name = "Tienda épica"
+        draft.author = "Autor de prueba"
+        draft.description = "Portada de prueba"
+        draft.creatorLinks = [.init(kind: .web, label: "Portada", address: "https://example.org/home")]
+        draft.apps = [
+            .init(name: "Otra", version: "2", description: "Otra app", pageURL: "https://apps.example.org/otra"),
+            .init(name: "Refile", version: "1", description: "Organiza tus archivos.", pageURL: page, icon: .book)
+        ]
+        let store = try BBSubscription(source: source, data: draft.export())
+        func visible(_ settings: Data) -> [BBSubscription] {
+            [store].filter {
+                BBStoreVisibility.onHome($0, overrides: BBStoreVisibility.overrides(settings), legacyPaused: [])
+            }
+        }
+        let enabled = BBStoreVisibility.settingHome(store.id, enabled: true, in: Data())
+        let disabled = BBStoreVisibility.settingHome(store.id, enabled: false, in: enabled)
+        for off in [Data(), disabled] {
+            precondition(BBCommunityListing.recommendations(visible(off)).isEmpty)
+            precondition(BBCommunityListing.matching(visible(off), query: "Refile").isEmpty)
+        }
+        let picks = BBCommunityListing.recommendations(visible(enabled))
+        let search = BBCommunityListing.matching(visible(enabled), query: "refile")
+        precondition(picks.count == 2 && search.count == 1 && picks[1].id == search[0].id)
+        for row in [picks[1], search[0]] {
+            precondition(row.entry.name == "Refile" && row.sourceLine == "Tienda épica · Autor de prueba")
+            precondition(row.summary == "Organiza tus archivos." && row.designApp?.icon == .book)
+            precondition(row.downloadPage?.absoluteString == page && row.downloadPage != source)
+            precondition(row.downloadPage?.absoluteString != draft.creatorLinks?.first?.address)
+        }
+        // Same app ID, different subscription. Never look up the URL globally by app ID.
+        draft.apps[1].pageURL = "https://other.example.org/refile"
+        let other = try BBSubscription(source: nil, data: draft.export())
+        let second = BBCommunityListing.matching([other], query: "Refile")[0]
+        precondition(second.id != search[0].id && second.downloadPage != search[0].downloadPage)
+        let legacy = Data(#"{"schemaVersion":1,"id":"legacy","name":"Local","author":"Fixture","apps":[{"id":"app","name":"Refile","version":"1","description":"Demo","pageURL":"https://example.org/refile"}]}"#.utf8)
+        let local = try BBSubscription(source: nil, data: legacy)
+        let row = BBCommunityListing.recommendations([local])[0]
+        precondition(row.designApp == nil && row.downloadPage?.absoluteString == "https://example.org/refile")
+        var json = try JSONSerialization.jsonObject(with: legacy) as! [String: Any]
+        var app = (json["apps"] as! [[String: Any]])[0]
+        for invalid in [nil, "", "http://example.org/refile", "https://example.org/sample.ipa",
+                        "https://localhost/app", source.absoluteString] as [String?] {
+            app["pageURL"] = invalid
+            json["apps"] = [app]
+            let bad = try JSONSerialization.data(withJSONObject: json)
+            precondition((try? BBSubscription(source: source, data: bad)) == nil)
+        }
+        print("PASS: Refile from Home and Stores, source and summary, own page, missing/invalid URLs, catalog off")
+    }
+
+    static func storeConsentAndROMFixtures() throws {
+        let suite = "bb-stores-fixture-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let consent = BBExternalStoreConsent.currentVersion
+        precondition(!BBExternalStoreConsent.accepted(defaults.integer(forKey: BBExternalStoreConsent.key)))
+        defaults.set(true, forKey: BBStoreVisibility.accretionHomeKey)
+        precondition(!BBExternalStoreConsent.permits(defaults.bool(forKey: BBStoreVisibility.accretionHomeKey), version: 0))
+        precondition(!BBExternalStoreConsent.permits(true, version: consent + 1))
+        precondition(!BBExternalStoreConsent.permits(false, version: consent))
+        BBExternalStoreConsent.finishWizard(bloom: false, accretion: false, acknowledged: true,
+                                             preview: true, defaults: defaults)
+        precondition(defaults.bool(forKey: BBStoreVisibility.accretionHomeKey))
+        precondition(defaults.object(forKey: BBStoreVisibility.bloomKey) == nil)
+        precondition(defaults.object(forKey: BBExternalStoreConsent.key) == nil)
+        BBExternalStoreConsent.finishWizard(bloom: true, accretion: true, acknowledged: true,
+                                             preview: false, defaults: defaults)
+        let reopened = UserDefaults(suiteName: suite)!
+        precondition(reopened.bool(forKey: BBStoreVisibility.bloomKey))
+        precondition(BBExternalStoreConsent.permits(reopened.bool(forKey: BBStoreVisibility.accretionHomeKey),
+                                                    version: reopened.integer(forKey: BBExternalStoreConsent.key)))
+        reopened.removePersistentDomain(forName: suite)
+        BBExternalStoreConsent.finishWizard(bloom: true, accretion: false, acknowledged: false,
+                                             preview: false, defaults: reopened)
+        precondition(reopened.bool(forKey: BBStoreVisibility.bloomKey) && !reopened.bool(forKey: BBStoreVisibility.accretionHomeKey))
+        precondition(!BBExternalStoreConsent.accepted(reopened.integer(forKey: BBExternalStoreConsent.key)))
+
+        var draft = BBStoreDraft()
+        draft.name = "Example ROM catalog"
+        draft.author = "Creator"
+        draft.description = "Synthetic fixture"
+        draft.categories = [.init(id: "local-nes", name: "NES")]
+        draft.useROMTemplate()
+        let seed = draft.categories
+        draft.useROMTemplate()
+        precondition(draft.categories == seed && seed.contains { $0.name == "NSW" } && seed.contains { $0.name == "SNES" })
+        let nes = seed.first { $0.id == "local-nes" }!
+        let nsw = seed.first { $0.name == "NSW" }!
+        draft.apps = [.init(id: "homebrew-one", name: "Fixture 1", description: "Homebrew fixture",
+                            pageURL: "https://example.org/demo-one", category: nes.id, icon: .game),
+                      .init(id: "homebrew-two", name: "Fixture 2", description: "Homebrew fixture",
+                            pageURL: "https://example.org/demo-two", category: nsw.id, icon: .game)]
+        draft.apps[0].romURL = "https://example.org/demo-one.nes"
+        let json = try draft.export()
+        let subscribed = try BBSubscription(source: nil, data: json)
+        precondition(subscribed.catalog.isROMStore && subscribed.catalog.editableCopy == draft)
+        precondition(subscribed.catalog.entries(in: nes).map(\.id) == ["homebrew-one"])
+        precondition(subscribed.catalog.entries(in: nsw).map(\.id) == ["homebrew-two"])
+        precondition(BBCommunityListing.matching([subscribed], query: "Fixture").isEmpty)
+        precondition(BBCommunityListing.recommendations([subscribed]).isEmpty)
+        let ds = seed.first { $0.name == "Nintendo DS" }!
+        precondition(BBRomFile.folder(ds) == "NDS")
+        precondition(BBRomFile.link("https://example.org/fixture.nds", console: ds)?.lastPathComponent == "fixture.nds")
+        precondition(BBRomFile.link("https://example.org/fixture.zip", console: ds) != nil)
+        for rejected in ["https://example.org/fixture.ipa", "https://example.org/fixture.nes",
+                         "https://example.org/%2e%2e/fixture.nds", "https://example.org/unsafe%2fwhatever.nds",
+                         "https://example.org/fixture.nds?x=1", "http://example.org/fixture.nds"] {
+            precondition(BBRomFile.link(rejected, console: ds) == nil)
+        }
+        var invalid = draft
+        invalid.removeCategory(nes.id)
+        precondition((try? invalid.export()) == nil)
+        invalid = draft
+        invalid.apps[0].pageURL = "https://example.org/demo.nes"
+        precondition((try? invalid.export()) == nil)
+        invalid = draft
+        invalid.apps[0].romURL = "https://example.org/bad.ipa"
+        precondition((try? invalid.export()) == nil)
+        var root = try JSONSerialization.jsonObject(with: json) as! [String: Any]
+        for wrong: Any in ["unknown", NSNull(), true] {
+            root["kind"] = wrong
+            let bad = try JSONSerialization.data(withJSONObject: root)
+            precondition((try? BBCommunityCatalog.decode(bad)) == nil)
+        }
+        var oldApps = draft
+        oldApps.kind = nil
+        oldApps.apps[0].version = "1"
+        oldApps.apps[1].version = "2"
+        let oldData = try oldApps.export()
+        let oldRoot = try JSONSerialization.jsonObject(with: oldData) as! [String: Any]
+        precondition(oldRoot["kind"] == nil)
+        let oldCatalog = try BBCommunityCatalog.decode(oldData)
+        precondition(!oldCatalog.isROMStore && oldCatalog.design?.apps[0].romURL == nil)
+        print("PASS: persisted consent, upgrade without consent, untouched preview, ROM categories and compatible app JSON")
+    }
+
+    static func creatorFixtures(_ temp: URL, legacy: Data) async throws {
+        var draft = BBStoreDraft()
+        draft.name = "Órbita"
+        draft.author = "Eva"
+        draft.creatorLinks = [
+            .init(kind: .youtube, label: "Mi canal", address: "https://www.youtube.com/@example"),
+            .init(kind: .github, label: "Código", address: "https://github.com/octocat"),
+            .init(kind: .web, label: "Mi página", address: "https://example.org/"),
+        ]
+        let draftsURL = temp.appendingPathComponent("Drafts")
+        let drafts = BBStoreDraftLibrary(folder: draftsURL)
+        var record = BBStoredDraft(content: draft)
+        try await drafts.save(record)
+        let partial = try await BBStoreDraftLibrary(folder: draftsURL).list()
+        precondition(partial == [record] && (try? draft.export()) == nil)
+        draft.description = "Selección para iPhone"
+        draft.icon = .game
+        draft.cover = .stripes
+        draft.primary = .teal
+        let canvas = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        let photo = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(photo as CFMutableData, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, canvas.makeImage()!, nil)
+        precondition(CGImageDestinationFinalize(destination))
+        draft.iconJPEG = photo as Data
+        draft.coverJPEG = photo as Data
+        let group = BBStoreDraft.Category(name: "Utilidades")
+        draft.categories = [group]
+        draft.apps = [.init(name: "A", version: "1", description: "Uno", pageURL: "https://example.org/a", category: group.id),
+                      .init(name: "B", version: "2", description: "Dos", pageURL: "https://example.org/b.html")]
+        draft.apps.swapAt(0, 1)
+        draft.apps[0].version = "3"
+        draft.apps[0].iconJPEG = photo as Data
+        record.content = draft
+        try await drafts.save(record)
+        let updated = try await drafts.list()
+        let exportedAt = Date(timeIntervalSince1970: 1234)
+        try await drafts.markExported(record, at: exportedAt)
+        try await drafts.save(record) // A subsequent autosave must not lose the receipt.
+        let exportedDrafts = try await drafts.list()
+        precondition(exportedDrafts.first?.id == record.id && exportedDrafts.first?.exportedAt == exportedAt)
+
+        precondition(updated == [record])
+        let data = try draft.export()
+        let fileURL = temp.appendingPathComponent(BBStoreDraft.filename)
+        try data.write(to: fileURL)
+        let local = try BBSubscription(source: nil, data: BBCommunityCatalog.read(fileURL))
+        let source = URL(string: "https://example.org/bloombox-store.json")!
+        let remote = try BBSubscription(source: source, data: data)
+        precondition(local.catalog.design == draft && remote.catalog.design == draft)
+        let byName = BBCommunityListing.matching([local], query: "dos")
+        precondition(byName.count == 1 && byName[0].entry.name == "B" && byName[0].store.id == local.id)
+        let byStore = BBCommunityListing.matching([local, remote], query: "orbita")
+        precondition(byStore.count == 4 && Set(byStore.map(\.id)).count == 4)
+        precondition(BBCommunityListing.matching([local], query: "missing app").isEmpty)
+        let switchedOff = BBStoreVisibility.setting(local.id, enabled: false, in: Data())
+        precondition(BBStoreVisibility.paused(switchedOff) == Set([local.id]))
+        precondition(BBStoreVisibility.paused(BBStoreVisibility.setting(local.id, enabled: true, in: switchedOff)).isEmpty)
+        precondition(BBStoreVisibility.paused(Data()).isEmpty)
+        let suggestions = BBCommunityListing.recommendations([local, remote])
+        precondition(suggestions.count == 4 && suggestions[0].store.id == local.id && suggestions[1].store.id == remote.id)
+        precondition(BBCommunityListing.recommendations([]).isEmpty)
+
+        precondition(local.catalog.apps.map(\.name) == ["B", "A"] && remote.catalog.apps[0].version == "3")
+        let cache = BBCommunityCache(folder: temp.appendingPathComponent("Subscriptions"))
+        try await cache.save(remote)
+        let original = try BBSubscription(source: nil, data: legacy)
+        try await cache.save(original)
+        var converted = original.catalog.editableCopy
+        converted.description = "Legacy copy"
+        let convertedCatalog = try BBCommunityCatalog.decode(converted.export())
+        precondition(convertedCatalog.id == original.catalog.id && convertedCatalog.apps[0].page == original.catalog.apps[0].page)
+        let invalidUpdate = try BBSubscription(id: remote.id, source: source, data: legacy)
+        do { try await cache.save(invalidUpdate); preconditionFailure() } catch BBPublicFetch.Failure.origin {}
+        let restored = await cache.list()
+        precondition(restored.count == 2 && restored.contains { $0.catalog.design == draft })
+        let newlySaved = restored.first { $0.id == remote.id }!
+        precondition(!BBStoreVisibility.onHome(newlySaved, overrides: [:], legacyPaused: []))
+        let override = BBStoreVisibility.settingHome(newlySaved.id, enabled: true, in: Data())
+        precondition(BBStoreVisibility.onHome(newlySaved, overrides: BBStoreVisibility.overrides(override), legacyPaused: []))
+        precondition(BBCommunityListing.matching([newlySaved], query: "orbita").count == 2)
+
+        struct OldSubscription: Encodable { let data: Data; let saved: Date }
+        let oldFolder = temp.appendingPathComponent("LegacyHomeVisibility")
+        try FileManager.default.createDirectory(at: oldFolder, withIntermediateDirectories: true)
+        let oldID = UUID()
+        try PropertyListEncoder().encode(OldSubscription(data: data, saved: Date()))
+            .write(to: oldFolder.appendingPathComponent(oldID.uuidString + ".plist"))
+        let oldCache = BBCommunityCache(folder: oldFolder)
+        let oldItems = await oldCache.list()
+        let oldItem = oldItems.first!
+        precondition(oldItem.id == oldID && BBStoreVisibility.onHome(oldItem, overrides: [:], legacyPaused: []))
+        precondition(!BBStoreVisibility.onHome(oldItem, overrides: [:], legacyPaused: [oldID]))
+        try await oldCache.save(oldItem)
+        let refreshed = await oldCache.list()
+        precondition(refreshed.first?.defaultVisibleOnHome == true)
+
+        precondition(restored.contains { $0.catalog.design == nil && $0.data == legacy })
+        typealias Object = [String: Any]
+        let root = try JSONSerialization.jsonObject(with: data) as! Object
+        func reject(_ mutate: (inout Object) -> Void) throws {
+            var bad = root
+            mutate(&bad)
+            let bytes = try JSONSerialization.data(withJSONObject: bad)
+            precondition((try? BBCommunityCatalog.decode(bytes)) == nil)
+        }
+        for flag in ["verified", "sourceVerified", "trust", "downloadURL", "script"] {
+            try reject { $0[flag] = true }
+            try reject { object in
+                var rows = object["apps"] as! [Object]
+                rows[0][flag] = true
+                object["apps"] = rows
+            }
+        }
+        for version: Any in [true, 0, 2.1, "2", 99] as [Any] { try reject { $0["schemaVersion"] = version } }
+        try reject { $0["name"] = " " }
+        try reject { $0["name"] = String(repeating: "é", count: 51) }
+        try reject { $0["name"] = NSNull() }
+        precondition((try? BBCommunityCatalog.decode(Data("{".utf8))) == nil)
+        precondition((try? BBCommunityCatalog.decode(Data([0xff, 0xab]))) == nil)
+        try reject { $0["author"] = "\u{202E}Hello" }
+        try reject { $0["description"] = "<script>" }
+        try reject { $0["icon"] = "../image" }
+        try reject { $0["cover"] = "https://example.org/file" }
+        try reject { $0["primary"] = "transparent" }
+        try reject { $0["iconJPEG"] = Data("not an image".utf8).base64EncodedString() }
+        try reject { $0["coverJPEG"] = Data(count: 65537).base64EncodedString() }
+        try reject { root in
+            var apps = root["apps"] as! [[String: Any]]
+            apps[0]["iconJPEG"] = Data("not an app icon".utf8).base64EncodedString()
+            root["apps"] = apps
+        }
+        try reject { root in
+            var apps = root["apps"] as! [[String: Any]]
+            apps[0]["iconJPEG"] = 42
+            root["apps"] = apps
+        }
+        try reject { $0["creatorLinks"] = [["kind": "youtube", "label": "Canal", "address": "https://example.org/"]] }
+        try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "http://example.org/"]] }
+        try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "https://example.org/", "verified": true]] }
+        var withoutPhotos = draft
+        withoutPhotos.creatorLinks = nil
+        withoutPhotos.apps[0].iconJPEG = nil
+        let legacyV2 = try BBCommunityCatalog.decode(withoutPhotos.export())
+        precondition(legacyV2.design == withoutPhotos)
+
+        try reject { $0["categories"] = [] }
+        try reject { $0["categories"] = [["id":group.id, "name":"Tools", "verified":"yes"]] }
+        try reject { $0["apps"] = [] }
+        try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 2) }
+        try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 101) }
+        for path in ["file:///tmp/demo", "javascript:demo", "http://example.org", "https://127.0.0.1",
+                     "https://example.org/test.ipa", "https://example.org/%2Fdownload", "https://example.org/a?b",
+                     "https://example.org/../file", "https://user@example.org/file", "https://example.org/file#test"] {
+            var invalid = draft
+            invalid.apps[0].pageURL = path
+            precondition((try? invalid.export()) == nil)
+            try reject { object in
+                var rows = object["apps"] as! [Object]
+                rows[0]["pageURL"] = path
+                object["apps"] = rows
+            }
+        }
+        draft.removeCategory(group.id)
+        draft.apps.removeFirst()
+        precondition(draft.apps[0].category.isEmpty && (try? draft.export()) != nil)
+        try await drafts.remove(record.id)
+        let empty = try await drafts.list()
+        precondition(empty.isEmpty)
+        print("PASS: create, autosave incomplete, reopen, edit, export, reimport, v1/v2 coexistence and invalid inputs")
     }
 }

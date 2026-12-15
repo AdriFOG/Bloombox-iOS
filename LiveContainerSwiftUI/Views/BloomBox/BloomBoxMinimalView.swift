@@ -1,34 +1,65 @@
 import SwiftUI
 import UIKit
 
+struct BBMinimalGuest {
+    let key: String
+    let displayName: String
+    let icon: (Bool) -> AnyView
+    let launch: () -> Void
+    let manage: () -> Void
+    let shortcut: (() -> Void)?
+    let uninstall: (() -> Void)?
+}
+
 struct BloomBoxMinimalView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let apps: [LCAppModel]
-    let launch: (LCAppModel) -> Void
+    let apps: [BBMinimalGuest]
     let openInterface: () -> Void
     let openTool: (String) -> Void
+    let storefront: (CGFloat) -> AnyView
     @EnvironmentObject private var sharedModel: SharedModel
-    let manage: (LCAppModel) -> Void
-    let shortcut: ((LCAppModel) -> Void)?
-    let uninstall: (LCAppModel) -> Void
+    let modules: (SharedModel, CGFloat) -> AnyView
+    let recommendations: () -> AnyView
     let androidMenu: (String) -> AnyView
     @Environment(\.scenePhase) private var phase
     @State private var usage = MinimalUsage()
-    let openModule: ((BloomBoxModulesPanel.Destination) -> Void)?
     let androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp]
     let launchAndroid: (String) -> Void
     @State private var activeTab = Section.inicio
     @State private var visited: Set<Section> = [.inicio]
-    @State private var showProfiles = false
-    @State private var accountOptions = false
+    @State private var profileCardPresented = false
+    @State private var profileCardExpanded = false
+    @State private var profileCardSelection: BloomBoxUserProfile?
+    @State private var profileCardRevision = UUID()
+    @State private var profileCardTask: Task<Void, Never>?
+    @State private var creatingProfile = false
     @State private var management = false
+    @State private var creatingStore = false
+    @State private var editingStore: BBStoredDraft?
+    @State private var lastExportedStore: BBStoredDraft?
+    @State private var draftExportRevision = 0
+    @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
+    private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
+    @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
+    @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
+    @State private var communityStores: [BBSubscription] = []
+    @State private var verifiedStoreRecommendations: [BBVerifiedDirectory.Store] = []
+    private var communityPicks: [BBCommunityListing] {
+        guard externalAccepted else { return [] }
+        let legacyPaused = BBStoreVisibility.paused(pausedStores)
+        let overrides = BBStoreVisibility.overrides(homeOverrides)
+        return BBCommunityListing.recommendations(communityStores.filter {
+            BBStoreVisibility.onHome($0, overrides: overrides, legacyPaused: legacyPaused)
+        })
+    }
+    @State private var communityRevision = 0
+    @State private var communitySelection: BBCommunityListing?
     @AppStorage("BloomBox.Minimal.Dock.Height") private var dockSize = 60.0
     @AppStorage("BloomBox.Minimal.Dock.Lift") private var dockLift = 0.0
     @AppStorage("BloomBox.Minimal.Dock.Caption") private var dockCaption = ""
     @State private var drawer = false
     @State private var plusMenu = false
-    @State private var minimized = false
     @State private var search = ""
     @State private var drawerProgress: CGFloat = 0
     @GestureState private var draggingDrawer = false
@@ -46,6 +77,8 @@ struct BloomBoxMinimalView: View {
         GeometryReader { geo in
             // GeometryReader already measures the safe content rectangle.
             let layout = Metrics(height: geo.size.height, size: dockSize, lift: dockLift, caption: dockCaption)
+            let activeProfile = profileCardSelection ?? BloomBoxProfileStore.active
+            let profiles = profileCardPresented ? BloomBoxProfileStore.profiles : []
             ZStack(alignment: .top) {
                 tint.background.ignoresSafeArea()
                 if activeTab == .inicio {
@@ -54,31 +87,36 @@ struct BloomBoxMinimalView: View {
                         .ignoresSafeArea().allowsHitTesting(false)
                 }
                 tab(.inicio) {
-                    let height = panelHeight(layout)
-                    ZStack(alignment: .top) {
-                        news(layout: layout, panelHeight: height)
+                    // Construct the grid from app, profile and search state outside the
+                    // scroll-driven view. A scroll tick changes layout, not its data.
+                    let grid = drawerGrid
+                    MinimalHomeScrollDriver { compact, progress in
+                        let closed = layout.closed - (layout.closed - layout.small) * compact
+                        let height = closed + drawerProgress * (layout.expanded - closed)
+                        ZStack(alignment: .top) {
+                            news(layout: layout, panelHeight: height) { distance in
+                                trackFeed(distance, progress: progress)
+                            }
                             .allowsHitTesting(!drawer && !plusMenu)
                             .accessibilityHidden(drawer || plusMenu)
-                        if drawer {
-                            Color.black.opacity(0.28).ignoresSafeArea()
-                                .onTapGesture { setDrawer(false) }
-                                .zIndex(1)
+                            if drawer {
+                                Color.black.opacity(0.28).ignoresSafeArea()
+                                    .onTapGesture { setDrawer(false) }
+                                    .zIndex(1)
+                            }
+                            headerPanel(layout: layout, height: height, closed: closed,
+                                        compact: compact, grid: grid).zIndex(2)
                         }
-                        headerPanel(layout: layout, height: height).zIndex(2)
                     }
                 }
                 tab(.tiendas) {
-                    BloomBoxAppStore(apps: apps, embedded: true, openSources: { openTool("sources") })
-                        .padding(.bottom, layout.dock + 15)
+                    storefront(layout.dock + 15)
                 }
                 tab(.modulos) {
-                    BloomBoxModulesPanel(apps: LiveContainerHomeAdapter.moduleGuests(apps, sharedModel: sharedModel),
-                                         embeddedInMinimal: true, minimalInset: layout.dock + 15) { destination in
-                        openModule?(destination)
-                    }
+                    modules(sharedModel, layout.dock + 15)
                 }
                 tab(.archivos) {
-                    BloomBoxFilesHubView(embeddedInMinimal: true).padding(.bottom, layout.dock + 15)
+                    BloomBoxFilesHubView(embeddedInMinimal: true, minimalInset: layout.dock + 15)
                 }
                 if plusMenu {
                     Color.black.opacity(0.13).ignoresSafeArea()
@@ -87,6 +125,12 @@ struct BloomBoxMinimalView: View {
                 dock(layout: layout).zIndex(4)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            .accessibilityHidden(profileCardPresented)
+            .overlayPreferenceValue(MinimalProfileAnchorKey.self) { anchor in
+                if let anchor, activeTab == .inicio, !plusMenu {
+                    profileCardLayer(anchor, layout: layout, profile: activeProfile, profiles: profiles)
+                }
+            }
             .onChange(of: draggingDrawer) { active in
                 // A cancelled gesture does not call onEnded. Only settle if
                 // the gesture ended without committing an endpoint.
@@ -107,12 +151,53 @@ struct BloomBoxMinimalView: View {
         .onChange(of: drawer) { open in
             if !open { usage = MinimalUsage.read(profileID) }
         }
-        .sheet(isPresented: $showProfiles, onDismiss: {
-            if accountOptions {
-                accountOptions = false
-                NotificationCenter.default.post(name: Notification.Name("BloomBox.OpenAccounts"), object: nil)
+        .onDisappear {
+            profileCardTask?.cancel()
+            profileCardRevision = UUID()
+            profileCardPresented = false
+            profileCardExpanded = false
+            profileCardSelection = nil
+        }
+        .fullScreenCover(isPresented: $creatingProfile) {
+            BloomBoxAddProfileFlow(onCancel: { creatingProfile = false }) { newProfile in
+                creatingProfile = false
+                BloomBoxProfileStore.activate(newProfile.id)
             }
-        }) { profilePicker }
+        }
+        .sheet(isPresented: $creatingStore) { BBStoreStudio() }
+        .sheet(item: $editingStore) { BBStoreStudio(initialDraft: $0) }
+        .task(id: draftExportRevision) { await loadExportedStore() }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxStoreDraftExportsChanged)) { _ in
+            draftExportRevision += 1
+        }
+        .onChange(of: plusMenu) { shown in if shown { draftExportRevision += 1 } }
+        .sheet(item: $communitySelection) { if externalAccepted { BBCommunityListingSheet(row: $0) } }
+        .onChange(of: externalAccepted) { accepted in
+            if !accepted { communitySelection = nil; verifiedStoreRecommendations = [] }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
+            communityRevision += 1
+        }
+        .task(id: communityRevision) {
+            let subscriptions = await BBCommunityCache.shared.list()
+            guard !Task.isCancelled else { return }
+            communityStores = subscriptions
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in
+            guard externalAccepted else { return }
+            Task { @MainActor in
+                let stores = await BBVerifiedDirectory.shared.cached()
+                if externalAccepted { verifiedStoreRecommendations = stores }
+            }
+        }
+        .task(id: externalAccepted) {
+            guard externalAccepted else { return }
+            let cached = await BBVerifiedDirectory.shared.cached()
+            guard !Task.isCancelled else { return }
+            verifiedStoreRecommendations = cached
+            let latest = await BBVerifiedDirectory.shared.refresh()
+            if !Task.isCancelled && externalAccepted { verifiedStoreRecommendations = latest }
+        }
         .sheet(isPresented: $management) { BBStoreManagement() }
         .navigationBarHidden(true)
         .accessibilityIdentifier("bloombox.minimal")
@@ -131,63 +216,130 @@ struct BloomBoxMinimalView: View {
         }
     }
 
-    private var profilePicker: some View {
-        NavigationView {
-            List {
-                ForEach(BloomBoxProfileStore.profiles, id: \.id) { item in
-                    Button {
-                        BloomBoxProfileStore.activate(item.id)
-                        showProfiles = false
-                    } label: {
-                        HStack(spacing: 12) {
-                            BloomBoxProfileAvatar(profile: item, size: 34)
-                            Text(item.name).foregroundColor(.primary)
-                            Spacer()
-                            if item.id == profileID { Image(systemName: "checkmark") }
-                        }.frame(minHeight: 44)
-                    }
-                }
-                Button {
-                    accountOptions = true
-                    showProfiles = false
-                } label: {
-                    Label(english ? "Account options" : "Opciones de cuenta", systemImage: "person.crop.circle")
-                }
+    private enum ProfileCardExit {
+        case close, activate(BloomBoxUserProfile), add, accounts
+    }
+
+    private var profileCardSpring: Animation? {
+        reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.7)
+    }
+
+    private func openProfileCard() {
+        profileCardTask?.cancel()
+        profileCardRevision = UUID()
+        profileCardSelection = nil
+        profileCardPresented = true
+        withAnimation(profileCardSpring) { profileCardExpanded = true }
+    }
+
+    private func closeProfileCard(_ exit: ProfileCardExit = .close) {
+        guard profileCardPresented, profileCardExpanded else { return }
+        profileCardTask?.cancel()
+        let revision = UUID()
+        profileCardRevision = revision
+        if case let .activate(profile) = exit {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.10)) {
+                profileCardSelection = profile
             }
-            .navigationTitle(english ? "Profiles" : "Perfiles")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(english ? "Done" : "Listo") { showProfiles = false } }
-        }.navigationViewStyle(.stack)
+            if !reduceMotion {
+                profileCardTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    guard !Task.isCancelled, profileCardRevision == revision else { return }
+                    collapseProfileCard(exit, revision: revision)
+                }
+                return
+            }
+        }
+        collapseProfileCard(exit, revision: revision)
     }
 
-    private func panelHeight(_ layout: Metrics) -> CGFloat {
-        let closed = minimized ? layout.small : layout.closed
-        return closed + drawerProgress * (layout.expanded - closed)
+    private func collapseProfileCard(_ exit: ProfileCardExit, revision: UUID) {
+        guard profileCardRevision == revision else { return }
+        if reduceMotion {
+            profileCardExpanded = false
+            finishProfileCard(exit, revision: revision)
+        } else if #available(iOS 17.0, *) {
+            withAnimation(profileCardSpring, completionCriteria: .logicallyComplete) {
+                profileCardExpanded = false
+            } completion: {
+                finishProfileCard(exit, revision: revision)
+            }
+        } else {
+            withAnimation(profileCardSpring) { profileCardExpanded = false }
+            profileCardTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                guard !Task.isCancelled else { return }
+                finishProfileCard(exit, revision: revision)
+            }
+        }
     }
 
-    private func headerPanel(layout: Metrics, height: CGFloat) -> some View {
-        let closed = minimized ? layout.small : layout.closed
+    private func finishProfileCard(_ exit: ProfileCardExit, revision: UUID) {
+        guard profileCardRevision == revision, !profileCardExpanded else { return }
+        profileCardTask = nil
+        profileCardPresented = false
+        switch exit {
+        case .close: break
+        case let .activate(profile): BloomBoxProfileStore.activate(profile.id)
+        case .add: creatingProfile = true
+        case .accounts:
+            NotificationCenter.default.post(name: Notification.Name("BloomBox.OpenAccounts"), object: nil)
+        }
+        profileCardSelection = nil
+    }
+
+    private func profileCardLayer(_ anchor: MinimalProfileAnchor, layout: Metrics,
+                                  profile: BloomBoxUserProfile, profiles: [BloomBoxUserProfile]) -> some View {
+        GeometryReader { geometry in
+            let frame = geometry[anchor.bounds]
+            let width = min(358, max(frame.width, geometry.size.width - frame.minX - 16))
+            let availableHeight = max(44, geometry.size.height - frame.minY - 12)
+            let height = min(availableHeight, 130 + CGFloat(profiles.count + 1) * 64)
+            ZStack(alignment: .topLeading) {
+                if profileCardPresented {
+                    Color.black.opacity(profileCardExpanded ? 0.40 : 0)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { closeProfileCard() }
+                        .accessibilityHidden(true)
+                }
+                MinimalProfileCard(
+                    profile: profile, profiles: profiles, revision: profileRevision,
+                    compact: anchor.compact, ink: tint.ink, english: english,
+                    expanded: profileCardExpanded, presented: profileCardPresented,
+                    width: profileCardExpanded ? width : frame.width,
+                    height: profileCardExpanded ? height : frame.height,
+                    toggle: {
+                        if profileCardExpanded { closeProfileCard() } else { openProfileCard() }
+                    },
+                    select: { closeProfileCard(.activate($0)) },
+                    add: { closeProfileCard(.add) },
+                    accounts: { closeProfileCard(.accounts) }
+                )
+                .simultaneousGesture(dragDrawer(layout: layout, closed: anchor.closed),
+                                     including: profileCardPresented ? .none : .all)
+                .offset(x: frame.minX, y: frame.minY)
+            }
+        }
+    }
+
+    private func headerPanel<Grid: View>(layout: Metrics, height: CGFloat, closed: CGFloat,
+                                         compact: CGFloat, grid: Grid) -> some View {
         let travel = min(140, max(1, layout.expanded - closed))
         let reveal = min(1, max(0, (height - closed) / travel))
-        let slot = minimized ? 50 * reveal : 50
-        let profile = BloomBoxProfileStore.active
+        let contraction = compact * (1 - reveal)
+        let slot = 50 * (1 - contraction)
+        let gridHeight = max(Metrics.firstRowHeight, height - Metrics.fixedHeaderHeight - slot)
+        let iconScale = 1 - (reduceMotion ? 0 : 0.10 * contraction)
         return VStack(spacing: 8) {
             HStack(spacing: 2) {
-                Button { showProfiles = true } label: {
-                    HStack(spacing: 2) {
-                        BloomBoxProfileAvatar(profile: profile, size: minimized && !drawer ? 26 : 40)
-                            .padding(.trailing, 6)
-                            .accessibilityHidden(true)
-                        Text(profile.name)
-                            .font(.system(size: minimized && !drawer ? 17 : 21, weight: .semibold))
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id(profileID + profileRevision)
-                            .accessibilityIdentifier("minimal.profile")
-                    }.frame(height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("minimal.profile.switch")
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .anchorPreference(key: MinimalProfileAnchorKey.self, value: .bounds) {
+                        MinimalProfileAnchor(bounds: $0, compact: contraction, closed: closed)
+                    }
+                    .accessibilityHidden(true)
                 topButton("rectangle.grid.2x2", label: english ? "Change interface" : "Cambiar interfaz",
                           action: openInterface)
                     .accessibilityIdentifier("minimal.interface")
@@ -201,17 +353,17 @@ struct BloomBoxMinimalView: View {
             }
             .frame(height: 44)
             .contentShape(Rectangle())
-            .simultaneousGesture(dragDrawer(layout: layout))
+            .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
 
             VStack(alignment: .leading, spacing: 0) {
-                // Title and search share one slot. Releasing a drag never
-                // inserts another row above the icons.
-                drawerHeading(progress: Double(reveal))
-                .frame(height: slot, alignment: .top)
-                .clipped()
-                drawerGrid
-                    .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
-                    .clipped()
+                drawerHeading(reveal: reveal, contraction: contraction, height: slot)
+                    .frame(height: slot, alignment: .top)
+                // The unscaled viewport always fits a complete first row.
+                // Transform that row as a unit, including labels and tap targets.
+                grid
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .frame(height: gridHeight, alignment: .top)
+                    .scaleEffect(iconScale, anchor: .top)
                     .contentShape(Rectangle())
             }
             .padding(.horizontal, 14)
@@ -236,24 +388,25 @@ struct BloomBoxMinimalView: View {
                 .background(tint.panel, in: RoundedEdge(radius: 16, corners: [.bottomLeft, .bottomRight]))
                 .contentShape(Rectangle())
                 .onTapGesture { setDrawer(!drawer) }
-                .simultaneousGesture(dragDrawer(layout: layout))
-                .offset(y: 22)
+                .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
+                .offset(y: Metrics.headerHandleOverhang)
                 .accessibilityLabel(drawer ? "Cerrar cajón" : "Abrir cajón")
         }
         .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
     }
 
-    private func drawerHeading(progress: Double) -> some View {
-        let titleOpacity: Double = max(0, 1 - 2 * progress)
-        let searchOpacity: Double = max(0, 2 * progress - 1)
+    private func drawerHeading(reveal: CGFloat, contraction: CGFloat, height: CGFloat) -> some View {
+        let titleRoom = min(1, max(0, (height - 18) / 18))
+        let searchRoom = min(1, max(0, (height - 40) / 10))
+        let titleOpacity = Double(titleRoom * (1 - contraction) * max(0, 1 - 2 * reveal))
+        let searchOpacity = Double(searchRoom * max(0, 2 * reveal - 1))
         return ZStack(alignment: .leading) {
-            if !minimized {
-                Text(verbatim: english ? "Your apps" : "Tus aplicaciones")
-                    .padding(.leading, 4)
-                    .font(SwiftUI.Font.system(size: 15, weight: .semibold))
-                    .opacity(titleOpacity)
-                    .accessibilityHidden(drawer)
-            }
+            Text(verbatim: english ? "Your apps" : "Tus aplicaciones")
+                .padding(.leading, 4)
+                .font(SwiftUI.Font.system(size: 15, weight: .semibold))
+                .scaleEffect(reduceMotion ? 1 : 1 - 0.12 * contraction, anchor: .leading)
+                .opacity(titleOpacity)
+                .accessibilityHidden(drawer || titleOpacity == 0)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundColor(tint.secondary)
                 TextField(english ? "Search apps" : "Buscar aplicaciones", text: $search)
@@ -285,11 +438,12 @@ struct BloomBoxMinimalView: View {
     }
 
     @ViewBuilder private var drawerGrid: some View {
+        let fullGrid = appsGrid()
         let grid = ScrollViewReader { proxy in
             MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer) {
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: 1).id("minimal.apps.origin")
-                    appsGrid.padding(.bottom, 26)
+                    Color.clear.frame(height: Metrics.gridOriginHeight).id("minimal.apps.origin")
+                    fullGrid.padding(.bottom, 26)
                 }
             }
             .onChange(of: drawer) { open in
@@ -303,24 +457,26 @@ struct BloomBoxMinimalView: View {
         } else if drawer {
             grid
         } else {
-            appsGrid.padding(.top, 1).fixedSize(horizontal: false, vertical: true)
+            appsGrid(homeOnly: true).padding(.top, Metrics.gridOriginHeight)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var appsGrid: some View {
+    private func appsGrid(homeOnly: Bool = false) -> some View {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let visible = q.isEmpty ? apps : apps.filter { $0.displayName.localizedCaseInsensitiveContains(q) }
         let android = q.isEmpty ? androidApps : androidApps.filter { $0.title.localizedCaseInsensitiveContains(q) }
-        let guests = Dictionary(visible.map { (liveBoardAppKey($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let guests = Dictionary(visible.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let games = Dictionary(android.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        let order = usage.ordered(apps.map(liveBoardAppKey) + androidApps.map(\.key))
-        let filtered = order.filter { guests[$0] != nil || games[$0] != nil }
+        let order = usage.ordered(apps.map(\.key) + androidApps.map(\.key))
+        let matching = order.filter { guests[$0] != nil || games[$0] != nil }
+        let filtered = homeOnly ? Array(matching.prefix(4)) : matching
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 14) {
             ForEach(filtered, id: \.self) { key in
                 if let app = guests[key] {
-                Button { launch(app) } label: {
+                Button { app.launch() } label: {
                     VStack(spacing: 6) {
-                        LiveBoardIconImage(app: app, dark: isDark)
+                        app.icon(isDark)
                             .frame(width: 54, height: 54)
                             .clipShape(RoundedRectangle(cornerRadius: 17))
                             .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
@@ -328,23 +484,23 @@ struct BloomBoxMinimalView: View {
                             .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 76)
+                    .frame(height: Metrics.tileHeight)
                 }
                 .buttonStyle(Press())
                 .accessibilityLabel(app.displayName)
                 .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
                 .contextMenu {
-                    Button { manage(app) } label: {
+                    Button { app.manage() } label: {
                         Label(english ? "App settings" : "Ajustes de la app", systemImage: "gear")
                     }
                     positions(key, order: order)
-                    if let shortcut, BBGuestShortcut.eligible(app) {
-                        Button { shortcut(app) } label: {
+                    if let shortcut = app.shortcut {
+                        Button { shortcut() } label: {
                             Label(english ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
                         }
                     }
-                    if !(app.appInfo is BuiltInSideStoreAppInfo), !app.uiIsShared, !app.isAppRunning, !app.isSigningInProgress {
-                        Button(role: .destructive) { uninstall(app) } label: {
+                    if let uninstall = app.uninstall {
+                        Button(role: .destructive) { uninstall() } label: {
                             Label(english ? "Uninstall" : "Desinstalar", systemImage: "trash")
                         }
                     }
@@ -365,7 +521,7 @@ struct BloomBoxMinimalView: View {
                             .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 76)
+                    .frame(height: Metrics.tileHeight)
                 }
                 .buttonStyle(Press())
                 .accessibilityIdentifier("minimal.android." + game.key)
@@ -402,7 +558,7 @@ struct BloomBoxMinimalView: View {
                     current.save(profileID)
                     usage = current
                 } label: {
-                    let name = apps.first(where: { liveBoardAppKey($0) == order[index] })?.displayName ??
+                    let name = apps.first(where: { $0.key == order[index] })?.displayName ??
                         androidApps.first(where: { $0.key == order[index] })?.title ?? ""
                     Text("\(index + 1) · \(name)")
                 }
@@ -410,11 +566,10 @@ struct BloomBoxMinimalView: View {
         } label: { Label(english ? "Pin on Home" : "Fijar en Inicio", systemImage: "pin") }
     }
 
-    private func dragDrawer(layout: Metrics) -> some Gesture {
+    private func dragDrawer(layout: Metrics, closed: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($draggingDrawer) { _, active, _ in active = true }
             .onChanged { value in
-                let closed = minimized ? layout.small : layout.closed
                 let range = max(1, layout.expanded - closed)
                 let progress = (drawer ? CGFloat(1) : 0) + value.translation.height / range
                 var transaction = Transaction(animation: nil)
@@ -424,7 +579,6 @@ struct BloomBoxMinimalView: View {
                 }
             }
             .onEnded { value in
-                let closed = minimized ? layout.small : layout.closed
                 let range = max(1, layout.expanded - closed)
                 let fraction = (drawer ? CGFloat(1) : 0) + value.translation.height / range
                 setDrawer(drawer ? fraction > 0.75 : fraction > 0.25)
@@ -446,41 +600,78 @@ struct BloomBoxMinimalView: View {
         if open { setDrawer(false) }
     }
 
-    private func news(layout: Metrics, panelHeight: CGFloat) -> some View {
-        // Clip before positioning. Only backgrounds extend into the system insets.
-        let top = panelHeight + 22
-        let viewport = max(0, layout.height - top - layout.dock - 15)
-        return trackedFeed
+    private func news(layout: Metrics, panelHeight: CGFloat,
+                      onOffset: @escaping (CGFloat) -> Void) -> some View {
+        // Keep both clearances inside the feed, so there is no second seam
+        // below the header handle or above the Dock.
+        let viewport = max(0, layout.height - panelHeight - layout.dock)
+        return trackedFeed(onOffset: onOffset)
             .frame(height: viewport)
             .clipped()
             .contentShape(Rectangle())
-            .padding(.top, top)
+            .padding(.top, panelHeight)
             .accessibilityIdentifier("minimal.news")
     }
 
-    private func trackFeed(_ distance: CGFloat) {
+    private func trackFeed(_ distance: CGFloat, progress: Binding<CGFloat>) {
         guard !drawer, !draggingDrawer, drawerProgress == 0, !plusMenu else { return }
-        // Ignore elastic overscroll and stay compact until the actual top.
-        let compact = minimized ? distance > 3 : distance >= 56
-        guard compact != minimized else { return }
-        withAnimation(movement) { minimized = compact }
+        let compact = min(1, max(0, distance / 56))
+        guard compact != progress.wrappedValue else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { progress.wrappedValue = compact }
     }
 
-    private var trackedFeed: some View {
-        MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: trackFeed) {
+    private func trackedFeed(onOffset: @escaping (CGFloat) -> Void) -> some View {
+        MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset) {
             VStack(alignment: .leading, spacing: 20) {
+                if !communityPicks.isEmpty { communityRecommendations }
+                if externalAccepted && !verifiedStoreRecommendations.isEmpty {
+                    BBVerifiedDirectoryHome(stores: verifiedStoreRecommendations)
+                }
                 BloomBoxGameBoxNewsView()
-                BloomBoxMinimalRecommendations(apps: apps)
+                recommendations()
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 24)
+            .padding(.top, Metrics.headerHandleOverhang + 12)
+            .padding(.bottom, 39)
         }
+    }
+
+    private var communityRecommendations: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(english ? "From your stores" : "Recomendadas de tus tiendas").font(.headline)
+            Text(english ? "Unverified external stores" : "Tiendas externas sin verificar")
+                .font(.caption).foregroundStyle(.secondary)
+            VStack(spacing: 14) {
+                ForEach(communityPicks) { row in
+                    Button { communitySelection = row } label: {
+                        BBCommunityListingLabel(row: row)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("minimal.community.app." + row.id)
+                }
+            }
+        }
+        .foregroundColor(tint.ink)
+        .accessibilityIdentifier("minimal.community.recommendations")
+    }
+
+    @MainActor private func loadExportedStore() async {
+        let drafts = (try? await BBStoreDraftLibrary.shared.list()) ?? []
+        let stores = await BBCommunityCache.shared.list()
+        guard !Task.isCancelled else { return }
+        let importedIDs = Set(stores.filter { $0.source == nil }.map { $0.catalog.id })
+        lastExportedStore = drafts.filter { $0.exportedAt != nil || importedIDs.contains($0.content.id) }
+            .max { ($0.exportedAt ?? $0.modified) < ($1.exportedAt ?? $1.modified) }
     }
 
     private func dock(layout: Metrics) -> some View {
         MinimalDock(layout: layout, activeTab: activeTab, plusMenu: plusMenu,
-                    setMenu: setMenu, install: { openTool("install") }, manage: { management = true }) { section in
+                    setMenu: setMenu, install: { openTool("install") },
+                    create: { creatingStore = true },
+                    edit: lastExportedStore.map { draft in { editingStore = draft } },
+                    manage: { management = true }) { section in
             setMenu(false)
             setDrawer(false)
             guard activeTab != section else { return }
@@ -491,6 +682,223 @@ struct BloomBoxMinimalView: View {
             }
         }
     }
+}
+
+private struct MinimalProfileAnchor {
+    let bounds: Anchor<CGRect>
+    let compact: CGFloat
+    let closed: CGFloat
+}
+
+private struct MinimalProfileAnchorKey: PreferenceKey {
+    static var defaultValue: MinimalProfileAnchor? { nil }
+    static func reduce(value: inout MinimalProfileAnchor?, nextValue: () -> MinimalProfileAnchor?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+private struct MinimalProfileCard: View {
+    let profile: BloomBoxUserProfile
+    let profiles: [BloomBoxUserProfile]
+    let revision: String
+    let compact: CGFloat
+    let ink: Color
+    let english: Bool
+    let expanded: Bool
+    let presented: Bool
+    let width: CGFloat
+    let height: CGFloat
+    let toggle: () -> Void
+    let select: (BloomBoxUserProfile) -> Void
+    let add: () -> Void
+    let accounts: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selectionMotion
+    @State private var showRows = false
+    private var linkColor: Color { Color(red: 0.39, green: 0.69, blue: 1) }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        VStack(spacing: 0) {
+            header
+            if presented {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(profiles.enumerated()), id: \.element.id) { index, item in
+                            selectionRow(item)
+                                .modifier(rowReveal(index))
+                        }
+                        Button(action: add) {
+                            HStack(spacing: 14) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 20, weight: .medium))
+                                    .frame(width: 44, height: 44)
+                                    .overlay {
+                                        Circle().strokeBorder(Color.white.opacity(0.46),
+                                                              style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                                    }
+                                    .accessibilityHidden(true)
+                                Text(english ? "Add profile" : "Añadir perfil")
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 64)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(MinimalProfileRowPress())
+                        .accessibilityIdentifier("minimal.profile.add")
+                        .modifier(rowReveal(profiles.count))
+                        Rectangle().fill(Color.white.opacity(0.14))
+                            .frame(height: 1)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 5)
+                            .accessibilityHidden(true)
+                            .modifier(rowReveal(profiles.count + 1))
+                        Button(action: accounts) {
+                            Text(english ? "Account options" : "Opciones de cuenta")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(linkColor)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(MinimalProfileRowPress())
+                        .accessibilityIdentifier("minimal.profile.accounts")
+                        .modifier(rowReveal(profiles.count + 1))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundColor(.white)
+                }
+                .scrollBounceIfAvailable()
+                .opacity(expanded ? 1 : 0)
+                .allowsHitTesting(expanded && showRows)
+                .accessibilityHidden(!expanded || !showRows)
+            }
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: expanded ? 28 : 22, style: .continuous))
+        .background {
+            shape.fill(.ultraThinMaterial)
+                .overlay(shape.fill(Color.black.opacity(0.50)))
+                .shadow(color: .black.opacity(0.36), radius: 18, x: 0, y: 12)
+                .opacity(expanded ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .overlay {
+            shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                .opacity(expanded ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .accessibilityAction(.escape) { if presented { toggle() } }
+        .onChange(of: expanded) { open in if !open { showRows = false } }
+        .task(id: expanded) {
+            guard expanded else { return }
+            if !reduceMotion { await Task.yield() }
+            guard !Task.isCancelled else { return }
+            showRows = true
+        }
+    }
+
+    private var header: some View {
+        let compression = expanded ? 0 : compact
+        return Button(action: toggle) {
+            HStack(spacing: 2) {
+                BloomBoxProfileAvatar(profile: profile, size: 40)
+                    .scaleEffect(1 - 0.35 * compression)
+                    .frame(width: 40 - 14 * compression)
+                    .padding(.trailing, 6)
+                    .accessibilityHidden(true)
+                Text(profile.name)
+                    .font(.system(size: 21 - 4 * compression, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("minimal.profile")
+            }
+            .foregroundColor(expanded ? .white : ink)
+            .padding(.horizontal, expanded ? 12 : 0)
+            .frame(height: expanded ? 58 : 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("minimal.profile.switch")
+        .accessibilityValue(expanded ? (english ? "Expanded" : "Abierto") : "")
+    }
+
+    private func selectionRow(_ item: BloomBoxUserProfile) -> some View {
+        let active = item.id == profile.id
+        return Button { select(item) } label: {
+            HStack(spacing: 14) {
+                BloomBoxProfileAvatar(profile: item, size: 44)
+                    .accessibilityHidden(true)
+                Text(item.name).lineLimit(1).minimumScaleFactor(0.75)
+                Spacer(minLength: 5)
+                Color.clear.frame(width: 24, height: 24)
+                    .overlay {
+                        if active {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(linkColor)
+                                .matchedGeometryEffect(id: "profile-check", in: selectionMotion)
+                        }
+                    }
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 64)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MinimalProfileRowPress())
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("minimal.profile.select." + item.id)
+    }
+
+    private func rowReveal(_ index: Int) -> MinimalProfileRowReveal {
+        MinimalProfileRowReveal(visible: showRows, reduceMotion: reduceMotion, index: index)
+    }
+}
+
+private struct MinimalProfileRowReveal: ViewModifier {
+    let visible: Bool
+    let reduceMotion: Bool
+    let index: Int
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(visible ? 1 : 0)
+            .offset(y: visible || reduceMotion ? 0 : -9)
+            .animation(reduceMotion ? nil : visible
+                       ? .easeOut(duration: 0.20).delay(Double(index) * 0.05)
+                       : .easeOut(duration: 0.10), value: visible)
+    }
+}
+
+private struct MinimalProfileRowPress: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { pressed in
+                if pressed { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            }
+    }
+}
+
+private extension View {
+    @ViewBuilder func scrollBounceIfAvailable() -> some View {
+        if #available(iOS 16.4, *) { self.scrollBounceBehavior(.basedOnSize) } else { self }
+    }
+}
+
+private struct MinimalHomeScrollDriver<Content: View>: View {
+    @State private var progress: CGFloat = 0
+    @ViewBuilder let content: (CGFloat, Binding<CGFloat>) -> Content
+
+    var body: some View { content(progress, $progress) }
 }
 
 private enum MinimalInstallKey: EnvironmentKey {
@@ -537,14 +945,15 @@ private struct BottleRow: AnimatableModifier {
     var fill: CGFloat
     let height: CGFloat
     let index: Int
+    var rowHeight: CGFloat = 52
     var animatableData: CGFloat {
         get { fill }
         set { fill = newValue }
     }
     func body(content: Content) -> some View {
-        let covered = CGFloat(62 + index * 53) - height * (1 - fill)
+        let covered = 10 + rowHeight + CGFloat(index) * (rowHeight + 1) - height * (1 - fill)
         content.opacity(Double(min(1, max(0, (covered - 34) / 26))))
-            .allowsHitTesting(covered >= 52)
+            .allowsHitTesting(covered >= rowHeight)
     }
 }
 
@@ -573,6 +982,8 @@ private struct MinimalDock: View {
     let plusMenu: Bool
     let setMenu: (Bool) -> Void
     let install: () -> Void
+    let create: () -> Void
+    var edit: (() -> Void)? = nil
     let manage: () -> Void
     let select: (Section) -> Void
     @Environment(\.scenePhase) private var scene
@@ -652,28 +1063,30 @@ private struct MinimalDock: View {
 
     private func menuSurface(_ layout: Metrics) -> some View {
         let diameter = layout.size + 36
-        let height = 218 + diameter / 2
-        let titles = english ? ["Install app", "Create store", "Manage store"] :
-                               ["Instalar app", "Crear tienda", "Administrar tienda"]
+        var actions: [(id: String, title: String, action: () -> Void)] = [
+            ("minimal.install", english ? "Install app" : "Instalar app", install),
+            ("minimal.createStore", english ? "Create store" : "Crear tienda", create),
+        ]
+        if let edit { actions.append(("minimal.editStore", english ? "Edit store" : "Editar tienda", edit)) }
+        actions.append(("minimal.manage", english ? "Manage store" : "Administrar tienda", manage))
+        let rowHeight = edit == nil ? CGFloat(52) :
+            max(44, min(52, (layout.height - diameter / 2 - layout.lift - 40) / CGFloat(actions.count)))
+        let height = 218 + diameter / 2 + CGFloat(actions.count) * rowHeight - 156 + CGFloat(actions.count - 3)
         return VStack(spacing: 0) {
-            ForEach(titles.indices, id: \.self) { index in
+            ForEach(actions.indices, id: \.self) { index in
+                let row = actions[index]
                 Button {
                     setMenu(false)
-                    if index == 0 { install() }
-                    if index == 2 { manage() }
+                    row.action()
                 } label: {
-                    VStack(spacing: 2) {
-                        Text(titles[index]).font(.system(size: 17, weight: .medium))
-                        if index == 1 {
-                            Text(english ? "Coming soon" : "Próximamente").font(.caption)
-                        }
-                    }
-                    .foregroundColor(.black.opacity(index == 1 ? 0.55 : 1))
-                    .frame(maxWidth: .infinity).frame(height: 52)
+                    Text(row.title).font(.body.weight(.medium))
+                        .foregroundColor(.black)
+                        .frame(maxWidth: .infinity).frame(height: rowHeight)
                 }
-                .buttonStyle(.plain).disabled(index == 1)
-                .modifier(BottleRow(fill: plusMenu ? 1 : 0, height: height, index: index))
-                if index < 2 { Divider().padding(.horizontal, 26) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(row.id)
+                .modifier(BottleRow(fill: plusMenu ? 1 : 0, height: height, index: index, rowHeight: rowHeight))
+                if index < actions.count - 1 { Divider().padding(.horizontal, 26) }
             }
         }
         .padding(.top, 10)
@@ -739,9 +1152,14 @@ private struct Metrics {
         self.caption = String(caption.trimmingCharacters(in: .whitespacesAndNewlines).prefix(12))
         self.lift = CGFloat(min(28, max(self.caption.isEmpty ? 0 : 18, lift)))
     }
+    static let headerHandleOverhang: CGFloat = 22
+    static let tileHeight: CGFloat = 76
+    static let gridOriginHeight: CGFloat = 1
+    static let firstRowHeight = gridOriginHeight + tileHeight
+    // Top inset, profile row, spacing, card insets, bottom inset.
+    static let fixedHeaderHeight: CGFloat = 4 + 44 + 8 + 20 + 13
     var closed: CGFloat { small + 50 }
-    // Header, spacing, card insets, scroll origin, one app row, bottom inset.
-    var small: CGFloat { 4 + 44 + 8 + 20 + 1 + 76 + 13 }
+    var small: CGFloat { Self.fixedHeaderHeight + Self.firstRowHeight }
     var expanded: CGFloat { max(closed, height - dock - 37) }
 }
 
@@ -906,7 +1324,7 @@ struct BloomBoxMinimalDockSettings: View {
                 if island { Capsule().fill(.black).frame(width: 125, height: 36).padding(.top, 11) }
                 MinimalDock(layout: Metrics(height: height, size: size, lift: lift, caption: caption),
                             activeTab: .inicio, plusMenu: false, setMenu: { _ in },
-                            install: {}, manage: {}, select: { _ in })
+                            install: {}, create: {}, manage: {}, select: { _ in })
                     .padding(.bottom, window?.safeAreaInsets.bottom ?? 0)
                     .background(theme.surface.frame(height: window?.safeAreaInsets.bottom ?? 0), alignment: .bottom)
             }
@@ -915,3 +1333,4 @@ struct BloomBoxMinimalDockSettings: View {
         }
     }
 }
+

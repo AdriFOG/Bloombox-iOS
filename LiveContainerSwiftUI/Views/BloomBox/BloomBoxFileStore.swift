@@ -46,6 +46,43 @@ struct BloomBoxFileStore {
         self.root = resolved
     }
 
+    /// The ROMs directory is at the document root, not inside BloomBox Files
+    /// or a guest container. The ROM browser is then rooted in ROMs itself.
+    static func romDocuments() throws -> Self {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            throw Failure.invalidFile
+        }
+        return try Self(root: documents)
+    }
+
+    func romFolder(console: String? = nil) throws -> URL {
+        let parts = console.map { ["ROMs", $0] } ?? ["ROMs"]
+        for part in parts { guard try safeName(part) == part else { throw Failure.invalidName } }
+        let folder = try BloomBoxHuskPathPolicy.scopedURL(in: root, components: parts, isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try checkedFolder(folder)
+    }
+
+    /// Downloads publish only a complete, regular file, never overwrite, and don't invoke an installer.
+    func saveROM(_ source: URL, filename: String, console: String) throws -> URL {
+        let flags = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+        guard flags.isRegularFile == true, flags.isSymbolicLink != true, (flags.fileSize ?? 0) > 0 else {
+            throw Failure.invalidFile
+        }
+        try Task.checkCancellation()
+        let folder = try romFolder(console: console)
+        let target = try uniqueDestination(filename, in: folder)
+        let partial = folder.appendingPathComponent("." + UUID().uuidString + ".part")
+        defer { try? fm.removeItem(at: partial) }
+        try fm.copyItem(at: source, to: partial)
+        try Task.checkCancellation()
+        let checkedTarget = try BloomBoxHuskPathPolicy.scopedURL(in: root,
+                                                              components: ["ROMs", console, target.lastPathComponent],
+                                                              isDirectory: false)
+        try fm.moveItem(at: partial, to: checkedTarget)
+        return checkedTarget
+    }
+
     /// Resolving symbolic links before checking the boundary prevents escape.
     func checked(_ url: URL) throws -> URL {
         let resolved = url.standardizedFileURL.resolvingSymlinksInPath()

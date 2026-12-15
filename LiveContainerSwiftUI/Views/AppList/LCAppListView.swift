@@ -45,6 +45,7 @@ private struct BloomBoxReceivedIPA: Identifiable {
     let url: URL
     var prepared: URL? = nil
     var nativeOnly = false
+    var miniDownload: BBMiniDownloadFile? = nil
 }
 
 // Files opens BloomBox first. SideStore receives a local IPA via the existing
@@ -990,7 +991,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 hasSideStore: UserDefaults.sideStoreExist(),
                 installInBloomBox: { preparedURL in
                     receivedIPA = nil
-                    if isAPK, let husk { Task { await importAPK(request.url, host: husk) } }
+                    if isAPK, let husk {
+                        Task {
+                            await importAPK(request.url, host: husk)
+                            withExtendedLifetime(request.miniDownload) {}
+                        }
+                    }
                     else if !isAPK {
                         Task {
                             await installFromUrl(urlStr: preparedURL.absoluteString)
@@ -1182,6 +1188,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     var body: some View {
         gameBoxToolPresentation(launcherAlerts)
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
+        .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))
         .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
         .alert(BloomBoxL10n.isEnglish ? "Add a shortcut to your iPhone Home Screen?" :
                 "¿Añadir un acceso directo a la pantalla de inicio del iPhone?",
@@ -1976,6 +1983,25 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             await Task.yield()
         }
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    @MainActor private func showMiniDownloadInstaller(_ file: BBMiniDownloadFile, _ profile: String) {
+        Task { @MainActor in
+            // The existing chooser is presented from the launcher after the store sheet dismisses.
+            for _ in 0..<16 {
+                try? await Task.sleep(nanoseconds: 125_000_000)
+                guard profile == BloomBoxProfileStore.active.id, !Task.isCancelled else { return }
+                guard !installprogressVisible, receivedIPA == nil, sharedModel.multiLCStatus != 2 else { return }
+                let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .flatMap { $0.windows }.first { $0.isKeyWindow }
+                guard let root = window?.rootViewController, root.presentedViewController == nil else { continue }
+                receivedIPA = BloomBoxReceivedIPA(url: file.url, miniDownload: file)
+                return
+            }
+            errorInfo = BloomBoxL10n.isEnglish ? "Close the other window and try again." :
+                "Cierra la otra ventana e inténtalo de nuevo."
+            errorShow = true
+        }
     }
 
     @MainActor private func importReviewedGuest(_ file: URL, _ digest: String, _ profile: String) async throws {

@@ -52,7 +52,7 @@ renew = signing_adapter[signing_adapter.index("final class BloomBoxAutoRenewal")
 for guard in ('Self.tunnelPresent', 'BloomSignPreferencesAdapter.pairingStatus().signer',
               'BloomSignPreferencesAdapter.status(.localVPN).value',
               'BloomBoxAutomaticPolicy.needsRenewal',
-              'BloomSignSourceAdapter.manage(id: id, action: "app-refresh-host"',
+              'BloomSignVPNRecovery.renewHost(',
               'updated.map { $0.isActive && $0.expiration > likelyHost.expiration }'):
     assert guard in renew, guard
 print("PASS: signing VPN Auto Fix preserves BloomBox automatic renewal controls")

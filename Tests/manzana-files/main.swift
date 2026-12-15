@@ -96,3 +96,20 @@ for invalid in [".", "..", "bad\nname", String(repeating: "x", count: 256)] {
     rejects { try store.createFolder(invalid, in: store.root) }
 }
 print("BloomBox independent document root and symlink boundary tests passed")
+
+let romOriginal = temporary.appendingPathComponent("sample.nds")
+try Data([1, 2, 3, 4]).write(to: romOriginal)
+let rom = try store.saveROM(romOriginal, filename: "Sample.nds", console: "NDS")
+let duplicateROM = try store.saveROM(romOriginal, filename: "Sample.nds", console: "NDS")
+precondition(rom.path.hasSuffix("/ROMs/NDS/Sample.nds"))
+precondition(duplicateROM.lastPathComponent == "Sample (2).nds")
+let romBytes = try Data(contentsOf: rom)
+precondition(romBytes == Data([1, 2, 3, 4]))
+let roms = try store.romFolder()
+try FileManager.default.createSymbolicLink(at: roms.appendingPathComponent("Escape"), withDestinationURL: temporary)
+rejects { _ = try store.saveROM(romOriginal, filename: "Sample.nds", console: "Escape") }
+rejects { _ = try store.saveROM(romOriginal, filename: "../Sample.nds", console: "NDS") }
+rejects { _ = try store.saveROM(romOriginal, filename: "Sample.nds", console: "..") }
+let romsEntries = try store.contents(roms)
+precondition(romsEntries.map(\.lastPathComponent) == ["NDS"])
+print("BloomBox ROM routing passed: console folder, bytes, duplicates and unsafe paths")

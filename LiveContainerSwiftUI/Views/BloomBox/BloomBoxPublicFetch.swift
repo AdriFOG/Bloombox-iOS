@@ -9,7 +9,7 @@ import Darwin
 enum BBPublicFetch {
     enum Failure: Error { case origin, response, size, format, busy, timeout, redirectDenied, space, truncated, connection }
     enum Kind {
-        case catalog, package, selection, page
+        case catalog, package, selection, page, rom, browserAPK
         var limit: Int { self == .catalog ? 262144 : (self == .page ? 1048576 : Int.max) }
     }
 
@@ -62,8 +62,20 @@ enum BBPublicFetch {
     // Only trust the Location received directly over the authenticated
     // github.com Release request. Never accept a CDN URL on name alone.
     static func releaseHop(_ source: URL, _ target: URL) -> Bool {
+        guard BBPackage.release(source, filename: source.lastPathComponent) else { return false }
+        return githubAssetHop(source, target)
+    }
+
+    private static func romReleaseHop(_ source: URL, _ target: URL) -> Bool {
+        guard BBRomFile.link(source.absoluteString) == source, source.host?.lowercased() == "github.com" else { return false }
+        let parts = source.path.split(separator: "/")
+        guard parts.count == 6, parts[2] == "releases", parts[3] == "download" else { return false }
+        return githubAssetHop(source, target)
+    }
+
+    private static func githubAssetHop(_ source: URL, _ target: URL) -> Bool {
         let name = source.lastPathComponent
-        guard valid(source), valid(target), BBPackage.release(source, filename: name),
+        guard valid(source), valid(target),
               target.host == "release-assets.githubusercontent.com",
               let components = URLComponents(url: target, resolvingAgainstBaseURL: false),
               let query = components.queryItems else { return false }
@@ -83,6 +95,24 @@ enum BBPublicFetch {
     static func destination(_ location: String, from url: URL, kind: Kind, count: Int) throws -> URL {
         if kind == .selection || kind == .package, count == 0,
            !location.contains("\\"), let target = URL(string: location), releaseHop(url, target) { return target }
+        if kind == .browserAPK {
+            if count == 0, url.host?.lowercased() == "github.com",
+               url.pathExtension.lowercased() == "apk",
+               url.path.split(separator: "/").count == 6,
+               url.path.split(separator: "/")[2] == "releases",
+               url.path.split(separator: "/")[3] == "download",
+               let target = URL(string: location), githubAssetHop(url, target) { return target }
+            guard url.host != "release-assets.githubusercontent.com",
+                  let next = try? redirect(location, from: url, count: count) else { throw Failure.redirectDenied }
+            return next
+        }
+        if kind == .rom {
+            if count == 0, let target = URL(string: location), romReleaseHop(url, target) { return target }
+            guard let next = try? redirect(location, from: url, count: count),
+                  BBRomFile.link(next.absoluteString) == next,
+                  next.lastPathComponent == url.lastPathComponent else { throw Failure.redirectDenied }
+            return next
+        }
         guard let next = try? redirect(location, from: url, count: count),
               kind == .catalog || (kind == .package && url.host != "release-assets.githubusercontent.com") ||
               next.absoluteString == url.absoluteString else { throw Failure.redirectDenied }
@@ -99,6 +129,38 @@ enum BBPublicFetch {
     static func checkDisk(_ file: URL, stored: Int, target: Int) throws {
         guard let free = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity,
               spaceFits(free: free, stored: stored, target: target) else { throw Failure.space }
+    }
+
+    // The supplied URL goes through the same TLS and public-address validation as reviews.
+    // Only a completed download is copied into the ROMs folder at BloomBox's document root.
+    static func downloadROM(_ source: URL, console: BBStoreDraft.Category,
+                            progress: @escaping @Sendable (Int, Int?) -> Void) async throws -> URL {
+        guard BBRomFile.link(source.absoluteString, console: console) == source,
+              BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+        else { throw Failure.origin }
+        return try await transfer(source, kind: .rom, progress: progress) { file, final, page in
+            guard !page, final == source || romReleaseHop(source, final) ||
+                    (final.host?.lowercased() == source.host?.lowercased() &&
+                     final.lastPathComponent == source.lastPathComponent &&
+                     BBRomFile.link(final.absoluteString, console: console) == final),
+                  BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+            else { throw Failure.origin }
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            let start = try handle.read(upToCount: 256) ?? Data()
+            guard !start.isEmpty else { throw Failure.format }
+            let prefix = String(decoding: start, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !prefix.hasPrefix("<!doctype"), !prefix.hasPrefix("<html"),
+                  !start.starts(with: [0x7f, 0x45, 0x4c, 0x46]), !start.starts(with: [0x4d, 0x5a]),
+                  !start.starts(with: [0xcf, 0xfa, 0xed, 0xfe]),
+                  !start.starts(with: [0xfe, 0xed, 0xfa, 0xcf]) else { throw Failure.format }
+            let magic: [String: [UInt8]] = ["zip": [0x50, 0x4b, 0x03, 0x04], "7z": [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c],
+                                            "rar": [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07]]
+            if let required = magic[source.pathExtension.lowercased()], !start.starts(with: required) { throw Failure.format }
+            return try BloomBoxFileStore.romDocuments().saveROM(file, filename: source.lastPathComponent,
+                                                           console: BBRomFile.folder(console))
+        }
     }
 
     // No caller-provided path, no persistent downloads or shared app-group files.
@@ -125,7 +187,7 @@ enum BBPublicFetch {
         let directory = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: directory) }
-        let file = directory.appendingPathComponent(kind == .catalog ? "catalog.json" : "candidate.ipa")
+        let file = directory.appendingPathComponent(kind == .catalog ? "catalog.json" : (kind == .rom ? "rom.part" : "candidate.ipa"))
         guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw Failure.format }
         var url = source
         for count in 0...3 {
@@ -205,8 +267,18 @@ enum BBPublicFetch {
                 if [301,302,303,307,308].contains(code), let target = fields["location"] { return target }
                 guard code == 200, (fields["content-encoding"] ?? "identity").lowercased() == "identity" else { throw Failure.response }
                 let mime = fields["content-type"]?.lowercased().components(separatedBy: ";").first ?? ""
-                let allowed = kind == .catalog ? ["application/json","text/plain","application/octet-stream"] :
-                    ["application/zip","application/x-zip-compressed","application/octet-stream","application/x-itunes-ipa","application/ipa","application/x-ios-app"]
+                let allowed: [String]
+                switch kind {
+                case .catalog: allowed = ["application/json","text/plain","application/octet-stream"]
+                case .browserAPK: allowed = ["application/vnd.android.package-archive", "application/zip",
+                                             "application/x-zip-compressed", "application/octet-stream", "binary/octet-stream"]
+                case .rom: allowed = ["application/octet-stream", "application/zip", "application/x-zip-compressed",
+                                      "application/x-7z-compressed", "application/x-rar-compressed", "application/vnd.rar",
+                                      "application/x-iso9660-image", "application/x-nintendo-ds-rom",
+                                      "application/x-gameboy-rom", "application/x-nes-rom", "binary/octet-stream"]
+                default: allowed = ["application/zip","application/x-zip-compressed","application/octet-stream",
+                                    "application/x-itunes-ipa","application/ipa","application/x-ios-app"]
+                }
                 page = (kind == .selection || kind == .page) && ["text/html","application/xhtml+xml"].contains(mime)
                 guard page || (kind != .page && allowed.contains(mime)) else { throw Failure.format }
                 if let encoding = fields["transfer-encoding"] {
@@ -307,7 +379,7 @@ enum BBPublicFetch {
                         self.task = continuation
                         guard !self.cancelled, let host = url.host else { self.finish(.failure(CancellationError())); return }
                         self.reader = Reader(kind: kind)
-                        if kind == .selection || kind == .package { self.watchIdle(60) }
+                        if kind == .selection || kind == .package || kind == .rom || kind == .browserAPK { self.watchIdle(60) }
                         else {
                             self.queue.asyncAfter(deadline: .now() + (kind == .catalog ? 15 : 120)) { [weak self] in
                                 self?.finish(.failure(Failure.timeout))

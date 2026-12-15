@@ -9,31 +9,13 @@ struct BBGuestShortcut: Codable, Identifiable {
     let title: String
     private static let storage = "BloomBox.LocalShortcutTargets.v1"
 
-    static func eligible(_ app: LCAppModel) -> Bool {
-        !(app.appInfo is BuiltInSideStoreAppInfo) && !app.uiIsHidden &&
-            !app.bundleIdentifier.isEmpty && app.appInfo.relativeBundlePath?.hasSuffix(".app") == true
-    }
-
-    static func make(_ app: LCAppModel) -> Self {
-        Self(id: UUID(), profile: BloomBoxProfileStore.active.id, key: liveBoardAppKey(app),
-             bundle: app.bundleIdentifier, title: app.displayName)
-    }
-
-    func resolve(_ apps: [LCAppModel]) -> LCAppModel? {
-        guard profile == BloomBoxProfileStore.active.id else { return nil }
-        let matches = apps.filter { Self.eligible($0) && liveBoardAppKey($0) == key && $0.bundleIdentifier == bundle }
-        guard matches.count == 1, let app = matches.first, let path = app.appInfo.bundlePath(),
-              FileManager.default.fileExists(atPath: path) else { return nil }
-        return app
-    }
-
     private static var all: [Self] {
         guard let data = UserDefaults.standard.data(forKey: storage) else { return [] }
         return (try? JSONDecoder().decode([Self].self, from: data)) ?? []
     }
 
-    func register() -> URL? {
-        guard let scheme = LCUtils.appUrlScheme(), !scheme.isEmpty else { return nil }
+    func register(scheme: String) -> URL? {
+        guard !scheme.isEmpty else { return nil }
         var targets = Self.all
         let target = targets.first { $0.key == key && $0.bundle == bundle && $0.profile == profile } ?? self
         if target.id == id {
@@ -44,8 +26,8 @@ struct BBGuestShortcut: Codable, Identifiable {
         return URL(string: "\(scheme)://bb-guest/\(target.id.uuidString)")
     }
 
-    static func target(_ url: URL) -> Self? {
-        guard let scheme = LCUtils.appUrlScheme(), url.scheme == scheme, url.host == "bb-guest",
+    static func target(_ url: URL, scheme: String) -> Self? {
+        guard !scheme.isEmpty, url.scheme == scheme, url.host == "bb-guest",
               let id = UUID(uuidString: url.lastPathComponent),
               url.absoluteString == "\(scheme)://bb-guest/\(id.uuidString)" else { return nil }
         return all.first { $0.id == id }

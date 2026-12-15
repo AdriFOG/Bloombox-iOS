@@ -23,6 +23,10 @@ struct BloomBoxWizardFlowView: View {
     @State private var importantAlerts = true
     @State private var safeCleanup = true
     @State private var experimental = false
+    @State private var showBloomCatalog = true
+    @State private var showAccretionCatalog = false
+    @State private var externalAcknowledged = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -64,10 +68,15 @@ struct BloomBoxWizardFlowView: View {
                 )
             case 6:
                 automationPage
+            case 7:
+                BBWizardStoreChoice(bloom: $showBloomCatalog, accretion: $showAccretionCatalog,
+                                    acknowledged: $externalAcknowledged, isPreview: isPreview,
+                                    tint: BloomBoxWizardPalette.color(accentHex),
+                                    onBack: { forward(to: 6) }, onNext: { forward(to: 8) })
             default:
                 BloomBoxWizardLauncherChoiceView(
                     selection: $selectedLauncher, autoGameBox: $autoGameBox, accentHex: accentHex,
-                    onBack: { forward(to: 6) },
+                    onBack: { forward(to: 7) },
                     onFinish: {
                         if !isPreview {
                             // Save the theme and profile before the launcher mode.
@@ -83,6 +92,8 @@ struct BloomBoxWizardFlowView: View {
                             defaults.set(
                                 BloomBoxLaunchPreferences.runtimeMode(for: selectedLauncher),
                                 forKey: BloomBoxLaunchPreferences.sessionKey)
+                            BBExternalStoreConsent.finishWizard(bloom: showBloomCatalog, accretion: showAccretionCatalog,
+                                                                acknowledged: externalAcknowledged, preview: isPreview)
                             let standard = UserDefaults.standard
                             standard.set(renewal, forKey: BloomBoxAutomaticPolicy.renewalKey)
                             standard.set(automaticUpdates, forKey: BloomBoxAutomaticPolicy.installKey)
@@ -104,7 +115,7 @@ struct BloomBoxWizardFlowView: View {
                 )
             }
         }
-        .animation(.easeInOut(duration: 0.28), value: page)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: page)
         .onAppear { restoreAccountCheckpoint() }
     }
 
@@ -116,7 +127,7 @@ struct BloomBoxWizardFlowView: View {
             BloomBoxWizardAmbientSymbols(isDark: scheme == .dark, accentHex: accentHex).ignoresSafeArea().allowsHitTesting(false)
             ScrollView {
                 VStack(spacing: 18) {
-                    HStack { Spacer(); Text("07 / 08").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                    HStack { Spacer(); Text("07 / 09").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                     Image(systemName: "sparkles").font(.system(size: 52)).foregroundStyle(tint)
                     Text(en ? "Let BloomBox work for you" : "Haz que BloomBox trabaje por ti")
                         .font(.system(size: 29, weight: .bold, design: .rounded)).multilineTextAlignment(.center)
@@ -179,7 +190,7 @@ struct BloomBoxWizardFlowView: View {
 
     private func forward(to newPage: Int) {
         if !isPreview && newPage < 2 { LiveContainerPreferencesAdapter.defaults.removeObject(forKey: BloomBoxAccountPolicy.resumeKey) }
-        withAnimation(.easeInOut(duration: 0.34)) { page = newPage }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.34)) { page = newPage }
     }
 }
 
@@ -232,7 +243,7 @@ struct BloomBoxProfileEditorView: View {
                             Label("BloomBox", systemImage: "sparkle")
                                 .font(.system(size: 14, weight: .bold, design: .rounded))
                             Spacer()
-                            Text("02 / 08")
+                            Text("02 / 09")
                                 .font(.system(size: 12, weight: .medium, design: .rounded)
                                         .monospacedDigit())
                         }
@@ -458,15 +469,32 @@ private struct BloomBoxProfilePhotoPicker: UIViewControllerRepresentable {
     }
 }
 
+struct BloomBoxAddProfileFlow: View {
+    @State private var name = ""
+    @State private var accent = BloomBoxProfileStore.palette[0]
+    @State private var photo: UIImage?
+    let onCancel: () -> Void
+    let onCreate: (BloomBoxUserProfile) -> Void
+
+    var body: some View {
+        BloomBoxProfileEditorView(
+            name: $name, accentHex: $accent, photo: $photo,
+            isPreview: false, isWizardPage: false, isEditing: false,
+            onBack: onCancel,
+            onContinue: {
+                onCreate(BloomBoxProfileStore.add(name: name, accentHex: accent, image: photo))
+            }
+        )
+        .preferredColorScheme(BloomBoxWizardSystemAppearance.current)
+    }
+}
+
 /// Switches the active profile without replacing or deleting any guest data.
 /// Secondary containers are created lazily by the launch adapter, per app.
 struct BloomBoxProfileManagementView: View {
     @State private var profiles = BloomBoxProfileStore.profiles
     @State private var activeID = BloomBoxProfileStore.active.id
     @State private var creating = false
-    @State private var draftName = ""
-    @State private var draftAccent = BloomBoxProfileStore.palette[0]
-    @State private var draftPhoto: UIImage?
     @State private var editingProfile: BloomBoxUserProfile?
     @State private var editName = ""
     @State private var editAccent = BloomBoxProfileStore.palette[0]
@@ -497,12 +525,7 @@ struct BloomBoxProfileManagementView: View {
                     profileRow(profile)
                 }
 
-                Button {
-                    draftName = ""
-                    draftAccent = BloomBoxProfileStore.palette[0]
-                    draftPhoto = nil
-                    creating = true
-                } label: {
+                Button { creating = true } label: {
                     Label(spanish ? "Crear otro perfil" : "Create another profile",
                           systemImage: "person.crop.circle.badge.plus")
                         .font(.headline)
@@ -533,21 +556,12 @@ struct BloomBoxProfileManagementView: View {
             }
         }
         .fullScreenCover(isPresented: $creating) {
-            BloomBoxProfileEditorView(
-                name: $draftName, accentHex: $draftAccent, photo: $draftPhoto,
-                isPreview: false, isWizardPage: false, isEditing: false,
-                onBack: { creating = false },
-                onContinue: {
-                    let new = BloomBoxProfileStore.add(name: draftName,
-                                                       accentHex: draftAccent,
-                                                       image: draftPhoto)
-                    BloomBoxProfileStore.activate(new.id)
-                    reload()
-                    creating = false
-                    playProfileIntro(new)
-                }
-            )
-            .preferredColorScheme(BloomBoxWizardSystemAppearance.current)
+            BloomBoxAddProfileFlow(onCancel: { creating = false }) { new in
+                BloomBoxProfileStore.activate(new.id)
+                reload()
+                creating = false
+                playProfileIntro(new)
+            }
         }
         .fullScreenCover(item: $editingProfile) { original in
             BloomBoxProfileEditorView(
@@ -711,7 +725,7 @@ struct BloomBoxWizardLauncherChoiceView: View {
                         Label(english ? "YOUR EXPERIENCE" : "TU EXPERIENCIA", systemImage: "gamecontroller.fill")
                             .font(.caption.weight(.bold)).foregroundStyle(tint)
                         Spacer()
-                        Text("08 / 08").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Text("09 / 09").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     Text(english ? "How do you want to use BloomBox?" :
                          "¿Cómo quieres usar BloomBox?")

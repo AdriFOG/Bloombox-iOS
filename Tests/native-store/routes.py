@@ -12,12 +12,18 @@ transport = (b / "BloomBoxStoreTransport.swift").read_text()
 assert 'LiveBoardHomeScreen(apps: launcherApps' in launcher
 assert 'BloomBoxMinimalView(apps: apps' in (b / 'BloomBoxHomeScreen.swift').read_text()
 assert 'tab(.tiendas)' in home and 'tab(.inicio)' in home and 'activeTab = section' in home
-assert 'BloomBoxAppStore(apps: apps, embedded: true' in home and 'dock(layout: layout)' in home
+adapter = (b.parent / 'BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift').read_text()
+assert 'BloomBoxAppStore(apps: apps, embedded: true' in adapter and 'storefront(layout.dock + 15)' in home and 'dock(layout: layout)' in home
+assert 'minimalInset: inset' in adapter
+storefront = store.split("private struct BBStoreFront:", 1)[1]
+store_scroll = storefront.split("private var store: some View", 1)[1].split("private var header", 1)[0]
+assert store_scroll.index(".padding(.vertical, 18)") < store_scroll.index(".padding(.bottom, minimalInset)") < store_scroll.index(".clipped()")
+assert ".padding(.bottom, minimalInset)" not in store_scroll.split(".clipped()", 1)[1]
 assert 'BloomBoxAppStore(apps: launcherApps' in launcher
 assert 'BloomBoxAppStore(apps: currentGuests' in (b / 'BloomBoxHomeScreen.swift').read_text()
-for phrase in ['BBStoreFront(apps:', 'BBStoreRepository.shared.refresh()', 'BloomBoxAppCatalog.shared',
-               '.sheet(item: $selection)', 'BBExternalDetails(item: item)', 'BloomBoxCuratedCollection(apps:',
-               'LazyVGrid', 'results.prefix(limit)', 'limit += 48', 'BBStoreFavorites.toggle',
+for phrase in ['BBStoreFront(curated:', 'BBStoreRepository.shared.refresh()', 'BloomBoxAppCatalog.shared',
+               '.sheet(item: $selection)', 'BBExternalDetails(item: item)', 'curated(.init(focusedListingID:',
+               'LazyVGrid', 'rows.prefix(limit)', 'limit += 48', 'BBStoreFavorites.toggle',
                'confirmationDialog', 'openURL(target)', 'if next.state == .disabled']:
     assert phrase in store, phrase
 for phrase in ['decoded.apps.count <= 120', 'data.count < 300_000', 'decoded.schemaVersion == 1',
@@ -46,10 +52,63 @@ catalog = (b / "BloomBoxCommunityCatalog.swift").read_text()
 assert "BBCommunityView()" in store and "store.community" in store
 assert "Abrir página original" in community and ".fileImporter" in community
 assert "BBCommunityCatalog.read(file)" in community and "BBCommunityCatalog.read(file)" in catalog
-for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall", "installFromUrl", "WKWebView", "BBStoreRepository", "https://"]:
+for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall", "installFromUrl", "WKWebView", "BBStoreRepository"]:
     assert name not in community + catalog, name
+# Manual imports do not hard-code a third-party store. Only the signed directory
+# may make requests to the fixed publisher and GitHub identity endpoints.
+manual_community, radar_views = community.split("private struct BBVerifiedDirectorySection:", 1)
+catalog, verified = catalog.split("actor BBVerifiedDirectory", 1)
+assert "https://" not in manual_community + catalog
+import re
+from collections import Counter
+assert Counter(re.findall(r'"(https://[^"]+)"', verified)) == Counter([
+    "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json",
+    "https://api.github.com/repos/",
+    r"https://api.github.com/repositories/\(repoID)/contents/bloombox-store.json",
+    "https://github.com/",
+])
+for check in ["loadedKey()", "isValidSignature", "incoming.revision > revisionFloor",
+              "identity.id == store.id", "identity.owner.id == store.ownerID", "completionHandler(nil)"]:
+    assert check in verified, check
+assert "BBVerifiedDirectoryHome(stores: verifiedStoreRecommendations)" in home
+assert radar_views.count("BBVerifiedDirectoryLink(store: store)") == 2
+assert 'file.path == "bloombox-store.json"' in verified and "data.count == file.size" in verified
+assert "BBCommunityCatalog.maxBytes" in verified and "stillApproved(store)" in verified
+assert "BBCommunityDetail(item: item, closeSheet:" in radar_views
+assert "previewDesign?.coverJPEG" in radar_views and "BBCommunityStoreIcon(design: previewDesign" in radar_views
+assert "openURL(" not in radar_views
+assert 'if let radarStore {' in manual_community and 'Button { target = radarStore.repoURL }' in manual_community
+assert radar_views.count(r'ForEach(stores, id: \.catalogKey)') == 2
+assert '.task(id: checking)' in radar_views and 'guard !Task.isCancelled, allowed else' in radar_views
+assert 'let requestKey = store.catalogKey' in verified and 'let approvedKeys = Set(' in verified
+assert 'BBCommunityDetail(item: item, closeSheet: { selected = nil }, radarStore: store)' in radar_views
+assert 'BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin, url: url, console: group)' in manual_community
+rom_button = manual_community.split('private struct BBRomDownloadButton:', 1)[1]
+assert '.confirmationDialog(' in rom_button and 'action: start' in rom_button
+before_download = rom_button.split('@MainActor private func start()', 1)[1].split('BBPublicFetch.downloadROM(', 1)[0]
+radar_check, local_check = before_download.split('if let radarStore {', 1)[1].split('} else {', 1)
+assert 'BBVerifiedDirectory.shared.catalog(radarStore, preview: false)' in radar_check
+assert 'current.source == subscription.source, current.data == subscription.data' in radar_check
+assert 'throw BBPublicFetch.Failure.origin' in radar_check and 'BBCommunityCache' not in radar_check
+assert 'BBCommunityCache.shared.list()' in local_check
+assert '$0.id == subscription.id && $0.data == subscription.data' in local_check
+assert 'try Task.checkCancellation()' in local_check and 'guard allowed else { return }' in local_check
+assert 'BBCommunityCache.shared.save' not in radar_views
+print("PASS: native Radar ROMs revalidate their signed catalog; manual stores keep the saved-subscription check")
+
 assert "BBCommunityCatalog" not in native and "BBCommunityCatalog" not in home
 print("PASS: native external stores entry, importer, original pages and scope separation")
+assert "BBCommunityListing.matching(enabledCommunityStores, query: query" in store
+assert "results.filter { $0.external ? accretionEnabled : bloomEnabled }" in storefront
+assert "BBStoreVisibility.onHome" in storefront and "BBStoreVisibility.onHome" in community
+assert "if discovery && (bloomEnabled || accretionEnabled)" in storefront
+assert "Activa un catálogo en Mis catálogos" in storefront
+assert "BBStoreVisibility.onHome" in home and "BBStoreVisibility.settingHome" in store
+assert "NavigationLink { BBCommunityDetail(item: item) }" in community
+assert "BloomBox.Store.ExternalSuggestions" in catalog and "BBStoreVisibility.accretionHomeKey" in store and "BBStoreVisibility.accretionHomeKey" in native
+assert "ForEach(showExternal ? external : [])" in native and "guard bloomEnabled else { return [] }" in native
+assert "reduceMotion ? nil : .spring" in store and ".accessibilityRepresentation" in store
+print("PASS: persisted catalog switches filter Home and storefront search without deleting subscriptions.")
 
 panel = (b / "BloomBoxStoreImport.swift").read_text()
 assert "BBStoreImporter(run: importReviewedGuest)" in launcher
@@ -68,3 +127,188 @@ assert "try self.reader.endOfStream()" in fetch and "256 * 1024 * 1024" not in f
 assert "BBPublicFetch.releaseHop(url, final)" in panel and "expected == nil && bytes > 0" in panel
 assert "try await installationChecksum(destinationURL)" in launcher and "actual == expectedSHA256" in launcher
 print("PASS: streaming, disk checks, selected redirect, indeterminate size and curated hash wiring")
+
+# A focused BloomBox listing uses the current detail style, not the legacy collections card.
+focused = native.split("if let focusedListingID {", 1)[1].split(".background {", 1)[0]
+assert "curatedDetail(listing)" in focused and "listingCard(listing)" not in focused
+detail = native.split("private func curatedDetail(", 1)[1].split("private func listingCard", 1)[0]
+assert detail.count("BBStoreDetailMetric(") == 3
+assert "curatedActions(item)" in detail and "BBStoreSave" in detail and "detailCloseButton" in detail
+assert "BBStoreDetailMetric(value: value, label: label, palette: palette)" in store
+print("PASS: curated details share store metrics without changing the verified install action.")
+
+# Both community entry points carry the selected app, never just its parent store.
+shelf = home.split("private var communityRecommendations:", 1)[1].split("private func loadExportedStore", 1)[0]
+assert "ForEach(communityPicks)" in shelf and "ScrollView(.horizontal" not in shelf and "width: 175" not in shelf
+for route in (shelf, storefront):
+    assert "communitySelection = row" in route and "BBCommunityListingLabel(row: row)" in route
+    assert "Tiendas externas sin verificar" in route
+for route in (home, storefront):
+    assert ".sheet(item: $communitySelection)" in route
+    assert "if externalAccepted { BBCommunityListingSheet(row: $0)" in route
+cards = community.split("private struct BBCommunityAppIcon:", 1)[1].split("struct BBROMSearchResult:", 1)[0]
+assert "BBRecommendationLabel(title: row.entry.name, source: sourceOverride ?? row.sourceLine" in cards
+assert "BBRecommendationLabel(title: app.name" in native
+assert "Text(verbatim: summary).font(.subheadline).lineLimit(2)" in native
+assert "await BBStoreImages.shared.communityIcon(bytes)" in cards and "UIImage(data:" not in cards
+assert "row.designApp" in cards and "Sin descripción" in cards and "cube.fill" in cards
+assert "BBCommunityDetail(" not in cards and "creatorLinks" not in cards and "row.store.source" not in cards
+assert "Tienda externa sin revisar" in cards and "Ver descarga" in cards
+assert "if let page = row.downloadPage" in cards and "BBCommunityCatalog.link(entry.page.absoluteString, feed: false)" in catalog
+assert cards.index(".confirmationDialog(") < cards.index("pending = page")
+assert cards.index("guard let page = pending") < cards.index("BBPublicFetch.address(") < cards.index("openURL(page)")
+assert cards.count("openURL(") == 1 and "Link(destination:" not in cards
+print("PASS: full community cards and app-specific, confirmed browser action in both entry points")
+
+wizard = (b / "BloomBoxProfileScreens.swift").read_text()
+studio = (b / "BloomBoxStoreStudio.swift").read_text()
+assert "BBWizardStoreChoice(" in wizard and "case 7:" in wizard and "forward(to: 8)" in wizard
+assert 'Text("08 / 09")' in store and 'Text("09 / 09")' in wizard
+assert "BBExternalStoreConsent.finishWizard(" in wizard
+assert "if !externalAccepted { BBExternalStoreNotice { externalNotice = true } }" in storefront
+assert "BBExternalStoreOptInSheet(savedAccretion: accretionPreference)" in storefront
+assert "if externalAccepted { BBCommunityView()" in storefront
+assert "guard externalAccepted else { return [] }" in storefront and "guard externalAccepted else { return [] }" in home
+assert ".task(id: externalAccepted)" in home and "guard externalAccepted else { return }" in home
+assert "BBExternalStoreConsent.permits(suggestions, version: externalVersion)" in native
+assert "guard accretionEnabled else { loading = false; return }" in storefront
+assert "guard BBExternalStoreConsent.permits(accretionHome, version: externalVersion)" in store
+assert "guard !isPreview, accretion, acknowledged else { return }" in store
+assert '.sheet(isPresented: $creatingStore) { BBStoreStudio()' in storefront
+assert 'record.content.useROMTemplate()' in studio and "roms: record.content.isROMStore" in studio
+assert 'store.community.rom.console' in community and "item.catalog.entries(in: group)" in community
+assert "stores.filter { !$0.catalog.isROMStore }" in catalog
+print("PASS: shared persistent external opt-in, wizard route, upgrade prompt, and isolated ROM catalog route")
+
+files = (b / "BloomBoxFilesView.swift").read_text()
+paths = (b / "BloomBoxFileStore.swift").read_text()
+assert "store.community.rom.download" in community and "BBPublicFetch.downloadROM(url, console: console)" in community
+assert "BBRomFile.link(address, console: group)" in catalog
+assert "BBPublicFetch.staged" in review and "InstallAppNotification" not in community
+assert "case catalog, package, selection, page, rom" in fetch and "romReleaseHop" in fetch
+assert "romFolder(console: console)" in paths and "try fm.moveItem(at: partial, to: checkedTarget)" in paths
+assert "bloombox.files.choose.roms" in files and "BloomBoxFilesView(roms: true)" in files
+print("PASS: confirmed ROM transfer to personal Files without installer actions")
+
+mini = (b / "BloomBoxMiniDownload.swift").read_text()
+assert "WKWebView" in mini and "websiteDataStore = .nonPersistent()" in mini
+assert "WKScriptMessageHandler" not in mini and "userContentController.add" not in mini
+assert "BBPublicFetch.transfer(" in mini and "BBPackageInspection.check(" in mini
+assert "BloomBoxArchive.validateAPK(local)" in mini and "try Task.checkCancellation()" in mini
+assert "Button(t(\"Descargar \"" in mini and "candidate = nil\n                begin(choice)" in mini
+assert "InstallAppNotification" not in mini and "installIpaFile" not in mini
+assert ".bbMiniDownload($miniRequest)" in store and ".bbMiniDownload($miniRequest)" in community
+assert "BBMiniImportAction(open: showMiniDownloadInstaller)" in launcher
+assert "BloomBoxReceivedIPA(url: file.url, miniDownload: file)" in launcher
+print("PASS: untrusted mini-browser proposals require native consent, pinned transfer, review and existing file chooser.")
+
+source_controls = store.split("@ViewBuilder private var sourceControls", 1)[1].split("private var chips", 1)[0]
+assert 'Image(systemName: "info.circle")' in source_controls
+assert 'Image(systemName: "arrow.clockwise")' in source_controls and "refreshID += 1" in source_controls
+assert 'Label(storeLocalized("Tienda", "Store"), systemImage: "plus")' in source_controls
+assert '.sheet(isPresented: $storeActions, onDismiss: openStoreAction)' in store
+assert '.sheet(isPresented: $creatingStore) { BBStoreStudio()' in store
+assert 'BBStoreStudio(newROMStore: true)' not in store
+assert 'storeActionRow(.addExternal' in store and 'storeActionRow(.create' in store
+assert 'if shouldResume && externalAccepted { community = true }' in store
+assert "community = true" not in store_scroll and "creatingStore = true" not in store_scroll
+print("PASS: compact store menu replaces inline buttons and preserves studio and consented external routes.")
+
+crop_picker = (b / "BloomBoxStoreArtworkPicker.swift").read_text()
+crop_encoder = (b / "BloomBoxStoreArtwork.swift").read_text()
+assert "BBStoreArtworkPicker(cover: target == .cover" in studio
+for target in ["record.content.coverJPEG = bytes", "record.content.iconJPEG = bytes", "record.content.apps[index].iconJPEG = bytes"]:
+    assert target in studio
+assert "BloomBoxMediaPhotosPicker" in crop_picker and "MagnificationGesture" in crop_picker and "DragGesture" in crop_picker
+assert "BBCommunityArtworkEncoder.crop(photo" in crop_picker
+assert "BBStoreCropGeometry(image: photo.size" in crop_picker and "BBStoreCropGeometry(image: photo.size" in crop_encoder
+assert "BBStoreDraft.validImage(result, cover: cover)" in crop_encoder
+print("PASS: all four store artwork targets share confirm-only crop and the existing manifest limits.")
+
+editor_toolbar = studio.split("private var editor: some View", 1)[1].split("private func picker", 1)[0]
+assert 'Text(communityText("Exportar tienda", "Export store"))' in editor_toolbar
+assert "prepare(share: false)" in editor_toolbar and "close(toShelf: true)" in editor_toolbar
+assert "close(toShelf: false)" not in editor_toolbar
+assert ".fileExporter(isPresented: $exporting" in studio and "finishExport(completed: true)" in studio
+print("PASS: store toolbar exports through Files without closing the editor.")
+
+assert "case .summary(let n):" in studio and "repairListing = item.id" in studio
+assert 'record.content.isROMStore ? "ROM" : "App"' in studio
+assert '"Ir a la ficha"' in studio and "expanded = id" in studio and "proxy.scrollTo(id, anchor: .center)" in studio
+assert '"Descripción de la ROM"' in studio and "guard Self.valid(app.description, 1200)" in catalog
+print("PASS: summary errors jump to the specific listing while preserving validation.")
+
+assert 'case .page(let n):' in studio and 'case .romDownload(let n):' in studio
+assert 'El archivo .nes u otra ROM va en «Descarga directa HTTPS».' in studio
+assert 'url.query == nil' in catalog and '["", "html", "htm"].contains(ext)' in catalog
+print("PASS: page and ROM file errors identify their own field without weakening URL validation.")
+
+management = store.split("struct BBStoreManagement: View", 1)[1].split("private struct BBStoreHomeSwitchStyle:", 1)[0]
+removal = community.split("@MainActor enum BBCommunityRemoval", 1)[1].split("struct BBCommunityView", 1)[0]
+assert 'store.manage.remove.' in management and 'store.community.remove.' in community
+assert "presenting: removeCandidate" in management and "presenting: removing" in community
+assert "try await BBCommunityRemoval.remove(item.id)" in management and "try await BBCommunityRemoval.remove(item.id)" in community
+assert "try await BBCommunityCache.shared.remove(id)" in removal and ".bloomBoxCommunitySubscriptionsChanged" in removal
+assert "BBStoreDraftLibrary" not in removal and "BloomBoxFileStore" not in removal
+print("PASS: both external-store lists show confirmed catalog-only removal.")
+
+studio = (root / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxStoreStudio.swift").read_text()
+assert ".interactiveDismissDisabled(editing != nil)" in studio
+assert "ToolbarItem(placement: .principal)" in studio
+assert studio.count("closeSwipeArea") == 3
+assert "movement.height >= 50" in studio and "abs(movement.width) * 1.5" in studio
+gesture_close = studio.split("private func requestClose()", 1)[1].split("private var editor", 1)[0]
+assert "!closing, !exporting, !sharing, photo == nil" in gesture_close
+assert "close(toShelf: false)" in gesture_close and "dismiss()" not in gesture_close
+editor_close = studio.split("private func close(toShelf:", 1)[1].split("private var design", 1)[0]
+assert "try await BBStoreDraftLibrary.shared.save(snapshot)" in editor_close and "finish(toShelf)" in editor_close
+print("PASS: Store Studio header swipe uses the save-before-dismiss path without hijacking editing controls.")
+
+rom_search = community.split("struct BBROMSearchResult:", 1)[1].split("struct BBCommunityDetail:", 1)[0]
+assert "item.catalog.isROMStore" in rom_search and "console.name" in rom_search and "pathExtension" in rom_search
+assert "terms.allSatisfy" in rom_search and ".caseInsensitive" in rom_search
+assert "BBROMSearchResult.matching(query, manual: enabledCommunityStores" in storefront
+assert "recommended: recommendedROMStores" in storefront and "directory.prefix(8)" in storefront
+assert "externalAccepted && filter == .all" in storefront
+assert "focusedEntryID: result.entry.id" in storefront and "radarStore: result.radar" in storefront
+assert "ForEach(romEntries(in: group))" in community
+print("PASS: storefront lists ROMs separately and searches by title, source and console, opening native details.")
+
+linked_refresh = catalog.split("func refreshLinked(ids:", 1)[1].split("func fetch(", 1)[0]
+assert "prior.source" in linked_refresh and "fetch(source, previous: prior)" in linked_refresh
+assert "current.saved == prior.saved" in linked_refresh and "current.source == source" in linked_refresh
+assert "try save(updated)" in linked_refresh and "BBExternalStoreConsent.accepted" in linked_refresh
+assert "BBCommunityCache.shared.refreshLinked(ids: ids)" in storefront
+assert "reloadPreview: reload" in storefront and "if !reloadPreview, let entry = catalogCache" in verified
+print("PASS: refresh uses each linked source or signed Radar repository and retains the last saved catalog on failure.")
+
+app_root = (root / "LiveContainerSwiftUI/App/LiveContainerSwiftUIApp.swift").read_text()
+main_window = app_root.split('WindowGroup(id: "Main")', 1)[1].split('WindowGroup(id: "appView"', 1)[0]
+assert ".modifier(BBStoreStartupRefresh())" in main_window
+startup_refresh = community.split("struct BBStoreStartupRefresh:", 1)[1].split("private struct BBVerifiedDirectorySection:", 1)[0]
+assert "scenePhase == .active" in startup_refresh and "BBExternalStoreConsent.accepted" in startup_refresh
+assert "timeIntervalSince($0) >= 300" in startup_refresh and "BBStoreVisibility.onHome" in startup_refresh
+assert "refreshLinked(ids: ids)" in startup_refresh and "stores.prefix(8)" in startup_refresh
+assert "bloomBoxCommunitySubscriptionsChanged" in startup_refresh
+print("PASS: opening the main window starts a consented, rate-limited store refresh off the launch path.")
+
+radar_read = verified.split("private func read(_ url:", 1)[1]
+request_at = radar_read.index("session.bytes(from: url)")
+assert radar_read.index("try Task.checkCancellation()") < request_at
+assert radar_read.index("BBExternalStoreConsent.accepted(consent)") < request_at
+artwork_observer = storefront.split("publisher(for: .bloomBoxVerifiedArtworkUpdated)", 1)[1].split(".onChange(", 1)[0]
+assert "if searchingROMs { romCatalogRevision += 1 }" in artwork_observer
+print("PASS: Radar rechecks opt-in before requests and refreshes ROM search when a catalog changes.")
+
+radar_detail = manual_community.split("struct BBCommunityDetail:", 1)[1].split("private struct BBRomDownloadButton:", 1)[0]
+assert 'Button { confirmRadarSave = true }' in radar_detail
+assert 'Button(communityText("Guardar catálogo", "Save catalog")) { savingRadar = true }' in radar_detail
+reviewed_save = radar_detail.split("private func addRadarStore(", 1)[1].split("private func romListings(", 1)[0]
+assert reviewed_save.index("preview: false") < reviewed_save.index("current.data == item.data") < reviewed_save.index("addReviewedRadar(")
+assert "bloomBoxCommunitySubscriptionsChanged" in reviewed_save
+radar_cache_save = catalog.split("func addReviewedRadar(", 1)[1].split("func remove(", 1)[0]
+assert "BBExternalStoreConsent.accepted" in radar_cache_save and "item.source == store.catalogURL" in radar_cache_save
+assert "saved.radarOrigin?.catalogKey == store.catalogKey" in radar_cache_save
+assert "radarOrigin: record.radarOrigin" in catalog and "defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? false" in catalog
+assert "catalog(origin, preview: false)" in catalog and "radarOrigin: origin" in catalog
+print("PASS: Radar preview saves only a confirmed catalog, preserves origin, defaults off, and refreshes by signed repository.")

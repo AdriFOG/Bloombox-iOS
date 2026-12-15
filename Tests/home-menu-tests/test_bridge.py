@@ -93,11 +93,11 @@ host = (root / "LiveContainerSwiftUI/Views/AppList/LCAppListView.swift").read_te
 theme_store = (root / "LiveContainerSwiftUI/Views/BloomBoxThemeStore.swift").read_text()
 assert "struct BloomBoxWizardLauncherChoiceView: View" in wizard_flow
 assert "onBack: { forward(to: 4) }" in wizard_flow
-assert 'selectedLauncher = "ios"' in wizard_flow
+assert 'selectedLauncher = "minimal"' in wizard_flow
 assert 'title: "Híbrido"' not in wizard_flow
 assert 'setAutoGameBox' in wizard_flow
 assert "BloomBoxLaunchPreferences.setPreferredMode(" in wizard_flow
-assert 'validModes: Set<String> = ["ios", "gamebox", "nova"]' in launcher_prefs
+assert 'validModes: Set<String> = ["ios", "gamebox", "nova", "minimal"]' in launcher_prefs
 assert 'value: "nova"' in launcher_root
 assert 'option("nova",' in wizard_flow
 assert "profileModesKey" in launcher_prefs

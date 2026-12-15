@@ -1081,6 +1081,7 @@ final class BloomBoxAppCatalog: ObservableObject {
 
 private struct BloomBoxAppStoreIcon: View {
     let app: BloomBoxAppListing
+    var size: CGFloat = 62
     @State private var artwork: URL?
 
     var body: some View {
@@ -1100,8 +1101,8 @@ private struct BloomBoxAppStoreIcon: View {
                 placeholder
             }
         }
-        .frame(width: 62, height: 62)
-        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
         .task(id: app.id) {
             if let icon = app.catalogIcon {
                 artwork = icon
@@ -1149,9 +1150,11 @@ struct BloomBoxCuratedCollection: View {
     private var profileAccent: Color { BloomBoxWizardPalette.color(profileAccentHex) }
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sharedModel: SharedModel
+    @Environment(\.colorScheme) private var detailScheme
     @AppStorage("BloomBoxPreferredLanguage", store: LCUtils.appGroupUserDefault)
     private var preferredLanguage = "system"
     private var englishUI: Bool { preferredLanguage == "en" || (preferredLanguage == "system" && (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("en")) }
+    private var detailPalette: BBStorePalette { BBStorePalette(dark: detailScheme == .dark) }
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
     @ObservedObject private var iosPorts = BloomBoxPortCatalog.shared
 
@@ -1159,6 +1162,8 @@ struct BloomBoxCuratedCollection: View {
     @State private var query = ""
     @State private var pendingInstall: BloomBoxAppListing?
     @State private var confirmInstall = false
+    @State private var miniRequest: BBMiniDownloadRequest?
+    @Environment(\.bbMiniImport) private var miniImporter
 
     private var visibleListings: [BloomBoxAppListing] {
         let base: [BloomBoxAppListing]
@@ -1216,19 +1221,21 @@ struct BloomBoxCuratedCollection: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if let focusedListingID {
                         if let listing = catalog.listings.first(where: { $0.id == focusedListingID }) {
-                            listingCard(listing)
+                            curatedDetail(listing)
                         } else {
+                            detailCloseButton
                             Text(englishUI ? "This app is no longer listed." : "Esta app ya no está en el catálogo.")
                         }
                     } else {
                         storeContents
                     }
-                }.padding(20)
+                }.padding(focusedListingID == nil ? 20 : 22)
             }
             .background {
-                if focusedListingID != nil { Color(uiColor: .systemGroupedBackground).ignoresSafeArea() }
+                if focusedListingID != nil { detailPalette.background.ignoresSafeArea() }
                 else { BloomBoxProfileThemeBackdrop() }
             }
+            .navigationBarHidden(focusedListingID != nil)
             .tint(profileAccent)
             .navigationTitle("App Store")
             .navigationBarTitleDisplayMode(.inline)
@@ -1238,6 +1245,7 @@ struct BloomBoxCuratedCollection: View {
                 }
             }
             .task { if focusedListingID == nil { await catalog.refreshIfNeeded(force: true) } }
+            .bbMiniDownload($miniRequest) { dismiss() }
             .confirmationDialog(englishUI ? "Install IPA in BloomBox" : "Instalar IPA en BloomBox",
                                 isPresented: $confirmInstall,
                                 titleVisibility: .visible) {
@@ -1380,6 +1388,73 @@ struct BloomBoxCuratedCollection: View {
         }
     }
 
+    private var detailCloseButton: some View {
+        HStack {
+            Spacer()
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").frame(width: 36, height: 36)
+                    .background(detailPalette.panel, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(englishUI ? "Close" : "Cerrar")
+        }
+    }
+
+    private func curatedDetail(_ item: BloomBoxAppListing) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            detailCloseButton
+            HStack(spacing: 14) {
+                BloomBoxAppStoreIcon(app: item, size: 75)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.name).font(.title2.bold())
+                    Text(item.creator + " · " + item.categoryTitle)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 10) {
+                BBStoreDetailMetric(value: item.currentOfficialRelease ?? "—",
+                                    label: englishUI ? "Version" : "Versión", palette: detailPalette)
+                BBStoreDetailMetric(value: "BloomBox", label: englishUI ? "Source" : "Origen",
+                                    palette: detailPalette)
+                BBStoreDetailMetric(value: installed(item)
+                                    ? (englishUI ? "Installed" : "Instalada")
+                                    : (englishUI ? "Catalog" : "Catálogo"),
+                                    label: englishUI ? "Status" : "Estado", palette: detailPalette)
+            }
+            VStack(alignment: .leading, spacing: 9) { curatedActions(item) }
+            HStack {
+                BBStoreSave(id: "bloom:" + item.id)
+                Spacer()
+                if let releases = item.releasesURL, miniImporter != nil, BBPublicFetch.valid(releases),
+                   item.verifiedGuestIPA == nil {
+                    Button {
+                        miniRequest = .init(page: releases, bundle: item.bundleID,
+                                            digest: item.sha256, needsExternalConsent: false)
+                    } label: {
+                        Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right")
+                            .font(.subheadline.bold()).frame(minHeight: 44)
+                    }
+                } else if let releases = item.releasesURL {
+                    Link(destination: releases) {
+                        Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right")
+                            .font(.subheadline.bold()).frame(minHeight: 44)
+                    }
+                }
+            }
+            Text(englishUI ? "About this app" : "Acerca de esta app").font(.headline)
+            Text(item.localizedDescription(english: englishUI))
+                .font(.subheadline).lineSpacing(4).foregroundStyle(.secondary)
+            listingNotes(item)
+            listingLinks(item, includeDownload: false)
+            if let bundle = item.bundleID {
+                Text(bundle).font(.caption.monospaced()).textSelection(.enabled)
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(detailPalette.ink)
+        .accessibilityIdentifier("store.curated.detail")
+    }
+
     private func listingCard(_ item: BloomBoxAppListing) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
@@ -1407,47 +1482,80 @@ struct BloomBoxCuratedCollection: View {
             curatedActions(item)
             Text(item.localizedDescription(english: englishUI))
                 .font(.subheadline).foregroundStyle(.secondary)
-            if item.requiresJIT {
-                Label(englishUI ? "May require JIT · \(item.jit?.externalHelper ?? "debugger")" : "Puede requerir JIT · \(item.jit?.externalHelper ?? "depurador")",
-                      systemImage: "bolt.fill")
-                    .font(.caption).foregroundStyle(.orange)
-            }
-            if item.shouldWarn {
-                Label("Uso bajo tu propio riesgo · No probado en BloomBox",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption.weight(.medium)).foregroundStyle(.orange)
-            }
-            if let note = item.localizedNotes(english: englishUI), !note.isEmpty {
-                Text(note).font(.caption).foregroundStyle(.secondary)
-            }
+            listingNotes(item)
             if let release = item.currentOfficialRelease {
                 Text(englishUI ? "Published version: \(release)" : "Versión publicada: \(release)")
                     .font(.caption2).foregroundStyle(.secondary)
             }
-            HStack(spacing: 16) {
-                if let project = item.officialURL {
-                    Link(destination: project) {
-                        Label("Autor", systemImage: "person.crop.circle")
-                    }
-                }
-                if let releases = item.releasesURL {
-                    Link(destination: releases) {
-                        Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right.square")
-                    }
-                }
-                if let builder = item.buildToolURL {
-                    Link(destination: builder) {
-                        Label("PadMint", systemImage: "hammer.fill")
-                    }
-                }
-            }
-            .font(.footnote.weight(.medium))
+            listingLinks(item)
         }
         .padding(17)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
     }
+
+    @ViewBuilder private func listingNotes(_ item: BloomBoxAppListing) -> some View {
+        if item.requiresJIT {
+            Label(englishUI ? "May require JIT · \(item.jit?.externalHelper ?? "debugger")" : "Puede requerir JIT · \(item.jit?.externalHelper ?? "depurador")",
+                  systemImage: "bolt.fill")
+                .font(.caption).foregroundStyle(.orange)
+        }
+        if item.shouldWarn {
+            Label("Uso bajo tu propio riesgo · No probado en BloomBox",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.caption.weight(.medium)).foregroundStyle(.orange)
+        }
+        if let note = item.localizedNotes(english: englishUI), !note.isEmpty {
+            Text(note).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func listingLinks(_ item: BloomBoxAppListing, includeDownload: Bool = true) -> some View {
+        HStack(spacing: 16) {
+            if let project = item.officialURL {
+                Link(destination: project) {
+                    Label("Autor", systemImage: "person.crop.circle")
+                }
+            }
+            if includeDownload, let releases = item.releasesURL {
+                Link(destination: releases) {
+                    Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right.square")
+                }
+            }
+            if let builder = item.buildToolURL {
+                Link(destination: builder) {
+                    Label("PadMint", systemImage: "hammer.fill")
+                }
+            }
+        }
+        .font(.footnote.weight(.medium))
+    }
 }
 
+
+// The card shares layout only. Each catalog keeps its own selection and trust rules.
+struct BBRecommendationLabel<Icon: View>: View {
+    let title: String
+    let source: String
+    let summary: String
+    let icon: Icon
+
+    var body: some View {
+        HStack(spacing: 12) {
+            icon.accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: title).font(.headline).lineLimit(2)
+                Text(verbatim: source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(verbatim: summary).font(.subheadline).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .accessibilityElement(children: .combine)
+    }
+}
 
 // Keep only the order in view state. Details and installation always resolve
 // against the store's current validated records, including after a refresh.
@@ -1455,7 +1563,10 @@ struct BloomBoxMinimalRecommendations: View {
     let apps: [LCAppModel]
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
     @ObservedObject private var ports = BloomBoxPortCatalog.shared
-    @AppStorage("BloomBox.Store.ExternalSuggestions") private var suggestions = true
+    @AppStorage(BBStoreVisibility.accretionHomeKey) private var suggestions = false
+    @AppStorage(BBStoreVisibility.bloomKey) private var bloomEnabled = true
+    @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
+    private var showExternal: Bool { BBExternalStoreConsent.permits(suggestions, version: externalVersion) }
     @State private var external: [BBStoreRecord] = []
     @State private var selectedExternal: BBStoreRecord?
     @State private var requestedRefresh = false
@@ -1464,13 +1575,13 @@ struct BloomBoxMinimalRecommendations: View {
     }
 
     @MainActor private func discover() async {
-        guard suggestions else { external = []; selectedExternal = nil; return }
+        guard showExternal else { external = []; selectedExternal = nil; return }
         let excluded = curatedBundles
         for online in [false, true] {
             if online && requestedRefresh { return }
             let sample = await BBStoreRepository.shared.suggestions(
                 excluding: excluded, retaining: external.map(\.id), online: online)
-            guard !Task.isCancelled, suggestions, excluded == curatedBundles else { return }
+            guard !Task.isCancelled, showExternal, excluded == curatedBundles else { return }
             if online { requestedRefresh = true }
             external = sample
             if let selectedExternal, !sample.contains(where: { $0.id == selectedExternal.id }) {
@@ -1492,7 +1603,8 @@ struct BloomBoxMinimalRecommendations: View {
     }
 
     private var recommendations: [BloomBoxAppListing] {
-        appIDs.compactMap { id in catalog.listings.first { $0.id == id } }
+        guard bloomEnabled else { return [] }
+        return appIDs.compactMap { id in catalog.listings.first { $0.id == id } }
     }
 
     private var games: [BloomBoxCatalogPort] {
@@ -1501,8 +1613,10 @@ struct BloomBoxMinimalRecommendations: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(english ? "Recommended apps" : "Apps recomendadas").font(.headline)
-            if recommendations.isEmpty && external.isEmpty {
+            if bloomEnabled || showExternal {
+                Text(english ? "Recommended apps" : "Apps recomendadas").font(.headline)
+            }
+            if bloomEnabled && recommendations.isEmpty && (!showExternal || external.isEmpty) {
                 if catalog.refreshing {
                     ProgressView()
                 } else {
@@ -1515,25 +1629,14 @@ struct BloomBoxMinimalRecommendations: View {
             }
             ForEach(recommendations) { app in
                 Button { selectedApp = app } label: {
-                    HStack(spacing: 12) {
-                        BloomBoxAppStoreIcon(app: app).accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(app.name).font(.headline).lineLimit(2)
-                            Text("BloomBox · " + app.creator).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            Text(app.localizedDescription(english: english))
-                                .font(.subheadline).lineLimit(2)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    BBRecommendationLabel(title: app.name, source: "BloomBox · " + app.creator,
+                                          summary: app.localizedDescription(english: english),
+                                          icon: BloomBoxAppStoreIcon(app: app))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("minimal.recommendation." + app.id)
             }
-            ForEach(suggestions ? external : []) { item in
+            ForEach(showExternal ? external : []) { item in
                 Button { selectedExternal = item } label: {
                     HStack(spacing: 12) {
                         BBStoreArtwork(url: item.icon, size: 62)
@@ -1560,17 +1663,18 @@ struct BloomBoxMinimalRecommendations: View {
         .onReceive(ports.$iosPorts) { values in
             portIDs = order(portIDs, from: values.map(\.id), limit: 6)
         }
-        .task { await catalog.refreshIfNeeded() }
+        .task(id: bloomEnabled) { if bloomEnabled { await catalog.refreshIfNeeded() } }
         .task { await ports.refresh() }
         .task(id: curatedBundles) { await discover() }
-        .onChange(of: suggestions) { _ in Task { await discover() } }
+        .onChange(of: showExternal) { _ in Task { await discover() } }
+        .onChange(of: bloomEnabled) { on in if !on { selectedApp = nil } }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxStoreSnapshotChanged"))) { _ in
             Task { @MainActor in
                 requestedRefresh = true
                 await discover()
             }
         }
-        .sheet(item: $selectedExternal) { item in BBExternalDetails(item: item) }
+        .sheet(item: $selectedExternal) { item in if showExternal { BBExternalDetails(item: item) } }
         .sheet(item: $selectedApp) { app in
             BloomBoxAppStore(apps: apps, focusedListingID: app.id, openSources: {})
         }

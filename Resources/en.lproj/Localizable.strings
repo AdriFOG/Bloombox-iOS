@@ -1032,3 +1032,25 @@
 "Juegos, carpetas compartidas, datos y OBB" = "Games, shared folders, data and OBB";
 "Ajustes de Husk" = "Husk settings";
 "Contenedores, JIT, orientación y permisos" = "Containers, JIT, orientation and permissions";
+
+/* Backup, Keychain review and external catalog UI */
+"La copia incluirá archivos y credenciales que BloomBox pueda leer. NO está cifrada: quien tenga el archivo podrá acceder a su contenido. Guárdala en una ubicación local de confianza; no la envíes ni la subas a la nube." = "The backup includes files and credentials BloomBox can read. It is NOT encrypted: anyone who has the file can access its contents. Save it in a trusted local location; do not send it or upload it to the cloud.";
+"Revisión del llavero" = "Keychain review";
+"Registrar revisión pendiente" = "Mark review as pending";
+"Importar desde Archivos" = "Import from Files";
+"URL HTTPS del JSON" = "JSON HTTPS URL";
+"Usa una URL HTTPS pública que termine en .json, sin parámetros." = "Use a public HTTPS URL ending in .json, without query parameters.";
+"Añadir tienda" = "Add store";
+"Fuentes independientes sin verificar. Solo fichas y páginas originales. Hasta 100 fichas y 256 KiB por catálogo." = "Unverified independent sources. Listings and original pages only. Up to 100 listings and 256 KiB per catalog.";
+"Guardar en este dispositivo" = "Save on this device";
+"Quitar" = "Remove";
+"Desliza una tienda para quitarla o actualizar su URL. Las copias locales se pueden leer sin conexión." = "Swipe on a store to remove it or update its URL. Local copies can be read offline.";
+"¿Consultar este catálogo externo?" = "Fetch this external catalog?";
+"¿Quitar la copia local?" = "Remove the local copy?";
+"Espera un minuto antes de volver a consultar." = "Wait a minute before trying again.";
+"No se pudo importar o actualizar. Revisa la red, el formato y los límites. Se conserva la última copia válida." = "Could not import or refresh the catalog. Check the connection, format and limits. The last valid copy is kept.";
+"Tienda externa sin verificar" = "Unverified external store";
+"No se pudo abrir la página." = "Could not open the page.";
+"Abrir página original" = "Open original page";
+"¿Abrir en el navegador?" = "Open in the browser?";
+"El navegador controla las redirecciones. Revisa el destino final." = "The browser handles redirects. Check where the link takes you.";

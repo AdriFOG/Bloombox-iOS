@@ -1,11 +1,13 @@
 # Reproducible main/branch builds; no signer rebuild, no releases, no main writes.
 name: BloomBox - Reliable IPA (verified signer)
+run-name: Verified community directory test IPA · ${{ github.ref_name }} · ${{ github.sha }}
 
 # Authorized integration builds only; never publish releases.
 on:
   push:
     branches:
       - integration/bloomsecurity-livecontainer-tools-20261209
+      - backup/minimal-fixes-20261214
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
@@ -42,12 +44,10 @@ jobs:
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
           test "$sha" = "$GITHUB_SHA"
-          git fetch --no-tags origin 4c9e45677767e4838a9d027cc5b8d45b7d363b5a
-          # The pinned release signer is valid only for these unchanged inputs.
-          git diff --exit-code 4c9e45677767e4838a9d027cc5b8d45b7d363b5a HEAD -- Vendor/BloomSign SideStoreSupport .github/sidelc Scripts/build-intel-dylibify.sh
-          # Main changed workflow orchestration only; pin that reviewed configuration separately.
-          git fetch --no-tags origin 1d1932a785a212f4343d7eb0b8a10b1d6709e319
-          git diff --exit-code 1d1932a785a212f4343d7eb0b8a10b1d6709e319 HEAD -- .github/workflows/build.yml
+          stable=f113d6d27bc909cbcf8c713d4692fb98ad2ceae0
+          git fetch --no-tags origin "$stable"
+          # Reuse the released v4.2.5 signer only if all signer inputs match its published source.
+          git diff --exit-code "$stable" HEAD -- Vendor/BloomSign SideStoreSupport .github/sidelc Scripts/build-intel-dylibify.sh .github/workflows/build.yml
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Building source $sha" >> "$GITHUB_STEP_SUMMARY"
 
@@ -86,8 +86,12 @@ jobs:
           plutil -insert CFBundleIdentifier -string org.example.bloom "$P/Payload/Sample.app/Info.plist"
           (cd "$P" && zip -qr sample.ipa Payload)
           xcrun clang -fobjc-arc -I "$U" -c "$U/BloomBoxArchive.m" -o "$P/archive.o"
-          xcrun swiftc -parse-as-library -import-objc-header "$U/BloomBoxArchive.h" "$B/BloomBoxStoreIndex.swift" "$B/BloomBoxPublicFetch.swift" "$B/BloomBoxDownloadChoice.swift" "$B/BloomBoxCommunityCatalog.swift" "$B/BloomBoxPackageInspection.swift" Tests/native-store/PublicFixtures.swift "$P/archive.o" -larchive -o "$P/review"
+          xcrun swiftc -parse-as-library -import-objc-header "$U/BloomBoxArchive.h" "$B/BloomBoxStoreIndex.swift" "$B/BloomBoxPublicFetch.swift" "$B/BloomBoxFileStore.swift" "$B/BloomBoxDownloadChoice.swift" "$B/BloomBoxCommunityCatalog.swift" "$B/BloomBoxPackageInspection.swift" Tests/native-store/PublicFixtures.swift "$P/archive.o" -larchive -o "$P/review"
           "$P/review" "$P/sample.ipa"
+          xcrun swiftc -parse-as-library "$B/BloomBoxMiniDownloadPolicy.swift" Tests/mini-download/Fixtures.swift -o "$P/mini-download"
+          "$P/mini-download"
+          xcrun swiftc -parse-as-library "$B/BloomBoxStoreCropGeometry.swift" Tests/store-crop/Geometry.swift -o "$P/store-crop"
+          "$P/store-crop"
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxPairingReview.swift Tests/bloom-defensive/BloomBoxPairingReviewTests.swift -o "$RUNNER_TEMP/BloomBoxPairingReview"
           "$RUNNER_TEMP/BloomBoxPairingReview"
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxInstallTransport.swift Tests/bloom-defensive/BloomBoxInstallTransportTests.swift -o "$RUNNER_TEMP/BloomBoxInstallTransport"
@@ -267,7 +271,7 @@ jobs:
   package:
     name: Package verified current IPA
     needs: [source, archive]
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       scheme: LiveContainer
@@ -308,9 +312,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release download v4.2.3 --repo "$GITHUB_REPOSITORY" --pattern BloomBox-SideStore-unsigned.ipa --dir "$RUNNER_TEMP" --clobber
-          printf '%s  %s\n' 'c09d07d9a496e57f578ffec03362e532265b65bc3fc9f730dc69981471d3a02a' "$RUNNER_TEMP/BloomBox-SideStore-unsigned.ipa" | shasum -a 256 -c -
-          echo 'Reused exactly verified SideStore from v4.2.3 (SHA256 pinned)' >> "$GITHUB_STEP_SUMMARY"
+          gh release download v4.2.5 --repo "$GITHUB_REPOSITORY" --pattern BloomBox-SideStore-unsigned.ipa --dir "$RUNNER_TEMP" --clobber
+          printf '%s  %s\n' 'f43a0774475337f18fa5dd06ae11c950b7b0ec2bbb0d4b084bd9826cf598e63e' "$RUNNER_TEMP/BloomBox-SideStore-unsigned.ipa" | shasum -a 256 -c -
+          echo 'Reused exactly verified SideStore from v4.2.5 (SHA256 pinned)' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify reuse of exact branded PNGs from native archive
         run: |
           set -euo pipefail
@@ -348,8 +352,11 @@ jobs:
               assert si.get('BloomSignSourceAPIVersion')==1
               assert b'BloomSignEngineV1' in z.read(signer+'SideStore')
               assert base+'PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension' in z.namelist()
+              assert z.read(base+'BloomBoxCrashMascot.png')[:8].hex() == '89504e470d0a1a0a'
           PY
           shasum -a 256 LiveContainer+SideStore.ipa LiveContainer.ipa > fast-ipa.sha256
+          shasum -a 256 -c fast-ipa.sha256
+          cat fast-ipa.sha256
           echo "Built and verified source commit $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build standalone offline share receiver

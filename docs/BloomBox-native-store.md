@@ -2,7 +2,7 @@
 
 ## Entradas
 
-En Minimal, Tiendas abre la tienda dentro del Dock. Las pestañas visitadas permanecen montadas. Inicio vuelve al feed. El botón + permite instalar una app o administrar los catálogos de BloomBox, actualizar sus datos y ajustar las sugerencias externas. Crear tienda queda desactivado. Home y GameBox conservan su presentación en hoja. Las colecciones originales, los ports de iPhone y el acceso existente a los repositorios siguen disponibles desde el final de la cuadrícula. La tienda no añade fuentes de SideStore.
+En Minimal, Tiendas abre la tienda dentro del Dock. Las pestañas visitadas permanecen montadas. Inicio vuelve al feed. El botón + permite instalar una app o administrar los catálogos de BloomBox, actualizar sus datos y ajustar las sugerencias externas. Crear tienda abre el editor de borradores y exportación local descrito en [Tiendas externas](BloomBox-community-pilot.md). Home y GameBox conservan su presentación en hoja. Las colecciones originales, los ports de iPhone y el acceso existente a los repositorios siguen disponibles desde el final de la cuadrícula. La tienda no añade fuentes de SideStore.
 
 ## Contratos
 

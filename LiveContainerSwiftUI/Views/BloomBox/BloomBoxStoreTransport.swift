@@ -80,9 +80,9 @@ extension BBStoreRepository {
         fetch: { url, bytes in try await BBStoreRequest.load(url, limit: bytes) })
 }
 
-private actor BBStoreImages {
+actor BBStoreImages {
     static let shared = BBStoreImages()
-    private let cache = NSCache<NSString, UIImage>()
+    private let cache = NSCache<NSObject, UIImage>()
 
     init() { cache.totalCostLimit = 20 * 1024 * 1024; cache.countLimit = 100 }
 
@@ -91,7 +91,21 @@ private actor BBStoreImages {
         if let hit = cache.object(forKey: key) { return hit }
         guard !Task.isCancelled,
               let bytes = try? await BBStoreRequest.load(url, limit: pixels > 256 ? 4_000_000 : 1_000_000, image: true),
-              !Task.isCancelled, let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+              !Task.isCancelled else { return nil }
+        return decode(bytes, pixels: pixels, key: key)
+    }
+
+    // Validated, embedded JPEGs only. Cache by content so repeated app IDs across
+    // subscriptions and edits to an existing icon cannot return the wrong image.
+    func communityIcon(_ bytes: Data) -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        let key = bytes as NSData
+        if let hit = cache.object(forKey: key) { return hit }
+        return decode(bytes, pixels: 240, key: key)
+    }
+
+    private func decode(_ bytes: Data, pixels: Int, key: NSObject) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
         let options: [CFString: Any] = [kCGImageSourceThumbnailMaxPixelSize: pixels,
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true]

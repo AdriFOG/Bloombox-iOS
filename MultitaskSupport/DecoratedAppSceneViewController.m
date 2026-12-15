@@ -15,6 +15,8 @@
 @property(nonatomic) CGRect originalFrame;
 @property(nonatomic) UIBarButtonItem *maximizeButton;
 @property(nonatomic) bool isAppTerminationRequested;
+@property(nonatomic, strong) BloomGuestRecoveryContext *recoveryContext API_AVAILABLE(ios(16.1));
+@property(nonatomic, strong) UIViewController *recoveryHost;
 @property(nonatomic, strong) UIControl *immersiveMenuBackdrop;
 @property(nonatomic, strong) UIButton *immersiveMenuHandle;
 @property(nonatomic, strong) UIView *immersiveMenuCluster;
@@ -44,6 +46,9 @@
     _dataUUID = dataUUID;
     _scaleRatio = 1.0;
     _isMaximized = fullScreen || [NSUserDefaults.lcUserDefaults boolForKey:@"LCLaunchMultitaskMaximized"];
+    if (@available(iOS 16.1, *)) {
+        _recoveryContext = [[BloomGuestRecoveryContext alloc] initWithDisplayName:windowName dataUUID:dataUUID bundleId:bundleId];
+    }
     _appSceneVC = [[AppSceneViewController alloc] initWithBundleId:bundleId dataUUID:dataUUID delegate:self];
     self.title = windowName;
     [self setupDecoratedView];
@@ -71,7 +76,7 @@
     __weak typeof(self) weakSelf = self;
     [self.navigationItem setTitleMenuProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions){
         if(!weakSelf.appSceneVC.isAppRunning) {
-            return [UIMenu menuWithTitle:NSLocalizedString(@"lc.multitaskAppWindow.appTerminated", nil) children:@[]];
+            return [UIMenu menuWithTitle:[[NSBundle mainBundle] localizedStringForKey:@"lc.multitaskAppWindow.appTerminated" value:@"The app closed" table:nil] children:@[]];
         } else {
             NSString *pidText = [NSString stringWithFormat:@"PID: %d", weakSelf.pid];
             return [UIMenu menuWithTitle:pidText children:menuItems];
@@ -687,6 +692,7 @@
 }
 
 - (void)closeWindow {
+    if (self.recoveryHost) { [self removeRecoveredWindow]; return; }
     [self hideImmersiveMenu];
     _isAppTerminationRequested = true;
     if([_appSceneVC isAppRunning]) {
@@ -795,21 +801,71 @@
         if(skipTerminationScreen) {
             [MultitaskRelaunchManager scheduleRelaunchIfNeededWithBundleId:self.appSceneVC.bundleId dataUUID:self.dataUUID isManualTermination:isManual];
         }
+    } else if (@available(iOS 16.1, *)) {
+        [self showGuestRecoveryAt:[NSDate date]];
     } else {
-        UILabel *label = [[UILabel alloc] initWithFrame:self.view.bounds];
+        UILabel *label = [[UILabel alloc] initWithFrame:self.contentView.bounds];
         label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        label.lineBreakMode = NSLineBreakByWordWrapping;
         label.numberOfLines = 0;
-        label.text = NSLocalizedString(@"lc.multitaskAppWindow.appTerminated", @"");
+        label.text = [[NSBundle mainBundle] localizedStringForKey:@"lc.multitaskAppWindow.appTerminated"
+                                                           value:@"The app closed unexpectedly." table:nil];
         label.textAlignment = NSTextAlignmentCenter;
-        [self.view insertSubview:label atIndex:0];
+        [self.contentView addSubview:label];
     }
+}
+
+- (void)showGuestRecoveryAt:(NSDate *)observedAt API_AVAILABLE(ios(16.1)) {
+    if (self.recoveryHost || !self.recoveryContext) { return; }
+    __weak typeof(self) weakSelf = self;
+    UIViewController *host = [self.recoveryContext makeControllerWithObservedAt:observedAt onRestarted:^{
+        // The new window owns this container's dock entry. Only remove the old UI.
+        [weakSelf removeRecoveredWindow];
+    } onHome:^{
+        DecoratedAppSceneViewController *controller = weakSelf;
+        [controller removeRecoveredWindow];
+        [controller returnToLauncher];
+    }];
+    self.recoveryHost = host;
+    [MultitaskDockManager.shared removeRunningApp:self.dataUUID];
+    [self addChildViewController:host];
+
+    // Cover the terminated guest surface without changing the stack's resizing or its window controls.
+    UIView *slot = self.contentView.superview ?: self.view;
+    self.contentView.hidden = YES;
+    host.view.translatesAutoresizingMaskIntoConstraints = NO;
+    [slot addSubview:host.view];
+    [NSLayoutConstraint activateConstraints:@[
+        [host.view.leadingAnchor constraintEqualToAnchor:slot.leadingAnchor],
+        [host.view.trailingAnchor constraintEqualToAnchor:slot.trailingAnchor],
+        [host.view.topAnchor constraintEqualToAnchor:slot.topAnchor],
+        [host.view.bottomAnchor constraintEqualToAnchor:slot.bottomAnchor]
+    ]];
+    [host didMoveToParentViewController:self];
+}
+
+- (void)removeRecoveredWindow {
+    UIViewController *host = self.recoveryHost;
+    if (!host) { return; }
+    [host willMoveToParentViewController:nil];
+    [host.view removeFromSuperview];
+    [host removeFromParentViewController];
+    self.recoveryHost = nil;
+    [self willMoveToParentViewController:nil];
+    [self.view removeFromSuperview];
+    [self removeFromParentViewController];
 }
 
 - (void)appSceneVC:(AppSceneViewController*)vc didInitializeWithError:(NSError *)error {
     dispatch_async(dispatch_get_main_queue(), ^{
         if(error) {
             [vc appTerminationCleanUp];
+            if (@available(iOS 16.1, *)) {
+                if (self.recoveryHost || (self.pid > 0 && !self.isAppTerminationRequested &&
+                    ![NSUserDefaults.lcSharedDefaults boolForKey:@"LCSkipTerminatedScreen"])) {
+                    [self.recoveryContext recordError:error];
+                    return;
+                }
+            }
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"lc.common.error".loc message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleCancel handler:nil]];
             [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.copy".loc style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {

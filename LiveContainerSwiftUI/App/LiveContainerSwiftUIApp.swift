@@ -189,6 +189,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         WindowGroup(id: "Main") {
             LCTabView()
                 .onAppear { BloomPerformance.appeared() }
+                .modifier(BBStoreStartupRefresh())
                 .environment(\.locale, bloomBoxLocale)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .environmentObject(DataManager.shared.model)
