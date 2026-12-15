@@ -822,6 +822,8 @@ struct BBExternalDetails: View {
             guard let listing = approved else { failed = true; return }
             dismiss()
             DispatchQueue.main.async { listing.requestGuestInstall() }
+        } else if miniImporter != nil, BBPublicFetch.valid(target), item.publisherDigest != "invalid" {
+            miniRequest = .init(page: target, bundle: item.bundle, digest: item.publisherDigest)
         } else {
             openURL(target) { accepted in failed = !accepted }
         }
@@ -831,6 +833,8 @@ struct BBExternalDetails: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.bbMiniImport) private var miniImporter
+    @State private var miniRequest: BBMiniDownloadRequest?
     @State private var confirm = false
     @State private var failed = false
     private var palette: BBStorePalette { BBStorePalette(dark: scheme == .dark) }
@@ -878,7 +882,8 @@ struct BBExternalDetails: View {
         .foregroundColor(palette.ink)
         .background(palette.background.ignoresSafeArea())
         .interactiveDismissDisabled(transferring)
-        .onChange(of: allowed) { value in if !value { confirm = false; dismiss() } }
+        .bbMiniDownload($miniRequest) { dismiss() }
+        .onChange(of: allowed) { value in if !value { confirm = false; miniRequest = nil; dismiss() } }
         .confirmationDialog("Accretion · " + (item.origin?.host ?? "—"),
                             isPresented: $confirm, titleVisibility: .visible) {
             if allowed, let target = item.origin {

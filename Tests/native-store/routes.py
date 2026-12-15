@@ -162,3 +162,15 @@ assert "case catalog, package, selection, page, rom" in fetch and "romReleaseHop
 assert "romFolder(console: console)" in paths and "try fm.moveItem(at: partial, to: checkedTarget)" in paths
 assert "bloombox.files.choose.roms" in files and "BloomBoxFilesView(roms: true)" in files
 print("PASS: confirmed ROM transfer to personal Files without installer actions")
+
+mini = (b / "BloomBoxMiniDownload.swift").read_text()
+assert "WKWebView" in mini and "websiteDataStore = .nonPersistent()" in mini
+assert "WKScriptMessageHandler" not in mini and "userContentController.add" not in mini
+assert "BBPublicFetch.transfer(" in mini and "BBPackageInspection.check(" in mini
+assert "BloomBoxArchive.validateAPK(local)" in mini and "try Task.checkCancellation()" in mini
+assert "Button(t(\"Descargar \"" in mini and "candidate = nil\n                begin(choice)" in mini
+assert "InstallAppNotification" not in mini and "installIpaFile" not in mini
+assert ".bbMiniDownload($miniRequest)" in store and ".bbMiniDownload($miniRequest)" in community
+assert "BBMiniImportAction(open: showMiniDownloadInstaller)" in launcher
+assert "BloomBoxReceivedIPA(url: file.url, miniDownload: file)" in launcher
+print("PASS: untrusted mini-browser proposals require native consent, pinned transfer, review and existing file chooser.")

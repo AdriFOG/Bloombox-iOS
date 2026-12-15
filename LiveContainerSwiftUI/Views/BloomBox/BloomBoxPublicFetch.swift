@@ -9,7 +9,7 @@ import Darwin
 enum BBPublicFetch {
     enum Failure: Error { case origin, response, size, format, busy, timeout, redirectDenied, space, truncated, connection }
     enum Kind {
-        case catalog, package, selection, page, rom
+        case catalog, package, selection, page, rom, browserAPK
         var limit: Int { self == .catalog ? 262144 : (self == .page ? 1048576 : Int.max) }
     }
 
@@ -95,6 +95,17 @@ enum BBPublicFetch {
     static func destination(_ location: String, from url: URL, kind: Kind, count: Int) throws -> URL {
         if kind == .selection || kind == .package, count == 0,
            !location.contains("\\"), let target = URL(string: location), releaseHop(url, target) { return target }
+        if kind == .browserAPK {
+            if count == 0, url.host?.lowercased() == "github.com",
+               url.pathExtension.lowercased() == "apk",
+               url.path.split(separator: "/").count == 6,
+               url.path.split(separator: "/")[2] == "releases",
+               url.path.split(separator: "/")[3] == "download",
+               let target = URL(string: location), githubAssetHop(url, target) { return target }
+            guard url.host != "release-assets.githubusercontent.com",
+                  let next = try? redirect(location, from: url, count: count) else { throw Failure.redirectDenied }
+            return next
+        }
         if kind == .rom {
             if count == 0, let target = URL(string: location), romReleaseHop(url, target) { return target }
             guard let next = try? redirect(location, from: url, count: count),
@@ -259,6 +270,8 @@ enum BBPublicFetch {
                 let allowed: [String]
                 switch kind {
                 case .catalog: allowed = ["application/json","text/plain","application/octet-stream"]
+                case .browserAPK: allowed = ["application/vnd.android.package-archive", "application/zip",
+                                             "application/x-zip-compressed", "application/octet-stream", "binary/octet-stream"]
                 case .rom: allowed = ["application/octet-stream", "application/zip", "application/x-zip-compressed",
                                       "application/x-7z-compressed", "application/x-rar-compressed", "application/vnd.rar",
                                       "application/x-iso9660-image", "application/x-nintendo-ds-rom",
@@ -366,7 +379,7 @@ enum BBPublicFetch {
                         self.task = continuation
                         guard !self.cancelled, let host = url.host else { self.finish(.failure(CancellationError())); return }
                         self.reader = Reader(kind: kind)
-                        if kind == .selection || kind == .package || kind == .rom { self.watchIdle(60) }
+                        if kind == .selection || kind == .package || kind == .rom || kind == .browserAPK { self.watchIdle(60) }
                         else {
                             self.queue.asyncAfter(deadline: .now() + (kind == .catalog ? 15 : 120)) { [weak self] in
                                 self?.finish(.failure(Failure.timeout))

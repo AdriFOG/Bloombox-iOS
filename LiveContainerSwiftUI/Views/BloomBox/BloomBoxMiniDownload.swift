@@ -1,0 +1,301 @@
+import SwiftUI
+import WebKit
+
+// Keep the reviewed download alive through the existing install chooser.
+final class BBMiniDownloadFile: @unchecked Sendable {
+    let folder: URL
+    let url: URL
+
+    init(copying source: URL, as type: BBMiniDownloadKind) throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("BloomBoxInstall-" + UUID().uuidString, isDirectory: true)
+        let target = folder.appendingPathComponent("download." + type.rawValue)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false,
+                               attributes: [.posixPermissions: 0o700])
+        do { try fm.copyItem(at: source, to: target) }
+        catch { try? fm.removeItem(at: folder); throw error }
+        self.folder = folder
+        self.url = target
+    }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+}
+
+struct BBMiniImportAction {
+    let open: @MainActor (BBMiniDownloadFile, String) -> Void
+}
+
+private enum BBMiniImportKey: EnvironmentKey {
+    static let defaultValue: BBMiniImportAction? = nil
+}
+
+extension EnvironmentValues {
+    var bbMiniImport: BBMiniImportAction? {
+        get { self[BBMiniImportKey.self] }
+        set { self[BBMiniImportKey.self] = newValue }
+    }
+}
+
+struct BBMiniDownloadCandidate: Identifiable, Sendable {
+    let url: URL
+    let kind: BBMiniDownloadKind
+    let id = UUID()
+}
+
+struct BBMiniDownloadSheet: View {
+    let page: URL
+    var bundle: String? = nil
+    var digest: String? = nil
+    let finished: @MainActor (BBMiniDownloadFile, String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var candidate: BBMiniDownloadCandidate?
+    @State private var task: Task<Void, Never>?
+    @State private var generation = UUID()
+    @State private var bytes = 0
+    @State private var total: Int?
+    @State private var transferring = false
+    @State private var failure: String?
+    @State private var pageAllowed = false
+    private var en: Bool { BloomBoxL10n.isEnglish }
+    private func t(_ es: String, _ en: String) -> String { self.en ? en : es }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(t("Descarga en BloomBox", "Download in BloomBox")).font(.headline)
+                    Text(verbatim: page.host ?? "").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    task?.cancel()
+                    dismiss()
+                } label: { Image(systemName: "xmark.circle.fill").font(.title2) }
+                .accessibilityLabel(t("Cerrar", "Close"))
+            }
+            if transferring {
+                if let total, total > 0 {
+                    let fraction = min(1, Double(bytes) / Double(total))
+                    ProgressView(value: fraction) { Text(fraction, format: .percent.precision(.fractionLength(0))) }
+                } else {
+                    ProgressView()
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+                        .font(.footnote.monospacedDigit())
+                }
+                if total.map({ bytes >= $0 }) == true {
+                    Text(t("Verificando archivo…", "Checking file…")).font(.footnote)
+                }
+                Button(t("Cancelar descarga", "Cancel download"), role: .cancel) { task?.cancel() }
+            } else if let failure {
+                Text(failure).font(.footnote).foregroundStyle(.secondary)
+                Button(t("Volver a la página", "Back to page")) { self.failure = nil }
+                    .disabled(!pageAllowed)
+            } else if pageAllowed {
+                BBMiniDownloadWeb(page: page, pick: { candidate = $0 },
+                                  failed: { failure = t("No se pudo abrir esta página en BloomBox.", "This page could not open in BloomBox.") })
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            } else {
+                ProgressView()
+            }
+            if !transferring {
+                Button(t("Abrir página original en el navegador", "Open original page in browser")) {
+                    guard BBPublicFetch.valid(page), pageAllowed else { return }
+                    openURL(page)
+                }.font(.footnote).disabled(!pageAllowed)
+            }
+        }
+        .padding(16)
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(transferring)
+        .task(id: page) {
+            let url = page
+            let valid = await Task.detached(priority: .utility) {
+                BBPublicFetch.valid(url) && (try? BBPublicFetch.address(url.host ?? "")) != nil
+            }.value
+            guard !Task.isCancelled else { return }
+            if valid { pageAllowed = true }
+            else { failure = t("El origen no está disponible.", "This source is unavailable.") }
+        }
+        .confirmationDialog(t("¿Descargar este archivo?", "Download this file?"),
+                            isPresented: Binding(get: { candidate != nil }, set: { if !$0 { candidate = nil } }),
+                            titleVisibility: .visible, presenting: candidate) { choice in
+            Button(t("Descargar " + choice.kind.rawValue.uppercased(), "Download " + choice.kind.rawValue.uppercased())) {
+                candidate = nil
+                begin(choice)
+            }
+            Button(t("Cancelar", "Cancel"), role: .cancel) { candidate = nil }
+        } message: { choice in
+            Text(t("Origen sin revisar: ", "Unreviewed source: ") + (choice.url.host ?? "") +
+                 t(". BloomBox verificará el archivo antes de abrir el instalador.", ". BloomBox will check the file before opening the installer."))
+        }
+        .onDisappear { task?.cancel() }
+    }
+
+    @MainActor private func begin(_ choice: BBMiniDownloadCandidate) {
+        guard task == nil, BBPublicFetch.valid(choice.url),
+              choice.kind == .ipa || (bundle == nil && digest == nil) else { return }
+        let attempt = UUID(), profile = BloomBoxProfileStore.active.id
+        let bundle = bundle, digest = digest
+        generation = attempt
+        bytes = 0
+        total = nil
+        transferring = true
+        task = Task { @MainActor in
+            defer { transferring = false; task = nil; generation = UUID() }
+            do {
+                let file: BBMiniDownloadFile = try await BBPublicFetch.transfer(
+                    choice.url, kind: choice.kind == .ipa ? .package : .browserAPK,
+                    progress: { written, expected in
+                        Task { @MainActor in
+                            guard generation == attempt else { return }
+                            bytes = written
+                            total = expected
+                        }
+                    }
+                ) { local, final, html in
+                    guard !html else { throw BBPublicFetch.Failure.format }
+                    switch choice.kind {
+                    case .ipa:
+                        _ = try BBPackageInspection.check(local, final: final, bundle: bundle, digest: digest)
+                    case .apk:
+                        try BloomBoxArchive.validateAPK(local)
+                    }
+                    try Task.checkCancellation()
+                    return try BBMiniDownloadFile(copying: local, as: choice.kind)
+                }
+                try Task.checkCancellation()
+                guard BloomBoxProfileStore.active.id == profile else { throw BBPublicFetch.Failure.origin }
+                finished(file, profile)
+            } catch is CancellationError {
+                return
+            } catch BBPublicFetch.Failure.space {
+                failure = t("Falta espacio para guardar y revisar este archivo.", "Not enough space to save and check the file.")
+            } catch {
+                failure = t("No se pudo descargar o verificar el archivo. Si la página exige iniciar sesión, prueba con el navegador.",
+                            "Could not download or check the file. If the page requires signing in, try your browser.")
+            }
+        }
+    }
+}
+
+// Web content only proposes URLs. No native script bridge, persistence,
+// external schemes, session sharing, or WebKit writes to our filesystem.
+private struct BBMiniDownloadWeb: UIViewRepresentable {
+    let page: URL
+    let pick: @MainActor (BBMiniDownloadCandidate) -> Void
+    let failed: @MainActor () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(owner: self) }
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        web.navigationDelegate = context.coordinator
+        web.load(URLRequest(url: page))
+        return web
+    }
+    func updateUIView(_ web: WKWebView, context: Context) { context.coordinator.owner = self }
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        web.navigationDelegate = nil
+        web.stopLoading()
+    }
+
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
+        var owner: BBMiniDownloadWeb
+        init(owner: BBMiniDownloadWeb) { self.owner = owner }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = action.request.url, BBPublicFetch.valid(url),
+                  action.targetFrame?.isMainFrame != false else { decisionHandler(.cancel); return }
+            let direct = action.navigationType == .linkActivated || action.shouldPerformDownload
+            if (direct || url == owner.page), (action.request.httpMethod ?? "GET") == "GET",
+               let kind = BBMiniDownloadKind.infer(url: url) {
+                decisionHandler(.cancel)
+                owner.pick(.init(url: url, kind: kind))
+                return
+            }
+            guard url.host?.lowercased() == owner.page.host?.lowercased() else {
+                decisionHandler(.cancel)
+                if direct { owner.failed() }
+                return
+            }
+            if action.targetFrame == nil {
+                decisionHandler(.cancel)
+                if direct, (action.request.httpMethod ?? "GET") == "GET" { webView.load(action.request) }
+            } else { decisionHandler(.allow) }
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigation: WKNavigationResponse,
+                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            guard navigation.isForMainFrame, let response = navigation.response as? HTTPURLResponse,
+                  let url = response.url, BBPublicFetch.valid(url),
+                  url.host?.lowercased() == owner.page.host?.lowercased() else {
+                decisionHandler(.cancel)
+                return
+            }
+            let attachment = response.value(forHTTPHeaderField: "Content-Disposition")?
+                .lowercased().hasPrefix("attachment") == true
+            if (attachment || !navigation.canShowMIMEType),
+               (200...299).contains(response.statusCode),
+               let kind = BBMiniDownloadKind.infer(url: url, attachment: response.suggestedFilename, mime: response.mimeType) {
+                decisionHandler(.cancel)
+                owner.pick(.init(url: url, kind: kind))
+            } else if attachment || !navigation.canShowMIMEType {
+                decisionHandler(.cancel)
+                owner.failed()
+            } else { decisionHandler(.allow) }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { owner.failed() }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { owner.failed() }
+        }
+    }
+}
+
+struct BBMiniDownloadRequest: Identifiable {
+    let page: URL
+    var bundle: String? = nil
+    var digest: String? = nil
+    var needsExternalConsent = true
+    let id = UUID()
+}
+
+private struct BBMiniDownloadRoute: ViewModifier {
+    @Binding var request: BBMiniDownloadRequest?
+    let closeDetails: @MainActor () -> Void
+    @Environment(\.bbMiniImport) private var importer
+    @State private var ready: (BBMiniDownloadFile, String, Bool)?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $request, onDismiss: handoff) { current in
+            BBMiniDownloadSheet(page: current.page, bundle: current.bundle, digest: current.digest) { file, profile in
+                ready = (file, profile, current.needsExternalConsent)
+                request = nil
+            }
+        }
+    }
+
+    @MainActor private func handoff() {
+        guard let (file, profile, external) = ready, let importer else { ready = nil; return }
+        ready = nil
+        guard BloomBoxProfileStore.active.id == profile,
+              !external || BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+        else { return }
+        closeDetails()
+        NotificationCenter.default.post(name: Notification.Name("BloomBox.StoreImportReady"), object: nil)
+        importer.open(file, profile)
+    }
+}
+
+extension View {
+    func bbMiniDownload(_ request: Binding<BBMiniDownloadRequest?>, closeDetails: @escaping @MainActor () -> Void) -> some View {
+        modifier(BBMiniDownloadRoute(request: request, closeDetails: closeDetails))
+    }
+}

@@ -1162,6 +1162,8 @@ struct BloomBoxCuratedCollection: View {
     @State private var query = ""
     @State private var pendingInstall: BloomBoxAppListing?
     @State private var confirmInstall = false
+    @State private var miniRequest: BBMiniDownloadRequest?
+    @Environment(\.bbMiniImport) private var miniImporter
 
     private var visibleListings: [BloomBoxAppListing] {
         let base: [BloomBoxAppListing]
@@ -1243,6 +1245,7 @@ struct BloomBoxCuratedCollection: View {
                 }
             }
             .task { if focusedListingID == nil { await catalog.refreshIfNeeded(force: true) } }
+            .bbMiniDownload($miniRequest) { dismiss() }
             .confirmationDialog(englishUI ? "Install IPA in BloomBox" : "Instalar IPA en BloomBox",
                                 isPresented: $confirmInstall,
                                 titleVisibility: .visible) {
@@ -1422,7 +1425,16 @@ struct BloomBoxCuratedCollection: View {
             HStack {
                 BBStoreSave(id: "bloom:" + item.id)
                 Spacer()
-                if let releases = item.releasesURL {
+                if let releases = item.releasesURL, miniImporter != nil, BBPublicFetch.valid(releases),
+                   item.verifiedGuestIPA == nil {
+                    Button {
+                        miniRequest = .init(page: releases, bundle: item.bundleID,
+                                            digest: item.sha256, needsExternalConsent: false)
+                    } label: {
+                        Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right")
+                            .font(.subheadline.bold()).frame(minHeight: 44)
+                    }
+                } else if let releases = item.releasesURL {
                     Link(destination: releases) {
                         Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right")
                             .font(.subheadline.bold()).frame(minHeight: 44)

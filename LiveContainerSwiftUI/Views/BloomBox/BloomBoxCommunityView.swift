@@ -339,6 +339,8 @@ struct BBCommunityListingSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
+    @Environment(\.bbMiniImport) private var miniImporter
+    @State private var miniRequest: BBMiniDownloadRequest?
     @State private var confirm = false
     @State private var pending: URL?
     @State private var failed = false
@@ -381,6 +383,7 @@ struct BBCommunityListingSheet: View {
         .foregroundColor(palette.ink)
         .background(palette.background.ignoresSafeArea())
         .accessibilityIdentifier("store.community.app." + row.id)
+        .bbMiniDownload($miniRequest) { dismiss() }
         .task(id: pending) {
             guard let page = pending else { return }
             defer { pending = nil }
@@ -389,7 +392,8 @@ struct BBCommunityListingSheet: View {
             }.value
             guard !Task.isCancelled else { return }
             guard valid, page == row.downloadPage else { failed = true; return }
-            openURL(page) { accepted in failed = !accepted }
+            if miniImporter != nil, BBPublicFetch.valid(page) { miniRequest = .init(page: page) }
+            else { openURL(page) { accepted in failed = !accepted } }
         }
     }
 

@@ -88,6 +88,8 @@ jobs:
           xcrun clang -fobjc-arc -I "$U" -c "$U/BloomBoxArchive.m" -o "$P/archive.o"
           xcrun swiftc -parse-as-library -import-objc-header "$U/BloomBoxArchive.h" "$B/BloomBoxStoreIndex.swift" "$B/BloomBoxPublicFetch.swift" "$B/BloomBoxFileStore.swift" "$B/BloomBoxDownloadChoice.swift" "$B/BloomBoxCommunityCatalog.swift" "$B/BloomBoxPackageInspection.swift" Tests/native-store/PublicFixtures.swift "$P/archive.o" -larchive -o "$P/review"
           "$P/review" "$P/sample.ipa"
+          xcrun swiftc -parse-as-library "$B/BloomBoxMiniDownloadPolicy.swift" Tests/mini-download/Fixtures.swift -o "$P/mini-download"
+          "$P/mini-download"
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxPairingReview.swift Tests/bloom-defensive/BloomBoxPairingReviewTests.swift -o "$RUNNER_TEMP/BloomBoxPairingReview"
           "$RUNNER_TEMP/BloomBoxPairingReview"
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxInstallTransport.swift Tests/bloom-defensive/BloomBoxInstallTransportTests.swift -o "$RUNNER_TEMP/BloomBoxInstallTransport"
