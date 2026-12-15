@@ -34,6 +34,10 @@ func read(_ data: Data) throws -> [Int64] {
 }
 let good = try read(original)
 precondition(good == [31, 32])
+let reviewed = try JSONDecoder().decode(Directory.self, from: original).approved()[0]
+let saved = try JSONDecoder().decode(Store.self, from: JSONEncoder().encode(reviewed))
+precondition(saved.valid && saved.catalogKey == reviewed.catalogKey && saved.catalogURL == reviewed.catalogURL)
+
 var object = try JSONSerialization.jsonObject(with: original) as! [String: Any]
 let valid = object
 func changed(_ object: [String: Any]) throws -> [Int64] { try read(JSONSerialization.data(withJSONObject: object)) }

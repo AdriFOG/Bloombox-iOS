@@ -366,10 +366,15 @@ struct BBSubscription: Identifiable, Sendable {
     let catalog: BBCommunityCatalog
     let saved: Date
     let defaultVisibleOnHome: Bool
+    let radarOrigin: BBVerifiedDirectory.Store?
 
     init(id: UUID = UUID(), source: URL?, data: Data, saved: Date = Date(),
-         defaultVisibleOnHome: Bool = false) throws {
+         defaultVisibleOnHome: Bool = false, radarOrigin: BBVerifiedDirectory.Store? = nil) throws {
         if let source { _ = try BBCommunityCatalog.link(source.absoluteString, feed: true) }
+        if let radarOrigin {
+            guard radarOrigin.valid, source == radarOrigin.catalogURL else { throw BBPublicFetch.Failure.origin }
+        }
+        self.radarOrigin = radarOrigin
         self.id = id
         self.source = source
         self.data = data
@@ -498,6 +503,7 @@ actor BBCommunityCache {
         let data: Data
         let saved: Date
         let defaultVisibleOnHome: Bool?
+        let radarOrigin: BBVerifiedDirectory.Store?
     }
 
     private func path(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".plist") }
@@ -513,7 +519,8 @@ actor BBCommunityCache {
                   let bytes = try? Data(contentsOf: url), bytes.count < 300000,
                   let record = try? PropertyListDecoder().decode(Record.self, from: bytes) else { return nil }
             return try? BBSubscription(id: id, source: record.source, data: record.data, saved: record.saved,
-                                       defaultVisibleOnHome: record.defaultVisibleOnHome ?? true)
+                                       defaultVisibleOnHome: record.defaultVisibleOnHome ?? true,
+                                       radarOrigin: record.radarOrigin)
         }.sorted { $0.saved > $1.saved }
     }
 
@@ -521,7 +528,8 @@ actor BBCommunityCache {
         let current = list()
         let prior = current.first(where: { $0.id == subscription.id })
         if let prior {
-            guard prior.source == subscription.source && prior.catalog.id == subscription.catalog.id else {
+            guard prior.source == subscription.source, prior.catalog.id == subscription.catalog.id,
+                  prior.radarOrigin?.catalogKey == subscription.radarOrigin?.catalogKey else {
                 throw BBPublicFetch.Failure.origin
             }
         } else {
@@ -538,8 +546,20 @@ actor BBCommunityCache {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let bytes = try encoder.encode(Record(source: subscription.source, data: subscription.data, saved: subscription.saved,
-                                              defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? false))
+                                              defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? false,
+                                              radarOrigin: subscription.radarOrigin))
         try bytes.write(to: path(subscription.id), options: .atomic)
+    }
+
+    func addReviewedRadar(_ item: BBSubscription, store: BBVerifiedDirectory.Store) throws {
+        try Task.checkCancellation()
+        guard BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)),
+              item.source == store.catalogURL else { throw BBPublicFetch.Failure.origin }
+        if let saved = list().first(where: { $0.source == store.catalogURL }) {
+            guard saved.radarOrigin?.catalogKey == store.catalogKey else { throw BBPublicFetch.Failure.origin }
+            return
+        }
+        try save(BBSubscription(source: item.source, data: item.data, saved: item.saved, radarOrigin: store))
     }
 
     func remove(_ id: UUID) throws {
@@ -572,6 +592,13 @@ actor BBCommunityCache {
         attempts = attempts.filter { Date().timeIntervalSince($0.value) < 60 }
         guard attempts.count < 12, attempts[source] == nil else { throw BBPublicFetch.Failure.busy }
         attempts[source] = Date()
+        if let previous, let origin = previous.radarOrigin {
+            _ = await BBVerifiedDirectory.shared.refresh()
+            let item = try await BBVerifiedDirectory.shared.catalog(origin, preview: false)
+            guard source == item.source, previous.catalog.id == item.catalog.id else { throw BBPublicFetch.Failure.origin }
+            return try BBSubscription(id: previous.id, source: source, data: item.data, saved: item.saved,
+                                      radarOrigin: origin)
+        }
         return try await BBPublicFetch.staged(source, kind: .catalog) { file, destination in
             _ = try BBCommunityCatalog.link(destination.absoluteString, feed: true)
             let item = try BBSubscription(id: previous?.id ?? UUID(), source: source, data: BBCommunityCatalog.read(file))

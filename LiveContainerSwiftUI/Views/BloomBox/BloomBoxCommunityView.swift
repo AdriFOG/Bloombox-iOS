@@ -195,6 +195,9 @@ struct BBCommunityView: View {
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in
             Task { @MainActor in recommendedStores = await BBVerifiedDirectory.shared.cached() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
+            Task { @MainActor in items = await cache.list() }
+        }
         .task {
             guard externalAccepted else { dismiss(); return }
             items = await cache.list()
@@ -514,6 +517,10 @@ struct BBCommunityDetail: View {
     @State private var checking = false
     @State private var console: String?
     @State private var setInitialConsole = false
+    @State private var radarSaved = false
+    @State private var confirmRadarSave = false
+    @State private var savingRadar = false
+    @State private var radarSaveFailed = false
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
 
@@ -538,6 +545,7 @@ struct BBCommunityDetail: View {
                     }
                 }
                 if let radarStore {
+                    radarSaveAction
                     Button { target = radarStore.repoURL } label: {
                         Label(communityText("Ver en GitHub", "View on GitHub"), systemImage: "arrow.up.right")
                             .font(.subheadline.weight(.semibold))
@@ -568,7 +576,26 @@ struct BBCommunityDetail: View {
                 console = item.catalog.design?.apps.first(where: { $0.id == focusedEntryID })?.category
             }
         }
-        .onChange(of: externalAccepted) { accepted in if !accepted { target = nil; close() } }
+        .task(id: radarStore?.catalogKey) {
+            guard let radarStore, externalAccepted else { return }
+            radarSaved = await BBCommunityCache.shared.list().contains { $0.source == radarStore.catalogURL }
+        }
+        .task(id: savingRadar) {
+            guard savingRadar, let radarStore else { return }
+            await addRadarStore(radarStore)
+        }
+        .onChange(of: externalAccepted) { accepted in
+            if !accepted { target = nil; confirmRadarSave = false; savingRadar = false; close() }
+        }
+        .confirmationDialog(communityText("¿Añadir esta tienda?", "Add this store?"),
+                            isPresented: $confirmRadarSave, titleVisibility: .visible) {
+            Button(communityText("Guardar catálogo", "Save catalog")) { savingRadar = true }
+            Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
+        } message: {
+            Text("\(item.catalog.name) · \(radarStore?.repository ?? "")\n" +
+                 communityText("Se guardará el catálogo en Mis tiendas. No se instala nada ni se activa en Inicio.",
+                               "This saves the catalog to My Stores. Nothing is installed or enabled on Home."))
+        }
         .confirmationDialog(communityText("¿Abrir en el navegador?", "Open in browser?"),
             isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
             titleVisibility: .visible, presenting: target) { url in
@@ -589,6 +616,46 @@ struct BBCommunityDetail: View {
         } message: { url in
             Text(url.absoluteString + "\n" + communityText("El navegador controla las redirecciones. Revisa el destino final.",
                                                          "The browser controls redirects. Check the final destination."))
+        }
+    }
+
+    private var radarSaveAction: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { confirmRadarSave = true } label: {
+                if savingRadar {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 28)
+                } else {
+                    Label(radarSaved ? communityText("Añadida a Mis tiendas", "Added to My Stores") :
+                                      communityText("Añadir a Mis tiendas", "Add to My Stores"),
+                          systemImage: radarSaved ? "checkmark.circle" : "plus.circle")
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(savingRadar || radarSaved || !externalAccepted)
+            .accessibilityIdentifier("store.radar.save")
+            if radarSaveFailed {
+                Text(communityText("No se guardó la tienda. Revisa tu conexión o vuelve a abrir el catálogo si cambió.",
+                                   "The store was not saved. Check your connection or reopen the catalog if it changed."))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @MainActor private func addRadarStore(_ store: BBVerifiedDirectory.Store) async {
+        defer { if !Task.isCancelled { savingRadar = false } }
+        guard externalAccepted else { return }
+        radarSaveFailed = false
+        do {
+            _ = await BBVerifiedDirectory.shared.refresh()
+            let current = try await BBVerifiedDirectory.shared.catalog(store, preview: false)
+            try Task.checkCancellation()
+            guard externalAccepted, current.data == item.data else { throw BBPublicFetch.Failure.origin }
+            try await BBCommunityCache.shared.addReviewedRadar(current, store: store)
+            radarSaved = true
+            NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
+        } catch {
+            if !Task.isCancelled && externalAccepted { radarSaveFailed = true }
         }
     }
 
@@ -652,7 +719,7 @@ struct BBCommunityDetail: View {
                 if design.isROMStore, let address = app.romURL,
                    let group = design.categories.first(where: { $0.id == app.category }),
                    let url = BBRomFile.link(address, console: group) {
-                    BBRomDownloadButton(subscription: item, radarStore: radarStore, url: url, console: group)
+                    BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin, url: url, console: group)
                 }
             } else {
                 Text(entry.name + " · " + entry.version).font(.headline)
@@ -850,7 +917,7 @@ actor BBVerifiedDirectory {
     private static let endpoint = URL(string: "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json")!
     private static let limit = 512 * 1024
 
-    struct Store: Decodable, Identifiable, Sendable {
+    struct Store: Codable, Identifiable, Sendable {
         let repoID: Int64
         let ownerID: Int64
         let repository: String
@@ -859,6 +926,9 @@ actor BBVerifiedDirectory {
         var id: Int64 { repoID }
         var catalogKey: String { String(repoID) + ":" + String(ownerID) + ":" + repository }
         var repoURL: URL { URL(string: "https://github.com/" + repository)! }
+        var catalogURL: URL {
+            URL(string: "https://api.github.com/repositories/\(repoID)/contents/bloombox-store.json")!
+        }
 
         var valid: Bool {
             guard repoID > 0, ownerID > 0, (1...120).contains(name.utf8.count),
@@ -973,7 +1043,7 @@ actor BBVerifiedDirectory {
     private func fetchCatalog(_ store: Store) async throws -> BBSubscription {
         _ = try await checkedRepository(store)
         // Address the repository by its signed numeric ID, not a redirectable name.
-        let url = URL(string: "https://api.github.com/repositories/\(store.id)/contents/bloombox-store.json")!
+        let url = store.catalogURL
         try Task.checkCancellation()
         let bytes = try await read(url, limit: 400 * 1024)
         try Task.checkCancellation()

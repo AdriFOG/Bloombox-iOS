@@ -63,7 +63,7 @@ from collections import Counter
 assert Counter(re.findall(r'"(https://[^"]+)"', verified)) == Counter([
     "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json",
     "https://api.github.com/repos/",
-    r"https://api.github.com/repositories/\(store.id)/contents/bloombox-store.json",
+    r"https://api.github.com/repositories/\(repoID)/contents/bloombox-store.json",
     "https://github.com/",
 ])
 for check in ["loadedKey()", "isValidSignature", "incoming.revision > revisionFloor",
@@ -81,7 +81,7 @@ assert verified.count(r'ForEach(stores, id: \.catalogKey)') == 2
 assert '.task(id: checking)' in verified and 'guard !Task.isCancelled, allowed else' in verified
 assert 'let requestKey = store.catalogKey' in verified and 'let approvedKeys = Set(' in verified
 assert 'BBCommunityDetail(item: item, closeSheet: { selected = nil }, radarStore: store)' in verified
-assert 'BBRomDownloadButton(subscription: item, radarStore: radarStore, url: url, console: group)' in manual_community
+assert 'BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin, url: url, console: group)' in manual_community
 rom_button = manual_community.split('private struct BBRomDownloadButton:', 1)[1]
 assert '.confirmationDialog(' in rom_button and 'action: start' in rom_button
 before_download = rom_button.split('@MainActor private func start()', 1)[1].split('BBPublicFetch.downloadROM(', 1)[0]
@@ -298,3 +298,16 @@ assert radar_read.index("BBExternalStoreConsent.accepted(consent)") < request_at
 artwork_observer = storefront.split("publisher(for: .bloomBoxVerifiedArtworkUpdated)", 1)[1].split(".onChange(", 1)[0]
 assert "if searchingROMs { romCatalogRevision += 1 }" in artwork_observer
 print("PASS: Radar rechecks opt-in before requests and refreshes ROM search when a catalog changes.")
+
+radar_detail = manual_community.split("struct BBCommunityDetail:", 1)[1].split("private struct BBRomDownloadButton:", 1)[0]
+assert 'Button { confirmRadarSave = true }' in radar_detail
+assert 'Button(communityText("Guardar catálogo", "Save catalog")) { savingRadar = true }' in radar_detail
+reviewed_save = radar_detail.split("private func addRadarStore(", 1)[1].split("private func romListings(", 1)[0]
+assert reviewed_save.index("preview: false") < reviewed_save.index("current.data == item.data") < reviewed_save.index("addReviewedRadar(")
+assert "bloomBoxCommunitySubscriptionsChanged" in reviewed_save
+radar_cache_save = catalog.split("func addReviewedRadar(", 1)[1].split("func remove(", 1)[0]
+assert "BBExternalStoreConsent.accepted" in radar_cache_save and "item.source == store.catalogURL" in radar_cache_save
+assert "saved.radarOrigin?.catalogKey == store.catalogKey" in radar_cache_save
+assert "radarOrigin: record.radarOrigin" in catalog and "defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? false" in catalog
+assert "catalog(origin, preview: false)" in catalog and "radarOrigin: origin" in catalog
+print("PASS: Radar preview saves only a confirmed catalog, preserves origin, defaults off, and refreshes by signed repository.")
