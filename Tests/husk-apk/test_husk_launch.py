@@ -40,9 +40,11 @@ assert "strongToWeakObjectsMapTable" in scene_m
 assert "BloomBoxGuestSceneDidExit" in scene_m
 # Android game icons must expose a real, confirmed uninstall. iOS guests keep
 # their existing LiveContainer uninstall path.
-assert "pendingHuskUninstall = game" in home
-assert 'Button(englishUI ? "Uninstall app" : "Desinstalar app"' in home
-assert 'role: .destructive' in home.split("private func uninstallHuskGame(", 1)[0]
+husk_menu = home.split("@ViewBuilder private func huskMenu", 1)[1]
+uninstall_action = husk_menu.split('case "uninstall":', 1)[1].split("default:", 1)[0]
+assert 'Button(role: .destructive)' in uninstall_action
+assert "pendingHuskUninstall = game" in uninstall_action
+assert 'Label(englishUI ? "Uninstall app" : "Desinstalar app", systemImage: "trash")' in uninstall_action
 assert "private func uninstallHuskGame(_ game: HuskGame)" in home
 uninstall = home.split("private func uninstallHuskGame(", 1)[1].split("@ViewBuilder private func huskMenu", 1)[0]
 for guardrail in ("!host.isAppRunning", "huskLaunchingKey == nil", "huskStartingGame == nil",
