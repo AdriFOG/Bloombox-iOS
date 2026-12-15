@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// The frame and image share the same ratio and normalized center in preview and export.
 struct BBStoreCropGeometry {
