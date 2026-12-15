@@ -90,6 +90,8 @@ jobs:
           "$P/review" "$P/sample.ipa"
           xcrun swiftc -parse-as-library "$B/BloomBoxMiniDownloadPolicy.swift" Tests/mini-download/Fixtures.swift -o "$P/mini-download"
           "$P/mini-download"
+          xcrun swiftc -parse-as-library "$B/BloomBoxStoreCropGeometry.swift" Tests/store-crop/Geometry.swift -o "$P/store-crop"
+          "$P/store-crop"
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxPairingReview.swift Tests/bloom-defensive/BloomBoxPairingReviewTests.swift -o "$RUNNER_TEMP/BloomBoxPairingReview"
           "$RUNNER_TEMP/BloomBoxPairingReview"
           xcrun swiftc -parse-as-library -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxInstallTransport.swift Tests/bloom-defensive/BloomBoxInstallTransportTests.swift -o "$RUNNER_TEMP/BloomBoxInstallTransport"

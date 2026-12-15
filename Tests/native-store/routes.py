@@ -140,14 +140,14 @@ assert 'Text("08 / 09")' in store and 'Text("09 / 09")' in wizard
 assert "BBExternalStoreConsent.finishWizard(" in wizard
 assert "if !externalAccepted { BBExternalStoreNotice { externalNotice = true } }" in storefront
 assert "BBExternalStoreOptInSheet(savedAccretion: accretionPreference)" in storefront
-assert "if externalAccepted { BBCommunityView() }" in storefront
+assert "if externalAccepted { BBCommunityView()" in storefront
 assert "guard externalAccepted else { return [] }" in storefront and "guard externalAccepted else { return [] }" in home
 assert ".task(id: externalAccepted)" in home and "guard externalAccepted else { return }" in home
 assert "BBExternalStoreConsent.permits(suggestions, version: externalVersion)" in native
 assert "guard accretionEnabled else { loading = false; return }" in storefront
 assert "guard BBExternalStoreConsent.permits(accretionHome, version: externalVersion)" in store
 assert "guard !isPreview, accretion, acknowledged else { return }" in store
-assert 'BBStoreStudio(newROMStore: true)' in storefront
+assert '.sheet(isPresented: $creatingStore) { BBStoreStudio()' in storefront
 assert 'record.content.useROMTemplate()' in studio and "roms: record.content.isROMStore" in studio
 assert 'store.community.rom.console' in community and "item.catalog.entries(in: group)" in community
 assert "stores.filter { !$0.catalog.isROMStore }" in catalog
@@ -174,3 +174,53 @@ assert ".bbMiniDownload($miniRequest)" in store and ".bbMiniDownload($miniReques
 assert "BBMiniImportAction(open: showMiniDownloadInstaller)" in launcher
 assert "BloomBoxReceivedIPA(url: file.url, miniDownload: file)" in launcher
 print("PASS: untrusted mini-browser proposals require native consent, pinned transfer, review and existing file chooser.")
+
+source_controls = store.split("@ViewBuilder private var sourceControls", 1)[1].split("private var chips", 1)[0]
+assert 'Image(systemName: "info.circle")' in source_controls
+assert 'Image(systemName: "arrow.clockwise")' in source_controls and "refreshID += 1" in source_controls
+assert 'Label(storeLocalized("Tienda", "Store"), systemImage: "plus")' in source_controls
+assert '.sheet(isPresented: $storeActions, onDismiss: openStoreAction)' in store
+assert '.sheet(isPresented: $creatingStore) { BBStoreStudio()' in store
+assert 'BBStoreStudio(newROMStore: true)' not in store
+assert 'storeActionRow(.addExternal' in store and 'storeActionRow(.create' in store
+assert 'if shouldResume && externalAccepted { community = true }' in store
+assert "community = true" not in store_scroll and "creatingStore = true" not in store_scroll
+print("PASS: compact store menu replaces inline buttons and preserves studio and consented external routes.")
+
+crop_picker = (b / "BloomBoxStoreArtworkPicker.swift").read_text()
+crop_encoder = (b / "BloomBoxStoreArtwork.swift").read_text()
+assert "BBStoreArtworkPicker(cover: target == .cover" in studio
+for target in ["record.content.coverJPEG = bytes", "record.content.iconJPEG = bytes", "record.content.apps[index].iconJPEG = bytes"]:
+    assert target in studio
+assert "BloomBoxMediaPhotosPicker" in crop_picker and "MagnificationGesture" in crop_picker and "DragGesture" in crop_picker
+assert "BBCommunityArtworkEncoder.crop(photo" in crop_picker
+assert "BBStoreCropGeometry(image: photo.size" in crop_picker and "BBStoreCropGeometry(image: photo.size" in crop_encoder
+assert "BBStoreDraft.validImage(result, cover: cover)" in crop_encoder
+print("PASS: all four store artwork targets share confirm-only crop and the existing manifest limits.")
+
+editor_toolbar = studio.split("private var editor: some View", 1)[1].split("private func picker", 1)[0]
+assert 'Text(communityText("Exportar tienda", "Export store"))' in editor_toolbar
+assert "prepare(share: false)" in editor_toolbar and "close(toShelf: true)" in editor_toolbar
+assert "close(toShelf: false)" not in editor_toolbar
+assert ".fileExporter(isPresented: $exporting" in studio and "finishExport(completed: true)" in studio
+print("PASS: store toolbar exports through Files without closing the editor.")
+
+assert "case .summary(let n):" in studio and "repairListing = item.id" in studio
+assert 'record.content.isROMStore ? "ROM" : "App"' in studio
+assert '"Ir a la ficha"' in studio and "expanded = id" in studio and "proxy.scrollTo(id, anchor: .center)" in studio
+assert '"Descripción de la ROM"' in studio and "guard Self.valid(app.description, 1200)" in catalog
+print("PASS: summary errors jump to the specific listing while preserving validation.")
+
+assert 'case .page(let n):' in studio and 'case .romDownload(let n):' in studio
+assert 'El archivo .nes u otra ROM va en «Descarga directa HTTPS».' in studio
+assert 'url.query == nil' in catalog and '["", "html", "htm"].contains(ext)' in catalog
+print("PASS: page and ROM file errors identify their own field without weakening URL validation.")
+
+management = store.split("struct BBStoreManagement: View", 1)[1].split("private struct BBStoreHomeSwitchStyle:", 1)[0]
+removal = community.split("@MainActor enum BBCommunityRemoval", 1)[1].split("struct BBCommunityView", 1)[0]
+assert 'store.manage.remove.' in management and 'store.community.remove.' in community
+assert "presenting: removeCandidate" in management and "presenting: removing" in community
+assert "try await BBCommunityRemoval.remove(item.id)" in management and "try await BBCommunityRemoval.remove(item.id)" in community
+assert "try await BBCommunityCache.shared.remove(id)" in removal and ".bloomBoxCommunitySubscriptionsChanged" in removal
+assert "BBStoreDraftLibrary" not in removal and "BloomBoxFileStore" not in removal
+print("PASS: both external-store lists show confirmed catalog-only removal.")

@@ -151,28 +151,40 @@ private struct BBStoreEditor: View {
     @State private var sharing = false
     @State private var editMode = EditMode.inactive
     @State private var expanded: String?
+    @State private var repairListing: String?
+    @State private var scrollToListing: String?
     private enum Photo: Hashable, Identifiable {
         case icon, cover, app(String)
         var id: Self { self }
     }
 
     private var form: some View {
-        Form {
-            Section {
-                BBCommunityBanner(design: record.content)
-                saveStatus
-                Picker(communityText("Editor", "Editor"), selection: $pane) {
-                    Text(communityText("Diseño", "Design")).tag(0)
-                    Text(record.content.isROMStore ? "ROMs" : "Apps").tag(1)
-                    Text(communityText("Vista previa", "Preview")).tag(2)
-                }.pickerStyle(.segmented)
+        ScrollViewReader { proxy in
+            Form {
+                Section {
+                    BBCommunityBanner(design: record.content)
+                    saveStatus
+                    Picker(communityText("Editor", "Editor"), selection: $pane) {
+                        Text(communityText("Diseño", "Design")).tag(0)
+                        Text(record.content.isROMStore ? "ROMs" : "Apps").tag(1)
+                        Text(communityText("Vista previa", "Preview")).tag(2)
+                    }.pickerStyle(.segmented)
+                }
+                switch pane {
+                case 0: design
+                case 1: listings
+                default: preview
+                }
+                delivery
             }
-            switch pane {
-            case 0: design
-            case 1: listings
-            default: preview
+            .task(id: scrollToListing) {
+                guard let id = scrollToListing else { return }
+                // Give the newly selected tab time to insert its list rows.
+                try? await Task.sleep(nanoseconds: 140_000_000)
+                guard !Task.isCancelled, pane == 1, scrollToListing == id else { return }
+                proxy.scrollTo(id, anchor: .center)
+                scrollToListing = nil
             }
-            delivery
         }
         .disabled(closing)
     }
@@ -186,7 +198,15 @@ private struct BBStoreEditor: View {
                 Button(communityText("Borradores", "Drafts")) { close(toShelf: true) }.disabled(closing)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(communityText("Listo", "Done")) { close(toShelf: false) }.disabled(closing)
+                Button {
+                    prepare(share: false)
+                } label: {
+                    Text(communityText("Exportar tienda", "Export store"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .disabled(closing || exporting || sharing)
+                .accessibilityIdentifier("store.creator.exportToolbar")
             }
         }
         .environment(\.editMode, $editMode)
@@ -196,14 +216,16 @@ private struct BBStoreEditor: View {
     }
 
     private func picker(_ target: Photo) -> some View {
-        BloomBoxMediaPhotosPicker { data, selected in
+        let title: String
+        switch target {
+        case .cover: title = communityText("Encuadrar portada", "Crop banner")
+        case .icon: title = communityText("Encuadrar icono", "Crop store icon")
+        case .app:
+            title = record.content.isROMStore ? communityText("Encuadrar imagen de ROM", "Crop ROM artwork") :
+                communityText("Encuadrar icono de app", "Crop app icon")
+        }
+        return BBStoreArtworkPicker(cover: target == .cover, title: title) { bytes in
             photo = nil
-            guard selected else { return }
-            let cover = target == .cover
-            guard let data, let bytes = BBCommunityArtworkEncoder.prepare(data, cover: cover) else {
-                message = communityText("Elige una foto más pequeña.", "Choose a smaller photo.")
-                return
-            }
             switch target {
             case .cover: record.content.coverJPEG = bytes
             case .icon: record.content.iconJPEG = bytes
@@ -211,6 +233,8 @@ private struct BBStoreEditor: View {
                 guard let index = record.content.apps.firstIndex(where: { $0.id == id }) else { return }
                 record.content.apps[index].iconJPEG = bytes
             }
+        } cancel: {
+            photo = nil
         }
     }
 
@@ -232,9 +256,27 @@ private struct BBStoreEditor: View {
                 BBStoreShareSheet(url: shareURL) { finishExport(completed: $0) }
             }
         }
-        .alert(communityText("Crear tienda", "Create store"),
-               isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK") { message = nil }
+        .alert(repairListing == nil ? communityText("Crear tienda", "Create store") :
+                    communityText("No se pudo exportar", "Could not export"),
+               isPresented: Binding(get: { message != nil }, set: {
+                   if !$0 { message = nil; repairListing = nil }
+               })) {
+            if let id = repairListing {
+                Button(communityText("Ir a la ficha", "Open listing")) {
+                    pane = 1
+                    editMode = .inactive
+                    expanded = id
+                    scrollToListing = id
+                    message = nil
+                    repairListing = nil
+                }
+                Button(communityText("Ahora no", "Not now"), role: .cancel) {
+                    message = nil
+                    repairListing = nil
+                }
+            } else {
+                Button("OK") { message = nil }
+            }
         } message: { Text(message ?? "") }
         .confirmationDialog(communityText("¿Descartar cambios sin guardar?", "Discard unsaved changes?"),
                             isPresented: $discard, titleVisibility: .visible) {
@@ -444,6 +486,7 @@ private struct BBStoreEditor: View {
                 } label: {
                     BBCommunityCard(app: app, design: record.content)
                 }
+                .id(key)
             }.onDelete { indices in
                 expanded = nil
                 record.content.apps.remove(atOffsets: indices)
@@ -520,6 +563,7 @@ private struct BBStoreEditor: View {
     }
 
     private func prepare(share: Bool) {
+        guard !closing, !exporting, !sharing else { return }
         do {
             let bytes = try record.content.export()
             exportSnapshot = record
@@ -536,11 +580,42 @@ private struct BBStoreEditor: View {
                 exporting = true
             }
         } catch let problem as BBStoreDraft.Problem {
-            message = problem.hint
+            switch problem {
+            case .summary(let n):
+                showListingProblem(n, fallback: problem.hint, detail: communityText(
+                    "Completa la descripción de esta ficha en un solo párrafo. No es la descripción de la tienda.",
+                    "Enter a one-paragraph description for this listing, not the store description."))
+            case .page(let n):
+                showListingProblem(n, fallback: problem.hint, detail: record.content.isROMStore ? communityText(
+                    "En «Página original HTTPS» pega la página del proyecto o del repositorio. El archivo .nes u otra ROM va en «Descarga directa HTTPS».",
+                    "Use the project's web page or repository under Original HTTPS page. The .nes or other ROM file belongs under Direct HTTPS download.") : communityText(
+                    "En «Página original HTTPS» usa una página pública sin parámetros, no la descarga directa.",
+                    "Use a public web page without query parameters instead of a direct download."))
+            case .romDownload(let n):
+                showListingProblem(n, fallback: problem.hint, detail: communityText(
+                    "En «Descarga directa HTTPS» usa el enlace sin parámetros al archivo compatible con la consola elegida.",
+                    "Use a direct HTTPS URL without query parameters to a file for the selected console."))
+            default:
+                repairListing = nil
+                message = problem.hint
+            }
         } catch {
             cleanShare()
             message = communityText("No se pudo preparar el archivo.", "Could not prepare the file.")
         }
+    }
+
+    private func showListingProblem(_ n: Int, fallback: String, detail: String) {
+        guard n > 0, record.content.apps.indices.contains(n - 1) else {
+            repairListing = nil
+            message = fallback
+            return
+        }
+        let item = record.content.apps[n - 1]
+        let label = record.content.isROMStore ? "ROM" : "App"
+        let title = item.name.isEmpty ? "\(label) \(n)" : "\(label) · \(item.name)"
+        repairListing = item.id
+        message = title + "\n" + detail
     }
 
     private func finishExport(completed: Bool) {
@@ -646,15 +721,16 @@ private struct BBStoreAppFields: View {
                      communityText("Sin categoría", "Uncategorized")).tag("")
                 ForEach(categories) { Text($0.name).tag($0.id) }
             }.pickerStyle(.menu)
-            BBStoreField(title: communityText("Descripción", "Description"), value: $app.description, limit: 1200)
+            BBStoreField(title: roms ? communityText("Descripción de la ROM", "ROM description") :
+                         communityText("Descripción de la app", "App description"), value: $app.description, limit: 1200)
             BBStoreField(title: communityText("Página original HTTPS", "Original HTTPS page"), value: $app.pageURL,
                          limit: 1024, url: true)
             if roms {
                 BBStoreField(title: communityText("Descarga directa HTTPS (opcional)", "Direct HTTPS download (optional)"),
                              value: Binding(get: { app.romURL ?? "" }, set: { app.romURL = $0.isEmpty ? nil : $0 }),
                              limit: 1024, url: true)
-                Text(communityText("Añade el enlace al archivo para guardarlo en BloomBox → ROMs → consola. Si no, se abre la página original.",
-                                   "Add a file link to save it in BloomBox → ROMs → console. Otherwise the original page opens."))
+                Text(communityText("Página original: usa la web o el repositorio. Descarga directa: pega el enlace al archivo de la ROM para guardarlo por consola.",
+                                   "Original page: use the website or repository. Direct download: use the ROM file link to save it in its console folder."))
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
                 Text(communityText("Usa una página pública sin parámetros ni descargas directas.",

@@ -108,6 +108,9 @@ struct BBStoreManagement: View {
     @State private var communityRevision = 0
     @State private var snapshot = BBStoreRepository.Snapshot(rows: [], state: .unavailable)
     @State private var refreshing = false
+    @State private var removeCandidate: BBSubscription?
+    @State private var removingCatalog = false
+    @State private var removeFailed = false
 
     private var palette: BBStorePalette { BBStorePalette(dark: scheme == .dark) }
 
@@ -137,6 +140,20 @@ struct BBStoreManagement: View {
                 accretionHome = chosen
                 externalVersion = BBExternalStoreConsent.currentVersion
             }
+        }
+        .alert(storeLocalized("¿Quitar tienda?", "Remove store?"),
+               isPresented: Binding(get: { removeCandidate != nil }, set: { if !$0 { removeCandidate = nil } }),
+               presenting: removeCandidate) { item in
+            Button(storeLocalized("Quitar tienda", "Remove store"), role: .destructive) { remove(item) }
+            Button(storeLocalized("Cancelar", "Cancel"), role: .cancel) {}
+        } message: { item in
+            Text(item.catalog.name + "\n\n" + BBCommunityRemoval.warning)
+        }
+        .alert(storeLocalized("No se pudo quitar la tienda", "Could not remove the store"),
+               isPresented: $removeFailed) {
+            Button(storeLocalized("Entendido", "OK"), role: .cancel) {}
+        } message: {
+            Text(storeLocalized("Actualiza la lista e inténtalo de nuevo.", "Refresh the list and try again."))
         }
         .task { snapshot = await BBStoreRepository.shared.offline() }
         .task(id: communityRevision) {
@@ -168,32 +185,66 @@ struct BBStoreManagement: View {
                                                   legacyPaused: BBStoreVisibility.paused(legacyPaused))
                      }, set: {
                          homeOverrides = BBStoreVisibility.settingHome(item.id, enabled: $0, in: homeOverrides)
-                     }), id: item.id.uuidString) {
+                     }), id: item.id.uuidString, toggleEnabled: externalAccepted, remove: {
+                        removeCandidate = item
+                     }) {
                     BBCommunityStoreIcon(design: item.catalog.design, size: 48)
-                }.disabled(!externalAccepted)
+                }
             }
         }
     }
 
     private func card<Icon: View>(_ title: String, detail: String, toggle: Binding<Bool>, id: String,
+                                  toggleEnabled: Bool = true, remove: (() -> Void)? = nil,
                                   @ViewBuilder icon: () -> Icon) -> some View {
-        Toggle(isOn: Binding(get: { toggle.wrappedValue }, set: { newValue in
-            guard newValue != toggle.wrappedValue else { return }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            toggle.wrappedValue = newValue
-        })) {
-            HStack(spacing: 12) {
-                icon().accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline)
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                }.fixedSize(horizontal: false, vertical: true)
-            }.accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(get: { toggle.wrappedValue }, set: { newValue in
+                guard newValue != toggle.wrappedValue else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                toggle.wrappedValue = newValue
+            })) {
+                HStack(spacing: 12) {
+                    icon().accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.headline)
+                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    }.fixedSize(horizontal: false, vertical: true)
+                }.accessibilityElement(children: .combine)
+            }
+            .toggleStyle(BBStoreHomeSwitchStyle())
+            .disabled(!toggleEnabled || removingCatalog)
+            .accessibilityIdentifier("store.manage.source." + id)
+            if let remove {
+                Button(role: .destructive, action: remove) {
+                    Label(storeLocalized("Quitar tienda", "Remove store"), systemImage: "trash")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(removingCatalog)
+                .accessibilityHint(title)
+                .accessibilityIdentifier("store.manage.remove." + id)
+            }
         }
-        .toggleStyle(BBStoreHomeSwitchStyle())
         .padding(12)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 22))
-        .accessibilityIdentifier("store.manage.source." + id)
+    }
+
+    @MainActor private func remove(_ item: BBSubscription) {
+        guard !removingCatalog else { return }
+        removingCatalog = true
+        Task { @MainActor in
+            defer { removingCatalog = false }
+            do {
+                try await BBCommunityRemoval.remove(item.id)
+                communityStores = await BBCommunityCache.shared.list()
+            } catch {
+                communityStores = await BBCommunityCache.shared.list()
+                removeFailed = true
+            }
+        }
     }
 
     private func builtinIcon(_ symbol: String, color: Color) -> some View {
@@ -292,6 +343,7 @@ private struct BBStoreFront: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicType
     @AppStorage("BloomBox.Store.Favorites.v1") private var saved = Data()
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
     @State private var snapshot = BBStoreRepository.Snapshot(rows: [], state: .unavailable)
@@ -319,7 +371,12 @@ private struct BBStoreFront: View {
     @AppStorage(BBStoreVisibility.pausedKey) private var legacyPaused = Data()
     @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
     @State private var community = false
-    @State private var creatingROMStore = false
+    @State private var creatingStore = false
+    @State private var storeActions = false
+    @State private var nextStoreAction: StoreAction?
+    @State private var resumeAddingAfterConsent = false
+
+    private enum StoreAction { case addExternal, create }
     @State private var communityStores: [BBSubscription] = []
     @State private var communityRevision = 0
     @State private var communityLimit = 12
@@ -370,9 +427,14 @@ private struct BBStoreFront: View {
                         .preferredColorScheme(customScheme)
                 }
             }
-            .sheet(isPresented: $community) { if externalAccepted { BBCommunityView() } }
-            .sheet(isPresented: $creatingROMStore) { BBStoreStudio(newROMStore: true) }
-            .sheet(isPresented: $externalNotice) {
+            .sheet(isPresented: $storeActions, onDismiss: openStoreAction) {
+                storeActionSheet.preferredColorScheme(customScheme)
+            }
+            .sheet(isPresented: $community) {
+                if externalAccepted { BBCommunityView().preferredColorScheme(customScheme) }
+            }
+            .sheet(isPresented: $creatingStore) { BBStoreStudio().preferredColorScheme(customScheme) }
+            .sheet(isPresented: $externalNotice, onDismiss: finishExternalNotice) {
                 BBExternalStoreOptInSheet(savedAccretion: accretionPreference) { chosen in
                     accretionPreference = chosen
                     externalVersion = BBExternalStoreConsent.currentVersion
@@ -446,6 +508,83 @@ private struct BBStoreFront: View {
             .task(id: search) { await runSearch(search) }
     }
 
+    private func openStoreAction() {
+        guard let action = nextStoreAction else { return }
+        nextStoreAction = nil
+        switch action {
+        case .addExternal:
+            if externalAccepted { community = true }
+            else {
+                resumeAddingAfterConsent = true
+                externalNotice = true
+            }
+        case .create:
+            creatingStore = true
+        }
+    }
+
+    private func finishExternalNotice() {
+        let shouldResume = resumeAddingAfterConsent
+        resumeAddingAfterConsent = false
+        if shouldResume && externalAccepted { community = true }
+    }
+
+    private var storeActionSheet: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(storeLocalized("Tiendas", "Stores"))
+                    .font(.title.bold()).accessibilityAddTraits(.isHeader)
+                storeActionRow(.addExternal, id: "store.community", symbol: "folder.badge.plus",
+                               title: storeLocalized("Añadir tienda externa", "Add external store"),
+                               subtitle: storeLocalized("Conecta un repositorio de apps de terceros",
+                                                        "Connect a third-party app repository"))
+                storeActionRow(.create, id: "store.create", symbol: "square.grid.2x2",
+                               title: storeLocalized("Crear tienda", "Create store"),
+                               subtitle: storeLocalized("De apps o de ROMs", "For apps or ROMs"))
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 10)
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(palette.ink)
+        .background(palette.surface.ignoresSafeArea())
+        .presentationDetents(dynamicType.isAccessibilitySize ? [.large] : [.height(288), .large])
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("store.actions.sheet")
+    }
+
+    private func storeActionRow(_ action: StoreAction, id: String, symbol: String,
+                                title: String, subtitle: String) -> some View {
+        Button {
+            nextStoreAction = action
+            storeActions = false
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.system(size: 21, weight: .semibold))
+                    .frame(width: 48, height: 48)
+                    .background(palette.panel, in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline)
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.dark ? Color(white: 0.144) : palette.background,
+                        in: RoundedRectangle(cornerRadius: 19))
+            .contentShape(RoundedRectangle(cornerRadius: 19))
+        }
+        .accessibilityLabel(title)
+        .accessibilityHint(subtitle)
+        .accessibilityIdentifier(id)
+    }
+
     @MainActor private func loadExternal() async {
         guard accretionEnabled else { loading = false; return }
         loading = true
@@ -510,18 +649,6 @@ private struct BBStoreFront: View {
                     if !externalAccepted { BBExternalStoreNotice { externalNotice = true } }
                     searchBar
                     sources
-                    if externalAccepted { Button { community = true } label: {
-                        Label(storeLocalized("Tiendas externas", "External stores"), systemImage: "folder.badge.plus")
-                            .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44)
-                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
-                    }.accessibilityIdentifier("store.community") }
-                    if discovery {
-                        Button { creatingROMStore = true } label: {
-                            Label(storeLocalized("Crear tienda de ROMs", "Create a ROM store"), systemImage: "gamecontroller")
-                                .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44)
-                                .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
-                        }.accessibilityIdentifier("store.create.roms")
-                    }
                     chips
                     if !communityRows.isEmpty { communityListings(communityRows) }
                     if discovery && (bloomEnabled || accretionEnabled) {
@@ -616,18 +743,20 @@ private struct BBStoreFront: View {
 
     private var sources: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                if accretionEnabled && loading { ProgressView().scaleEffect(0.7) }
-                else { Circle().fill(accretionEnabled && snapshot.state == .fresh ? Color.green : Color.secondary).frame(width: 7, height: 7) }
-                if accretionEnabled { Text("\(index.externalCount) apps").bold() }
-                Text(status).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Button { info = true } label: {
-                    Label(storeLocalized("Origen", "Source"), systemImage: "info.circle").font(.caption.bold())
+            if dynamicType.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    sourceSummary
+                    HStack(spacing: 4) {
+                        Spacer(minLength: 0)
+                        sourceControls
+                    }
                 }
-                Button { refreshID += 1 } label: { Image(systemName: "arrow.clockwise").padding(4) }
-                    .disabled(loading || catalog.refreshing)
-                    .accessibilityLabel(storeLocalized("Actualizar", "Refresh"))
+            } else {
+                HStack(spacing: 4) {
+                    sourceSummary
+                    Spacer(minLength: 2)
+                    sourceControls
+                }
             }
             if accretionEnabled && !loading && snapshot.state == .cached {
                 Text(storeLocalized("Sin conexión con la fuente. Se muestra la última copia válida.",
@@ -637,6 +766,54 @@ private struct BBStoreFront: View {
                 Text(storeLocalized("No se pudo actualizar BloomBox.", "BloomBox refresh failed.")).foregroundStyle(.secondary)
             }
         }.font(.caption)
+    }
+
+    private var sourceSummary: some View {
+        HStack(spacing: 8) {
+            if accretionEnabled && loading {
+                ProgressView().scaleEffect(0.7).frame(width: 11, height: 11).accessibilityHidden(true)
+            } else {
+                Circle()
+                    .fill(accretionEnabled && snapshot.state == .fresh ? Color.green : Color.secondary)
+                    .frame(width: 9, height: 9)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                if accretionEnabled { Text("\(index.externalCount) apps").font(.subheadline.bold()) }
+                Text(status).font(.caption).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder private var sourceControls: some View {
+        Button { info = true } label: {
+            Image(systemName: "info.circle").font(.system(size: 18, weight: .medium))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(storeLocalized("Origen", "Source"))
+        .accessibilityIdentifier("store.source")
+        Button { refreshID += 1 } label: {
+            Image(systemName: "arrow.clockwise").font(.system(size: 18, weight: .medium))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(loading || catalog.refreshing)
+        .accessibilityLabel(storeLocalized("Actualizar", "Refresh"))
+        .accessibilityIdentifier("store.refresh")
+        Button { storeActions = true } label: {
+            Label(storeLocalized("Tienda", "Store"), systemImage: "plus")
+                .font(.subheadline.bold())
+                .foregroundColor(palette.dark ? .black : palette.ink)
+                .padding(.horizontal, 17)
+                .frame(minHeight: 44)
+                .background(Color.white, in: Capsule())
+                .overlay(Capsule().strokeBorder(palette.dark ? .clear : palette.line))
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(storeLocalized("Opciones de tienda", "Store options"))
+        .accessibilityIdentifier("store.actions")
     }
 
     private var chips: some View {

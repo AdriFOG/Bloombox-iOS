@@ -27,6 +27,23 @@ struct BBCommunityRoundControl: View {
     }
 }
 
+/// Removes only the downloaded catalog metadata and its visibility preferences.
+@MainActor enum BBCommunityRemoval {
+    static func remove(_ id: UUID) async throws {
+        try await BBCommunityCache.shared.remove(id)
+        let defaults = UserDefaults.standard
+        let paused = defaults.data(forKey: BBStoreVisibility.pausedKey) ?? Data()
+        let overrides = defaults.data(forKey: BBStoreVisibility.homeOverridesKey) ?? Data()
+        defaults.set(BBStoreVisibility.setting(id, enabled: true, in: paused), forKey: BBStoreVisibility.pausedKey)
+        defaults.set(BBStoreVisibility.settingHome(id, enabled: nil, in: overrides), forKey: BBStoreVisibility.homeOverridesKey)
+        NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
+    }
+
+    static let warning = communityText(
+        "Se quitará el catálogo de este dispositivo. No se borrarán apps instaladas, ROMs descargadas ni borradores.",
+        "This removes the catalog from this device. Installed apps, downloaded ROMs, and drafts will not be deleted.")
+}
+
 struct BBCommunityView: View {
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
@@ -100,35 +117,39 @@ struct BBCommunityView: View {
                 }
                 Section {
                     ForEach(items) { item in
-                        Group {
+                        VStack(alignment: .leading, spacing: 4) {
                             if BBStoreVisibility.onHome(item, overrides: BBStoreVisibility.overrides(homeOverrides),
                                                        legacyPaused: BBStoreVisibility.paused(pausedStores)) {
                                 NavigationLink { BBCommunityDetail(item: item) } label: { info(item) }
                             } else {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    info(item)
-                                    Text(communityText("Apagada · Mis catálogos", "Off · My catalogs"))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
+                                info(item)
+                                Text(communityText("Apagada · Mis catálogos", "Off · My catalogs"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Button(role: .destructive) { removing = item } label: {
+                                Label(communityText("Quitar tienda", "Remove store"), systemImage: "trash")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(minHeight: 44, alignment: .leading)
+                            }
+                            .buttonStyle(.borderless)
+                            .tint(.red)
+                            .accessibilityHint(item.catalog.name)
+                            .accessibilityIdentifier("store.community.remove." + item.id.uuidString)
+                        }
+                        .listRowBackground(panel)
+                        .swipeActions {
+                            if let source = item.source {
+                                Button { previous = item; request = source } label: {
+                                    Label(communityText("Actualizar", "Refresh"), systemImage: "arrow.clockwise")
+                                }.tint(.blue)
                             }
                         }
-                            .listRowBackground(panel)
-                        .swipeActions {
-                                Button(role: .destructive) { removing = item } label: {
-                                    Label(communityText("Quitar", "Remove"), systemImage: "trash")
-                                }
-                                if let source = item.source {
-                                    Button { previous = item; request = source } label: {
-                                        Label(communityText("Actualizar", "Refresh"), systemImage: "arrow.clockwise")
-                                    }.tint(.blue)
-                                }
-                            }
                     }
                 } header: {
                     Text(communityText("Mis tiendas", "My stores")).font(.title2.bold()).textCase(nil)
                 } footer: {
-                    Text(communityText("Desliza una tienda para quitarla o actualizar su URL. Las copias locales se pueden leer sin conexión.",
-                                       "Swipe to remove a store or refresh its URL. Local copies are available offline."))
+                    Text(communityText("Desliza una tienda con enlace para actualizarla. Las copias locales se pueden leer sin conexión.",
+                                       "Swipe a linked store to refresh it. Local copies are available offline."))
                 }.disabled(busy || draft != nil)
             }
             .modifier(BBCommunityListBackdrop())
@@ -157,20 +178,17 @@ struct BBCommunityView: View {
                 }
                 Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
             } message: { url in Text(url.absoluteString) }
-            .alert(communityText("¿Quitar la copia local?", "Remove local copy?"),
+            .alert(communityText("¿Quitar tienda?", "Remove store?"),
                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                 presenting: removing) { item in
                 Button(communityText("Quitar", "Remove"), role: .destructive) {
                     run {
-                        try await cache.remove(item.id)
-                        pausedStores = BBStoreVisibility.setting(item.id, enabled: true, in: pausedStores)
-                        homeOverrides = BBStoreVisibility.settingHome(item.id, enabled: nil, in: homeOverrides)
+                        try await BBCommunityRemoval.remove(item.id)
                         items = await cache.list()
-                        NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
                     }
                 }
                 Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
-            } message: { item in Text(item.catalog.name) }
+            } message: { item in Text(item.catalog.name + "\n\n" + BBCommunityRemoval.warning) }
         }
         .navigationViewStyle(.stack)
         .modifier(BBCommunitySheetBackground(opaque: reducedTransparency))
@@ -695,7 +713,7 @@ extension Notification.Name {
 
 actor BBVerifiedDirectory {
     static let shared = BBVerifiedDirectory()
-    private static let pinnedKey = ""
+    private static let pinnedKey = "BLZDNJVkB0PyMxiuMSkhG9ZAyOU+w7YC3V+5KWJq+HTVU/slmjaB0yKfozzyD3JWpi5E1uXAwhqDqHfvSbqfOKc="
     private static let endpoint = URL(string: "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json")!
     private static let limit = 512 * 1024
 

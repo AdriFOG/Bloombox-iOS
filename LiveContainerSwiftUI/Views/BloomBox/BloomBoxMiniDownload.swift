@@ -106,7 +106,7 @@ struct BBMiniDownloadSheet: View {
             }
         }
         .padding(16)
-        .presentationDetents([.medium, .large])
+        .modifier(BBMiniDownloadDetents())
         .interactiveDismissDisabled(transferring)
         .task(id: page) {
             let url = page
@@ -255,6 +255,16 @@ private struct BBMiniDownloadWeb: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             if (error as NSError).code != NSURLErrorCancelled { owner.failed() }
+        }
+    }
+}
+
+private struct BBMiniDownloadDetents: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content.presentationDetents([.medium, .large])
+        } else {
+            content
         }
     }
 }

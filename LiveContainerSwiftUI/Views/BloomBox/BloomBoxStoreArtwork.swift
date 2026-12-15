@@ -194,26 +194,34 @@ struct BBCommunityCard: View {
 }
 
 enum BBCommunityArtworkEncoder {
-    static func prepare(_ data: Data, cover: Bool) -> Data? {
+    static func outputSize(cover: Bool) -> CGSize {
+        cover ? CGSize(width: 800, height: 320) : CGSize(width: 220, height: 220)
+    }
+
+    static func thumbnail(_ data: Data) -> UIImage? {
         guard data.count <= 32 * 1024 * 1024,
               let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: cover ? 960 : 256
+            kCGImageSourceThumbnailMaxPixelSize: 2400
         ]
         guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        let photo = UIImage(cgImage: thumbnail)
-        let size = cover ? CGSize(width: 800, height: 320) : CGSize(width: 220, height: 220)
-        let scale = max(size.width / photo.size.width, size.height / photo.size.height)
-        let w = photo.size.width * scale, h = photo.size.height * scale
+        return UIImage(cgImage: thumbnail)
+    }
+
+    static func crop(_ photo: UIImage, cover: Bool, zoom: CGFloat, focus: CGPoint) -> Data? {
+        let size = outputSize(cover: cover)
+        let geometry = BBStoreCropGeometry(image: photo.size, viewport: size, zoom: zoom)
+        let crop = geometry.imageRect(at: focus)
+        guard !crop.isEmpty else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             UIColor.white.setFill()
             context.fill(CGRect(origin: .zero, size: size))
-            photo.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
+            photo.draw(in: crop)
         }
         for quality: CGFloat in [0.82, 0.62, 0.45, 0.25] {
             if let result = image.jpegData(compressionQuality: quality), BBStoreDraft.validImage(result, cover: cover) {
