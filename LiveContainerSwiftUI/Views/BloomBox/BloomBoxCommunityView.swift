@@ -202,7 +202,9 @@ struct BBCommunityView: View {
             items = await cache.list()
             recommendedStores = await BBVerifiedDirectory.shared.cached()
             guard !Task.isCancelled, externalAccepted else { return }
-            recommendedStores = await BBVerifiedDirectory.shared.refresh()
+            // Always recheck the published directory when opening Stores;
+            // a removed recommendation must not remain solely due to throttling.
+            recommendedStores = await BBVerifiedDirectory.shared.refresh(force: true)
         }
         .onChange(of: externalAccepted) { accepted in
             if !accepted { job?.cancel(); dismiss() }
@@ -910,7 +912,8 @@ private actor BBStoreForegroundUpdater {
     }
 
     private func refreshRadar() async {
-        let stores = await BBVerifiedDirectory.shared.refresh()
+        // Cold launch and foreground refreshes must fetch the latest signed list.
+        let stores = await BBVerifiedDirectory.shared.refresh(force: true)
         for store in stores.prefix(8) {
             guard !Task.isCancelled, accepted else { return }
             _ = try? await BBVerifiedDirectory.shared.catalog(store, preview: true)
