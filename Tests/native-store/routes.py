@@ -290,3 +290,11 @@ assert "timeIntervalSince($0) >= 300" in startup_refresh and "BBStoreVisibility.
 assert "refreshLinked(ids: ids)" in startup_refresh and "stores.prefix(8)" in startup_refresh
 assert "bloomBoxCommunitySubscriptionsChanged" in startup_refresh
 print("PASS: opening the main window starts a consented, rate-limited store refresh off the launch path.")
+
+radar_read = verified.split("private func read(_ url:", 1)[1]
+request_at = radar_read.index("session.bytes(from: url)")
+assert radar_read.index("try Task.checkCancellation()") < request_at
+assert radar_read.index("BBExternalStoreConsent.accepted(consent)") < request_at
+artwork_observer = storefront.split("publisher(for: .bloomBoxVerifiedArtworkUpdated)", 1)[1].split(".onChange(", 1)[0]
+assert "if searchingROMs { romCatalogRevision += 1 }" in artwork_observer
+print("PASS: Radar rechecks opt-in before requests and refreshes ROM search when a catalog changes.")

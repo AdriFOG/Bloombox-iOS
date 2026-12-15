@@ -1094,6 +1094,9 @@ actor BBVerifiedDirectory {
     }
 
     private func read(_ url: URL, limit: Int) async throws -> Data {
+        try Task.checkCancellation()
+        let consent = UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)
+        guard BBExternalStoreConsent.accepted(consent) else { throw CancellationError() }
         let (bytes, response) = try await session.bytes(from: url)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               http.url == url, http.expectedContentLength <= Int64(limit)

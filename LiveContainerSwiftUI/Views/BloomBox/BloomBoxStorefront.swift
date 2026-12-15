@@ -672,6 +672,9 @@ private struct BBStoreFront: View {
                 if romSelection?.radar != nil { romSelection = nil }
                 romCatalogRevision += 1
             }
+            .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedArtworkUpdated)) { _ in
+                if searchingROMs { romCatalogRevision += 1 }
+            }
             .onChange(of: enabledCommunityStores.map(\.id)) { ids in
                 if let result = romSelection, result.radar == nil, !ids.contains(result.item.id) {
                     romSelection = nil
