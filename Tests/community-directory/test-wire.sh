@@ -48,6 +48,10 @@ object = valid
 object["blockedOwnerIDs"] = [41]
 let ownerBlock = try changed(object)
 precondition(ownerBlock == [31])
+// A correctly signed empty publication must withdraw every recommendation.
+object = valid
+object["stores"] = []
+precondition(try changed(object) == [])
 for (key,value) in [("revision",0),("schemaVersion",2)] {
     object = valid
     object[key] = value
