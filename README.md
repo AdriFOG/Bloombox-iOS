@@ -34,6 +34,10 @@ Its home screen lives **inside the app**; it does not replace the iOS Home Scree
 >
 > Requiere iOS 27+, Open Minis 1.16+, LocalDevVPN, Wi-Fi y modo de desarrollador. Utiliza siboot; consulta las notas de seguridad antes de iniciar sesión.
 
+## Tiendas de la comunidad · Community stores
+
+[Guía para crear, publicar e importar tiendas de apps y ROMs · App and ROM store guide](docs/BloomBox-Community-Stores.md)
+
 ## What's new
 
 **BloomBox 4.0 — Stable / Estable:** a new visual launcher selector, GameBox Switch HOME and visual theme gallery, categorized translucent Settings with active profile and RGB credits, verified update center, interactive quick start, Learning Center, Inspector and Lab. / Nuevo selector visual, GameBox Switch HOME y galería de temas, Ajustes translúcidos con perfil activo y créditos RGB, centro de actualizaciones verificadas, inicio guiado, Centro de aprendizaje, Inspector y Lab.
