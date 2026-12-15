@@ -629,13 +629,13 @@ struct BloomBoxMinimalView: View {
             Text(english ? "From your stores" : "Recomendadas de tus tiendas").font(.headline)
             Text(english ? "Unverified external stores" : "Tiendas externas sin verificar")
                 .font(.caption).foregroundStyle(.secondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(communityPicks) { row in
-                        Button { communitySelection = row } label: {
-                            BBCommunityListingLabel(row: row).frame(width: 175)
-                        }.buttonStyle(.plain)
+            VStack(spacing: 14) {
+                ForEach(communityPicks) { row in
+                    Button { communitySelection = row } label: {
+                        BBCommunityListingLabel(row: row)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("minimal.community.app." + row.id)
                 }
             }
         }

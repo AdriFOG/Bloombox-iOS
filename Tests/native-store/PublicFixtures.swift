@@ -22,6 +22,7 @@ import ImageIO
         let remaining = await cache.list()
         precondition(remaining.count == 1 && remaining.first?.source == source)
         print("PASS: synthetic Community JSON, local and HTTPS schema parity, offline cache and removal")
+        try communityAppFixtures()
         try await creatorFixtures(temp, legacy: sample)
         let origin = URL(string: "https://example.org/download")!
         precondition(BBPackage.isReviewCandidate(origin))
@@ -115,6 +116,61 @@ import ImageIO
         precondition(report.contains("org.example.bloom") && report.contains("SHA-256"))
         precondition((try? BBPackageInspection.inspect(fixture, final: origin, bundle: "org.example.other", digest: nil)) == nil)
         print("PASS: public transport framing and limits, read-only synthetic guest IPA review")
+    }
+
+    static func communityAppFixtures() throws {
+        // Synthetic data. The store website, feed, first app and selected page all differ.
+        let source = URL(string: "https://example.org/bloombox-store.json")!
+        let page = "https://apps.example.org/refile.html"
+        var draft = BBStoreDraft()
+        draft.name = "Tienda épica"
+        draft.author = "Autor de prueba"
+        draft.description = "Portada de prueba"
+        draft.creatorLinks = [.init(kind: .web, label: "Portada", address: "https://example.org/home")]
+        draft.apps = [
+            .init(name: "Otra", version: "2", description: "Otra app", pageURL: "https://apps.example.org/otra"),
+            .init(name: "Refile", version: "1", description: "Organiza tus archivos.", pageURL: page, icon: .book)
+        ]
+        let store = try BBSubscription(source: source, data: draft.export())
+        func visible(_ settings: Data) -> [BBSubscription] {
+            [store].filter {
+                BBStoreVisibility.onHome($0, overrides: BBStoreVisibility.overrides(settings), legacyPaused: [])
+            }
+        }
+        let enabled = BBStoreVisibility.settingHome(store.id, enabled: true, in: Data())
+        let disabled = BBStoreVisibility.settingHome(store.id, enabled: false, in: enabled)
+        for off in [Data(), disabled] {
+            precondition(BBCommunityListing.recommendations(visible(off)).isEmpty)
+            precondition(BBCommunityListing.matching(visible(off), query: "Refile").isEmpty)
+        }
+        let picks = BBCommunityListing.recommendations(visible(enabled))
+        let search = BBCommunityListing.matching(visible(enabled), query: "refile")
+        precondition(picks.count == 2 && search.count == 1 && picks[1].id == search[0].id)
+        for row in [picks[1], search[0]] {
+            precondition(row.entry.name == "Refile" && row.sourceLine == "Tienda épica · Autor de prueba")
+            precondition(row.summary == "Organiza tus archivos." && row.designApp?.icon == .book)
+            precondition(row.downloadPage?.absoluteString == page && row.downloadPage != source)
+            precondition(row.downloadPage?.absoluteString != draft.creatorLinks?.first?.address)
+        }
+        // Same app ID, different subscription. Never look up the URL globally by app ID.
+        draft.apps[1].pageURL = "https://other.example.org/refile"
+        let other = try BBSubscription(source: nil, data: draft.export())
+        let second = BBCommunityListing.matching([other], query: "Refile")[0]
+        precondition(second.id != search[0].id && second.downloadPage != search[0].downloadPage)
+        let legacy = Data(#"{"schemaVersion":1,"id":"legacy","name":"Local","author":"Fixture","apps":[{"id":"app","name":"Refile","version":"1","description":"Demo","pageURL":"https://example.org/refile"}]}"#.utf8)
+        let local = try BBSubscription(source: nil, data: legacy)
+        let row = BBCommunityListing.recommendations([local])[0]
+        precondition(row.designApp == nil && row.downloadPage?.absoluteString == "https://example.org/refile")
+        var json = try JSONSerialization.jsonObject(with: legacy) as! [String: Any]
+        var app = (json["apps"] as! [[String: Any]])[0]
+        for invalid in [nil, "", "http://example.org/refile", "https://example.org/sample.ipa",
+                        "https://localhost/app", source.absoluteString] as [String?] {
+            app["pageURL"] = invalid
+            json["apps"] = [app]
+            let bad = try JSONSerialization.data(withJSONObject: json)
+            precondition((try? BBSubscription(source: source, data: bad)) == nil)
+        }
+        print("PASS: Refile from Home and Stores, source and summary, own page, missing/invalid URLs, catalog off")
     }
 
     static func creatorFixtures(_ temp: URL, legacy: Data) async throws {

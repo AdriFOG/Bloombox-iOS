@@ -109,3 +109,25 @@ assert detail.count("BBStoreDetailMetric(") == 3
 assert "curatedActions(item)" in detail and "BBStoreSave" in detail and "detailCloseButton" in detail
 assert "BBStoreDetailMetric(value: value, label: label, palette: palette)" in store
 print("PASS: curated details share store metrics without changing the verified install action.")
+
+# Both community entry points carry the selected app, never just its parent store.
+shelf = home.split("private var communityRecommendations:", 1)[1].split("private func loadExportedStore", 1)[0]
+assert "ForEach(communityPicks)" in shelf and "ScrollView(.horizontal" not in shelf and "width: 175" not in shelf
+for route in (shelf, storefront):
+    assert "communitySelection = row" in route and "BBCommunityListingLabel(row: row)" in route
+    assert "Tiendas externas sin verificar" in route
+for route in (home, storefront):
+    assert ".sheet(item: $communitySelection) { BBCommunityListingSheet(row: $0)" in route
+cards = community.split("private struct BBCommunityAppIcon:", 1)[1].split("private struct BBCommunityDetail:", 1)[0]
+assert "BBRecommendationLabel(title: row.entry.name, source: row.sourceLine" in cards
+assert "BBRecommendationLabel(title: app.name" in native
+assert "Text(verbatim: summary).font(.subheadline).lineLimit(2)" in native
+assert "await BBStoreImages.shared.communityIcon(bytes)" in cards and "UIImage(data:" not in cards
+assert "row.designApp" in cards and "Sin descripción" in cards and "cube.fill" in cards
+assert "BBCommunityDetail(" not in cards and "creatorLinks" not in cards and "row.store.source" not in cards
+assert "Tienda externa sin revisar" in cards and "Ver descarga" in cards
+assert "if let page = row.downloadPage" in cards and "BBCommunityCatalog.link(entry.page.absoluteString, feed: false)" in catalog
+assert cards.index(".confirmationDialog(") < cards.index("pending = page")
+assert cards.index("guard let page = pending") < cards.index("BBPublicFetch.address(") < cards.index("openURL(page)")
+assert cards.count("openURL(") == 1 and "Link(destination:" not in cards
+print("PASS: full community cards and app-specific, confirmed browser action in both entry points")

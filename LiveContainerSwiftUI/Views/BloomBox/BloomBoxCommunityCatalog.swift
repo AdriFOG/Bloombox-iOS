@@ -330,6 +330,19 @@ struct BBCommunityListing: Identifiable, Sendable {
     var id: String { store.id.uuidString + ":" + entry.id }
     var designApp: BBStoreDraft.App? { store.catalog.design?.apps.first { $0.id == entry.id } }
 
+    var sourceLine: String {
+        [store.catalog.name, store.catalog.author].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var summary: String? {
+        entry.description.isEmpty ? nil : entry.description
+    }
+
+    // Both manifest versions validate pageURL as an app page, never an installer target.
+    var downloadPage: URL? {
+        try? BBCommunityCatalog.link(entry.page.absoluteString, feed: false)
+    }
+
     static func matching(_ stores: [BBSubscription], query: String, reverse: Bool = false) -> [Self] {
         let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]

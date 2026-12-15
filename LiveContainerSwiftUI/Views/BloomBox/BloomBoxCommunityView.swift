@@ -285,44 +285,141 @@ private struct BBCommunitySheetBackground: ViewModifier {
     }
 }
 
-struct BBCommunityListingLabel: View {
-    let row: BBCommunityListing
+private struct BBCommunityAppIcon: View {
+    let app: BBStoreDraft.App?
+    let size: CGFloat
+    @State private var image: UIImage?
 
     var body: some View {
-        HStack(spacing: 10) {
-            artwork.frame(width: 38, height: 38)
-                .background(Color.secondary.opacity(0.15))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(row.entry.name).font(.subheadline.bold()).lineLimit(1)
-                Text(row.store.catalog.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        let bytes = app?.iconJPEG
+        ZStack {
+            Color.secondary.opacity(0.15)
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: app?.icon.rawValue ?? "cube.fill")
+                    .font(.system(size: size * 0.45, weight: .semibold))
             }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private var artwork: some View {
-        if let bytes = row.designApp?.iconJPEG, let image = UIImage(data: bytes) {
-            Image(uiImage: image).resizable().scaledToFill()
-        } else {
-            Image(systemName: row.designApp?.icon.rawValue ?? "cube.fill")
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+        .accessibilityHidden(true)
+        .task(id: bytes) {
+            image = nil
+            guard let bytes else { return }
+            let loaded = await BBStoreImages.shared.communityIcon(bytes)
+            if !Task.isCancelled { image = loaded }
         }
     }
 }
 
+struct BBCommunityListingLabel: View {
+    let row: BBCommunityListing
+
+    var body: some View {
+        BBRecommendationLabel(title: row.entry.name, source: row.sourceLine,
+                              summary: row.summary ?? communityText("Sin descripción", "No description"),
+                              icon: BBCommunityAppIcon(app: row.designApp, size: 62))
+            .accessibilityHint(communityText("Ver ficha de una tienda externa sin revisar.",
+                                             "View app details from an unreviewed external store."))
+    }
+}
+
+// Shared by Minimal and the storefront. This sheet represents one app only.
 struct BBCommunityListingSheet: View {
     let row: BBCommunityListing
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
+    @State private var confirm = false
+    @State private var pending: URL?
+    @State private var failed = false
+
+    private var palette: BBStorePalette { BBStorePalette(dark: scheme == .dark) }
+    private var warning: String {
+        communityText("Tienda externa sin revisar. BloomBox no ha revisado esta app.",
+                      "Unreviewed external store. BloomBox has not reviewed this app.")
+    }
+
     var body: some View {
-        NavigationView {
-            BBCommunityDetail(item: row.store, focusedEntryID: row.entry.id, closeSheet: { dismiss() })
-        }.navigationViewStyle(.stack)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    Spacer()
+                    BBCommunityRoundControl(symbol: "xmark", inverse: false) { dismiss() }
+                }
+                HStack(spacing: 14) {
+                    BBCommunityAppIcon(app: row.designApp, size: 75)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(verbatim: row.entry.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        Text(verbatim: row.sourceLine).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                HStack(spacing: 10) {
+                    BBStoreDetailMetric(value: row.entry.version, label: communityText("Versión", "Version"),
+                                        palette: palette)
+                    BBStoreDetailMetric(value: row.store.catalog.name, label: communityText("Origen", "Source"),
+                                        palette: palette)
+                    BBStoreDetailMetric(value: communityText("Sin revisar", "Unreviewed"),
+                                        label: communityText("Estado", "Status"), palette: palette)
+                }
+                Label(warning, systemImage: "exclamationmark.triangle").font(.footnote)
+                downloadAction
+                Text(communityText("Acerca de esta app", "About this app")).font(.headline)
+                Text(verbatim: row.summary ?? communityText("Sin descripción", "No description"))
+                    .font(.subheadline).lineSpacing(4).foregroundStyle(.secondary)
+            }.padding(22)
+        }
+        .foregroundColor(palette.ink)
+        .background(palette.background.ignoresSafeArea())
+        .accessibilityIdentifier("store.community.app." + row.id)
+        .task(id: pending) {
+            guard let page = pending else { return }
+            defer { pending = nil }
+            let valid = await Task.detached(priority: .utility) {
+                (try? BBPublicFetch.address(page.host ?? "")) != nil
+            }.value
+            guard !Task.isCancelled else { return }
+            guard valid, page == row.downloadPage else { failed = true; return }
+            openURL(page) { accepted in failed = !accepted }
+        }
+    }
+
+    @ViewBuilder private var downloadAction: some View {
+        if let page = row.downloadPage, let host = page.host {
+            Button {
+                failed = false
+                confirm = true
+            } label: {
+                VStack(spacing: 3) {
+                    Label(communityText("Ver descarga", "View download"), systemImage: "arrow.up.right")
+                        .font(.subheadline.bold())
+                    Text(verbatim: host).font(.caption).lineLimit(1)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .foregroundColor(palette.background)
+                .background(palette.ink, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(pending != nil)
+            .accessibilityIdentifier("store.community.app.download")
+            .confirmationDialog(communityText("¿Abrir en el navegador?", "Open in browser?"),
+                                isPresented: $confirm, titleVisibility: .visible) {
+                Button(communityText("Abrir página original", "Open original page")) { pending = page }
+                Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
+            } message: {
+                Text(verbatim: page.absoluteString + "\n" + warning + " " +
+                    communityText("El navegador controla las redirecciones. Revisa el destino final.",
+                                  "The browser controls redirects. Check the final destination."))
+            }
+            if failed {
+                Text(communityText("No se pudo abrir la página.", "Could not open this page.")).font(.footnote)
+            }
+        } else {
+            Text(communityText("Enlace de descarga no disponible.", "Download link unavailable."))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
     }
 }
 

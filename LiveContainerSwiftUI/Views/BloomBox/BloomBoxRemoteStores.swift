@@ -1520,6 +1520,31 @@ struct BloomBoxCuratedCollection: View {
 }
 
 
+// The card shares layout only. Each catalog keeps its own selection and trust rules.
+struct BBRecommendationLabel<Icon: View>: View {
+    let title: String
+    let source: String
+    let summary: String
+    let icon: Icon
+
+    var body: some View {
+        HStack(spacing: 12) {
+            icon.accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: title).font(.headline).lineLimit(2)
+                Text(verbatim: source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(verbatim: summary).font(.subheadline).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // Keep only the order in view state. Details and installation always resolve
 // against the store's current validated records, including after a refresh.
 struct BloomBoxMinimalRecommendations: View {
@@ -1591,20 +1616,9 @@ struct BloomBoxMinimalRecommendations: View {
             }
             ForEach(recommendations) { app in
                 Button { selectedApp = app } label: {
-                    HStack(spacing: 12) {
-                        BloomBoxAppStoreIcon(app: app).accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(app.name).font(.headline).lineLimit(2)
-                            Text("BloomBox · " + app.creator).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            Text(app.localizedDescription(english: english))
-                                .font(.subheadline).lineLimit(2)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    BBRecommendationLabel(title: app.name, source: "BloomBox · " + app.creator,
+                                          summary: app.localizedDescription(english: english),
+                                          icon: BloomBoxAppStoreIcon(app: app))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("minimal.recommendation." + app.id)
