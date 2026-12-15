@@ -751,15 +751,14 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    private var desktopContent: some View {
-        GeometryReader { geometry in
-            desktopCanvas(size: geometry.size)
+    private func desktopViewport(size: CGSize) -> some View {
+        desktopCanvas(size: size)
             .foregroundColor(.white)
-            .frame(width: geometry.size.width, height: geometry.size.height)
+            .frame(width: size.width, height: size.height)
             .coordinateSpace(name: "bloombox.alive.viewport")
             .onPreferenceChange(BloomBoxAliveIconFrames.self) { frames in
-                let viewport = CGRect(origin: .zero, size: geometry.size)
-                let visible = Set(frames.compactMap { name, rect in
+                let viewport = CGRect(origin: .zero, size: size)
+                let visible = Set(frames.compactMap { name, rect -> String? in
                     rect.width > 0 && rect.height > 0 && rect.intersects(viewport) ? name : nil
                 })
                 if visible != aliveVisibleIcons {
@@ -777,6 +776,10 @@ struct BloomBoxHomeScreen: View {
                     beginSearch()
                 }
             }, including: isNova ? .none : .all)
+    }
+
+    private func desktopInteraction(size: CGSize) -> some View {
+        desktopViewport(size: size)
             .onChange(of: scenePhase) { phase in
                 stopAlivePlayfulness()
                 if phase == .active { ramPlus.refresh(); refreshHuskGames() }
@@ -807,6 +810,10 @@ struct BloomBoxHomeScreen: View {
                     stopAlivePlayfulness()
                 }
             }
+    }
+
+    private func desktopLibrary(size: CGSize) -> some View {
+        desktopInteraction(size: size)
             .onReceive(NotificationCenter.default.publisher(for:
                 Notification.Name("BloomBoxNewInstallGiftCreated"))) { notification in
                 refreshNewInstallGift(notification)
@@ -831,73 +838,88 @@ struct BloomBoxHomeScreen: View {
                     try currentThemeData()
                 })
             }
-            .onAppear {
-                refreshHuskGames()
-                ramPlus.refresh()
-                Task { await tweakCatalog.refreshIfNeeded() }
-                // Only a genuinely fresh Home receives the owner's Kirby preset.
-                // Existing desktop layouts and user wallpapers are never overwritten.
-                do {
-                    if let firstLayout = try BloomBoxBundledThemes.applyOnFreshInstall(
-                        defaults: LiveContainerPreferencesAdapter.defaults, appKeys: appKeys,
-                        favorites: favoriteKeys, wallpaperURL: wallpaperURL) {
-                        layout = firstLayout
-                        savedLayout = firstLayout.encoded
-                        syncImportedThemePreferences()
-                        builtInFolderMigrated = true
-                    }
-                } catch {
-                    NSLog("BloomBox: couldn't load the starter theme: %@", error.localizedDescription)
-                }
-                layout = BloomBoxHomeLayout.decode(savedLayout)
-                reconcile()
-                migrateLegacyPageWidgets()
-                restoreWidgetSpace()
-                homeHasAppeared = true
-                wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
-                if #available(iOS 16.2, *) {
-                    Task { await ManzanaExpiryReminderCenter.shared.synchronize() }
-                }
-                // Recover from hidden or stale pages without losing saved widgets.
-                let navigation = homeNavigation
-                if hiddenPagesJSON != navigation.encodedHidden {
-                    hiddenPagesJSON = navigation.encodedHidden
-                }
-                page = navigation.safePage
-                startBloomBoxAlive()
-                consumePendingHuskLaunch()
+    }
+
+    private func desktopDidAppear() {
+        refreshHuskGames()
+        ramPlus.refresh()
+        Task { await tweakCatalog.refreshIfNeeded() }
+        // Only a genuinely fresh Home receives the owner's Kirby preset.
+        // Existing desktop layouts and user wallpapers are never overwritten.
+        do {
+            if let firstLayout = try BloomBoxBundledThemes.applyOnFreshInstall(
+                defaults: LiveContainerPreferencesAdapter.defaults, appKeys: appKeys,
+                favorites: favoriteKeys, wallpaperURL: wallpaperURL) {
+                layout = firstLayout
+                savedLayout = firstLayout.encoded
+                syncImportedThemePreferences()
+                builtInFolderMigrated = true
             }
-            .task {
-                // Noncritical popups and status notices are intentionally quiet
-                // for the first 10 seconds. App launches/security prompts are not delayed.
-                do { try await Task.sleep(nanoseconds: 10_000_000_000) }
-                catch { return }
-                startupNoticesEnabled = true
+        } catch {
+            NSLog("BloomBox: couldn't load the starter theme: %@", error.localizedDescription)
+        }
+        layout = BloomBoxHomeLayout.decode(savedLayout)
+        reconcile()
+        migrateLegacyPageWidgets()
+        restoreWidgetSpace()
+        homeHasAppeared = true
+        wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
+        if #available(iOS 16.2, *) {
+            Task { await ManzanaExpiryReminderCenter.shared.synchronize() }
+        }
+        // Recover from hidden or stale pages without losing saved widgets.
+        let navigation = homeNavigation
+        if hiddenPagesJSON != navigation.encodedHidden {
+            hiddenPagesJSON = navigation.encodedHidden
+        }
+        page = navigation.safePage
+        startBloomBoxAlive()
+        consumePendingHuskLaunch()
+    }
+
+    private func desktopStartupNotices() async {
+        // Noncritical popups and status notices are intentionally quiet
+        // for the first 10 seconds. App launches/security prompts are not delayed.
+        do { try await Task.sleep(nanoseconds: 10_000_000_000) }
+        catch { return }
+        startupNoticesEnabled = true
+    }
+
+    private func desktopIdleLoop() async {
+        // Task cancellation also stops this loop when the screen goes away.
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(nanoseconds: UInt64.random(in: 9...16) * 1_000_000_000)
+            } catch { break }
+            guard !isNova, scenePhase == .active, aliveEnabled, aliveIdleEnabled,
+                  Date().timeIntervalSince(aliveLastInteraction) >= 5,
+                  !reduceMotion, !aliveBooting, !editing, !searching,
+                  openFolder == nil, !pageManager, !customizing,
+                  !desktopSettings, !appStorePresented, !portStorePresented, !tweakStorePresented,
+                  !modulesPresented, !jitSetup,
+                  page > 0, page < libraryPageIndex,
+                  layout.pages.indices.contains(page - 1) else { continue }
+            guard triggerAliveIconTrick() else { continue }
+            let selectedKey = alivePlayfulKey
+            do { try await Task.sleep(nanoseconds: 620_000_000) } catch { break }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.60)) {
+                alivePlayfulActive = false
             }
-            .task(id: scenePhase) {
-                // Task cancellation also stops this loop when the screen goes away.
-                while !Task.isCancelled {
-                    do {
-                        try await Task.sleep(nanoseconds: UInt64.random(in: 9...16) * 1_000_000_000)
-                    } catch { break }
-                    guard !isNova, scenePhase == .active, aliveEnabled, aliveIdleEnabled,
-                          Date().timeIntervalSince(aliveLastInteraction) >= 5,
-                          !reduceMotion, !aliveBooting, !editing, !searching,
-                          openFolder == nil, !pageManager, !customizing,
-                          !desktopSettings, !appStorePresented, !portStorePresented, !tweakStorePresented,
-                          !modulesPresented, !jitSetup,
-                          page > 0, page < libraryPageIndex,
-                          layout.pages.indices.contains(page - 1) else { continue }
-                    guard triggerAliveIconTrick() else { continue }
-                    let selectedKey = alivePlayfulKey
-                    do { try await Task.sleep(nanoseconds: 620_000_000) } catch { break }
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.60)) {
-                        alivePlayfulActive = false
-                    }
-                    do { try await Task.sleep(nanoseconds: 400_000_000) } catch { break }
-                    if alivePlayfulKey == selectedKey { alivePlayfulKey = nil }
-                }
-            }
+            do { try await Task.sleep(nanoseconds: 400_000_000) } catch { break }
+            if alivePlayfulKey == selectedKey { alivePlayfulKey = nil }
+        }
+    }
+
+    private func desktopLifecycle(size: CGSize) -> some View {
+        desktopLibrary(size: size)
+            .onAppear(perform: desktopDidAppear)
+            .task { await desktopStartupNotices() }
+            .task(id: scenePhase) { await desktopIdleLoop() }
+    }
+
+    private var desktopContent: some View {
+        GeometryReader { geometry in
+            desktopLifecycle(size: geometry.size)
         }
         .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.focus)) { note in
             guard !isNova, let intent = note.object as? String else { return }
