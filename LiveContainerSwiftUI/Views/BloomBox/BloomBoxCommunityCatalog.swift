@@ -716,6 +716,15 @@ actor BBVerifiedDirectory {
     private static let endpoint = URL(string: "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json")!
     private static let limit = 512 * 1024
 
+    // A unique URL prevents a raw.githubusercontent.com CDN response from
+    // reusing a retired store list after the operator publishes a higher revision.
+    private static func freshEndpoint() -> URL {
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "_bb_refresh",
+            value: String(Int64(Date().timeIntervalSince1970 * 1_000)))]
+        return components.url!
+    }
+
     struct Store: Codable, Identifiable, Sendable {
         let repoID: Int64
         let ownerID: Int64
@@ -942,7 +951,7 @@ actor BBVerifiedDirectory {
         lastAttempt = Date()
         defer { refreshing = false }
         do {
-            let data = try await read(Self.endpoint, limit: Self.limit)
+            let data = try await read(Self.freshEndpoint(), limit: Self.limit, fresh: true)
             let incoming = try verify(data, key: key)
             guard incoming.revision > revisionFloor,
                   last.map({ incoming.revision > $0.revision }) ?? true
@@ -962,11 +971,17 @@ actor BBVerifiedDirectory {
         return last?.stores ?? []
     }
 
-    private func read(_ url: URL, limit: Int) async throws -> Data {
+    private func read(_ url: URL, limit: Int, fresh: Bool = false) async throws -> Data {
         try Task.checkCancellation()
         let consent = UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)
         guard BBExternalStoreConsent.accepted(consent) else { throw CancellationError() }
-        let (bytes, response) = try await session.bytes(from: url)
+        var request = URLRequest(url: url)
+        if fresh {
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.setValue("no-cache, no-store, max-age=0", forHTTPHeaderField: "Cache-Control")
+            request.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        }
+        let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               http.url == url, http.expectedContentLength <= Int64(limit)
         else { throw Invalid.directory }
