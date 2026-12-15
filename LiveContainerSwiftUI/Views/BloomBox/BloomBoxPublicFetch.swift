@@ -88,8 +88,13 @@ enum BBPublicFetch {
         }
         guard let sig = unique("sig"), !sig.isEmpty,
               let disposition = unique("rscd") else { return false }
-        return disposition == "attachment; filename=\(name)" ||
-               disposition == "attachment; filename=\"\(name)\""
+        // URLComponents preserves a literal '+' in a query value, but GitHub's
+        // release CDN uses form encoding here for the space after the semicolon.
+        // Match that separator only; don't decode or alter the filename or URL.
+        return [" ", "+"].contains { separator in
+            disposition == "attachment;\(separator)filename=\(name)" ||
+            disposition == "attachment;\(separator)filename=\"\(name)\""
+        }
     }
 
     static func destination(_ location: String, from url: URL, kind: Kind, count: Int) throws -> URL {

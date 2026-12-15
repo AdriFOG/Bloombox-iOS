@@ -50,7 +50,8 @@ struct BloomBoxMinimalView: View {
         let legacyPaused = BBStoreVisibility.paused(pausedStores)
         let overrides = BBStoreVisibility.overrides(homeOverrides)
         return BBCommunityListing.recommendations(communityStores.filter {
-            BBStoreVisibility.onHome($0, overrides: overrides, legacyPaused: legacyPaused)
+            BBStoreVisibility.activeInListings($0, overrides: overrides, legacyPaused: legacyPaused,
+                                               approved: Set(verifiedStoreRecommendations.map(\.catalogKey)))
         })
     }
     @State private var communityRevision = 0

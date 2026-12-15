@@ -10,6 +10,7 @@ struct BBPackageReview: View {
     let expectedBundle: String?
     let publisherHash: String?
     var snapshotID: String? = nil
+    var builtInSource: BBBuiltInStoreID? = nil
     @State private var consent = false
     @State private var job: Task<Void, Never>?
     @State private var report: String?
@@ -62,6 +63,10 @@ struct BBPackageReview: View {
         job = Task { @MainActor in
             defer { job = nil }
             do {
+                if let builtInSource, !(await BBBuiltInStoreGate.shared.permitsDownload(builtInSource)) {
+                    errorText = en ? "This catalog is paused." : "Este catálogo está en pausa."
+                    return
+                }
                 if let snapshotID {
                     let snapshot = await BBStoreRepository.shared.offline()
                     guard snapshot.rows.contains(where: { $0.id == snapshotID && $0.origin == url && $0.publisherDigest == digest })

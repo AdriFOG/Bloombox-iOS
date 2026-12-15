@@ -1150,6 +1150,7 @@ struct BloomBoxCuratedCollection: View {
     private var englishUI: Bool { preferredLanguage == "en" || (preferredLanguage == "system" && (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("en")) }
     private var detailPalette: BBStorePalette { BBStorePalette(dark: detailScheme == .dark) }
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
+    @ObservedObject private var builtInGate = BBBuiltInStoreGate.shared
     @ObservedObject private var iosPorts = BloomBoxPortCatalog.shared
 
     @State private var section = 0
@@ -1351,7 +1352,7 @@ struct BloomBoxCuratedCollection: View {
     }
 
     @MainActor private func openCuratedDownload(_ selected: BloomBoxAppListing) {
-        guard miniImporter != nil,
+        guard builtInGate.allows(.bloomBox), miniImporter != nil,
               let current = catalog.listings.first(where: { $0.id == selected.id }),
               let target = curatedTarget(selected), curatedTarget(current) == target,
               selected.sha256 == current.sha256, selected.bundleID == current.bundleID,
@@ -1360,14 +1361,18 @@ struct BloomBoxCuratedCollection: View {
                             needsExternalConsent: false,
                             directKind: BBMiniDownloadKind.infer(url: target) == .ipa ? .ipa : nil,
                             stillAllowed: {
-            guard let latest = catalog.listings.first(where: { $0.id == current.id }) else { return false }
+            guard await builtInGate.permitsDownload(.bloomBox),
+                  let latest = catalog.listings.first(where: { $0.id == current.id }) else { return false }
             return curatedTarget(latest) == target && latest.sha256 == current.sha256 &&
                 latest.bundleID == current.bundleID && latest.verifiedGuestIPA == current.verifiedGuestIPA
         })
     }
 
     @ViewBuilder private func curatedActions(_ item: BloomBoxAppListing) -> some View {
-        if installed(item) {
+        if !builtInGate.allows(.bloomBox) {
+            Label(englishUI ? "Catalog paused" : "Catálogo en pausa", systemImage: "pause.circle")
+                .font(.footnote).foregroundStyle(.secondary)
+        } else if installed(item) {
             Label(englishUI ? "Detected in BloomBox" : "Detectada en BloomBox", systemImage: "checkmark.circle")
                 .font(.footnote).foregroundStyle(.green)
         } else if miniImporter != nil, let target = curatedTarget(item), let host = target.host {
@@ -1382,7 +1387,7 @@ struct BloomBoxCuratedCollection: View {
             if item.verifiedGuestIPA == nil, BBPackage.isReviewCandidate(target) {
                 DisclosureGroup(englishUI ? "Review without installing" : "Solo revisar sin instalar") {
                     BBPackageReview(target: target, source: "BloomBox", expectedBundle: item.bundleID,
-                                    publisherHash: item.sha256).id(item.id)
+                                    publisherHash: item.sha256, builtInSource: .bloomBox).id(item.id)
                 }.font(.caption)
             }
         } else {
@@ -1428,7 +1433,7 @@ struct BloomBoxCuratedCollection: View {
             HStack {
                 BBStoreSave(id: "bloom:" + item.id)
                 Spacer()
-                if miniImporter != nil, curatedTarget(item) != nil {
+                if builtInGate.allows(.bloomBox), miniImporter != nil, curatedTarget(item) != nil {
                     Button { openCuratedDownload(item) } label: {
                         Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right")
                             .font(.subheadline.bold()).frame(minHeight: 44)
@@ -1510,7 +1515,7 @@ struct BloomBoxCuratedCollection: View {
                     Label("Autor", systemImage: "person.crop.circle")
                 }
             }
-            if includeDownload, miniImporter != nil, curatedTarget(item) != nil {
+            if includeDownload, builtInGate.allows(.bloomBox), miniImporter != nil, curatedTarget(item) != nil {
                 Button { openCuratedDownload(item) } label: {
                     Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right.square")
                 }
@@ -1557,10 +1562,14 @@ struct BloomBoxMinimalRecommendations: View {
     let apps: [LCAppModel]
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
     @ObservedObject private var ports = BloomBoxPortCatalog.shared
-    @AppStorage(BBStoreVisibility.accretionHomeKey) private var suggestions = false
-    @AppStorage(BBStoreVisibility.bloomKey) private var bloomEnabled = true
+    @AppStorage(BBStoreVisibility.accretionHomeKey) private var suggestions = true
+    @AppStorage(BBStoreVisibility.bloomKey) private var bloomPreference = true
+    @ObservedObject private var builtInGate = BBBuiltInStoreGate.shared
+    private var bloomEnabled: Bool { bloomPreference && builtInGate.allows(.bloomBox) }
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
-    private var showExternal: Bool { BBExternalStoreConsent.permits(suggestions, version: externalVersion) }
+    private var showExternal: Bool {
+        builtInGate.allows(.accretion) && BBExternalStoreConsent.permits(suggestions, version: externalVersion)
+    }
     @State private var external: [BBStoreRecord] = []
     @State private var selectedExternal: BBStoreRecord?
     @State private var requestedRefresh = false

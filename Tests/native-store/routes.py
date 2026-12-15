@@ -58,6 +58,7 @@ for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall",
 # may make requests to the fixed publisher and GitHub identity endpoints.
 manual_community, radar_views = community.split("private struct BBVerifiedDirectorySection:", 1)
 catalog, verified = catalog.split("actor BBVerifiedDirectory", 1)
+verified, built_in_policy = verified.split("enum BBBuiltInStoreID:", 1)
 assert "https://" not in manual_community + catalog
 import re
 from collections import Counter
@@ -103,7 +104,7 @@ assert "results.filter { $0.external ? accretionEnabled : bloomEnabled }" in sto
 assert "BBStoreVisibility.onHome" in storefront and "BBStoreVisibility.onHome" in community
 assert "if discovery && (bloomEnabled || accretionEnabled)" in storefront
 assert "Activa un catálogo en Mis catálogos" in storefront
-assert "BBStoreVisibility.onHome" in home and "BBStoreVisibility.settingHome" in store
+assert "BBStoreVisibility.activeInListings" in home and "BBStoreVisibility.settingHome" in store
 assert "NavigationLink { BBCommunityDetail(item: item) }" in community
 assert "BloomBox.Store.ExternalSuggestions" in catalog and "BBStoreVisibility.accretionHomeKey" in store and "BBStoreVisibility.accretionHomeKey" in native
 assert "ForEach(showExternal ? external : [])" in native and "guard bloomEnabled else { return [] }" in native
@@ -185,7 +186,7 @@ assert ".task(id: externalAccepted)" in home and "guard externalAccepted else { 
 assert "BBExternalStoreConsent.permits(suggestions, version: externalVersion)" in native
 assert "guard accretionEnabled else { loading = false; return }" in storefront
 assert "guard BBExternalStoreConsent.permits(accretionHome, version: externalVersion)" in store
-assert "guard !isPreview, accretion, acknowledged else { return }" in store
+assert "guard !isPreview, accretion, acknowledged, builtInGate.allows(.accretion) else { return }" in store
 assert '.sheet(isPresented: $creatingStore) { BBStoreStudio()' in storefront
 assert 'record.content.useROMTemplate()' in studio and "roms: record.content.isROMStore" in studio
 assert 'store.community.rom.console' in community and "item.catalog.entries(in: group)" in community
@@ -279,10 +280,13 @@ print("PASS: Store Studio header swipe uses the save-before-dismiss path without
 rom_search = community.split("struct BBROMSearchResult:", 1)[1].split("struct BBCommunityDetail:", 1)[0]
 assert "item.catalog.isROMStore" in rom_search and "console.name" in rom_search and "pathExtension" in rom_search
 assert "terms.allSatisfy" in rom_search and ".caseInsensitive" in rom_search
-assert "BBROMSearchResult.matching(query, manual: enabledCommunityStores" in storefront
-assert "recommended: recommendedROMStores" in storefront and "directory.prefix(8)" in storefront
+assert "BBROMSearchResult.matching(query, activeStores: enabledCommunityStores)" in storefront
+assert "recommendedROMStores" not in storefront and "for item in activeStores" in rom_search
+assert "BBStoreVisibility.activeInListings" in storefront
+assert "approved.contains($0.catalogKey)" in catalog
 assert "externalAccepted && filter == .all" in storefront
-assert "focusedEntryID: result.entry.id" in storefront and "radarStore: result.radar" in storefront
+assert "focusedEntryID: result.entry.id" in storefront
+assert "enabledCommunityStores.contains(where: { $0.id == result.item.id })" in storefront
 assert "ForEach(romEntries(in: group))" in community
 print("PASS: storefront lists ROMs separately and searches by title, source and console, opening native details.")
 
@@ -291,7 +295,8 @@ assert "prior.source" in linked_refresh and "fetch(source, previous: prior)" in 
 assert "current.saved == prior.saved" in linked_refresh and "current.source == source" in linked_refresh
 assert "try save(updated)" in linked_refresh and "BBExternalStoreConsent.accepted" in linked_refresh
 assert "BBCommunityCache.shared.refreshLinked(ids: ids)" in storefront
-assert "reloadPreview: reload" in storefront and "if !reloadPreview, let entry = catalogCache" in verified
+startup_refresh_code = community.split("struct BBStoreStartupRefresh:", 1)[1].split("private struct BBVerifiedDirectorySection:", 1)[0]
+assert "catalog(store, preview: true)" in startup_refresh_code and "if !reloadPreview, let entry = catalogCache" in verified
 print("PASS: refresh uses each linked source or signed Radar repository and retains the last saved catalog on failure.")
 
 app_root = (root / "LiveContainerSwiftUI/App/LiveContainerSwiftUIApp.swift").read_text()
@@ -310,13 +315,12 @@ assert radar_read.index("try Task.checkCancellation()") < request_at
 assert radar_read.index("BBExternalStoreConsent.accepted(consent)") < request_at
 assert "request.cachePolicy = .reloadIgnoringLocalCacheData" in radar_read
 assert 'request.setValue("no-cache, no-store, max-age=0", forHTTPHeaderField: "Cache-Control")' in radar_read
-assert "read(Self.freshEndpoint(), limit: Self.limit, fresh: true)" in verified
+assert "read(Self.freshEndpoint(), limit: Self.limit, fresh: true, firstPartyDirectory: true)" in verified
 assert "incoming.revision > revisionFloor" in verified and "key.isValidSignature" in verified
 assert "recommendedStores = await BBVerifiedDirectory.shared.refresh(force: true)" in manual_community
 assert "let stores = await BBVerifiedDirectory.shared.refresh(force: true)" in startup_refresh
-artwork_observer = storefront.split("publisher(for: .bloomBoxVerifiedArtworkUpdated)", 1)[1].split(".onChange(", 1)[0]
-assert "if searchingROMs { romCatalogRevision += 1 }" in artwork_observer
-print("PASS: Radar rechecks opt-in before requests and refreshes ROM search when a catalog changes.")
+assert "bloomBoxVerifiedDirectoryUpdated" in storefront and "approvedCommunityKeys = Set(stores.map(" in storefront
+print("PASS: Radar rechecks opt-in and global search excludes unadded, disabled or retired Radar stores.")
 
 radar_detail = manual_community.split("struct BBCommunityDetail:", 1)[1].split("private struct BBRomDownloadButton:", 1)[0]
 assert 'Button { confirmRadarSave = true }' in radar_detail
@@ -330,3 +334,18 @@ assert "saved.radarOrigin?.catalogKey == store.catalogKey" in radar_cache_save
 assert "radarOrigin: record.radarOrigin" in catalog and "defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? false" in catalog
 assert "catalog(origin, preview: false)" in catalog and "radarOrigin: origin" in catalog
 print("PASS: Radar preview saves only a confirmed catalog, preserves origin, defaults off, and refreshes by signed repository.")
+
+assert "built-in-store-policy.signed.json" in built_in_policy
+assert "completionHandler(nil)" in built_in_policy and "key.isValidSignature" in built_in_policy
+assert "policy.revision > revision" in built_in_policy and "if let pending { await pending.value; return }" in built_in_policy
+assert "scenePhase == .active" in startup_refresh and "BBBuiltInStoreGate.shared.refresh(force: true)" in startup_refresh
+assert "await builtInGate.permitsDownload(.bloomBox)" in native
+assert "await builtInGate.permitsDownload(.accretion)" in store
+assert "await BBBuiltInStoreGate.shared.permitsDownload(builtInSource)" in review
+assert store.count("BBApprovedStoreSwitches(") == 2
+switches = store.split("private struct BBApprovedStoreSwitches:", 1)[1]
+assert "directory.filter(\\.featured)" in switches and "directory.filter { !$0.featured }" in switches
+assert "BBExternalStoreConsent.accepted(consent)" in switches and "try await BBCommunityCache.shared.addReviewedRadar(" in switches
+assert "prefix(3).map(\\.id)" in verified and 'url.path == Self.endpoint.path' in radar_read
+assert "private var accretionPreference = true" in store and "private var suggestions = true" in native
+print("PASS: signed independent emergency policy, both download gates, three recommendations and opt-in switches")

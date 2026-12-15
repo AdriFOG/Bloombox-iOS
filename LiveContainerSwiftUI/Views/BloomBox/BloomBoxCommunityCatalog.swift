@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Combine
 import ImageIO
 
 // A draft may be incomplete. A subscription always passes the same validator as an export.
@@ -400,6 +401,12 @@ enum BBStoreVisibility {
         overrides[item.id.uuidString] ?? (item.defaultVisibleOnHome && !legacyPaused.contains(item.id))
     }
 
+    static func activeInListings(_ item: BBSubscription, overrides: [String: Bool],
+                                 legacyPaused: Set<UUID>, approved: Set<String>) -> Bool {
+        guard item.radarOrigin.map({ approved.contains($0.catalogKey) }) ?? true else { return false }
+        return onHome(item, overrides: overrides, legacyPaused: legacyPaused)
+    }
+
     static func overrides(_ data: Data) -> [String: Bool] {
         (try? JSONDecoder().decode([String: Bool].self, from: data)) ?? [:]
     }
@@ -712,7 +719,7 @@ extension Notification.Name {
 
 actor BBVerifiedDirectory {
     static let shared = BBVerifiedDirectory()
-    private static let pinnedKey = "BLZDNJVkB0PyMxiuMSkhG9ZAyOU+w7YC3V+5KWJq+HTVU/slmjaB0yKfozzyD3JWpi5E1uXAwhqDqHfvSbqfOKc="
+    static let pinnedKey = "BLZDNJVkB0PyMxiuMSkhG9ZAyOU+w7YC3V+5KWJq+HTVU/slmjaB0yKfozzyD3JWpi5E1uXAwhqDqHfvSbqfOKc="
     private static let endpoint = URL(string: "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json")!
     private static let limit = 512 * 1024
 
@@ -775,7 +782,13 @@ actor BBVerifiedDirectory {
                   stores.allSatisfy(\.valid), Set(stores.map(\.id)).count == stores.count,
                   Set(stores.map { $0.repository.lowercased() }).count == stores.count
             else { throw Invalid.directory }
-            return stores.filter { !repoBlocks.contains($0.id) && !ownerBlocks.contains($0.ownerID) }
+            let available = stores.filter { !repoBlocks.contains($0.id) && !ownerBlocks.contains($0.ownerID) }
+            let featured = Set(available.lazy.filter(\.featured).prefix(3).map(\.id))
+            return available.map { store in
+                guard store.featured && !featured.contains(store.id) else { return store }
+                return Store(repoID: store.id, ownerID: store.ownerID, repository: store.repository,
+                             name: store.name, featured: false)
+            }
         }
     }
 
@@ -951,7 +964,7 @@ actor BBVerifiedDirectory {
         lastAttempt = Date()
         defer { refreshing = false }
         do {
-            let data = try await read(Self.freshEndpoint(), limit: Self.limit, fresh: true)
+            let data = try await read(Self.freshEndpoint(), limit: Self.limit, fresh: true, firstPartyDirectory: true)
             let incoming = try verify(data, key: key)
             guard incoming.revision > revisionFloor,
                   last.map({ incoming.revision > $0.revision }) ?? true
@@ -971,10 +984,15 @@ actor BBVerifiedDirectory {
         return last?.stores ?? []
     }
 
-    private func read(_ url: URL, limit: Int, fresh: Bool = false) async throws -> Data {
+    private func read(_ url: URL, limit: Int, fresh: Bool = false, firstPartyDirectory: Bool = false) async throws -> Data {
         try Task.checkCancellation()
         let consent = UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)
-        guard BBExternalStoreConsent.accepted(consent) else { throw CancellationError() }
+        if firstPartyDirectory {
+            guard url.scheme == Self.endpoint.scheme, url.host == Self.endpoint.host,
+                  url.path == Self.endpoint.path else { throw Invalid.directory }
+        } else {
+            guard BBExternalStoreConsent.accepted(consent) else { throw CancellationError() }
+        }
         var request = URLRequest(url: url)
         if fresh {
             request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -993,4 +1011,116 @@ actor BBVerifiedDirectory {
         return data
     }
 
+}
+
+
+// Separate from the community directory: a directory edit must never
+// implicitly resume a built-in catalog. Only this signed policy can do that.
+enum BBBuiltInStoreID: String, Codable, CaseIterable, Sendable {
+    case bloomBox = "bloombox"
+    case accretion
+}
+
+struct BBBuiltInPolicy: Decodable {
+    let kind: String
+    let schemaVersion: Int
+    let revision: Int64
+    let paused: [BBBuiltInStoreID]
+
+    var valid: Bool {
+        kind == "bloombox-built-in-store-policy" && schemaVersion == 1 && revision > 0 &&
+        Set(paused).count == paused.count
+    }
+}
+
+@MainActor
+final class BBBuiltInStoreGate: ObservableObject {
+    static let shared = BBBuiltInStoreGate()
+    private static let endpoint = URL(string: "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/built-in-store-policy.signed.json")!
+    private static let cache = "BloomBox.SignedBuiltInStorePolicy.v1"
+
+    @Published private var paused: Set<BBBuiltInStoreID> = []
+    private var revision: Int64 = 0
+    private var lastAttempt: Date?
+    private var pending: Task<Void, Never>?
+
+    private struct Envelope: Decodable { let payload: Data; let signature: Data }
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+    }
+
+    private init() {
+        if let raw = UserDefaults.standard.data(forKey: Self.cache), let policy = Self.verify(raw) {
+            revision = policy.revision
+            paused = Set(policy.paused)
+        }
+    }
+
+    func allows(_ source: BBBuiltInStoreID) -> Bool { !paused.contains(source) }
+
+    func permitsDownload(_ source: BBBuiltInStoreID) async -> Bool {
+        await refresh()
+        return !Task.isCancelled && allows(source)
+    }
+
+    func refresh(force: Bool = false) async {
+        if let pending { await pending.value; return }
+        guard force || (lastAttempt.map { Date().timeIntervalSince($0) >= 20 } ?? true) else { return }
+        lastAttempt = Date()
+        let task = Task { @MainActor in
+            guard let data = await Self.fetch(), let policy = Self.verify(data),
+                  policy.revision > revision else { return }
+            UserDefaults.standard.set(data, forKey: Self.cache)
+            revision = policy.revision
+            paused = Set(policy.paused)
+        }
+        pending = task
+        await task.value
+        pending = nil
+    }
+
+    private static func verify(_ data: Data) -> BBBuiltInPolicy? {
+        let decoder = JSONDecoder()
+        guard data.count <= 4096,
+              let envelope = try? decoder.decode(Envelope.self, from: data),
+              envelope.payload.count <= 1024, (8...80).contains(envelope.signature.count),
+              let keyData = Data(base64Encoded: BBVerifiedDirectory.pinnedKey), keyData.count == 65,
+              let key = try? P256.Signing.PublicKey(x963Representation: keyData),
+              let signature = try? P256.Signing.ECDSASignature(derRepresentation: envelope.signature),
+              key.isValidSignature(signature, for: envelope.payload),
+              let policy = try? decoder.decode(BBBuiltInPolicy.self, from: envelope.payload), policy.valid
+        else { return nil }
+        return policy
+    }
+
+    private static func fetch() async -> Data? {
+        // This is BloomBox's own policy endpoint, not a third-party catalog.
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "_bb_policy", value: String(Int64(Date().timeIntervalSince1970 * 1000)))]
+        guard let url = components.url else { return nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 5
+        config.timeoutIntervalForResource = 8
+        let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue("no-cache, no-store, max-age=0", forHTTPHeaderField: "Cache-Control")
+        do {
+            let (bytes, response) = try await session.bytes(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url == url, http.expectedContentLength <= 4096 else { return nil }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < 4096 else { return nil }
+                data.append(byte)
+            }
+            return data
+        } catch { return nil }
+    }
 }

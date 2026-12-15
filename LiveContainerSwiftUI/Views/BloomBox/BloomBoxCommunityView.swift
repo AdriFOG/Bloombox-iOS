@@ -461,17 +461,13 @@ struct BBROMSearchResult: Identifiable {
     let item: BBSubscription
     let entry: BBCommunityCatalog.Entry
     let console: BBStoreDraft.Category
-    let radar: BBVerifiedDirectory.Store?
+    var id: String { item.id.uuidString + ":" + entry.id }
 
-    var id: String { (radar.map { "radar:" + String($0.id) } ?? item.id.uuidString) + ":" + entry.id }
-
-    static func matching(_ query: String, manual: [BBSubscription],
-                         recommended: [(store: BBVerifiedDirectory.Store, item: BBSubscription)]) -> [Self] {
+    static func matching(_ query: String, activeStores: [BBSubscription]) -> [Self] {
         let terms = query.split(whereSeparator: \.isWhitespace)
-        let subscribedURLs = Set(manual.compactMap(\.source))
         var matches: [Self] = []
-        func append(_ item: BBSubscription, radar: BBVerifiedDirectory.Store?) {
-            guard item.catalog.isROMStore, let design = item.catalog.design else { return }
+        for item in activeStores {
+            guard item.catalog.isROMStore, let design = item.catalog.design else { continue }
             for (entry, app) in zip(item.catalog.apps, design.apps) {
                 guard let console = design.categories.first(where: { $0.id == app.category }) else { continue }
                 let suffix = app.romURL.flatMap { BBRomFile.link($0, console: console) }?.pathExtension ?? ""
@@ -480,13 +476,9 @@ struct BBROMSearchResult: Identifiable {
                 if terms.allSatisfy({ term in
                     fields.contains { $0.range(of: String(term), options: [.caseInsensitive, .diacriticInsensitive]) != nil }
                 }) {
-                    matches.append(Self(item: item, entry: entry, console: console, radar: radar))
+                    matches.append(Self(item: item, entry: entry, console: console))
                 }
             }
-        }
-        for item in manual { append(item, radar: nil) }
-        for (store, item) in recommended where item.source.map({ !subscribedURLs.contains($0) }) ?? true {
-            append(item, radar: store)
         }
         return matches
     }
@@ -868,7 +860,11 @@ struct BBStoreStartupRefresh: ViewModifier {
 
     func body(content: Content) -> some View {
         let active = scenePhase == .active && BBExternalStoreConsent.accepted(consent)
-        content.task(id: active) {
+        content.task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await BBBuiltInStoreGate.shared.refresh(force: true)
+        }
+        .task(id: active) {
             guard active else { return }
             do { try await Task.sleep(nanoseconds: 650_000_000) }
             catch { return }
