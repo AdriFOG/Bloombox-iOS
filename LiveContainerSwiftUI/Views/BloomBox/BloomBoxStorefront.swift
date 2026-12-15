@@ -381,6 +381,15 @@ private struct BBStoreFront: View {
     @State private var communityRevision = 0
     @State private var communityLimit = 12
     @State private var communitySelection: BBCommunityListing?
+    @State private var romSelection: BBROMSearchResult?
+    @State private var recommendedROMStores: [(store: BBVerifiedDirectory.Store, item: BBSubscription)] = []
+    @State private var romCatalogRevision = 0
+    @State private var checkingROMCatalogs = false
+
+    private var searchingROMs: Bool {
+        externalAccepted && filter == .all
+    }
+    private var romSearchKey: String { "\(searchingROMs):\(refreshID):\(romCatalogRevision)" }
     @State private var collections = false
     @State private var info = false
     @State private var customScheme: ColorScheme?
@@ -413,7 +422,7 @@ private struct BBStoreFront: View {
     }
 
     var body: some View {
-        store
+        storeWithROMSearch
             .environment(\.colorScheme, customScheme ?? scheme)
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBox.StoreImportReady"))) { _ in
                 selection = nil
@@ -445,7 +454,9 @@ private struct BBStoreFront: View {
                 if externalAccepted { BBCommunityListingSheet(row: $0).preferredColorScheme(customScheme) }
             }
             .onChange(of: externalAccepted) { accepted in
-                if !accepted { community = false; communitySelection = nil }
+                if !accepted {
+                    community = false; communitySelection = nil; romSelection = nil; recommendedROMStores = []
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
                 communityRevision += 1
@@ -640,8 +651,68 @@ private struct BBStoreFront: View {
         searching = false
     }
 
+    private var storeWithROMSearch: some View {
+        store
+            .sheet(item: $romSelection) { result in
+                if externalAccepted {
+                    BBCommunityDetail(item: result.item, focusedEntryID: result.entry.id,
+                                      closeSheet: { romSelection = nil }, radarStore: result.radar)
+                        .preferredColorScheme(customScheme)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in
+                recommendedROMStores = []
+                if romSelection?.radar != nil { romSelection = nil }
+                romCatalogRevision += 1
+            }
+            .onChange(of: enabledCommunityStores.map(\.id)) { ids in
+                if let result = romSelection, result.radar == nil, !ids.contains(result.item.id) {
+                    romSelection = nil
+                }
+            }
+            .task(id: romSearchKey) { await loadRecommendedROMs() }
+    }
+
+    @MainActor private func loadRecommendedROMs() async {
+        guard searchingROMs else { checkingROMCatalogs = false; return }
+        checkingROMCatalogs = true
+        defer { if !Task.isCancelled { checkingROMCatalogs = false } }
+        let directory = await BBVerifiedDirectory.shared.refresh()
+        guard !Task.isCancelled, searchingROMs else { return }
+        let approved = Set(directory.map(\.catalogKey))
+        recommendedROMStores.removeAll { !approved.contains($0.store.catalogKey) }
+        for store in directory.prefix(8) {
+            guard !Task.isCancelled, searchingROMs else { return }
+            guard let item = try? await BBVerifiedDirectory.shared.catalog(store, preview: true),
+                  !Task.isCancelled, searchingROMs else { continue }
+            recommendedROMStores.removeAll { $0.store.id == store.id }
+            if item.catalog.isROMStore { recommendedROMStores.append((store, item)) }
+        }
+    }
+
+    private func romListings(_ rows: [BBROMSearchResult]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("ROMs").font(.title3.bold())
+            ForEach(rows.prefix(communityLimit)) { result in
+                Button { romSelection = result } label: {
+                    let row = BBCommunityListing(store: result.item, entry: result.entry)
+                    BBCommunityListingLabel(row: row,
+                        sourceOverride: result.console.name + " · " + result.item.catalog.name)
+                }
+            }
+            if rows.count > communityLimit {
+                Button { communityLimit += 12 } label: {
+                    Text(storeLocalized("Ver más ROMs", "Show more ROMs")).font(.subheadline.bold())
+                }
+            }
+        }
+        .accessibilityIdentifier("store.community.rom.searchResults")
+    }
+
     private var store: some View {
         let communityRows = filter == .all ? BBCommunityListing.matching(enabledCommunityStores, query: query, reverse: reverse) : []
+        let romRows = searchingROMs ? BBROMSearchResult.matching(query, manual: enabledCommunityStores,
+                                                                 recommended: recommendedROMStores) : []
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
@@ -651,17 +722,21 @@ private struct BBStoreFront: View {
                     sources
                     chips
                     if !communityRows.isEmpty { communityListings(communityRows) }
+                    if !romRows.isEmpty { romListings(romRows) }
+                    if checkingROMCatalogs && searchingROMs && romRows.isEmpty {
+                        ProgressView(storeLocalized("Cargando catálogos de ROMs…", "Loading ROM catalogs…"))
+                    }
                     if discovery && (bloomEnabled || accretionEnabled) {
                         hero { withAnimation(transition) { proxy.scrollTo("store.grid", anchor: .top) } }
                         if bloomEnabled && !highlights.isEmpty { featured }
                     }
                     if bloomEnabled || accretionEnabled {
                         gridHeader.id("store.grid")
-                        VStack(spacing: 12) { grid(hasCommunityMatches: !communityRows.isEmpty) }
+                        VStack(spacing: 12) { grid(hasCommunityMatches: !communityRows.isEmpty || !romRows.isEmpty) }
                             .id(filter)
                             .transition(.opacity)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: filter)
-                    } else if communityRows.isEmpty {
+                    } else if communityRows.isEmpty && romRows.isEmpty && !checkingROMCatalogs {
                         Text(enabledCommunityStores.isEmpty ?
                              storeLocalized("Activa un catálogo en Mis catálogos para ver sus apps.",
                                             "Enable a catalog in My catalogs to see its apps.") :
@@ -717,7 +792,7 @@ private struct BBStoreFront: View {
     private var searchBar: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-            TextField(storeLocalized("Buscar aplicaciones, juegos…", "Search apps, games…"), text: $query)
+            TextField(storeLocalized("Buscar apps, juegos y ROMs…", "Search apps, games and ROMs…"), text: $query)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityIdentifier("store.search")
             if !query.isEmpty {

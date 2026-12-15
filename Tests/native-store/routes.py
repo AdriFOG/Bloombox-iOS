@@ -145,8 +145,8 @@ for route in (shelf, storefront):
 for route in (home, storefront):
     assert ".sheet(item: $communitySelection)" in route
     assert "if externalAccepted { BBCommunityListingSheet(row: $0)" in route
-cards = community.split("private struct BBCommunityAppIcon:", 1)[1].split("private struct BBCommunityDetail:", 1)[0]
-assert "BBRecommendationLabel(title: row.entry.name, source: row.sourceLine" in cards
+cards = community.split("private struct BBCommunityAppIcon:", 1)[1].split("struct BBROMSearchResult:", 1)[0]
+assert "BBRecommendationLabel(title: row.entry.name, source: sourceOverride ?? row.sourceLine" in cards
 assert "BBRecommendationLabel(title: app.name" in native
 assert "Text(verbatim: summary).font(.subheadline).lineLimit(2)" in native
 assert "await BBStoreImages.shared.communityIcon(bytes)" in cards and "UIImage(data:" not in cards
@@ -262,3 +262,13 @@ assert "close(toShelf: false)" in gesture_close and "dismiss()" not in gesture_c
 editor_close = studio.split("private func close(toShelf:", 1)[1].split("private var design", 1)[0]
 assert "try await BBStoreDraftLibrary.shared.save(snapshot)" in editor_close and "finish(toShelf)" in editor_close
 print("PASS: Store Studio header swipe uses the save-before-dismiss path without hijacking editing controls.")
+
+rom_search = community.split("struct BBROMSearchResult:", 1)[1].split("struct BBCommunityDetail:", 1)[0]
+assert "item.catalog.isROMStore" in rom_search and "console.name" in rom_search and "pathExtension" in rom_search
+assert "terms.allSatisfy" in rom_search and ".caseInsensitive" in rom_search
+assert "BBROMSearchResult.matching(query, manual: enabledCommunityStores" in storefront
+assert "recommended: recommendedROMStores" in storefront and "directory.prefix(8)" in storefront
+assert "externalAccepted && filter == .all" in storefront
+assert "focusedEntryID: result.entry.id" in storefront and "radarStore: result.radar" in storefront
+assert "ForEach(romEntries(in: group))" in community
+print("PASS: storefront lists ROMs separately and searches by title, source and console, opening native details.")

@@ -341,9 +341,10 @@ private struct BBCommunityAppIcon: View {
 
 struct BBCommunityListingLabel: View {
     let row: BBCommunityListing
+    var sourceOverride: String? = nil
 
     var body: some View {
-        BBRecommendationLabel(title: row.entry.name, source: row.sourceLine,
+        BBRecommendationLabel(title: row.entry.name, source: sourceOverride ?? row.sourceLine,
                               summary: row.summary ?? communityText("Sin descripción", "No description"),
                               icon: BBCommunityAppIcon(app: row.designApp, size: 62))
             .accessibilityHint(communityText("Ver ficha de una tienda externa sin revisar.",
@@ -453,7 +454,42 @@ struct BBCommunityListingSheet: View {
     }
 }
 
-private struct BBCommunityDetail: View {
+struct BBROMSearchResult: Identifiable {
+    let item: BBSubscription
+    let entry: BBCommunityCatalog.Entry
+    let console: BBStoreDraft.Category
+    let radar: BBVerifiedDirectory.Store?
+
+    var id: String { (radar.map { "radar:" + String($0.id) } ?? item.id.uuidString) + ":" + entry.id }
+
+    static func matching(_ query: String, manual: [BBSubscription],
+                         recommended: [(store: BBVerifiedDirectory.Store, item: BBSubscription)]) -> [Self] {
+        let terms = query.split(whereSeparator: \.isWhitespace)
+        let subscribedURLs = Set(manual.compactMap(\.source))
+        var matches: [Self] = []
+        func append(_ item: BBSubscription, radar: BBVerifiedDirectory.Store?) {
+            guard item.catalog.isROMStore, let design = item.catalog.design else { return }
+            for (entry, app) in zip(item.catalog.apps, design.apps) {
+                guard let console = design.categories.first(where: { $0.id == app.category }) else { continue }
+                let suffix = app.romURL.flatMap { BBRomFile.link($0, console: console) }?.pathExtension ?? ""
+                let fields = [entry.name, entry.description, console.name, console.id,
+                              suffix, item.catalog.name, item.catalog.author]
+                if terms.allSatisfy({ term in
+                    fields.contains { $0.range(of: String(term), options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+                }) {
+                    matches.append(Self(item: item, entry: entry, console: console, radar: radar))
+                }
+            }
+        }
+        for item in manual { append(item, radar: nil) }
+        for (store, item) in recommended where item.source.map({ !subscribedURLs.contains($0) }) ?? true {
+            append(item, radar: store)
+        }
+        return matches
+    }
+}
+
+struct BBCommunityDetail: View {
     let item: BBSubscription
     var focusedEntryID: String? = nil
     var closeSheet: (() -> Void)? = nil
@@ -477,6 +513,7 @@ private struct BBCommunityDetail: View {
     @State private var failed = false
     @State private var checking = false
     @State private var console: String?
+    @State private var setInitialConsole = false
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
 
@@ -524,6 +561,13 @@ private struct BBCommunityDetail: View {
         }
         .background((scheme == .dark ? Color(white: 0.055) : Color(uiColor: .systemGroupedBackground)).ignoresSafeArea())
         .navigationBarHidden(true)
+        .onAppear {
+            guard !setInitialConsole else { return }
+            setInitialConsole = true
+            if let focusedEntryID, item.catalog.isROMStore {
+                console = item.catalog.design?.apps.first(where: { $0.id == focusedEntryID })?.category
+            }
+        }
         .onChange(of: externalAccepted) { accepted in if !accepted { target = nil; close() } }
         .confirmationDialog(communityText("¿Abrir en el navegador?", "Open in browser?"),
             isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
@@ -558,8 +602,13 @@ private struct BBCommunityDetail: View {
         .accessibilityIdentifier("store.community.rom.console")
         ForEach(available.filter { console == nil || $0.id == console }) { group in
             Text(group.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            ForEach(item.catalog.entries(in: group)) { entry in appCard(entry) }
+            ForEach(romEntries(in: group)) { entry in appCard(entry) }
         }
+    }
+
+    private func romEntries(in group: BBStoreDraft.Category) -> [BBCommunityCatalog.Entry] {
+        let ids = Set(item.catalog.entries(in: group).map(\.id))
+        return entries.filter { ids.contains($0.id) }
     }
 
     @ViewBuilder private var glass: some View {
