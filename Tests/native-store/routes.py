@@ -117,7 +117,8 @@ for route in (shelf, storefront):
     assert "communitySelection = row" in route and "BBCommunityListingLabel(row: row)" in route
     assert "Tiendas externas sin verificar" in route
 for route in (home, storefront):
-    assert ".sheet(item: $communitySelection) { BBCommunityListingSheet(row: $0)" in route
+    assert ".sheet(item: $communitySelection)" in route
+    assert "if externalAccepted { BBCommunityListingSheet(row: $0)" in route
 cards = community.split("private struct BBCommunityAppIcon:", 1)[1].split("private struct BBCommunityDetail:", 1)[0]
 assert "BBRecommendationLabel(title: row.entry.name, source: row.sourceLine" in cards
 assert "BBRecommendationLabel(title: app.name" in native
@@ -131,3 +132,33 @@ assert cards.index(".confirmationDialog(") < cards.index("pending = page")
 assert cards.index("guard let page = pending") < cards.index("BBPublicFetch.address(") < cards.index("openURL(page)")
 assert cards.count("openURL(") == 1 and "Link(destination:" not in cards
 print("PASS: full community cards and app-specific, confirmed browser action in both entry points")
+
+wizard = (b / "BloomBoxProfileScreens.swift").read_text()
+studio = (b / "BloomBoxStoreStudio.swift").read_text()
+assert "BBWizardStoreChoice(" in wizard and "case 7:" in wizard and "forward(to: 8)" in wizard
+assert 'Text("08 / 09")' in store and 'Text("09 / 09")' in wizard
+assert "BBExternalStoreConsent.finishWizard(" in wizard
+assert "if !externalAccepted { BBExternalStoreNotice { externalNotice = true } }" in storefront
+assert "BBExternalStoreOptInSheet(savedAccretion: accretionPreference)" in storefront
+assert "if externalAccepted { BBCommunityView() }" in storefront
+assert "guard externalAccepted else { return [] }" in storefront and "guard externalAccepted else { return [] }" in home
+assert ".task(id: externalAccepted)" in home and "guard externalAccepted else { return }" in home
+assert "BBExternalStoreConsent.permits(suggestions, version: externalVersion)" in native
+assert "guard accretionEnabled else { loading = false; return }" in storefront
+assert "guard BBExternalStoreConsent.permits(accretionHome, version: externalVersion)" in store
+assert "guard !isPreview, accretion, acknowledged else { return }" in store
+assert 'BBStoreStudio(newROMStore: true)' in storefront
+assert 'record.content.useROMTemplate()' in studio and "roms: record.content.isROMStore" in studio
+assert 'store.community.rom.console' in community and "item.catalog.entries(in: group)" in community
+assert "stores.filter { !$0.catalog.isROMStore }" in catalog
+print("PASS: shared persistent external opt-in, wizard route, upgrade prompt, and isolated ROM catalog route")
+
+files = (b / "BloomBoxFilesView.swift").read_text()
+paths = (b / "BloomBoxFileStore.swift").read_text()
+assert "store.community.rom.download" in community and "BBPublicFetch.downloadROM(url, console: console)" in community
+assert "BBRomFile.link(address, console: group)" in catalog
+assert "BBPublicFetch.staged" in review and "InstallAppNotification" not in community
+assert "case catalog, package, selection, page, rom" in fetch and "romReleaseHop" in fetch
+assert "romFolder(console: console)" in paths and "try fm.moveItem(at: partial, to: checkedTarget)" in paths
+assert "bloombox.files.choose.roms" in files and "BloomBoxFilesView(roms: true)" in files
+print("PASS: confirmed ROM transfer to personal Files without installer actions")

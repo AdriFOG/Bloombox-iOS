@@ -57,7 +57,7 @@ struct BloomBoxAppleAccountView: View {
                         HStack {
                             Label("BloomBox", systemImage: "sparkle").font(.headline)
                             Spacer()
-                            Text("03 / 08").font(.caption.monospacedDigit())
+                            Text("03 / 09").font(.caption.monospacedDigit())
                         }.foregroundStyle(.secondary)
                     }
                     Image(systemName: "person.crop.circle.badge.checkmark")

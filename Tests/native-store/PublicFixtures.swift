@@ -23,6 +23,7 @@ import ImageIO
         precondition(remaining.count == 1 && remaining.first?.source == source)
         print("PASS: synthetic Community JSON, local and HTTPS schema parity, offline cache and removal")
         try communityAppFixtures()
+        try storeConsentAndROMFixtures()
         try await creatorFixtures(temp, legacy: sample)
         let origin = URL(string: "https://example.org/download")!
         precondition(BBPackage.isReviewCandidate(origin))
@@ -171,6 +172,92 @@ import ImageIO
             precondition((try? BBSubscription(source: source, data: bad)) == nil)
         }
         print("PASS: Refile from Home and Stores, source and summary, own page, missing/invalid URLs, catalog off")
+    }
+
+    static func storeConsentAndROMFixtures() throws {
+        let suite = "bb-stores-fixture-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let consent = BBExternalStoreConsent.currentVersion
+        precondition(!BBExternalStoreConsent.accepted(defaults.integer(forKey: BBExternalStoreConsent.key)))
+        defaults.set(true, forKey: BBStoreVisibility.accretionHomeKey)
+        precondition(!BBExternalStoreConsent.permits(defaults.bool(forKey: BBStoreVisibility.accretionHomeKey), version: 0))
+        precondition(!BBExternalStoreConsent.permits(true, version: consent + 1))
+        precondition(!BBExternalStoreConsent.permits(false, version: consent))
+        BBExternalStoreConsent.finishWizard(bloom: false, accretion: false, acknowledged: true,
+                                             preview: true, defaults: defaults)
+        precondition(defaults.bool(forKey: BBStoreVisibility.accretionHomeKey))
+        precondition(defaults.object(forKey: BBStoreVisibility.bloomKey) == nil)
+        precondition(defaults.object(forKey: BBExternalStoreConsent.key) == nil)
+        BBExternalStoreConsent.finishWizard(bloom: true, accretion: true, acknowledged: true,
+                                             preview: false, defaults: defaults)
+        let reopened = UserDefaults(suiteName: suite)!
+        precondition(reopened.bool(forKey: BBStoreVisibility.bloomKey))
+        precondition(BBExternalStoreConsent.permits(reopened.bool(forKey: BBStoreVisibility.accretionHomeKey),
+                                                    version: reopened.integer(forKey: BBExternalStoreConsent.key)))
+        reopened.removePersistentDomain(forName: suite)
+        BBExternalStoreConsent.finishWizard(bloom: true, accretion: false, acknowledged: false,
+                                             preview: false, defaults: reopened)
+        precondition(reopened.bool(forKey: BBStoreVisibility.bloomKey) && !reopened.bool(forKey: BBStoreVisibility.accretionHomeKey))
+        precondition(!BBExternalStoreConsent.accepted(reopened.integer(forKey: BBExternalStoreConsent.key)))
+
+        var draft = BBStoreDraft()
+        draft.name = "Example ROM catalog"
+        draft.author = "Creator"
+        draft.description = "Synthetic fixture"
+        draft.categories = [.init(id: "local-nes", name: "NES")]
+        draft.useROMTemplate()
+        let seed = draft.categories
+        draft.useROMTemplate()
+        precondition(draft.categories == seed && seed.contains { $0.name == "NSW" } && seed.contains { $0.name == "SNES" })
+        let nes = seed.first { $0.id == "local-nes" }!
+        let nsw = seed.first { $0.name == "NSW" }!
+        draft.apps = [.init(id: "homebrew-one", name: "Fixture 1", description: "Homebrew fixture",
+                            pageURL: "https://example.org/demo-one", category: nes.id, icon: .game),
+                      .init(id: "homebrew-two", name: "Fixture 2", description: "Homebrew fixture",
+                            pageURL: "https://example.org/demo-two", category: nsw.id, icon: .game)]
+        draft.apps[0].romURL = "https://example.org/demo-one.nes"
+        let json = try draft.export()
+        let subscribed = try BBSubscription(source: nil, data: json)
+        precondition(subscribed.catalog.isROMStore && subscribed.catalog.editableCopy == draft)
+        precondition(subscribed.catalog.entries(in: nes).map(\.id) == ["homebrew-one"])
+        precondition(subscribed.catalog.entries(in: nsw).map(\.id) == ["homebrew-two"])
+        precondition(BBCommunityListing.matching([subscribed], query: "Fixture").isEmpty)
+        precondition(BBCommunityListing.recommendations([subscribed]).isEmpty)
+        let ds = seed.first { $0.name == "Nintendo DS" }!
+        precondition(BBRomFile.folder(ds) == "NDS")
+        precondition(BBRomFile.link("https://example.org/fixture.nds", console: ds)?.lastPathComponent == "fixture.nds")
+        precondition(BBRomFile.link("https://example.org/fixture.zip", console: ds) != nil)
+        for rejected in ["https://example.org/fixture.ipa", "https://example.org/fixture.nes",
+                         "https://example.org/%2e%2e/fixture.nds", "https://example.org/unsafe%2fwhatever.nds",
+                         "https://example.org/fixture.nds?x=1", "http://example.org/fixture.nds"] {
+            precondition(BBRomFile.link(rejected, console: ds) == nil)
+        }
+        var invalid = draft
+        invalid.removeCategory(nes.id)
+        precondition((try? invalid.export()) == nil)
+        invalid = draft
+        invalid.apps[0].pageURL = "https://example.org/demo.nes"
+        precondition((try? invalid.export()) == nil)
+        invalid = draft
+        invalid.apps[0].romURL = "https://example.org/bad.ipa"
+        precondition((try? invalid.export()) == nil)
+        var root = try JSONSerialization.jsonObject(with: json) as! [String: Any]
+        for wrong: Any in ["unknown", NSNull(), true] {
+            root["kind"] = wrong
+            let bad = try JSONSerialization.data(withJSONObject: root)
+            precondition((try? BBCommunityCatalog.decode(bad)) == nil)
+        }
+        var oldApps = draft
+        oldApps.kind = nil
+        oldApps.apps[0].version = "1"
+        oldApps.apps[1].version = "2"
+        let oldData = try oldApps.export()
+        let oldRoot = try JSONSerialization.jsonObject(with: oldData) as! [String: Any]
+        precondition(oldRoot["kind"] == nil)
+        let oldCatalog = try BBCommunityCatalog.decode(oldData)
+        precondition(!oldCatalog.isROMStore && oldCatalog.design?.apps[0].romURL == nil)
+        print("PASS: persisted consent, upgrade without consent, untouched preview, ROM categories and compatible app JSON")
     }
 
     static func creatorFixtures(_ temp: URL, legacy: Data) async throws {

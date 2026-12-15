@@ -3,6 +3,7 @@ import ImageIO
 
 // A draft may be incomplete. A subscription always passes the same validator as an export.
 struct BBStoreDraft: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable { case roms }
     enum Icon: String, Codable, CaseIterable, Sendable {
         case cube = "cube.fill", star = "star.fill", game = "gamecontroller.fill", music = "music.note"
         case book = "book.fill", wand = "wand.and.stars", leaf = "leaf.fill", heart = "heart.fill"
@@ -23,6 +24,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         var category = "" // Empty means uncategorized.
         var icon: Icon = .cube
         var iconJPEG: Data?
+        var romURL: String?
     }
     enum LinkKind: String, Codable, CaseIterable, Sendable {
         case youtube, github, web
@@ -50,6 +52,8 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
 
     var creatorLinks: [CreatorLink]?
     var schemaVersion = 2
+    var kind: Kind?
+    var isROMStore: Bool { kind == .roms }
     var id = "s-" + UUID().uuidString.lowercased()
     var name = ""
     var author = ""
@@ -66,7 +70,21 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
 
     enum Problem: Error, Equatable {
         case name, author, description, appCount, categoryCount, category(Int), resource, creatorLinks
-        case appName(Int), version(Int), summary(Int), page(Int), group(Int), size
+        case appName(Int), version(Int), summary(Int), page(Int), group(Int), romDownload(Int), size
+    }
+
+    mutating func useROMTemplate() {
+        kind = .roms
+        let consoles = [("nsw", "NSW"), ("nes", "NES"), ("snes", "SNES"), ("n64", "Nintendo 64"),
+                        ("gb", "Game Boy"), ("gba", "Game Boy Advance"), ("nds", "Nintendo DS"),
+                        ("genesis", "Mega Drive / Genesis"), ("ps1", "PlayStation"), ("psp", "PSP")]
+        for (key, title) in consoles where categories.count < 24 {
+            let id = "c-console-" + key
+            if !categories.contains(where: { $0.id == id || $0.name.caseInsensitiveCompare(title) == .orderedSame }) {
+                categories.append(.init(id: id, name: title))
+            }
+        }
+        if apps.isEmpty { icon = .game }
     }
 
     mutating func removeCategory(_ id: String) {
@@ -120,11 +138,15 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
             let n = index + 1
             guard Self.validID(app.id), seen.insert(app.id).inserted,
                   Self.valid(app.name, 100) else { throw Problem.appName(n) }
-            guard Self.valid(app.version, 40) else { throw Problem.version(n) }
+            guard (isROMStore && app.version.isEmpty) || Self.valid(app.version, 40) else { throw Problem.version(n) }
             guard Self.valid(app.description, 1200) else { throw Problem.summary(n) }
-            guard app.category.isEmpty || groups.contains(app.category) else { throw Problem.group(n) }
+            guard groups.contains(app.category) || (!isROMStore && app.category.isEmpty) else { throw Problem.group(n) }
             guard Self.valid(app.pageURL, 1024),
                   let url = try? BBCommunityCatalog.link(app.pageURL, feed: false) else { throw Problem.page(n) }
+            if isROMStore, let address = app.romURL {
+                guard let group = categories.first(where: { $0.id == app.category }),
+                      BBRomFile.link(address, console: group) != nil else { throw Problem.romDownload(n) }
+            }
             if let bytes = app.iconJPEG, !Self.validImage(bytes, cover: false) { throw Problem.resource }
             result.append(.init(id: app.id, name: app.name, version: app.version,
                                 description: app.description, page: url))
@@ -144,7 +166,11 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         _ = try checkedApps()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(self)
+        var exported = self
+        if !isROMStore {
+            for index in exported.apps.indices { exported.apps[index].romURL = nil }
+        }
+        let data = try encoder.encode(exported)
         guard data.count <= BBCommunityCatalog.maxBytes else { throw Problem.size }
         return data
     }
@@ -158,20 +184,74 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
                   links.allSatisfy({ Set($0.keys) == ["kind", "label", "address"] })
             else { throw BBPublicFetch.Failure.format }
         }
-        guard Set(root.keys).subtracting(["iconJPEG", "coverJPEG", "creatorLinks"]) == keys,
+        guard Set(root.keys).subtracting(["iconJPEG", "coverJPEG", "creatorLinks", "kind"]) == keys,
+              root["kind"] == nil || (root["kind"] as? String) == Kind.roms.rawValue,
               ["iconJPEG", "coverJPEG"].allSatisfy({ root[$0] == nil || root[$0] is String }),
               let groups = root["categories"] as? [[String: Any]], groups.count <= 24,
               groups.allSatisfy({ Set($0.keys) == ["id", "name"] }),
               let apps = root["apps"] as? [[String: Any]], (1...100).contains(apps.count),
               apps.allSatisfy({ row in
-                  Set(row.keys).subtracting(["iconJPEG"]) == ["id", "name", "version", "description", "pageURL", "category", "icon"] &&
-                      (row["iconJPEG"] == nil || row["iconJPEG"] is String)
+                  Set(row.keys).subtracting(["iconJPEG", "romURL"]) == ["id", "name", "version", "description", "pageURL", "category", "icon"] &&
+                      (row["iconJPEG"] == nil || row["iconJPEG"] is String) &&
+                      (row["romURL"] == nil || (root["kind"] as? String) == Kind.roms.rawValue && row["romURL"] is String)
               })
         else { throw BBPublicFetch.Failure.format }
         return try JSONDecoder().decode(Self.self, from: data)
     }
 }
 
+
+/// ROMs are file downloads, never app installations. A catalog cannot supply local paths.
+enum BBRomFile {
+    private static let rules: [String: (folder: String, extensions: Set<String>)] = [
+        "nsw": ("NSW", ["nsp", "xci", "nsz", "xcz"]), "nes": ("NES", ["nes", "fds", "unf", "unif"]),
+        "snes": ("SNES", ["sfc", "smc"]), "n64": ("N64", ["z64", "v64", "n64"]),
+        "gb": ("GB", ["gb", "gbc"]), "gba": ("GBA", ["gba"]), "nds": ("NDS", ["nds", "dsi", "srl"]),
+        "genesis": ("Mega Drive", ["md", "smd", "gen", "bin"]), "ps1": ("PS1", ["chd", "iso", "bin", "pbp"]),
+        "psp": ("PSP", ["iso", "cso", "chd", "pbp"])
+    ]
+    private static let archives: Set<String> = ["zip", "7z", "rar"]
+    private static let extras: Set<String> = ["3ds", "cia", "gcm", "rvz", "wbfs", "a26", "a78", "pce", "cue", "ccd"]
+
+    private static func key(_ group: BBStoreDraft.Category) -> String {
+        let prefix = "c-console-"
+        if group.id.hasPrefix(prefix) { return String(group.id.dropFirst(prefix.count)) }
+        switch group.name.lowercased().trimmingCharacters(in: .whitespaces) {
+        case "nintendo ds", "ds": return "nds"
+        case "nintendo switch", "switch": return "nsw"
+        case "super nintendo", "super famicom": return "snes"
+        case "nintendo 64": return "n64"
+        case "game boy": return "gb"
+        case "game boy advance": return "gba"
+        case "mega drive", "genesis", "mega drive / genesis": return "genesis"
+        case "playstation": return "ps1"
+        default: return group.name.lowercased().trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    static func folder(_ group: BBStoreDraft.Category) -> String {
+        if let known = rules[key(group)] { return known.folder }
+        let clean = group.name.split { !$0.isASCII || (!$0.isLetter && !$0.isNumber && $0 != "-") }
+            .joined(separator: " ")
+        return clean.isEmpty ? group.id.uppercased() : String(clean.prefix(60))
+    }
+
+    static func link(_ address: String, console: BBStoreDraft.Category? = nil) -> URL? {
+        guard address.utf8.count <= 1024, let url = BBExternalCatalog.link(address), BBPublicFetch.valid(url),
+              url.query == nil, let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+              let decoded = path.removingPercentEncoding,
+              !path.lowercased().contains("%2f"), !path.lowercased().contains("%5c"),
+              !decoded.utf8.contains(92), !decoded.contains("%"),
+              !decoded.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
+              !decoded.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format }),
+              let name = decoded.split(separator: "/").last, !decoded.hasSuffix("/"),
+              !name.hasPrefix("."), name.utf8.count <= 220,
+              name == name.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        let all = rules.values.reduce(into: extras) { $0.formUnion($1.extensions) }
+        let allowed = (console.flatMap { rules[key($0)]?.extensions } ?? all).union(archives)
+        return allowed.contains(url.pathExtension.lowercased()) ? url : nil
+    }
+}
 
 struct BBCommunityCatalog: Sendable {
     struct Entry: Identifiable, Sendable {
@@ -187,6 +267,13 @@ struct BBCommunityCatalog: Sendable {
     let apps: [Entry]
     var design: BBStoreDraft? = nil
     static let maxBytes = 262144
+    var isROMStore: Bool { design?.isROMStore == true }
+
+    func entries(in category: BBStoreDraft.Category) -> [Entry] {
+        guard let design else { return [] }
+        let ids = Set(design.apps.filter { $0.category == category.id }.map(\.id))
+        return apps.filter { ids.contains($0.id) }
+    }
 
     var editableCopy: BBStoreDraft {
         if let design { return design }
@@ -324,6 +411,26 @@ enum BBStoreVisibility {
     }
 }
 
+/// One local acknowledgement for external catalogs, independent of visibility.
+enum BBExternalStoreConsent {
+    static let key = "BloomBox.Store.ExternalConsentVersion"
+    static let currentVersion = 1
+
+    static func accepted(_ version: Int) -> Bool { version == currentVersion }
+
+    static func permits(_ enabled: Bool, version: Int) -> Bool {
+        enabled && accepted(version)
+    }
+
+    static func finishWizard(bloom: Bool, accretion: Bool, acknowledged: Bool,
+                             preview: Bool, defaults: UserDefaults = .standard) {
+        guard !preview else { return }
+        defaults.set(bloom, forKey: BBStoreVisibility.bloomKey)
+        defaults.set(accretion, forKey: BBStoreVisibility.accretionHomeKey)
+        if acknowledged { defaults.set(currentVersion, forKey: key) }
+    }
+}
+
 struct BBCommunityListing: Identifiable, Sendable {
     let store: BBSubscription
     let entry: BBCommunityCatalog.Entry
@@ -346,7 +453,7 @@ struct BBCommunityListing: Identifiable, Sendable {
     static func matching(_ stores: [BBSubscription], query: String, reverse: Bool = false) -> [Self] {
         let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        return stores.flatMap { store in
+        return stores.filter { !$0.catalog.isROMStore }.flatMap { store in
             store.catalog.apps.compactMap { entry -> Self? in
                 let fields = [entry.name, entry.description, store.catalog.name, store.catalog.author]
                 return terms.allSatisfy { term in fields.contains { $0.range(of: term, options: options) != nil } }
@@ -361,10 +468,11 @@ struct BBCommunityListing: Identifiable, Sendable {
 
     static func recommendations(_ stores: [BBSubscription]) -> [Self] {
         // Rotate through subscribed stores in saved order instead of filling the row from one source.
-        let levelCount = stores.map { $0.catalog.apps.count }.max() ?? 0
+        let appStores = stores.filter { !$0.catalog.isROMStore }
+        let levelCount = appStores.map { $0.catalog.apps.count }.max() ?? 0
         var rows: [Self] = []
         for index in 0..<levelCount {
-            for store in stores where store.catalog.apps.indices.contains(index) {
+            for store in appStores where store.catalog.apps.indices.contains(index) {
                 rows.append(Self(store: store, entry: store.catalog.apps[index]))
                 if rows.count == 6 { return rows }
             }

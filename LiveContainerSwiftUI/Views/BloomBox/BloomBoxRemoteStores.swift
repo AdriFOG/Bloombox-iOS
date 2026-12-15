@@ -1551,9 +1551,10 @@ struct BloomBoxMinimalRecommendations: View {
     let apps: [LCAppModel]
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
     @ObservedObject private var ports = BloomBoxPortCatalog.shared
-    @AppStorage(BBStoreVisibility.accretionHomeKey) private var suggestions = true
+    @AppStorage(BBStoreVisibility.accretionHomeKey) private var suggestions = false
     @AppStorage(BBStoreVisibility.bloomKey) private var bloomEnabled = true
-    private var showExternal: Bool { suggestions }
+    @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
+    private var showExternal: Bool { BBExternalStoreConsent.permits(suggestions, version: externalVersion) }
     @State private var external: [BBStoreRecord] = []
     @State private var selectedExternal: BBStoreRecord?
     @State private var requestedRefresh = false
@@ -1661,7 +1662,7 @@ struct BloomBoxMinimalRecommendations: View {
                 await discover()
             }
         }
-        .sheet(item: $selectedExternal) { item in BBExternalDetails(item: item) }
+        .sheet(item: $selectedExternal) { item in if showExternal { BBExternalDetails(item: item) } }
         .sheet(item: $selectedApp) { app in
             BloomBoxAppStore(apps: apps, focusedListingID: app.id, openSources: {})
         }

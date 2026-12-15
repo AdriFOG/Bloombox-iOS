@@ -39,11 +39,14 @@ struct BloomBoxMinimalView: View {
     @State private var editingStore: BBStoredDraft?
     @State private var lastExportedStore: BBStoredDraft?
     @State private var draftExportRevision = 0
+    @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
+    private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
     @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
     @State private var communityStores: [BBSubscription] = []
     @State private var verifiedStoreRecommendations: [BBVerifiedDirectory.Store] = []
     private var communityPicks: [BBCommunityListing] {
+        guard externalAccepted else { return [] }
         let legacyPaused = BBStoreVisibility.paused(pausedStores)
         let overrides = BBStoreVisibility.overrides(homeOverrides)
         return BBCommunityListing.recommendations(communityStores.filter {
@@ -168,7 +171,10 @@ struct BloomBoxMinimalView: View {
             draftExportRevision += 1
         }
         .onChange(of: plusMenu) { shown in if shown { draftExportRevision += 1 } }
-        .sheet(item: $communitySelection) { BBCommunityListingSheet(row: $0) }
+        .sheet(item: $communitySelection) { if externalAccepted { BBCommunityListingSheet(row: $0) } }
+        .onChange(of: externalAccepted) { accepted in
+            if !accepted { communitySelection = nil; verifiedStoreRecommendations = [] }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
             communityRevision += 1
         }
@@ -178,11 +184,19 @@ struct BloomBoxMinimalView: View {
             communityStores = subscriptions
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in
-            Task { @MainActor in verifiedStoreRecommendations = await BBVerifiedDirectory.shared.cached() }
+            guard externalAccepted else { return }
+            Task { @MainActor in
+                let stores = await BBVerifiedDirectory.shared.cached()
+                if externalAccepted { verifiedStoreRecommendations = stores }
+            }
         }
-        .task {
-            verifiedStoreRecommendations = await BBVerifiedDirectory.shared.cached()
-            verifiedStoreRecommendations = await BBVerifiedDirectory.shared.refresh()
+        .task(id: externalAccepted) {
+            guard externalAccepted else { return }
+            let cached = await BBVerifiedDirectory.shared.cached()
+            guard !Task.isCancelled else { return }
+            verifiedStoreRecommendations = cached
+            let latest = await BBVerifiedDirectory.shared.refresh()
+            if !Task.isCancelled && externalAccepted { verifiedStoreRecommendations = latest }
         }
         .sheet(isPresented: $management) { BBStoreManagement() }
         .navigationBarHidden(true)
@@ -612,7 +626,7 @@ struct BloomBoxMinimalView: View {
         MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset) {
             VStack(alignment: .leading, spacing: 20) {
                 if !communityPicks.isEmpty { communityRecommendations }
-                if !verifiedStoreRecommendations.isEmpty {
+                if externalAccepted && !verifiedStoreRecommendations.isEmpty {
                     BBVerifiedDirectoryHome(stores: verifiedStoreRecommendations)
                 }
                 BloomBoxGameBoxNewsView()

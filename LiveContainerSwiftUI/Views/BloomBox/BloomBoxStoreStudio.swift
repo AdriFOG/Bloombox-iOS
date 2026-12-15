@@ -7,8 +7,10 @@ struct BBStoreStudio: View {
     @State private var editing: BBStoredDraft?
     private let editingExisting: Bool
 
-    init(initialDraft: BBStoredDraft? = nil) {
-        _editing = State(initialValue: initialDraft ?? BBStoredDraft())
+    init(initialDraft: BBStoredDraft? = nil, newROMStore: Bool = false) {
+        var draft = initialDraft ?? BBStoredDraft()
+        if initialDraft == nil && newROMStore { draft.content.useROMTemplate() }
+        _editing = State(initialValue: draft)
         editingExisting = initialDraft != nil
     }
 
@@ -161,7 +163,7 @@ private struct BBStoreEditor: View {
                 saveStatus
                 Picker(communityText("Editor", "Editor"), selection: $pane) {
                     Text(communityText("Diseño", "Design")).tag(0)
-                    Text("Apps").tag(1)
+                    Text(record.content.isROMStore ? "ROMs" : "Apps").tag(1)
                     Text(communityText("Vista previa", "Preview")).tag(2)
                 }.pickerStyle(.segmented)
             }
@@ -296,6 +298,23 @@ private struct BBStoreEditor: View {
 
     @ViewBuilder private var design: some View {
         Section {
+            Picker(communityText("Tipo de tienda", "Store type"), selection: Binding(
+                get: { record.content.isROMStore },
+                set: { roms in
+                    if roms { record.content.useROMTemplate() }
+                    else { record.content.kind = nil }
+                })) {
+                Text(communityText("Aplicaciones", "Apps")).tag(false)
+                Text("ROMs").tag(true)
+            }.pickerStyle(.segmented)
+                .accessibilityIdentifier("store.creator.kind")
+        } footer: {
+            if record.content.isROMStore {
+                Text(communityText("Las ROMs se organizan por consola. Publica solo enlaces a contenido que tienes permiso de distribuir. BloomBox exporta las fichas, no los archivos.",
+                                   "ROMs are organized by console. Only link to content you have permission to distribute. BloomBox exports listings, not files."))
+            }
+        }
+        Section {
             BBStoreField(title: communityText("Nombre de la tienda", "Store name"), value: $record.content.name, limit: 100)
             BBStoreField(title: communityText("Autor", "Author"), value: $record.content.author, limit: 100)
             BBStoreField(title: communityText("Descripción", "Description"), value: $record.content.description, limit: 1200)
@@ -327,7 +346,8 @@ private struct BBStoreEditor: View {
           footer: { Text(communityText("Las fotos se recortan y se incluyen en el archivo público.",
                                        "Photos are cropped and included in the public file.")) }
         creatorLinksEditor
-        Button(communityText("Editar categorías y apps", "Edit categories and apps")) { pane = 1 }
+        Button(record.content.isROMStore ? communityText("Editar consolas y ROMs", "Edit consoles and ROMs") :
+                communityText("Editar categorías y apps", "Edit categories and apps")) { pane = 1 }
     }
 
     private var creatorLinksEditor: some View {
@@ -393,26 +413,34 @@ private struct BBStoreEditor: View {
         }
         Section {
             ForEach($record.content.categories) { $group in
-                BBStoreField(title: communityText("Categoría", "Category"), value: $group.name, limit: 60)
+                BBStoreField(title: record.content.isROMStore ? communityText("Consola", "Console") :
+                             communityText("Categoría", "Category"), value: $group.name, limit: 60)
             }.onDelete { indices in
                 let ids = indices.map { record.content.categories[$0].id }
                 for id in ids { record.content.removeCategory(id) }
             }.onMove { record.content.categories.move(fromOffsets: $0, toOffset: $1) }
             if !editMode.isEditing {
                 Button { record.content.categories.append(.init()) } label: {
-                    Label(communityText("Añadir categoría", "Add category"), systemImage: "plus")
+                    Label(record.content.isROMStore ? communityText("Añadir consola", "Add console") :
+                          communityText("Añadir categoría", "Add category"), systemImage: "plus")
                 }.disabled(record.content.categories.count >= 24)
             }
-        } header: { Text(communityText("Categorías", "Categories") + " · \(record.content.categories.count)/24") }
-          footer: { Text(communityText("Al eliminar una categoría, sus apps quedan sin categoría.",
-                                       "Deleting a category leaves its apps uncategorized.")) }
+        } header: {
+            Text((record.content.isROMStore ? communityText("Consolas", "Consoles") :
+                  communityText("Categorías", "Categories")) + " · \(record.content.categories.count)/24")
+        } footer: {
+            Text(record.content.isROMStore ?
+                 communityText("Si quitas una consola, reasigna sus ROMs antes de exportar.", "If you remove a console, reassign its ROMs before exporting.") :
+                 communityText("Al eliminar una categoría, sus apps quedan sin categoría.",
+                               "Deleting a category leaves its apps uncategorized."))
+        }
         Section {
             ForEach($record.content.apps) { $app in
                 let key = app.id
                 DisclosureGroup(isExpanded: Binding(get: { expanded == key },
                                                      set: { expanded = $0 ? key : nil })) {
                     BBStoreAppFields(app: $app, categories: record.content.categories,
-                                     choosePhoto: { photo = .app(key) })
+                                     roms: record.content.isROMStore, choosePhoto: { photo = .app(key) })
                 } label: {
                     BBCommunityCard(app: app, design: record.content)
                 }
@@ -422,15 +450,17 @@ private struct BBStoreEditor: View {
             }.onMove { record.content.apps.move(fromOffsets: $0, toOffset: $1) }
             if !editMode.isEditing {
                 Button {
-                    let item = BBStoreDraft.App()
+                    var item = BBStoreDraft.App()
+                    if record.content.isROMStore { item.icon = .game }
                     record.content.apps.append(item)
                     expanded = item.id
                 } label: {
-                    Label(communityText("Añadir app", "Add app"), systemImage: "plus.circle")
+                    Label(record.content.isROMStore ? communityText("Añadir ROM", "Add ROM") :
+                          communityText("Añadir app", "Add app"), systemImage: "plus.circle")
                 }.disabled(record.content.apps.count >= 100)
                 .accessibilityIdentifier("store.creator.addApp")
             }
-        } header: { Text("Apps · \(record.content.apps.count)/100") }
+        } header: { Text((record.content.isROMStore ? "ROMs" : "Apps") + " · \(record.content.apps.count)/100") }
     }
 
     @ViewBuilder private var preview: some View {
@@ -443,17 +473,35 @@ private struct BBStoreEditor: View {
         }
         Section {
             if record.content.apps.isEmpty {
-                Text(communityText("Añade una app para ver sus fichas aquí.", "Add an app to preview its listing."))
+                Text(record.content.isROMStore ? communityText("Añade una ROM para ver su ficha.", "Add a ROM to preview its listing.") :
+                     communityText("Añade una app para ver sus fichas aquí.", "Add an app to preview its listing."))
             }
-            ForEach(record.content.apps) { app in
-                VStack(alignment: .leading, spacing: 8) {
-                    BBCommunityCard(app: app, design: record.content)
-                    Text((try? BBCommunityCatalog.link(app.pageURL, feed: false))?.host ??
-                         communityText("Falta una página válida", "Enter a valid page URL"))
-                        .font(.caption.bold())
+            if record.content.isROMStore {
+                ForEach(record.content.categories) { console in
+                    let group = record.content.apps.filter { $0.category == console.id }
+                    if !group.isEmpty {
+                        Text(console.name).font(.headline).accessibilityAddTraits(.isHeader)
+                        ForEach(group) { previewCard($0) }
+                    }
                 }
+                let unassigned = record.content.apps.filter { $0.category.isEmpty }
+                if !unassigned.isEmpty {
+                    Text(communityText("Falta elegir consola", "Choose a console")).font(.headline)
+                    ForEach(unassigned) { previewCard($0) }
+                }
+            } else {
+                ForEach(record.content.apps) { previewCard($0) }
             }
         } header: { Text(communityText("Vista previa", "Preview")) }
+    }
+
+    private func previewCard(_ app: BBStoreDraft.App) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            BBCommunityCard(app: app, design: record.content)
+            Text((try? BBCommunityCatalog.link(app.pageURL, feed: false))?.host ??
+                 communityText("Falta una página válida", "Enter a valid page URL"))
+                .font(.caption.bold())
+        }
     }
 
     private var delivery: some View {
@@ -573,14 +621,18 @@ private struct BBStoreIconPicker: View {
 private struct BBStoreAppFields: View {
     @Binding var app: BBStoreDraft.App
     let categories: [BBStoreDraft.Category]
+    let roms: Bool
     let choosePhoto: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            BBStoreField(title: communityText("Nombre de la app", "App name"), value: $app.name, limit: 100)
-            BBStoreField(title: communityText("Versión", "Version"), value: $app.version, limit: 40)
+            BBStoreField(title: roms ? communityText("Nombre de la ROM", "ROM name") :
+                         communityText("Nombre de la app", "App name"), value: $app.name, limit: 100)
+            BBStoreField(title: roms ? communityText("Versión (opcional)", "Version (optional)") :
+                         communityText("Versión", "Version"), value: $app.version, limit: 40)
             if app.iconJPEG == nil { BBStoreIconPicker(selection: $app.icon) }
             Button(action: choosePhoto) {
-                Label(communityText("Foto para el icono de la app", "Choose app icon photo"), systemImage: "photo")
+                Label(roms ? communityText("Foto para la ROM", "Choose ROM artwork") :
+                      communityText("Foto para el icono de la app", "Choose app icon photo"), systemImage: "photo")
             }.buttonStyle(.borderless).accessibilityIdentifier("store.creator.appIconPhoto")
             if app.iconJPEG != nil {
                 Button(communityText("Usar símbolo", "Use symbol")) { app.iconJPEG = nil }
@@ -589,16 +641,26 @@ private struct BBStoreAppFields: View {
             Text(communityText("La foto se incluye al exportar la tienda.",
                                "The photo is included when you export this store."))
                 .font(.footnote).foregroundStyle(.secondary)
-            Picker(communityText("Categoría", "Category"), selection: $app.category) {
-                Text(communityText("Sin categoría", "Uncategorized")).tag("")
+            Picker(roms ? communityText("Consola", "Console") : communityText("Categoría", "Category"), selection: $app.category) {
+                Text(roms ? communityText("Elige una consola", "Choose a console") :
+                     communityText("Sin categoría", "Uncategorized")).tag("")
                 ForEach(categories) { Text($0.name).tag($0.id) }
             }.pickerStyle(.menu)
             BBStoreField(title: communityText("Descripción", "Description"), value: $app.description, limit: 1200)
             BBStoreField(title: communityText("Página original HTTPS", "Original HTTPS page"), value: $app.pageURL,
                          limit: 1024, url: true)
-            Text(communityText("Usa una página pública sin parámetros ni descargas directas.",
-                               "Use a public page without query parameters or direct downloads."))
-                .font(.footnote).foregroundStyle(.secondary)
+            if roms {
+                BBStoreField(title: communityText("Descarga directa HTTPS (opcional)", "Direct HTTPS download (optional)"),
+                             value: Binding(get: { app.romURL ?? "" }, set: { app.romURL = $0.isEmpty ? nil : $0 }),
+                             limit: 1024, url: true)
+                Text(communityText("Añade el enlace al archivo para guardarlo en BloomBox → ROMs → consola. Si no, se abre la página original.",
+                                   "Add a file link to save it in BloomBox → ROMs → console. Otherwise the original page opens."))
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text(communityText("Usa una página pública sin parámetros ni descargas directas.",
+                                   "Use a public page without query parameters or direct downloads."))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }.padding(.vertical, 8)
     }
 }
@@ -619,6 +681,8 @@ private extension BBStoreDraft.Problem {
         case .version(let n): return communityText("App \(n) · Revisa la versión.", "App \(n) · Check the version.")
         case .summary(let n): return communityText("App \(n) · Revisa la descripción de un párrafo.", "App \(n) · Check the one-paragraph description.")
         case .page(let n): return communityText("App \(n) · Usa una página HTTPS pública sin parámetros.", "App \(n) · Use a public HTTPS page without query parameters.")
+        case .romDownload(let n): return communityText("ROM \(n) · Usa un enlace HTTPS directo a un archivo compatible con la consola.",
+                                                          "ROM \(n) · Use a direct HTTPS link to a file supported by the console.")
         case .group(let n): return communityText("App \(n) · Revisa la categoría.", "App \(n) · Check the category.")
         case .size: return communityText("El JSON supera 256 KiB. Reduce fotos o fichas.", "The JSON exceeds 256 KiB. Reduce photos or listings.")
         }
