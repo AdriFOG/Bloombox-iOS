@@ -781,6 +781,67 @@ private struct BBRomDownloadButton: View {
 
 extension Notification.Name {
     static let bloomBoxVerifiedDirectoryUpdated = Self("BloomBox.VerifiedCommunityDirectoryUpdated")
+    static let bloomBoxVerifiedArtworkUpdated = Self("BloomBox.VerifiedCommunityArtworkUpdated")
+}
+
+/// The main BloomBox window refreshes stores on foreground entry without
+/// delaying launcher rendering or contacting sources before consent.
+struct BBStoreStartupRefresh: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(BBExternalStoreConsent.key) private var consent = 0
+
+    func body(content: Content) -> some View {
+        let active = scenePhase == .active && BBExternalStoreConsent.accepted(consent)
+        content.task(id: active) {
+            guard active else { return }
+            do { try await Task.sleep(nanoseconds: 650_000_000) }
+            catch { return }
+            await BBStoreForegroundUpdater.shared.refreshIfDue()
+        }
+    }
+}
+
+private actor BBStoreForegroundUpdater {
+    static let shared = BBStoreForegroundUpdater()
+    private var lastAttempt: Date?
+
+    func refreshIfDue() async {
+        guard !Task.isCancelled, accepted,
+              lastAttempt.map({ Date().timeIntervalSince($0) >= 300 }) ?? true else { return }
+        lastAttempt = .now
+        async let linked: Void = refreshLinked()
+        async let radar: Void = refreshRadar()
+        _ = await (linked, radar)
+    }
+
+    private var accepted: Bool {
+        BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+    }
+
+    private func refreshLinked() async {
+        let stores = await BBCommunityCache.shared.list()
+        guard !Task.isCancelled, accepted else { return }
+        let defaults = UserDefaults.standard
+        let overrides = BBStoreVisibility.overrides(defaults.data(forKey: BBStoreVisibility.homeOverridesKey) ?? Data())
+        let paused = BBStoreVisibility.paused(defaults.data(forKey: BBStoreVisibility.pausedKey) ?? Data())
+        let ids = Set(stores.filter {
+            BBStoreVisibility.onHome($0, overrides: overrides, legacyPaused: paused)
+        }.map(\.id))
+        guard !ids.isEmpty else { return }
+        if await BBCommunityCache.shared.refreshLinked(ids: ids) {
+            await MainActor.run {
+                NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
+            }
+        }
+    }
+
+    private func refreshRadar() async {
+        let stores = await BBVerifiedDirectory.shared.refresh()
+        for store in stores.prefix(8) {
+            guard !Task.isCancelled, accepted else { return }
+            _ = try? await BBVerifiedDirectory.shared.catalog(store, preview: true)
+        }
+    }
 }
 
 actor BBVerifiedDirectory {
@@ -899,7 +960,13 @@ actor BBVerifiedDirectory {
         if catalogCache.count >= 12, let oldest = catalogCache.min(by: { $0.value.item.saved < $1.value.item.saved }) {
             catalogCache.removeValue(forKey: oldest.key)
         }
+        let previous = catalogCache[store.id]?.item
         catalogCache[store.id] = LoadedCatalog(ownerID: store.ownerID, repository: store.repository, item: item)
+        if let previous, previous.data != item.data {
+            await MainActor.run {
+                NotificationCenter.default.post(name: .bloomBoxVerifiedArtworkUpdated, object: store.id)
+            }
+        }
         return item
     }
 
@@ -1085,6 +1152,7 @@ private struct BBVerifiedDirectoryLink: View {
     let store: BBVerifiedDirectory.Store
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     @State private var previewDesign: BBStoreDraft?
+    @State private var artworkRevision = 0
     @State private var selected: BBSubscription?
     @State private var checking = false
     @State private var failed = false
@@ -1126,7 +1194,10 @@ private struct BBVerifiedDirectoryLink: View {
             await openStore()
         }
         .onDisappear { checking = false }
-        .task(id: externalVersion) {
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedArtworkUpdated)) { note in
+            if note.object as? Int64 == store.id { artworkRevision += 1 }
+        }
+        .task(id: "\(externalVersion):\(artworkRevision)") {
             guard allowed else { checking = false; previewDesign = nil; selected = nil; return }
             let item = try? await BBVerifiedDirectory.shared.catalog(store, preview: true)
             guard !Task.isCancelled, allowed, let item else { return }

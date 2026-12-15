@@ -280,3 +280,13 @@ assert "try save(updated)" in linked_refresh and "BBExternalStoreConsent.accepte
 assert "BBCommunityCache.shared.refreshLinked(ids: ids)" in storefront
 assert "reloadPreview: reload" in storefront and "if !reloadPreview, let entry = catalogCache" in verified
 print("PASS: refresh uses each linked source or signed Radar repository and retains the last saved catalog on failure.")
+
+app_root = (root / "LiveContainerSwiftUI/App/LiveContainerSwiftUIApp.swift").read_text()
+main_window = app_root.split('WindowGroup(id: "Main")', 1)[1].split('WindowGroup(id: "appView"', 1)[0]
+assert ".modifier(BBStoreStartupRefresh())" in main_window
+startup_refresh = community.split("struct BBStoreStartupRefresh:", 1)[1].split("actor BBVerifiedDirectory", 1)[0]
+assert "scenePhase == .active" in startup_refresh and "BBExternalStoreConsent.accepted" in startup_refresh
+assert "timeIntervalSince($0) >= 300" in startup_refresh and "BBStoreVisibility.onHome" in startup_refresh
+assert "refreshLinked(ids: ids)" in startup_refresh and "stores.prefix(8)" in startup_refresh
+assert "bloomBoxCommunitySubscriptionsChanged" in startup_refresh
+print("PASS: opening the main window starts a consented, rate-limited store refresh off the launch path.")
