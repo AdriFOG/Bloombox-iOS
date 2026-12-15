@@ -250,3 +250,15 @@ assert "try await BBCommunityRemoval.remove(item.id)" in management and "try awa
 assert "try await BBCommunityCache.shared.remove(id)" in removal and ".bloomBoxCommunitySubscriptionsChanged" in removal
 assert "BBStoreDraftLibrary" not in removal and "BloomBoxFileStore" not in removal
 print("PASS: both external-store lists show confirmed catalog-only removal.")
+
+studio = (root / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxStoreStudio.swift").read_text()
+assert ".interactiveDismissDisabled(editing != nil)" in studio
+assert "ToolbarItem(placement: .principal)" in studio
+assert studio.count("closeSwipeArea") == 3
+assert "movement.height >= 50" in studio and "abs(movement.width) * 1.5" in studio
+gesture_close = studio.split("private func requestClose()", 1)[1].split("private var editor", 1)[0]
+assert "!closing, !exporting, !sharing, photo == nil" in gesture_close
+assert "close(toShelf: false)" in gesture_close and "dismiss()" not in gesture_close
+editor_close = studio.split("private func close(toShelf:", 1)[1].split("private var design", 1)[0]
+assert "try await BBStoreDraftLibrary.shared.save(snapshot)" in editor_close and "finish(toShelf)" in editor_close
+print("PASS: Store Studio header swipe uses the save-before-dismiss path without hijacking editing controls.")

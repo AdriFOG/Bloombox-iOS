@@ -169,6 +169,10 @@ private struct BBStoreEditor: View {
                         Text(record.content.isROMStore ? "ROMs" : "Apps").tag(1)
                         Text(communityText("Vista previa", "Preview")).tag(2)
                     }.pickerStyle(.segmented)
+                } header: {
+                    closeSwipeArea
+                        .frame(maxWidth: .infinity, minHeight: 20)
+                        .accessibilityHidden(true)
                 }
                 switch pane {
                 case 0: design
@@ -189,6 +193,25 @@ private struct BBStoreEditor: View {
         .disabled(closing)
     }
 
+    // This hit target is separate from the form controls and uses the same
+    // save-before-close path as the editor's other exits.
+    private var closeSwipeArea: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                .onEnded { value in
+                    let movement = value.translation
+                    guard movement.height >= 50,
+                          movement.height > abs(movement.width) * 1.5 else { return }
+                    requestClose()
+                })
+    }
+
+    private func requestClose() {
+        guard !closing, !exporting, !sharing, photo == nil else { return }
+        close(toShelf: false)
+    }
+
     private var editor: some View {
         form
         .navigationTitle(editingExisting ? communityText("Editar tienda", "Edit store") : communityText("Crear tienda", "Create store"))
@@ -196,6 +219,13 @@ private struct BBStoreEditor: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button(communityText("Borradores", "Drafts")) { close(toShelf: true) }.disabled(closing)
+            }
+            ToolbarItem(placement: .principal) {
+                closeSwipeArea
+                    .frame(width: 64, height: 44)
+                    .accessibilityRepresentation {
+                        Button(communityText("Cerrar editor", "Close editor"), action: requestClose)
+                    }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button {
