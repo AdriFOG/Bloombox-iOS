@@ -917,10 +917,153 @@ struct BloomBoxHomeScreen: View {
             .task(id: scenePhase) { await desktopIdleLoop() }
     }
 
-    private var desktopContent: some View {
+    private var desktopPageManagerCover: some View {
+        GeometryReader { geometry in
+            ZStack {
+                wallpaperBackground(paused: false)
+                Color.black.opacity(0.22).ignoresSafeArea()
+                VStack(spacing: 0) {
+                    HStack {
+                        Spacer()
+                        Button { pageManager = false } label: {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 21, weight: .semibold))
+                                .frame(width: 70, height: 45)
+                                .liveBoardGlass(radius: 23)
+                        }
+                        .accessibilityLabel("Listo")
+                    }
+                    .padding(.horizontal, 25)
+                    .padding(.top, 15)
+
+                    ScrollView {
+                        LazyVGrid(columns: [
+                            GridItem(.flexible(), spacing: 22),
+                            GridItem(.flexible(), spacing: 22)
+                        ], alignment: .center, spacing: 24) {
+                            ForEach([-1] + Array(layout.pages.indices), id: \.self) { index in
+                                VStack(spacing: 12) {
+                                    Button {
+                                        if index == -1 {
+                                            page = 0
+                                            pageManager = false
+                                        } else {
+                                            selectPageFromOverview(index)
+                                        }
+                                    } label: {
+                                        Group {
+                                            if index == -1 {
+                                                widgetPageMiniature()
+                                            } else {
+                                                pageMiniature(index)
+                                                    .opacity(hiddenPageIndices.contains(index) ? 0.55 : 1)
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        if index >= 0 && layout.pages.count > 1 {
+                                            Button(role: .destructive) {
+                                                if layout.pages[index].allSatisfy({ $0 == nil }) { removePage(index) }
+                                                else { pendingPageRemoval = index }
+                                            } label: { Label("Eliminar página", systemImage: "trash") }
+                                        }
+                                    }
+                                    .accessibilityLabel(index == -1
+                                        ? BloomBoxL10n.t("Página de widgets")
+                                        : (englishUI ? "Page \(index + 1). Long-press to delete" : "Página \(index + 1). Mantén pulsado para eliminarla"))
+                                    if index == -1 {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 29, weight: .light))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 45, height: 42)
+                                            .liveBoardGlass(radius: 22)
+                                            .accessibilityLabel(BloomBoxL10n.t("Página de widgets siempre disponible"))
+                                    } else {
+                                        Button { togglePageVisibility(index) } label: {
+                                            Image(systemName: hiddenPageIndices.contains(index)
+                                                  ? "circle" : "checkmark.circle.fill")
+                                                .font(.system(size: 29, weight: .light))
+                                                .foregroundStyle(.white)
+                                                .frame(width: 45, height: 42)
+                                                .liveBoardGlass(radius: 22)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel(hiddenPageIndices.contains(index)
+                                            ? (englishUI ? "Show page \(index + 1)" : "Mostrar página \(index + 1)")
+                                            : (englishUI ? "Hide page \(index + 1)" : "Ocultar página \(index + 1)"))
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 25)
+                        .padding(.top, max(70, min(310, geometry.size.height * 0.22)))
+                        .padding(.bottom, 30)
+                    }
+                    // Compatible with deployment targets older than iOS 16.
+
+                    HStack(spacing: 22) {
+                        Button {
+                            addPage()
+                        } label: {
+                            Label("Añadir página", systemImage: "plus")
+                        }
+                        Button {
+                            if layout.pages.count > 1 {
+                                let index = min(max(0, page - 1), layout.pages.count - 1)
+                                if layout.pages[index].allSatisfy({ $0 == nil }) { removePage(index) }
+                                else { pendingPageRemoval = index }
+                            }
+                        } label: {
+                            Label("Eliminar página", systemImage: "trash")
+                        }
+                        .disabled(layout.pages.count < 2)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .buttonStyle(.plain)
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 18)
+                    .liveBoardGlass(radius: 24, interactive: false)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .strokeBorder(LinearGradient(
+                                colors: [.white.opacity(0.40), .white.opacity(0.08), .white.opacity(0.24)],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
+                            ), lineWidth: 0.8)
+                    }
+                    .padding(.bottom, 20)
+                }
+            }
+            .foregroundStyle(.white)
+        }
+        .onAppear {
+            let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Manzana", isDirectory: true)
+                .appendingPathComponent("widget-photo.jpg")
+            miniatureWidgetPhoto = UIImage(contentsOfFile: url.path)
+        }
+        .confirmationDialog("Eliminar página", isPresented: Binding(
+            get: { pendingPageRemoval != nil },
+            set: { if !$0 { pendingPageRemoval = nil } }
+        ), titleVisibility: .visible) {
+            Button("Eliminar página y conservar sus iconos", role: .destructive) {
+                if let index = pendingPageRemoval { removePage(index) }
+                pendingPageRemoval = nil
+            }
+            Button("Cancelar", role: .cancel) { pendingPageRemoval = nil }
+        } message: {
+            Text("Los iconos se reubicarán en otra página sin desinstalar aplicaciones.")
+        }
+    }
+
+    private var desktopGeometry: some View {
         GeometryReader { geometry in
             desktopLifecycle(size: geometry.size)
         }
+    }
+
+    private var desktopTourObservers: some View {
+        desktopGeometry
         .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.focus)) { note in
             guard !isNova, let intent = note.object as? String else { return }
             librarySearchFocused = false
@@ -956,6 +1099,10 @@ struct BloomBoxHomeScreen: View {
             default: break
             }
         }
+    }
+
+    private var desktopStatusOverlays: some View {
+        desktopTourObservers
         .overlay(alignment: .bottom) {
             if ramPlus.needsAttention && startupNoticesEnabled {
                 Button { modulesPresented = true } label: {
@@ -1010,6 +1157,10 @@ struct BloomBoxHomeScreen: View {
         }
         .background(LiveBoardOrientationLock(mask: .portrait))
         .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    private var desktopPageControls: some View {
+        desktopStatusOverlays
         .confirmationDialog("Editar icono", isPresented: Binding(
             get: { pendingRemovalKey != nil },
             set: { if !$0 { pendingRemovalKey = nil } }
@@ -1040,144 +1191,11 @@ struct BloomBoxHomeScreen: View {
         } message: {
             Text("Quitar un icono del inicio no desinstala la aplicación ni borra sus datos.")
         }
-        .fullScreenCover(isPresented: $pageManager) {
-            GeometryReader { geometry in
-                ZStack {
-                    wallpaperBackground(paused: false)
-                    Color.black.opacity(0.22).ignoresSafeArea()
-                    VStack(spacing: 0) {
-                        HStack {
-                            Spacer()
-                            Button { pageManager = false } label: {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 21, weight: .semibold))
-                                    .frame(width: 70, height: 45)
-                                    .liveBoardGlass(radius: 23)
-                            }
-                            .accessibilityLabel("Listo")
-                        }
-                        .padding(.horizontal, 25)
-                        .padding(.top, 15)
+        .fullScreenCover(isPresented: $pageManager) { desktopPageManagerCover }
+    }
 
-                        ScrollView {
-                            LazyVGrid(columns: [
-                                GridItem(.flexible(), spacing: 22),
-                                GridItem(.flexible(), spacing: 22)
-                            ], alignment: .center, spacing: 24) {
-                                ForEach([-1] + Array(layout.pages.indices), id: \.self) { index in
-                                    VStack(spacing: 12) {
-                                        Button {
-                                            if index == -1 {
-                                                page = 0
-                                                pageManager = false
-                                            } else {
-                                                selectPageFromOverview(index)
-                                            }
-                                        } label: {
-                                            Group {
-                                                if index == -1 {
-                                                    widgetPageMiniature()
-                                                } else {
-                                                    pageMiniature(index)
-                                                        .opacity(hiddenPageIndices.contains(index) ? 0.55 : 1)
-                                                }
-                                            }
-                                        }
-                                        .buttonStyle(.plain)
-                                        .contextMenu {
-                                            if index >= 0 && layout.pages.count > 1 {
-                                                Button("Eliminar página", systemImage: "trash", role: .destructive) {
-                                                    if layout.pages[index].allSatisfy({ $0 == nil }) { removePage(index) }
-                                                    else { pendingPageRemoval = index }
-                                                }
-                                            }
-                                        }
-                                        .accessibilityLabel(index == -1
-                                            ? BloomBoxL10n.t("Página de widgets")
-                                            : (englishUI ? "Page \(index + 1). Long-press to delete" : "Página \(index + 1). Mantén pulsado para eliminarla"))
-                                        if index == -1 {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .font(.system(size: 29, weight: .light))
-                                                .foregroundStyle(.white)
-                                                .frame(width: 45, height: 42)
-                                                .liveBoardGlass(radius: 22)
-                                                .accessibilityLabel(BloomBoxL10n.t("Página de widgets siempre disponible"))
-                                        } else {
-                                            Button { togglePageVisibility(index) } label: {
-                                                Image(systemName: hiddenPageIndices.contains(index)
-                                                      ? "circle" : "checkmark.circle.fill")
-                                                    .font(.system(size: 29, weight: .light))
-                                                    .foregroundStyle(.white)
-                                                    .frame(width: 45, height: 42)
-                                                    .liveBoardGlass(radius: 22)
-                                            }
-                                            .buttonStyle(.plain)
-                                            .accessibilityLabel(hiddenPageIndices.contains(index)
-                                                ? (englishUI ? "Show page \(index + 1)" : "Mostrar página \(index + 1)")
-                                                : (englishUI ? "Hide page \(index + 1)" : "Ocultar página \(index + 1)"))
-                                        }
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 25)
-                            .padding(.top, max(70, min(310, geometry.size.height * 0.22)))
-                            .padding(.bottom, 30)
-                        }
-                        // Compatible with deployment targets older than iOS 16.
-
-                        HStack(spacing: 22) {
-                            Button {
-                                addPage()
-                            } label: {
-                                Label("Añadir página", systemImage: "plus")
-                            }
-                            Button {
-                                if layout.pages.count > 1 {
-                                    let index = min(max(0, page - 1), layout.pages.count - 1)
-                                    if layout.pages[index].allSatisfy({ $0 == nil }) { removePage(index) }
-                                    else { pendingPageRemoval = index }
-                                }
-                            } label: {
-                                Label("Eliminar página", systemImage: "trash")
-                            }
-                            .disabled(layout.pages.count < 2)
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .buttonStyle(.plain)
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 18)
-                        .liveBoardGlass(radius: 24, interactive: false)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .strokeBorder(LinearGradient(
-                                    colors: [.white.opacity(0.40), .white.opacity(0.08), .white.opacity(0.24)],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing
-                                ), lineWidth: 0.8)
-                        }
-                        .padding(.bottom, 20)
-                    }
-                }
-                .foregroundStyle(.white)
-            }
-            .onAppear {
-                let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                    .appendingPathComponent("Manzana", isDirectory: true)
-                    .appendingPathComponent("widget-photo.jpg")
-                miniatureWidgetPhoto = UIImage(contentsOfFile: url.path)
-            }
-            .confirmationDialog("Eliminar página", isPresented: Binding(
-                get: { pendingPageRemoval != nil },
-                set: { if !$0 { pendingPageRemoval = nil } }
-            ), titleVisibility: .visible) {
-                Button("Eliminar página y conservar sus iconos", role: .destructive) {
-                    if let index = pendingPageRemoval { removePage(index) }
-                    pendingPageRemoval = nil
-                }
-                Button("Cancelar", role: .cancel) { pendingPageRemoval = nil }
-            } message: {
-                Text("Los iconos se reubicarán en otra página sin desinstalar aplicaciones.")
-            }
-        }
+    private var desktopCollections: some View {
+        desktopPageControls
         .alert("New Home category", isPresented: $addingCategory) {
             TextField("Category name", text: $categoryName)
             Button("Add") {
@@ -1238,6 +1256,10 @@ struct BloomBoxHomeScreen: View {
         .sheet(isPresented: $tweakStorePresented, onDismiss: { storeFocusedApp = nil }) {
             BloomBoxTweakStore(apps: currentGuests, focusedApp: storeFocusedApp)
         }
+    }
+
+    private var desktopStoreSheets: some View {
+        desktopCollections
         .sheet(isPresented: $myTweaksPresented) {
             NavigationView {
                 BloomBoxMyTweaksView()
@@ -1302,6 +1324,10 @@ struct BloomBoxHomeScreen: View {
             }
             .modifier(BloomBoxModulesSheetBackground())
         }
+    }
+
+    private var desktopWidgetSheets: some View {
+        desktopStoreSheets
         .alert("Compatibilidad · Nivel 3 (máximo)", isPresented: $showTweakLevel3Alert) {
             Button("Instalar corrección") {
                 storeFocusedApp = pendingAlertApp
@@ -1370,6 +1396,10 @@ struct BloomBoxHomeScreen: View {
         } message: {
             Text(BloomBoxL10n.t(widgetMediaError ?? ""))
         }
+    }
+
+    private var desktopWallpaperSheets: some View {
+        desktopWidgetSheets
         .sheet(isPresented: $choosingMotionWallpaperPhotos) {
             BloomBoxMotionWallpaperPhotosPicker { result in
                 choosingMotionWallpaperPhotos = false
@@ -1416,6 +1446,10 @@ struct BloomBoxHomeScreen: View {
             })
         }
         .sheet(item: $appearanceApp) { app in LiveBoardAppAppearance(app: app.app) }
+    }
+
+    private var desktopContent: some View {
+        desktopWallpaperSheets
         .modifier(BloomBoxHomeNameDialogs(
             renameKey: $renameKey, renameValue: $renameValue,
             newFolderKey: $newFolderApp, folderName: $folderName,
@@ -2061,9 +2095,9 @@ struct BloomBoxHomeScreen: View {
                     }
                 }
             case "uninstall":
-                Button(englishUI ? "Uninstall app" : "Desinstalar app", systemImage: "trash", role: .destructive) {
+                Button(role: .destructive) {
                     pendingHuskUninstall = game
-                }
+                } label: { Label(englishUI ? "Uninstall app" : "Desinstalar app", systemImage: "trash") }
             default:
                 if !minimal { placementMenuItem(item, key: game.key) }
             }
@@ -2955,52 +2989,52 @@ struct BloomBoxHomeScreen: View {
     @ViewBuilder private func homeWidgetMenu(_ widget: BloomBoxPlacedWidget,
                                              pageIndex index: Int) -> some View {
         Menu("Acción al tocar", systemImage: "hand.tap.fill") {
-            Button("Comportamiento normal", systemImage: "hand.tap") {
+            Button {
                 updateWidget(widget.id) { $0.tapActionKey = nil }
-            }
+            } label: { Label("Comportamiento normal", systemImage: "hand.tap") }
             Menu("Apps de BloomBox", systemImage: "square.grid.2x2.fill") {
-                Button("App Store", systemImage: "bag.fill") {
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.appStoreKey }
-                }
-                Button("ApkStore", systemImage: "gamecontroller.fill") {
+                } label: { Label("App Store", systemImage: "bag.fill") }
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.portStoreKey }
-                }
+                } label: { Label("ApkStore", systemImage: "gamecontroller.fill") }
                 Button(englishUI ? "Android Files" : "Archivos Android",
                        systemImage: "folder.badge.gearshape") {
                     updateWidget(widget.id) { $0.tapActionKey = Self.androidFilesKey }
                 }
-                Button("Módulos", systemImage: "square.stack.3d.up.fill") {
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.modulesKey }
-                }
-                Button("Tweak Store", systemImage: "puzzlepiece.extension.fill") {
+                } label: { Label("Módulos", systemImage: "square.stack.3d.up.fill") }
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.tweakStoreKey }
-                }
-                Button("SideStore", systemImage: "square.stack.3d.up.fill") {
+                } label: { Label("Tweak Store", systemImage: "puzzlepiece.extension.fill") }
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.sideStoreKey }
-                }
-                Button("Instalar app", systemImage: "square.and.arrow.down.fill") {
+                } label: { Label("SideStore", systemImage: "square.stack.3d.up.fill") }
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.installKey }
-                }
+                } label: { Label("Instalar app", systemImage: "square.and.arrow.down.fill") }
             }
             Menu("Herramientas y módulos", systemImage: "slider.horizontal.3") {
-                Button("JIT", systemImage: "bolt.fill") {
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = "widget:jit" }
-                }
-                Button("Escritorio", systemImage: "square.grid.3x3.fill") {
+                } label: { Label("JIT", systemImage: "bolt.fill") }
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = "widget:desktop" }
-                }
-                Button("Wallpapers", systemImage: "photo.fill") {
+                } label: { Label("Escritorio", systemImage: "square.grid.3x3.fill") }
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = "widget:wallpaper" }
-                }
-                Button("Personalizar interfaz", systemImage: "paintbrush.fill") {
+                } label: { Label("Wallpapers", systemImage: "photo.fill") }
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = "widget:interface" }
-                }
-                Button("Administrar apps", systemImage: "square.grid.2x2.fill") {
+                } label: { Label("Personalizar interfaz", systemImage: "paintbrush.fill") }
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = "widget:apps" }
-                }
-                Button("Ajustes", systemImage: "gearshape.fill") {
+                } label: { Label("Administrar apps", systemImage: "square.grid.2x2.fill") }
+                Button {
                     updateWidget(widget.id) { $0.tapActionKey = "widget:settings" }
-                }
+                } label: { Label("Ajustes", systemImage: "gearshape.fill") }
             }
             Menu("Abrir app instalada", systemImage: "app.badge") {
                 ForEach(appKeys.filter { appMap[$0] != nil }.sorted {
@@ -3015,30 +3049,30 @@ struct BloomBoxHomeScreen: View {
         if let target = widget.tapActionKey, !target.hasPrefix("widget:"),
            !target.hasPrefix("manzana:") {
             Menu("Si falta la app", systemImage: "arrow.triangle.branch") {
-                Button("Abrir App Store de BloomBox", systemImage: "bag.fill") {
+                Button {
                     setWidgetFallback(widget.id, value: "appstore")
-                }
-                Button("Abrir instalador de BloomBox", systemImage: "square.and.arrow.down") {
+                } label: { Label("Abrir App Store de BloomBox", systemImage: "bag.fill") }
+                Button {
                     setWidgetFallback(widget.id, value: "installer")
-                }
-                Button("Solo mostrar aviso", systemImage: "exclamationmark.bubble") {
+                } label: { Label("Abrir instalador de BloomBox", systemImage: "square.and.arrow.down") }
+                Button {
                     setWidgetFallback(widget.id, value: nil)
-                }
+                } label: { Label("Solo mostrar aviso", systemImage: "exclamationmark.bubble") }
             }
         }
-        Button("Mover widget", systemImage: "hand.draw.fill") {
+        Button {
             selectedWidgetID = widget.id
             enterEditMode()
-        }
+        } label: { Label("Mover widget", systemImage: "hand.draw.fill") }
         if widget.kind == "notes" {
-            Button("Editar nota", systemImage: "square.and.pencil") {
+            Button {
                 editingWidgetNote = true
-            }
+            } label: { Label("Editar nota", systemImage: "square.and.pencil") }
         }
         if widget.kind == "media" {
-            Button("Cambiar imagen o GIF", systemImage: "photo.badge.plus") {
+            Button {
                 requestWidgetMedia(for: widget.id)
-            }
+            } label: { Label("Cambiar imagen o GIF", systemImage: "photo.badge.plus") }
             Button(englishUI ? (widget.fill ? "Show full image" : "Fill widget")
                              : (widget.fill ? "Mostrar imagen completa" : "Rellenar widget"),
                    systemImage: "arrow.up.left.and.arrow.down.right") {
@@ -3147,9 +3181,9 @@ struct BloomBoxHomeScreen: View {
                 }.disabled(target == index)
             }
         }
-        Button("Eliminar widget", systemImage: "trash", role: .destructive) {
+        Button(role: .destructive) {
             removePlacedWidget(widget.id)
-        }
+        } label: { Label("Eliminar widget", systemImage: "trash") }
     }
 
     private func homeIconGrid(_ index: Int, width: CGFloat, height: CGFloat) -> some View {
@@ -3342,16 +3376,18 @@ struct BloomBoxHomeScreen: View {
     @ViewBuilder private func placementMenuItem(_ item: String, key: String) -> some View {
         switch item {
         case "edit":
-            Button(englishUI ? "Edit Home Screen" : "Editar pantalla de inicio", systemImage: "square.grid.3x3") { enterEditMode() }
+            Button {
+                enterEditMode()
+            } label: { Label(englishUI ? "Edit Home Screen" : "Editar pantalla de inicio", systemImage: "square.grid.3x3") }
         case "dock":
             if layout.dock.contains(key) {
-                Button(englishUI ? "Remove from Dock" : "Mover al escritorio", systemImage: "rectangle.bottomthird.inset.filled") {
+                Button {
                     layout.place(key, on: max(0, page - 1)); reconcile()
-                }
+                } label: { Label(englishUI ? "Remove from Dock" : "Mover al escritorio", systemImage: "rectangle.bottomthird.inset.filled") }
             } else if layout.dock.count < 4 {
-                Button(englishUI ? "Add to Dock" : "Añadir al Dock", systemImage: "rectangle.bottomthird.inset.filled") {
+                Button {
                     layout.putInDock(key); reconcile()
-                }
+                } label: { Label(englishUI ? "Add to Dock" : "Añadir al Dock", systemImage: "rectangle.bottomthird.inset.filled") }
             }
         case "page":
             Menu(englishUI ? "Move to page" : "Mover a página", systemImage: "rectangle.on.rectangle") {
@@ -3363,21 +3399,21 @@ struct BloomBoxHomeScreen: View {
             }
         case "folder":
             Menu(englishUI ? "Folder" : "Carpeta", systemImage: "folder") {
-                Button(englishUI ? "New Folder" : "Nueva carpeta", systemImage: "folder.badge.plus") {
+                Button {
                     newFolderApp = key
                     folderName = "BloomBox"
-                }
+                } label: { Label(englishUI ? "New Folder" : "Nueva carpeta", systemImage: "folder.badge.plus") }
                 ForEach(layout.folders) { folder in
-                    Button(folder.name, systemImage: "folder") {
+                    Button {
                         layout.put(key, in: folder.id)
                         reconcile()
-                    }
+                    } label: { Label(folder.name, systemImage: "folder") }
                 }
                 if layout.folders.contains(where: { $0.apps.contains(key) }) {
-                    Button(englishUI ? "Move Out of Folder" : "Sacar de carpeta", systemImage: "folder.badge.minus") {
+                    Button {
                         layout.place(key, on: max(0, page - 1))
                         reconcile()
-                    }
+                    } label: { Label(englishUI ? "Move Out of Folder" : "Sacar de carpeta", systemImage: "folder.badge.minus") }
                 }
             }
         default: EmptyView()
@@ -3662,10 +3698,12 @@ struct BloomBoxHomeScreen: View {
         } else {
             folderTile
                 .contextMenu {
-                    Button("Editar pantalla de inicio", systemImage: "square.grid.3x3") { enterEditMode() }
-                    Button("Renombrar", systemImage: "pencil") {
+                    Button {
+                        enterEditMode()
+                    } label: { Label("Editar pantalla de inicio", systemImage: "square.grid.3x3") }
+                    Button {
                         renameKey = folder.id; renameValue = folder.name
-                    }
+                    } label: { Label("Renombrar", systemImage: "pencil") }
                     Menu("Mover a página") {
                         ForEach(layout.pages.indices, id: \.self) { index in
                             Button(englishUI ? "Page \(index + 1)" : "Página \(index + 1)") {
@@ -3676,9 +3714,9 @@ struct BloomBoxHomeScreen: View {
                             }
                         }
                     }
-                    Button("Eliminar carpeta", systemImage: "folder.badge.minus", role: .destructive) {
+                    Button(role: .destructive) {
                         layout.dissolveFolder(folder.id); reconcile()
-                    }
+                    } label: { Label("Eliminar carpeta", systemImage: "folder.badge.minus") }
                 }
                 .onDrop(of: [UTType.text], delegate: LiveBoardMoveDropDelegate { providers in
                     acceptDrop(providers) { key in layout.put(key, in: folder.id); reconcile() }
@@ -3891,7 +3929,9 @@ struct BloomBoxHomeScreen: View {
     }
     @ViewBuilder private func searchMenu(_ key: String, app: LCAppModel) -> some View {
         if layout.hidden.contains(key) && BloomBoxContextMenuPreferences.read(contextMenuOrder, nova: false).visible.contains("home") {
-            Button("Add to Home Screen", systemImage: "plus") { layout.place(key, on: max(0, page - 1)); reconcile() }
+            Button {
+                layout.place(key, on: max(0, page - 1)); reconcile()
+            } label: { Label("Add to Home Screen", systemImage: "plus") }
         }
         appMenu(key, app: app)
     }
