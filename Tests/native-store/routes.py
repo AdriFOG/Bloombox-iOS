@@ -305,9 +305,15 @@ assert "bloomBoxCommunitySubscriptionsChanged" in startup_refresh
 print("PASS: opening the main window starts a consented, rate-limited store refresh off the launch path.")
 
 radar_read = verified.split("private func read(_ url:", 1)[1]
-request_at = radar_read.index("session.bytes(from: url)")
+request_at = radar_read.index("session.bytes(for: request)")
 assert radar_read.index("try Task.checkCancellation()") < request_at
 assert radar_read.index("BBExternalStoreConsent.accepted(consent)") < request_at
+assert "request.cachePolicy = .reloadIgnoringLocalCacheData" in radar_read
+assert 'request.setValue("no-cache, no-store, max-age=0", forHTTPHeaderField: "Cache-Control")' in radar_read
+assert "read(Self.freshEndpoint(), limit: Self.limit, fresh: true)" in verified
+assert "incoming.revision > revisionFloor" in verified and "key.isValidSignature" in verified
+assert "recommendedStores = await BBVerifiedDirectory.shared.refresh(force: true)" in manual_community
+assert "let stores = await BBVerifiedDirectory.shared.refresh(force: true)" in startup_refresh
 artwork_observer = storefront.split("publisher(for: .bloomBoxVerifiedArtworkUpdated)", 1)[1].split(".onChange(", 1)[0]
 assert "if searchingROMs { romCatalogRevision += 1 }" in artwork_observer
 print("PASS: Radar rechecks opt-in before requests and refreshes ROM search when a catalog changes.")
