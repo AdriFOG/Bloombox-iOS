@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import Network
 
 // Keep the reviewed download alive through the existing install chooser.
 final class BBMiniDownloadFile: @unchecked Sendable {
@@ -56,6 +57,7 @@ struct BBMiniDownloadSheet: View {
     @State private var total: Int?
     @State private var transferring = false
     @State private var failure: String?
+    @State private var retrying = false
     @State private var pageAllowed = false
     private var en: Bool { BloomBoxL10n.isEnglish }
     private func t(_ es: String, _ en: String) -> String { self.en ? en : es }
@@ -82,6 +84,9 @@ struct BBMiniDownloadSheet: View {
                     ProgressView()
                     Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
                         .font(.footnote.monospacedDigit())
+                }
+                if retrying {
+                    Text(t("Reintentando descarga…", "Retrying download…")).font(.footnote)
                 }
                 if total.map({ bytes >= $0 }) == true {
                     Text(t("Verificando archivo…", "Checking file…")).font(.footnote)
@@ -135,48 +140,100 @@ struct BBMiniDownloadSheet: View {
     @MainActor private func begin(_ choice: BBMiniDownloadCandidate) {
         guard task == nil, BBPublicFetch.valid(choice.url),
               choice.kind == .ipa || (bundle == nil && digest == nil) else { return }
-        let attempt = UUID(), profile = BloomBoxProfileStore.active.id
+        let profile = BloomBoxProfileStore.active.id
         let bundle = bundle, digest = digest
-        generation = attempt
         bytes = 0
         total = nil
+        retrying = false
         transferring = true
         task = Task { @MainActor in
-            defer { transferring = false; task = nil; generation = UUID() }
+            defer { transferring = false; retrying = false; task = nil; generation = UUID() }
             do {
-                let file: BBMiniDownloadFile = try await BBPublicFetch.transfer(
-                    choice.url, kind: choice.kind == .ipa ? .package : .browserAPK,
-                    progress: { written, expected in
-                        Task { @MainActor in
-                            guard generation == attempt else { return }
-                            bytes = written
-                            total = expected
-                        }
-                    }
-                ) { local, final, html in
-                    guard !html else { throw BBPublicFetch.Failure.format }
-                    switch choice.kind {
-                    case .ipa:
-                        _ = try BBPackageInspection.check(local, final: final, bundle: bundle, digest: digest)
-                    case .apk:
-                        try BloomBoxArchive.validateAPK(local)
-                    }
-                    try Task.checkCancellation()
-                    return try BBMiniDownloadFile(copying: local, as: choice.kind)
+                let file = try await BBMiniDownloadRecovery.run(isTransient: transientFailure, beforeRetry: {
+                    generation = UUID()
+                    retrying = true
+                    bytes = 0
+                    total = nil
+                }) {
+                    try await transfer(choice, bundle: bundle, digest: digest, profile: profile)
                 }
                 try Task.checkCancellation()
                 guard BloomBoxProfileStore.active.id == profile else { throw BBPublicFetch.Failure.origin }
                 finished(file, profile)
             } catch is CancellationError {
                 return
-            } catch BBPublicFetch.Failure.space {
-                failure = t("Falta espacio para guardar y revisar este archivo.", "Not enough space to save and check the file.")
             } catch {
-                failure = t("No se pudo descargar o verificar el archivo. Si la página exige iniciar sesión, prueba con el navegador.",
-                            "Could not download or check the file. If the page requires signing in, try your browser.")
+                failure = failureMessage(error)
             }
         }
     }
+
+    @MainActor private func transfer(_ choice: BBMiniDownloadCandidate, bundle: String?,
+                                     digest: String?, profile: String) async throws -> BBMiniDownloadFile {
+        guard BloomBoxProfileStore.active.id == profile else { throw BBPublicFetch.Failure.origin }
+        let attempt = UUID()
+        generation = attempt
+        return try await BBPublicFetch.transfer(
+            choice.url, kind: choice.kind == .ipa ? .package : .browserAPK,
+            progress: { written, expected in
+                Task { @MainActor in
+                    guard generation == attempt else { return }
+                    retrying = false
+                    bytes = written
+                    total = expected
+                }
+            }
+        ) { local, final, html in
+            guard !html else { throw BBPublicFetch.Failure.format }
+            switch choice.kind {
+            case .ipa:
+                _ = try BBPackageInspection.check(local, final: final, bundle: bundle, digest: digest)
+            case .apk:
+                try BloomBoxArchive.validateAPK(local)
+            }
+            try Task.checkCancellation()
+            return try BBMiniDownloadFile(copying: local, as: choice.kind)
+        }
+    }
+
+    private func transientFailure(_ error: Error) -> Bool {
+        switch error {
+        case BBPublicFetch.Failure.connection, BBPublicFetch.Failure.timeout, BBPublicFetch.Failure.truncated:
+            return true
+        default:
+            guard let network = error as? NWError else { return false }
+            switch network {
+            case .posix(let code):
+                return [.ECONNRESET, .ECONNABORTED, .ENETDOWN, .ENETRESET, .ETIMEDOUT, .EPIPE].contains(code)
+            default:
+                return false
+            }
+        }
+    }
+
+    private func failureMessage(_ error: Error) -> String {
+        if transientFailure(error) {
+            return t("Se interrumpió la conexión y el segundo intento no terminó.",
+                     "The connection was interrupted and the second attempt did not finish.")
+        }
+        switch error {
+        case BBPublicFetch.Failure.space:
+            return t("Falta espacio para guardar y revisar este archivo.", "Not enough space to save and check the file.")
+        case BBPublicFetch.Failure.redirectDenied, BBPublicFetch.Failure.origin:
+            return t("BloomBox no pudo confirmar el origen del archivo.", "BloomBox could not confirm the file source.")
+        case BBPublicFetch.Failure.response, BBPublicFetch.Failure.format:
+            return t("El servidor no entregó un archivo de descarga compatible.", "The server did not return a supported download.")
+        case BBPublicFetch.Failure.busy:
+            return t("Ya hay otra descarga o revisión en curso.", "Another download or review is in progress.")
+        case BBPackageInspection.Failure.checksum, BBPackageInspection.Failure.bundle:
+            return t("El archivo no coincide con el publicado en la ficha.", "The file does not match the one listed.")
+        case BBPackageInspection.Failure.archive:
+            return t("La descarga terminó, pero el archivo no es una IPA válida.", "The download completed, but the file is not a valid IPA.")
+        default:
+            return t("No se pudo completar la descarga en BloomBox.", "The download could not finish in BloomBox.")
+        }
+    }
+
 }
 
 // Web content only proposes URLs. No native script bridge, persistence,

@@ -20,3 +20,25 @@ enum BBMiniDownloadKind: String, Sendable {
         return first
     }
 }
+
+
+// Retry only a transient transport error, once, after cancelling/cleaning the first request.
+// A new attempt always starts with the original selected URL and all the same checks.
+enum BBMiniDownloadRecovery {
+    @MainActor static func run<T>(
+        isTransient: (Error) -> Bool, beforeRetry: () -> Void,
+        pause: () async throws -> Void = { try await Task.sleep(nanoseconds: 450_000_000) },
+        attempt: () async throws -> T
+    ) async throws -> T {
+        try Task.checkCancellation()
+        do { return try await attempt() }
+        catch {
+            try Task.checkCancellation()
+            guard !(error is CancellationError), isTransient(error) else { throw error }
+            beforeRetry()
+            try await pause()
+            try Task.checkCancellation()
+            return try await attempt()
+        }
+    }
+}
