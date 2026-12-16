@@ -770,14 +770,41 @@ actor BBVerifiedDirectory {
     struct HomePick: Decodable, Identifiable, Sendable {
         enum Kind: String, Decodable, Sendable { case app, rom, store }
         let kind: Kind
-        let repoID: Int64
+        let repoID: Int64?
         let entryID: String?
-        var id: String { kind.rawValue + ":" + String(repoID) + ":" + (entryID ?? "") }
+        let catalog: BBBuiltInStoreID?
+        // Legacy payloads may omit label. V2 requires it, but never uses it as app metadata.
+        let label: String?
+
+        var id: String {
+            let source = catalog.map { "builtin:" + $0.rawValue } ?? repoID.map { "repo:" + String($0) } ?? "invalid"
+            return kind.rawValue + ":" + source + ":" + (entryID ?? "")
+        }
+
         var valid: Bool {
-            guard repoID > 0 else { return false }
+            if let catalog {
+                guard repoID == nil, kind == .app, let entryID else { return false }
+                let rule = catalog == .bloomBox ? #"\A[A-Za-z0-9._-]{1,99}\z"# : #"\A[a-z0-9._-]{1,255}\z"#
+                return entryID.range(of: rule, options: .regularExpression) != nil
+            }
+            guard let repoID, repoID > 0 else { return false }
             if kind == .store { return entryID == nil }
             guard let entryID else { return false }
             return entryID.range(of: #"\A[a-z][a-z0-9._-]{0,79}\z"#, options: .regularExpression) != nil
+        }
+
+        var validLabel: Bool {
+            guard let label, (1...120).contains(label.utf8.count) else { return false }
+            return !label.unicodeScalars.contains(where: {
+                CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
+            })
+        }
+
+        // A signed pick is a reference, not authority to show a disabled or missing listing.
+        func builtInListing<Listing>(_ rows: [Listing], source: BBBuiltInStoreID,
+                                     enabled: Bool, id: (Listing) -> String) -> Listing? {
+            guard enabled, catalog == source, kind == .app, let entryID else { return nil }
+            return rows.first { id($0) == entryID }
         }
     }
 
@@ -787,10 +814,16 @@ actor BBVerifiedDirectory {
         var id: String { pick.id }
     }
 
+    func homePicks() -> [HomePick] {
+        _ = cached()
+        return last?.homePicks ?? []
+    }
+
     func homeTargets() -> [HomeTarget] {
         let stores = Dictionary(uniqueKeysWithValues: cached().map { ($0.id, $0) })
-        return (last?.homePicks ?? []).compactMap { pick in
-            stores[pick.repoID].map { HomeTarget(pick: pick, store: $0) }
+        return homePicks().compactMap { pick in
+            guard let repoID = pick.repoID, let store = stores[repoID] else { return nil }
+            return HomeTarget(pick: pick, store: store)
         }
     }
 
@@ -819,6 +852,38 @@ actor BBVerifiedDirectory {
         let blockedRepoIDs: [Int64]
         let blockedOwnerIDs: [Int64]
         let homePicks: [HomePick]?
+        let homePicksV2: [HomePick]?
+
+        private enum CodingKeys: String, CodingKey {
+            case schemaVersion, revision, stores, blockedRepoIDs, blockedOwnerIDs, homePicks, homePicksV2
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
+            revision = try values.decode(Int64.self, forKey: .revision)
+            stores = try values.decode([Store].self, forKey: .stores)
+            blockedRepoIDs = try values.decode([Int64].self, forKey: .blockedRepoIDs)
+            blockedOwnerIDs = try values.decode([Int64].self, forKey: .blockedOwnerIDs)
+            homePicks = try values.decodeIfPresent([HomePick].self, forKey: .homePicks)
+            homePicksV2 = values.contains(.homePicksV2) ? try values.decode([HomePick].self, forKey: .homePicksV2) : nil
+        }
+
+        func highlights(approved stores: [Store]) throws -> [HomePick] {
+            let legacy = homePicks ?? []
+            let current = homePicksV2 ?? legacy
+            guard legacy.count <= 8, legacy.allSatisfy({ $0.valid && $0.catalog == nil }),
+                  Set(legacy.map(\.id)).count == legacy.count,
+                  current.count <= 8, current.allSatisfy(\.valid),
+                  Set(current.map(\.id)).count == current.count,
+                  homePicksV2 == nil || current.allSatisfy(\.validLabel)
+            else { throw Invalid.directory }
+            let approvedIDs = Set(stores.map(\.id))
+            return current.filter { pick in
+                if let repoID = pick.repoID { return approvedIDs.contains(repoID) }
+                return pick.catalog != nil
+            }
+        }
 
         func approved() throws -> [Store] {
             let repoBlocks = Set(blockedRepoIDs)
@@ -977,12 +1042,8 @@ actor BBVerifiedDirectory {
         else { throw Invalid.directory }
         let directory = try decoder.decode(Directory.self, from: envelope.payload)
         let stores = try directory.approved()
-        let homePicks = directory.homePicks ?? []
-        guard homePicks.count <= 8, homePicks.allSatisfy(\.valid),
-              Set(homePicks.map(\.id)).count == homePicks.count else { throw Invalid.directory }
-        let approvedIDs = Set(stores.map(\.id))
         return Snapshot(revision: directory.revision, stores: stores,
-                        homePicks: homePicks.filter { approvedIDs.contains($0.repoID) })
+                        homePicks: try directory.highlights(approved: stores))
     }
 
     private func loadedKey() -> P256.Signing.PublicKey? {

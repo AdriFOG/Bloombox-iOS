@@ -830,9 +830,12 @@ private struct BBStoreFront: View {
                     chips
                     if hasSearchText {
                         unifiedSearch(communityRows, roms: romRows)
-                    } else if discovery && externalAccepted {
-                        BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHighlightKeys)
-                        if !addedStoreShelfItems.isEmpty { addedStoresShelf }
+                    } else if discovery {
+                        BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHighlightKeys) { id in
+                            AnyView(curated(.init(focusedListingID: id, openSources: openSources))
+                                .preferredColorScheme(customScheme))
+                        }
+                        if externalAccepted && !addedStoreShelfItems.isEmpty { addedStoresShelf }
                     }
                     if discovery && (bloomEnabled || accretionEnabled) {
                         hero { withAnimation(transition) { proxy.scrollTo("store.grid", anchor: .top) } }
