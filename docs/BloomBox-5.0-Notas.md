@@ -20,3 +20,5 @@ La compilación independiente del fix de enlaces HTTPS no incluye este rediseño
 ## Launcher iPhone: apariencia de Nova
 
 Nova se retiró del selector de launchers. El Dock, el cajón de apps y la barra superior con reloj y batería son opciones separadas en Personalización → Launcher iPhone. Los perfiles que usaban Nova pasan a iPhone con esos estilos activados; se conserva su configuración de la barra superior. Minimal, GameBox y el IPA independiente del fix HTTPS no cambian.
+
+En Personalización → Launcher iPhone se puede activar por separado la barra blanca bajo el Dock. Está apagada por defecto. La lupa reutiliza la búsqueda de Inicio; la estrella permite elegir un acceso rápido por perfil y cambiarlo al mantenerla pulsada. No se cambia el indicador de inicio de iOS.

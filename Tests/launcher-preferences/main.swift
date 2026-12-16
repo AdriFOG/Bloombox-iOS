@@ -88,3 +88,18 @@ print("PASS: Nova moves into independent iPhone styles without changing other la
 
 let oldStyles = HomeAppearance.read(Data(#"{"legacy":{"novaDock":true,"novaDrawer":true}}"#.utf8))
 precondition(oldStyles["legacy"] == HomeAppearance(novaDock: true, novaDrawer: true))
+
+let searchLegacy = Data(#"{"before":{"novaDock":true,"novaDrawer":true,"novaTopBar":true}}"#.utf8)
+var searchStyles = HomeAppearance.read(searchLegacy)
+precondition(searchStyles["before"]?.novaSearchBar == false)
+precondition(searchStyles["before"]?.novaSearchShortcut == nil)
+searchStyles["before"]?.novaSearchBar = true
+searchStyles["before"]?.novaSearchShortcut = "Test.app"
+searchStyles["another"] = HomeAppearance(novaSearchBar: false, novaSearchShortcut: "Other.app")
+let savedSearchStyles = HomeAppearance.read(HomeAppearance.write(searchStyles)!)
+precondition(savedSearchStyles == searchStyles)
+precondition(savedSearchStyles["before"]?.novaSearchShortcut == "Test.app")
+precondition(savedSearchStyles["before"]?.novaDock == true)
+precondition(savedSearchStyles["another"]?.novaSearchBar == false)
+precondition(savedSearchStyles["another"]?.novaSearchShortcut == "Other.app")
+print("PASS: Search bar defaults off and shortcuts stay per profile.")

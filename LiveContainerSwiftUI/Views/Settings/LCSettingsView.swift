@@ -410,6 +410,9 @@ struct LCSettingsView: View {
                     Toggle(BloomBoxL10n.isEnglish ? "Nova-style Dock" : "Dock estilo Nova",
                            isOn: novaStyle(\.novaDock))
                         .accessibilityIdentifier("bloombox.appearance.ios.novaDock")
+                    Toggle(BloomBoxL10n.isEnglish ? "Search bar below the Dock" : "Barra de búsqueda bajo el Dock",
+                           isOn: novaStyle(\.novaSearchBar))
+                        .accessibilityIdentifier("bloombox.appearance.ios.novaSearchBar")
                     Toggle(BloomBoxL10n.isEnglish ? "Nova-style app drawer" : "Cajón de apps estilo Nova",
                            isOn: novaStyle(\.novaDrawer))
                         .accessibilityIdentifier("bloombox.appearance.ios.novaDrawer")

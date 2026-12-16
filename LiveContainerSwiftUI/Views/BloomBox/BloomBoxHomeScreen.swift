@@ -41,6 +41,13 @@ struct BloomBoxHomeScreen: View {
     @EnvironmentObject private var sharedModel: SharedModel
     @ObservedObject private var appCustomization = LiveBoardAppCustomization.shared
     @State private var appearanceApp: LiveBoardAppearanceSelection?
+    private struct DockShortcutSelection: Identifiable {
+        let id: String
+    }
+    @State private var dockShortcutSelection: DockShortcutSelection?
+    @State private var dockShortcutQuery = ""
+    private static let dockSearchBarHeight: CGFloat = 44
+    private static let dockSearchGap: CGFloat = 8
     @State private var jitSetup = false
     @State private var tweakStorePresented = false
     @State private var myTweaksPresented = false
@@ -568,6 +575,9 @@ struct BloomBoxHomeScreen: View {
 
     @ViewBuilder
     private func standardDesktop(size: CGSize) -> some View {
+        let showsSearchBar = launcherPreference == "ios" && iosHomeAppearance.novaSearchBar
+        let reserve: CGFloat = (largeIcons ? 178 : 164)
+            + (showsSearchBar ? Self.dockSearchBarHeight + Self.dockSearchGap : 0)
         background
             .blur(radius: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: page == libraryPageIndex)
@@ -582,13 +592,19 @@ struct BloomBoxHomeScreen: View {
                     // Dock padding used to push its glass outside its layout.
                     homePage(index,
                              width: size.width,
-                             height: max(400, size.height - (largeIcons ? 178 : 164)))
-                        .padding(.bottom, largeIcons ? 178 : 164)
+                             height: max(400, size.height - reserve))
+                        .padding(.bottom, reserve)
                     VStack(spacing: 0) {
                         pageControl
                             .padding(.bottom, 12)
                         dock(width: size.width, homePageIndex: index)
                             .padding(.horizontal, 12)
+                        if showsSearchBar {
+                            dockSearchBar
+                                .padding(.horizontal, 16)
+                                .padding(.top, Self.dockSearchGap)
+                                .disabled(editing)
+                        }
                     }
                     .padding(.bottom, 4)
                 }
@@ -1153,6 +1169,9 @@ struct BloomBoxHomeScreen: View {
                 }
             }
             .navigationViewStyle(.stack)
+        }
+        .sheet(item: $dockShortcutSelection) { selection in
+            dockShortcutPicker(profileID: selection.id)
         }
         .sheet(isPresented: $jitSetup, onDismiss: {
             NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "jit")
@@ -3516,6 +3535,117 @@ struct BloomBoxHomeScreen: View {
         .contentShape(RoundedRectangle(cornerRadius: 33))
         .bloomBoxTourAnchor("dock")
         .accessibilityIdentifier("home.dock")
+    }
+
+    private var dockShortcutKey: String? {
+        guard let key = iosHomeAppearance.novaSearchShortcut,
+              !layout.hidden.contains(key), appKeys.contains(key) else { return nil }
+        return key
+    }
+
+    private var dockSearchBar: some View {
+        let shortcutKey = dockShortcutKey
+        return HStack(spacing: 0) {
+            Button { beginSearch() } label: {
+                HStack {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 19, weight: .semibold))
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 15)
+                .frame(maxWidth: .infinity, minHeight: Self.dockSearchBarHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(englishUI ? "Search apps" : "Buscar apps")
+            .accessibilityIdentifier("bloombox.ios.dockSearch.search")
+            Button {
+                if let shortcutKey { launchLibraryKey(shortcutKey) }
+                else { presentDockShortcutPicker() }
+            } label: {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 52, height: Self.dockSearchBarHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(shortcutKey.map { title($0) }
+                                ?? (englishUI ? "Choose shortcut app" : "Elegir app de acceso rápido"))
+            .accessibilityIdentifier("bloombox.ios.dockSearch.shortcut")
+            .contextMenu {
+                Button { presentDockShortcutPicker() } label: {
+                    Label(englishUI ? "Change shortcut" : "Cambiar acceso rápido", systemImage: "star")
+                }
+                if shortcutKey != nil {
+                    Button(role: .destructive) { setDockShortcut(nil, profileID: themeActiveID) } label: {
+                        Label(englishUI ? "Remove shortcut" : "Quitar acceso rápido", systemImage: "xmark")
+                    }
+                }
+            }
+        }
+        .foregroundStyle(Color.black)
+        .background(Color.white, in: Capsule())
+        .accessibilityIdentifier("bloombox.ios.dockSearch")
+    }
+
+    private func presentDockShortcutPicker() {
+        dockShortcutQuery = ""
+        dockShortcutSelection = DockShortcutSelection(id: themeActiveID)
+    }
+
+    private func setDockShortcut(_ key: String?, profileID: String) {
+        guard profileID == themeActiveID, launcherPreference == "ios" else { return }
+        var styles = BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles)
+        guard var style = styles[profileID], style.novaSearchBar else { return }
+        if let key, layout.hidden.contains(key) || !appKeys.contains(key) { return }
+        style.novaSearchShortcut = key
+        styles[profileID] = style
+        if let data = BloomBoxLaunchPreferences.HomeAppearance.write(styles) { iosHomeStyles = data }
+    }
+
+    private func dockShortcutPicker(profileID: String) -> some View {
+        let entries = libraryEntries().filter { !layout.hidden.contains($0.key) }
+        let query = dockShortcutQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keys = query.isEmpty
+            ? entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map(\.key)
+            : BloomBoxAppLibraryPolicy.search(entries, query: query)
+        let selectedKey = dockShortcutKey
+        return NavigationStack {
+            List {
+                if iosHomeAppearance.novaSearchShortcut != nil {
+                    Button(role: .destructive) {
+                        setDockShortcut(nil, profileID: profileID)
+                        dockShortcutSelection = nil
+                    } label: {
+                        Label(englishUI ? "Remove shortcut" : "Quitar acceso rápido", systemImage: "xmark")
+                    }
+                }
+                if keys.isEmpty {
+                    Text(englishUI ? "No apps found" : "No se encontraron apps")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(keys, id: \.self) { key in
+                    Button {
+                        setDockShortcut(key, profileID: profileID)
+                        dockShortcutSelection = nil
+                    } label: {
+                        HStack {
+                            Text(title(key))
+                            Spacer()
+                            if key == selectedKey { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+            }
+            .searchable(text: $dockShortcutQuery, prompt: englishUI ? "Search apps" : "Buscar apps")
+            .navigationTitle(englishUI ? "Dock shortcut" : "Acceso rápido del Dock")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(englishUI ? "Cancel" : "Cancelar") { dockShortcutSelection = nil }
+                }
+            }
+        }
     }
 
     private var pageControl: some View {

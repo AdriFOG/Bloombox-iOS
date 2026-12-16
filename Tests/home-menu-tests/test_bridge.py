@@ -119,3 +119,15 @@ assert "BloomBoxProfileThemeBackdrop()" in theme_store
 assert "BloomBoxProfileTheme.color(activeID:" in theme_store
 
 print("BloomBox Home Stage 1 boundary checks passed.")
+
+dock_search = home.split("private var dockSearchBar: some View")[1].split("private var pageControl")[0]
+standard_home = home.split("private func standardDesktop")[1].split("private func desktopCanvas")[0]
+assert 'launcherPreference == "ios" && iosHomeAppearance.novaSearchBar' in standard_home
+assert standard_home.index("dock(width:") < standard_home.index("if showsSearchBar {")
+assert "Self.dockSearchBarHeight + Self.dockSearchGap" in standard_home
+assert "Button { beginSearch() }" in dock_search
+assert "launchLibraryKey(shortcutKey)" in dock_search
+assert "profileID == themeActiveID" in dock_search
+assert "style.novaSearchShortcut = key" in dock_search
+assert "!layout.hidden.contains($0.key)" in dock_search
+assert '.sheet(item: $dockShortcutSelection)' in home

@@ -28,20 +28,27 @@ enum BloomBoxLaunchPreferences {
         var novaDock: Bool
         var novaDrawer: Bool
         var novaTopBar: Bool
+        var novaSearchBar: Bool
+        var novaSearchShortcut: String?
 
-        init(novaDock: Bool = false, novaDrawer: Bool = false, novaTopBar: Bool = false) {
+        init(novaDock: Bool = false, novaDrawer: Bool = false, novaTopBar: Bool = false,
+             novaSearchBar: Bool = false, novaSearchShortcut: String? = nil) {
             self.novaDock = novaDock
             self.novaDrawer = novaDrawer
             self.novaTopBar = novaTopBar
+            self.novaSearchBar = novaSearchBar
+            self.novaSearchShortcut = novaSearchShortcut
         }
 
-        private enum CodingKeys: String, CodingKey { case novaDock, novaDrawer, novaTopBar }
+        private enum CodingKeys: String, CodingKey { case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut }
 
         init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             novaDock = try fields.decodeIfPresent(Bool.self, forKey: .novaDock) ?? false
             novaDrawer = try fields.decodeIfPresent(Bool.self, forKey: .novaDrawer) ?? false
             novaTopBar = try fields.decodeIfPresent(Bool.self, forKey: .novaTopBar) ?? false
+            novaSearchBar = try fields.decodeIfPresent(Bool.self, forKey: .novaSearchBar) ?? false
+            novaSearchShortcut = try fields.decodeIfPresent(String.self, forKey: .novaSearchShortcut)
         }
 
         static func read(_ data: Data) -> [String: Self] {
