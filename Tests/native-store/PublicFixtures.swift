@@ -418,7 +418,7 @@ import ImageIO
         }
         for version: Any in [true, 0, 2.1, "2", 99] as [Any] { try reject { $0["schemaVersion"] = version } }
         try reject { $0["name"] = " " }
-        try reject { $0["name"] = String(repeating: "é", count: 51) }
+        try reject { $0["name"] = String(repeating: "é", count: 101) }
         try reject { $0["name"] = NSNull() }
         precondition((try? BBCommunityCatalog.decode(Data("{".utf8))) == nil)
         precondition((try? BBCommunityCatalog.decode(Data([0xff, 0xab]))) == nil)
@@ -441,7 +441,12 @@ import ImageIO
         }
         try reject { $0["creatorLinks"] = [["kind": "youtube", "label": "Canal", "address": "https://example.org/"]] }
         try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "http://example.org/"]] }
-        try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "https://example.org/installer.ipa"]] }
+        var withDownloadLink = root
+        withDownloadLink["creatorLinks"] = [["kind": "web", "label": "Página",
+                                             "address": "https://example.org/installer.ipa?source=store"]]
+        let withDownloadData = try JSONSerialization.data(withJSONObject: withDownloadLink)
+        let linkCatalog = try BBCommunityCatalog.decode(withDownloadData)
+        precondition(linkCatalog.design?.creatorLinks?.first?.address == "https://example.org/installer.ipa?source=store")
         try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "https://example.org/", "verified": true]] }
         var withoutPhotos = draft
         withoutPhotos.creatorLinks = nil
