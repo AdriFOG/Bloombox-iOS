@@ -275,7 +275,7 @@ print("PASS: summary errors jump to the specific listing while preserving valida
 
 assert 'case .page(let n):' in studio and 'case .romDownload(let n):' in studio
 assert 'Con un enlace válido basta.' in studio
-assert '(!feed || url.query == nil)' in catalog and 'url.pathExtension.lowercased() == "json"' in catalog
+assert 'url.query == nil' in catalog and 'url.pathExtension.lowercased() == "json"' in catalog
 assert 'func directROM(_ app: App, console: Category)' in catalog
 assert 'isROMStore && page.isEmpty ? file : page' in catalog
 assert 'var limit: Int? = nil' in studio and 'multiline: true' in studio
@@ -398,3 +398,10 @@ assert "BBExternalStoreConsent.accepted(consent)" in switches and "try await BBC
 assert "prefix(3).map(\\.id)" in verified and 'url.path == Self.endpoint.path' in radar_read
 assert "private var accretionPreference = true" in store and "private var suggestions = true" in native
 print("PASS: signed independent emergency policy, both download gates, three recommendations and opt-in switches")
+
+assert "BBExternalCatalog.listingLink(raw)" in (b / "BloomBoxCommunityCatalog.swift").read_text()
+assert "guard BBPublicFetch.validWebPage(url)" in community
+assert "openURL(url)" in community
+assert "BBPublicFetch.validWebPage(url)" in mini
+assert "url.fragment == nil" in fetch and "origin.fragment = nil" in fetch
+print("PASS: listing URLs are preserved; page and native file checks remain separate")

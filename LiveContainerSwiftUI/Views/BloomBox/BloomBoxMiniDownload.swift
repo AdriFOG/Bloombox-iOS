@@ -113,7 +113,7 @@ struct BBMiniDownloadSheet: View {
             }
             if !transferring && directKind == nil {
                 Button(t("Abrir página original en el navegador", "Open original page in browser")) {
-                    guard BBPublicFetch.valid(page), pageAllowed else { return }
+                    guard BBPublicFetch.validWebPage(page), pageAllowed else { return }
                     openURL(page)
                 }.font(.footnote).disabled(!pageAllowed)
             }
@@ -124,7 +124,7 @@ struct BBMiniDownloadSheet: View {
         .task(id: page) {
             let url = page
             let valid = await Task.detached(priority: .utility) {
-                BBPublicFetch.valid(url) && (try? BBPublicFetch.address(url.host ?? "")) != nil
+                BBPublicFetch.validWebPage(url) && (try? BBPublicFetch.address(url.host ?? "")) != nil
             }.value
             guard !Task.isCancelled else { return }
             if valid { pageAllowed = true }
@@ -276,7 +276,7 @@ private struct BBMiniDownloadWeb: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard let url = action.request.url, BBPublicFetch.valid(url) else { decisionHandler(.cancel); return }
+            guard let url = action.request.url, BBPublicFetch.validWebPage(url) else { decisionHandler(.cancel); return }
             let fromMainPage = action.sourceFrame.isMainFrame &&
                 (action.sourceFrame.request.url?.host?.lowercased() == owner.page.host?.lowercased())
             if fromMainPage, action.navigationType == .linkActivated { lastMainPageLink = Date() }
@@ -289,6 +289,7 @@ private struct BBMiniDownloadWeb: UIViewRepresentable {
             if (isMainTarget || direct || providerHandoff),
                (direct || afterTap || url == owner.page || providerHandoff),
                (action.request.httpMethod ?? "GET") == "GET",
+               BBPublicFetch.valid(url),
                let kind = BBMiniDownloadKind.infer(url: url) {
                 decisionHandler(.cancel)
                 lastMainPageLink = nil
@@ -310,7 +311,7 @@ private struct BBMiniDownloadWeb: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor navigation: WKNavigationResponse,
                      decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
             guard navigation.isForMainFrame, let response = navigation.response as? HTTPURLResponse,
-                  let url = response.url, BBPublicFetch.valid(url) else {
+                  let url = response.url, BBPublicFetch.validWebPage(url) else {
                 decisionHandler(.cancel)
                 return
             }
@@ -320,7 +321,7 @@ private struct BBMiniDownloadWeb: UIViewRepresentable {
             let attachment = response.value(forHTTPHeaderField: "Content-Disposition")?
                 .lowercased().hasPrefix("attachment") == true
             if (attachment || !navigation.canShowMIMEType),
-               (200...299).contains(response.statusCode),
+               (200...299).contains(response.statusCode), BBPublicFetch.valid(url),
                let kind = BBMiniDownloadKind.infer(url: url, attachment: response.suggestedFilename, mime: response.mimeType) {
                 decisionHandler(.cancel)
                 lastMainPageLink = nil

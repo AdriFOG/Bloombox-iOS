@@ -658,14 +658,14 @@ private struct BBStoreEditor: View {
                     "Check this listing’s description (maximum 300 characters), not the store description."))
             case .page(let n):
                 showListingProblem(n, fallback: problem.hint, detail: record.content.isROMStore ? communityText(
-                    "Añade un enlace HTTPS público a la ROM o a su página de descarga. Con un enlace válido basta.",
-                    "Add a public HTTPS link to the ROM or its download page. One valid link is enough.") : communityText(
-                    "Usa una URL HTTPS pública a la página de descarga o al archivo IPA o APK.",
-                    "Use a public HTTPS URL to the download page or the IPA or APK file."))
+                    "Añade un enlace HTTPS válido a la ROM o a su página de descarga. Con un enlace válido basta.",
+                    "Add a valid HTTPS link to the ROM or its download page. One valid link is enough.") : communityText(
+                    "Usa una URL HTTPS válida a la página de descarga o al archivo IPA o APK.",
+                    "Use a valid HTTPS URL to the download page or the IPA or APK file."))
             case .romDownload(let n):
                 showListingProblem(n, fallback: problem.hint, detail: communityText(
-                    "Revisa el segundo enlace: debe ser una URL HTTPS pública.",
-                    "Check the second link: it must use a public HTTPS URL."))
+                    "Revisa el segundo enlace: debe ser una URL HTTPS válida.",
+                    "Check the second link: it must use a valid HTTPS URL."))
             default:
                 repairListing = nil
                 message = problem.hint
@@ -825,9 +825,9 @@ private extension BBStoreDraft.Problem {
         case .appName(let n): return communityText("App \(n) · Revisa el nombre.", "App \(n) · Check the name.")
         case .version(let n): return communityText("App \(n) · Revisa la versión.", "App \(n) · Check the version.")
         case .summary(let n): return communityText("App \(n) · Revisa la descripción (máximo 300 caracteres).", "App \(n) · Check the description (maximum 300 characters).")
-        case .page(let n): return communityText("App \(n) · Revisa que el enlace de descarga sea HTTPS y público.", "App \(n) · Check that the download link is public and uses HTTPS.")
-        case .romDownload(let n): return communityText("ROM \(n) · Usa un enlace HTTPS directo a un archivo compatible con la consola.",
-                                                          "ROM \(n) · Use a direct HTTPS link to a file supported by the console.")
+        case .page(let n): return communityText("App \(n) · Revisa que el enlace de descarga use HTTPS.", "App \(n) · Check that the download link uses HTTPS.")
+        case .romDownload(let n): return communityText("ROM \(n) · Revisa que el segundo enlace use HTTPS.",
+                                                          "ROM \(n) · Check that the second link uses HTTPS.")
         case .group(let n): return communityText("App \(n) · Revisa la categoría.", "App \(n) · Check the category.")
         case .size: return communityText("El JSON supera 256 KiB. Reduce fotos o fichas.", "The JSON exceeds 256 KiB. Reduce photos or listings.")
         }

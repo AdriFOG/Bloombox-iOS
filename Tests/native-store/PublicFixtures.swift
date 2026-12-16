@@ -181,8 +181,14 @@ import ImageIO
         precondition(row.designApp == nil && row.downloadPage?.absoluteString == "https://example.org/refile")
         var json = try JSONSerialization.jsonObject(with: legacy) as! [String: Any]
         var app = (json["apps"] as! [[String: Any]])[0]
-        for invalid in [nil, "", "http://example.org/refile", "https://example.org/sample.exe",
-                        "https://localhost/app", source.absoluteString] as [String?] {
+        for address in ["https://example.org/sample.exe", "https://example.org/file#part",
+                        "https://example.org:9443/download?item=2", source.absoluteString] {
+            app["pageURL"] = address
+            json["apps"] = [app]
+            let accepted = try BBSubscription(source: source, data: JSONSerialization.data(withJSONObject: json))
+            precondition(accepted.catalog.apps[0].page.absoluteString == address)
+        }
+        for invalid in [nil, "", "http://example.org/refile", "https://", "file:///tmp/demo"] as [String?] {
             app["pageURL"] = invalid
             json["apps"] = [app]
             let bad = try JSONSerialization.data(withJSONObject: json)
@@ -273,6 +279,16 @@ import ImageIO
         reopenedDraft.apps[0].pageURL = "https://files.example.org/download.php?game=demo"
         precondition((try? reopenedDraft.export()) != nil)
         precondition(reopenedDraft.directROM(reopenedDraft.apps[0], console: snes) == nil)
+        let mega = "https://mega.nz/file/Test1234#SyntheticKey_NotARealFile"
+        reopenedDraft.apps[0].category = ds.id
+        reopenedDraft.apps[0].pageURL = mega
+        let megaImported = try BBCommunityCatalog.decode(reopenedDraft.export())
+        precondition(megaImported.apps[0].page.absoluteString == mega)
+        precondition(megaImported.design?.apps[0].pageURL == mega)
+        precondition(megaImported.design?.directROM(reopenedDraft.apps[0], console: ds) == nil)
+        precondition(BBPublicFetch.validWebPage(megaImported.apps[0].page))
+        precondition(!BBPublicFetch.valid(megaImported.apps[0].page))
+        precondition((try? BBCommunityCatalog.link("https://mega.nz/catalog.json#key", feed: true)) == nil)
         reopenedDraft.apps[0].pageURL = ""
         precondition((try? reopenedDraft.export()) == nil)
         reopenedDraft = draft
@@ -459,9 +475,7 @@ import ImageIO
         try reject { $0["apps"] = [] }
         try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 2) }
         try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 101) }
-        for path in ["file:///tmp/demo", "javascript:demo", "http://example.org", "https://127.0.0.1",
-                     "https://example.org/%2Fdownload",
-                     "https://example.org/../file", "https://user@example.org/file", "https://example.org/file#test"] {
+        for path in ["file:///tmp/demo", "javascript:demo", "http://example.org", "https://", ""] {
             var invalid = draft
             invalid.apps[0].pageURL = path
             precondition((try? invalid.export()) == nil)

@@ -39,6 +39,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
 
         func checkedURL() throws -> URL {
             let url = try BBCommunityCatalog.link(address, feed: false)
+            guard BBPublicFetch.validWebPage(url) else { throw Problem.creatorLinks }
             let host = url.host?.lowercased() ?? ""
             switch kind {
             case .youtube:
@@ -333,42 +334,19 @@ struct BBCommunityCatalog: Sendable {
     }
 
     static func link(_ raw: String, feed: Bool) throws -> URL {
-        guard let url = BBExternalCatalog.link(raw), BBPublicFetch.valid(url),
-              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
-              let decoded = path.removingPercentEncoding,
-              !decoded.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
-              !path.lowercased().contains("%2f"), !path.lowercased().contains("%5c"),
-              (!feed || url.query == nil), !url.path.contains("\\"), !url.path.contains("%"),
-              !url.path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
-              !url.pathComponents.contains(".."), !url.pathComponents.contains(".") else { throw BBPublicFetch.Failure.origin }
-        guard !feed || url.pathExtension.lowercased() == "json" else {
-            throw BBPublicFetch.Failure.format
+        if !feed {
+            guard let url = BBExternalCatalog.listingLink(raw) else { throw BBPublicFetch.Failure.origin }
+            return url
         }
-        return url
-    }
-
-    // Schema v1 has no editor context; preserve its established URL format.
-    private static func legacyListingLink(_ raw: String) throws -> URL {
-        let feed = false, allowDirectPackage = true
         guard let url = BBExternalCatalog.link(raw), BBPublicFetch.valid(url),
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
               let decoded = path.removingPercentEncoding,
               !decoded.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
               !path.lowercased().contains("%2f"), !path.lowercased().contains("%5c"),
-              ((!feed && allowDirectPackage) || url.query == nil), !url.path.contains("\\"), !url.path.contains("%"),
+              url.query == nil, !url.path.contains("\\"), !url.path.contains("%"),
               !url.path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
               !url.pathComponents.contains(".."), !url.pathComponents.contains(".") else { throw BBPublicFetch.Failure.origin }
-        let ext = url.pathExtension.lowercased()
-        let leaf = url.lastPathComponent.lowercased()
-        let segments = decoded.split(separator: "/")
-        let mediaFirePage = allowDirectPackage && url.host.map { ["mediafire.com", "www.mediafire.com"].contains($0.lowercased()) } == true &&
-            (segments.count == 2 || segments.count == 4) && segments[0] == "file" &&
-            segments[1].utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) } &&
-            (segments.count == 2 || segments[3] == "file")
-        let directPackage = allowDirectPackage && ["ipa", "apk"].contains(ext)
-        let webPage = ["", "html", "htm"].contains(ext) || (allowDirectPackage && ["php", "aspx"].contains(ext))
-        guard feed ? ext == "json" : (directPackage || mediaFirePage || (webPage &&
-            (allowDirectPackage || !["download","install"].contains(leaf)) && !url.path.lowercased().contains(".ipa"))) else {
+        guard url.pathExtension.lowercased() == "json" else {
             throw BBPublicFetch.Failure.format
         }
         return url
@@ -408,9 +386,10 @@ struct BBCommunityCatalog: Sendable {
             guard Set(row.keys) == ["id","name","version","description","pageURL"], seen.insert(id).inserted else {
                 throw BBPublicFetch.Failure.format
             }
+            guard let address = row["pageURL"] as? String else { throw BBPublicFetch.Failure.format }
             apps.append(try Entry(id: id, name: field(row, "name", 100), version: field(row, "version", 40),
                                   description: field(row, "description", 1200),
-                                  page: legacyListingLink(field(row, "pageURL", 1024))))
+                                  page: link(address, feed: false)))
         }
         return try Self(id: field(root, "id", 80), name: field(root, "name", 100),
                         author: field(root, "author", 100), apps: apps)

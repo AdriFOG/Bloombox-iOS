@@ -3,6 +3,14 @@ import Foundation
 @main struct StoreFixtures {
     static func main() async throws {
         let start = Date()
+        for address in ["https://mega.nz/file/Test1234#SyntheticKey",
+                        "https://download.example.org:9443/file.exe?a=1#file",
+                        "https://download.example.org/%2Fdownload/path?p=a%2Bb#tab"] {
+            precondition(BBExternalCatalog.listingLink(address)?.absoluteString == address)
+        }
+        for address in ["http://example.org/file", "file:///tmp/game.nes", "javascript:alert(1)", "https://", ""] {
+            precondition(BBExternalCatalog.listingLink(address) == nil)
+        }
         let asset = URL(string: "https://github.com/example/fixture/releases/download/v1/demo.ipa")!
         let digest = String(repeating: "a", count: 64)
         let candidate = BBStoreRecord(id: "accretion:sample", bundle: "sample", title: "Fixture", author: "",

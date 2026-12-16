@@ -147,6 +147,15 @@ enum BBExternalCatalog {
             entry.requiresUserConfirmation == true
     }
 
+    // A listing is data, not a trusted network instruction. Keep HTTPS
+    // fragments (for example MEGA's key), queries and provider-specific paths.
+    static func listingLink(_ raw: String) -> URL? {
+        let address = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parts = URLComponents(string: address), parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty else { return nil }
+        return parts.url
+    }
+
     // Parsing never contacts a publisher. Review requires a separate user action.
     static func link(_ value: Any?) -> URL? {
         guard let string = value as? String, string.utf8.count <= 2048,

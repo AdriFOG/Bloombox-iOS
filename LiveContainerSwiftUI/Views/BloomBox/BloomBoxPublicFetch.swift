@@ -21,6 +21,16 @@ enum BBPublicFetch {
         return true
     }
 
+    // A browser page may need its fragment for client-side routing. Exclude
+    // it only from origin validation; callers still open the original URL.
+    static func validWebPage(_ url: URL) -> Bool {
+        guard var origin = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        origin.fragment = nil
+        origin.port = nil
+        guard let checked = origin.url else { return false }
+        return valid(checked) && !url.absoluteString.contains("%00")
+    }
+
     static func routable(_ bytes: [UInt8]) -> Bool {
         guard bytes.count == 4 else { return false }
         let a = bytes[0], b = bytes[1], c = bytes[2]

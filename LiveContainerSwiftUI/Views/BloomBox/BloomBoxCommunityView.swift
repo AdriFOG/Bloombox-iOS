@@ -432,8 +432,8 @@ struct BBCommunityListingSheet: View {
             }.value
             guard !Task.isCancelled else { return }
             guard valid, page == row.downloadPage else { failed = true; return }
-            guard miniImporter != nil, BBPublicFetch.valid(page) else { failed = true; return }
-            miniRequest = .init(page: page, directKind: BBMiniDownloadKind.infer(url: page))
+            guard miniImporter != nil, BBPublicFetch.validWebPage(page) else { failed = true; return }
+            miniRequest = .init(page: page, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
         }
     }
 
@@ -633,6 +633,7 @@ struct BBCommunityDetail: View {
             titleVisibility: .visible, presenting: target) { url in
             Button(communityText("Abrir enlace de la ROM", "Open ROM link")) {
                 guard externalAccepted else { return }
+                guard BBPublicFetch.validWebPage(url) else { failed = true; return }
                 checking = true
                 failed = false
                 Task { @MainActor in
@@ -646,7 +647,7 @@ struct BBCommunityDetail: View {
             }
             Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
         } message: { url in
-            Text(url.absoluteString + "\n" + communityText("El navegador controla las redirecciones. Revisa el destino final.",
+            Text((url.host ?? "") + "\n" + communityText("El navegador controla las redirecciones. Revisa el destino final.",
                                                          "The browser controls redirects. Check the final destination."))
         }
     }
@@ -764,8 +765,8 @@ struct BBCommunityDetail: View {
                 } else {
                     let row = BBCommunityListing(store: item, entry: entry)
                     guard externalAccepted, miniImporter != nil, let page = row.downloadPage,
-                          BBPublicFetch.valid(page) else { failed = true; return }
-                    miniRequest = .init(page: page, directKind: BBMiniDownloadKind.infer(url: page))
+                          BBPublicFetch.validWebPage(page) else { failed = true; return }
+                    miniRequest = .init(page: page, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
                 }
             } label: {
                 VStack(spacing: 3) {
