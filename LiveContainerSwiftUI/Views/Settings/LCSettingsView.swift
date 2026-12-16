@@ -384,8 +384,46 @@ struct LCSettingsView: View {
     @AppStorage("LiveBoardMode", store: LCUtils.appGroupUserDefault)
     private var barMode = "ios"
 
+    @AppStorage(BloomBoxLaunchPreferences.homeAppearanceKey, store: LCUtils.appGroupUserDefault)
+    private var iosHomeStyles = Data()
+    @AppStorage(BloomBoxProfileStore.activeKey, store: LCUtils.appGroupUserDefault)
+    private var appearanceProfileID = BloomBoxUserProfile.primaryID
+
+    private var iosHomeAppearance: BloomBoxLaunchPreferences.HomeAppearance {
+        BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles)[appearanceProfileID] ?? .init()
+    }
+
+    private func novaStyle(_ keyPath: WritableKeyPath<BloomBoxLaunchPreferences.HomeAppearance, Bool>) -> Binding<Bool> {
+        Binding {
+            BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles)[appearanceProfileID]?[keyPath: keyPath] ?? false
+        } set: { enabled in
+            var styles = BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles)
+            var style = styles[appearanceProfileID] ?? BloomBoxLaunchPreferences.HomeAppearance()
+            style[keyPath: keyPath] = enabled
+            styles[appearanceProfileID] = style
+            if let data = BloomBoxLaunchPreferences.HomeAppearance.write(styles) { iosHomeStyles = data }
+        }
+    }
+
     @ViewBuilder private var appearanceSettings: some View {
-                if barMode != "gamebox" && ["ios", "nova", "minimal"].contains(barLauncher) {
+                Section(BloomBoxL10n.isEnglish ? "iPhone launcher" : "Launcher iPhone") {
+                    Toggle(BloomBoxL10n.isEnglish ? "Nova-style Dock" : "Dock estilo Nova",
+                           isOn: novaStyle(\.novaDock))
+                        .accessibilityIdentifier("bloombox.appearance.ios.novaDock")
+                    Toggle(BloomBoxL10n.isEnglish ? "Nova-style app drawer" : "Cajón de apps estilo Nova",
+                           isOn: novaStyle(\.novaDrawer))
+                        .accessibilityIdentifier("bloombox.appearance.ios.novaDrawer")
+                    Toggle(BloomBoxL10n.isEnglish ? "Nova-style top bar" : "Barra superior estilo Nova",
+                           isOn: novaStyle(\.novaTopBar))
+                        .accessibilityIdentifier("bloombox.appearance.ios.novaTopBar")
+                    if iosHomeAppearance.novaTopBar {
+                        NavigationLink { BloomBoxTopBarSettings(launcher: "nova") } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Customize clock and battery" : "Personalizar hora y batería",
+                                  systemImage: "clock")
+                        }
+                    }
+                }
+                if barMode != "gamebox" && ["ios", "minimal"].contains(barLauncher) {
                     Section {
                         NavigationLink {
                             BloomBoxTopBarSettings(launcher: barLauncher)

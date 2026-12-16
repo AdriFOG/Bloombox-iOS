@@ -16,3 +16,7 @@ La tarjeta de origen abre solo ese catálogo. La búsqueda y los filtros por cat
 **Prueba pendiente en iPhone:** abrir una app externa, entrar al catálogo de origen, guardar y desguardar, abrir la descarga, revisar sin instalar y probar el deslizador antes y después del umbral. Confirmar el cierre por gesto y por X, y revisar el contraste con iconos claros, oscuros y neutros.
 
 La compilación independiente del fix de enlaces HTTPS no incluye este rediseño.
+
+## Launcher iPhone: apariencia de Nova
+
+Nova se retiró del selector de launchers. El Dock, el cajón de apps y la barra superior con reloj y batería son opciones separadas en Personalización → Launcher iPhone. Los perfiles que usaban Nova pasan a iPhone con esos estilos activados; se conserva su configuración de la barra superior. Minimal, GameBox y el IPA independiente del fix HTTPS no cambian.

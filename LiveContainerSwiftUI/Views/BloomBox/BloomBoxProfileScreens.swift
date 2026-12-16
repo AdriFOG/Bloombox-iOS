@@ -754,10 +754,6 @@ struct BloomBoxWizardLauncherChoiceView: View {
                             .padding(15)
                             .background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
                     }
-                    option("nova", symbol: "circle.grid.3x3.fill",
-                           title: "Nova Launcher", englishTitle: "Nova Launcher",
-                           detail: "Escritorio Android, cajón de apps y ajustes propios.",
-                           englishDetail: "Android-style Home, app drawer and separate settings.")
                     option("gamebox", symbol: "gamecontroller.fill",
                            title: "GameBox", englishTitle: "GameBox",
                            detail: "Inicia directamente en tu biblioteca de juegos.",

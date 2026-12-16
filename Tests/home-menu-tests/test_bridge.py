@@ -97,9 +97,14 @@ assert 'selectedLauncher = "minimal"' in wizard_flow
 assert 'title: "Híbrido"' not in wizard_flow
 assert 'setAutoGameBox' in wizard_flow
 assert "BloomBoxLaunchPreferences.setPreferredMode(" in wizard_flow
-assert 'validModes: Set<String> = ["ios", "gamebox", "nova", "minimal"]' in launcher_prefs
-assert 'value: "nova"' in launcher_root
-assert 'option("nova",' in wizard_flow
+assert 'validModes: Set<String> = ["ios", "gamebox", "minimal"]' in launcher_prefs
+assert 'value: "nova"' not in launcher_root
+assert 'option("nova",' not in wizard_flow
+assert '"experimentalNova"' not in launcher_root
+assert "BloomBoxNovaV2View(" not in home
+assert 'launcherPreference == "ios" && iosHomeAppearance.novaTopBar' in home
+assert "if iosHomeAppearance.novaDrawer { novaStyleLibrary" in home
+assert "let novaStyle = iosHomeAppearance.novaDock" in home
 assert "profileModesKey" in launcher_prefs
 assert 'value: "hybrid"' not in launcher_root
 assert 'if preferredExperience != "gamebox" { liveBoardMode = "ios" }' in host

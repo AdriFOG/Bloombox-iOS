@@ -131,7 +131,7 @@ print("PASS: monotonic drawer settlement model in both directions")
 
 bar = (ui / "BloomBoxTopBar.swift").read_text()
 settings = (views / "Settings/LCSettingsView.swift").read_text()
-assert "BloomBoxTopBarHost(launcher: launcherPreference)" in host
+assert 'BloomBoxTopBarHost(launcher: homeTopBarStyle)' in host
 assert 'barMode != "gamebox"' in settings and 'BloomBoxTopBarSettings(launcher: barLauncher)' in settings
 assert 'launcher != "minimal" && launcher != "nova"' in bar
 assert "UIDevice.current.batteryLevel" in bar and "NWPathMonitor()" in bar

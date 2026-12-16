@@ -6,7 +6,14 @@ import UniformTypeIdentifiers
 struct BloomBoxHomeScreen: View {
     @AppStorage(BloomBoxLaunchPreferences.primaryKey, store: LiveContainerPreferencesAdapter.defaults)
     private var launcherPreference = "ios"
-    private var isNova: Bool { launcherPreference == "nova" }
+    @AppStorage(BloomBoxLaunchPreferences.homeAppearanceKey, store: LiveContainerPreferencesAdapter.defaults)
+    private var iosHomeStyles = Data()
+    private var iosHomeAppearance: BloomBoxLaunchPreferences.HomeAppearance {
+        BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles)[themeActiveID] ?? .init()
+    }
+    private var homeTopBarStyle: String {
+        launcherPreference == "ios" && iosHomeAppearance.novaTopBar ? "nova" : launcherPreference
+    }
     let apps: [LCAppModel]
     let launch: (LCAppModel) -> Void
     let manage: (LCAppModel) -> Void
@@ -443,7 +450,7 @@ struct BloomBoxHomeScreen: View {
                  ? "The APK, its settings, and all local game data stored in Husk will be permanently deleted. This cannot be undone."
                  : "Se borrarán definitivamente la APK, sus ajustes y todos los datos locales del juego guardados en Husk. No se puede deshacer.")
         }
-            .modifier(BloomBoxTopBarHost(launcher: launcherPreference))
+            .modifier(BloomBoxTopBarHost(launcher: homeTopBarStyle))
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxHuskLibraryChanged"))) { _ in refreshHuskGames() }
             // Husk can also install an APK inside its own guest process.
             // Refresh Home as soon as that guest exits, without relaunching BloomBox.
@@ -551,106 +558,12 @@ struct BloomBoxHomeScreen: View {
                 }
                 .padding(28).frame(maxWidth: 310)
                 .background {
-                    if isNova { RoundedRectangle(cornerRadius: 16).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
-                    else { RoundedRectangle(cornerRadius: 30).fill(.ultraThinMaterial) }
+                    RoundedRectangle(cornerRadius: 30).fill(.ultraThinMaterial)
                 }
             }
             .zIndex(40)
             .transition(.opacity)
         }
-    }
-
-    private var novaDesktop: some View {
-        let novaApps = appMap
-        let novaKeys = Array(Set(appKeys)).sorted()
-        let novaNames = Dictionary(uniqueKeysWithValues: novaKeys.map {
-            ($0, BloomBoxL10n.t(title($0, appsByKey: novaApps)))
-        })
-        let novaSorted = novaKeys.sorted {
-            (novaNames[$0] ?? $0).localizedStandardCompare(novaNames[$1] ?? $1) == .orderedAscending
-        }
-        let novaRevision = "\(darkIcons):\(appCustomization.revision):" +
-            novaKeys.compactMap { novaApps[$0].map { String(describing: ObjectIdentifier($0)) } }.joined(separator: "|")
-        return BloomBoxNovaV2View(profileID: themeActiveID,
-            keys: novaKeys, names: novaNames, orderedKeys: novaSorted,
-            iconRevision: novaRevision,
-            icon: { key, size in AnyView(novaIcon(key, size: size, appsByKey: novaApps)) },
-            isGuest: { key in
-                if let app = appMap[key] { return !LiveContainerHomeAdapter.isEmbeddedSigner(app) }
-                return huskGames.contains { $0.key == key }
-            },
-            giftKeys: unopenedGiftKeys.intersection(novaKeys),
-            canJIT: { key in
-                launchWithJIT != nil && (appMap[key].map { !LiveContainerHomeAdapter.isEmbeddedSigner($0) } ?? false)
-            },
-            jitEnabled: { key in
-                guard let app = appMap[key] else { return false }
-                let mode = BloomBoxJITGuestPolicy.mode(for: app.appInfo.relativeBundlePath,
-                    defaults: LiveContainerPreferencesAdapter.defaults)
-                let guest = Bundle(path: app.appInfo.bundlePath())
-                let melon = BloomBoxMeloNXProfile.matches(bundleID: app.bundleIdentifier,
-                    version: guest?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-                return BloomBoxJITGuestPolicy.wantsJIT(
-                    automatic: app.appInfo.isJITNeeded || app.appInfo.is32bit || melon,
-                    forced: nil, mode: mode)
-            },
-            setJIT: { key, enabled in
-                if let app = appMap[key] {
-                    BloomBoxJITGuestPolicy.setMode(enabled ? .enabled : .disabled,
-                        for: app.appInfo.relativeBundlePath, defaults: LiveContainerPreferencesAdapter.defaults)
-                }
-            },
-            rename: { key in renameValue = title(key); renameKey = key },
-            changeIcon: { key in if let app = appMap[key] { appearanceApp = LiveBoardAppearanceSelection(app: app) } },
-            toggleFavorite: { key in favorites = BloomBoxHomeAppPolicy.toggledFavorite(key, in: favorites) },
-            favorite: { key in favoriteKeys.contains(key) },
-            toggleNetwork: { key in
-                if let app = appMap[key] { _ = LiveContainerHomeAdapter.toggleNetwork(app) }
-            },
-            networkBlocked: { key in
-                guard let app = appMap[key] else { return false }
-                return LiveContainerHomeAdapter.snapshot(app, displayName: title(key)).isNetworkBlocked
-            },
-            addTweak: { key in
-                if let app = appMap[key] {
-                    pendingTweakApp = app
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        if pendingTweakApp === app { choosingAppTweak = true }
-                    }
-                }
-            },
-            toggleAudio: { key in
-                if let app = appMap[key] {
-                    let defaults = LiveContainerPreferencesAdapter.defaults
-                    let previous = BloomBoxAudioMixStore.isEnabled(for: app.bundleIdentifier, defaults: defaults)
-                    BloomBoxAudioMixStore.setEnabled(!previous, for: app.bundleIdentifier, defaults: defaults)
-                    simultaneousAudioVersion &+= 1
-                }
-            },
-            audioEnabled: { key in
-                guard let app = appMap[key] else { return false }
-                return BloomBoxAudioMixStore.isEnabled(for: app.bundleIdentifier, defaults: LiveContainerPreferencesAdapter.defaults)
-            },
-            isAndroid: { key in huskGames.contains { $0.key == key } },
-            launch: launchLibraryKey,
-            launchJIT: { key in if let app = appMap[key] { requestLaunch(app, jit: true) } },
-            manage: { key in if let app = appMap[key] { performGuest(.manage(key: key), selected: app) } },
-            uninstall: { key in
-                if let game = huskGames.first(where: { $0.key == key }) { pendingHuskUninstall = game }
-                else if let app = appMap[key], !LiveContainerHomeAdapter.isEmbeddedSigner(app) { pendingUninstall = app }
-            },
-            orientation: { key, mode in
-                if let game = huskGames.first(where: { $0.key == key }) {
-                    UserDefaults.standard.set(mode, forKey: orientationKey(game))
-                }
-            },
-            openInstall: openInstall, openInterface: openInterface,
-            openManagement: openManagement, openGameBox: openGameBox,
-            openSettings: { openTab(.settings) },
-            newsPage: { AnyView(sharedNewsPage) })
-            .id(themeActiveID)
-            .allowsHitTesting(!installInProgress && huskStartingGame == nil)
-            .accessibilityHidden(installInProgress || huskStartingGame != nil)
     }
 
     @ViewBuilder
@@ -683,8 +596,11 @@ struct BloomBoxHomeScreen: View {
                 .environment(\.liveBoardPageVisible, page == index + 1 && !pageManager && openFolder == nil && !searching)
                 .tag(index + 1)
             }
-            appLibrary(width: size.width)
-                .tag(libraryPageIndex)
+            Group {
+                if iosHomeAppearance.novaDrawer { novaStyleLibrary(width: size.width) }
+                else { appLibrary(width: size.width) }
+            }
+            .tag(libraryPageIndex)
         }
         .frame(width: size.width, height: size.height)
         .tabViewStyle(.page(indexDisplayMode: .never))
@@ -696,11 +612,7 @@ struct BloomBoxHomeScreen: View {
 
     private func desktopCanvas(size: CGSize) -> some View {
         ZStack(alignment: .top) {
-            if isNova {
-                novaDesktop
-            } else {
-                standardDesktop(size: size)
-            }
+            standardDesktop(size: size)
             if installInProgress {
                 BloomBoxHomeInstallationNotice(progress: installProgress,
                                                 completed: installCompleted,
@@ -710,11 +622,11 @@ struct BloomBoxHomeScreen: View {
                 .zIndex(30)
             }
             huskProgress
-            if !isNova && aliveEnabled && aliveBooting && aliveStartupPage == page && !reduceMotion {
+            if aliveEnabled && aliveBooting && aliveStartupPage == page && !reduceMotion {
                 BloomBoxHomeWelcome(message: aliveSplashLine, visible: aliveIntroVisible)
                     .zIndex(20)
             }
-            if !isNova && editing && !searching {
+            if editing && !searching {
                 BloomBoxHomeEditorToolbar(
                     exportURL: $themeExportURL,
                     addWidget: { showWidgetGallery = true },
@@ -738,11 +650,11 @@ struct BloomBoxHomeScreen: View {
                     Button("Aceptar", role: .cancel) { themeExportError = nil }
                 } message: { Text(exportError) }
             }
-            if !isNova && searching { searchOverlay(height: size.height) }
-            if !isNova, let id = openFolder, let folder = layout.folders.first(where: { $0.id == id }) {
+            if searching { searchOverlay(height: size.height) }
+            if let id = openFolder, let folder = layout.folders.first(where: { $0.id == id }) {
                 folderOverlay(folder, width: size.width)
             }
-            if !isNova && showGameBoxShortcut && !editing && !searching &&
+            if showGameBoxShortcut && !editing && !searching &&
                 !pageManager && !customizing && !desktopSettings &&
                 openFolder == nil && page > 0 && page < libraryPageIndex {
                 gameBoxShortcut(width: size.width, height: size.height)
@@ -771,11 +683,16 @@ struct BloomBoxHomeScreen: View {
             }
             .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { value in
                 stopAlivePlayfulness()
-                if !isNova && !searching && !editing && openFolder == nil && page > 0 && page < libraryPageIndex &&
-                    value.translation.height > 65 && abs(value.translation.height) > abs(value.translation.width) * 1.4 {
-                    beginSearch()
+                guard !searching, !editing, !installInProgress, huskStartingGame == nil,
+                      openFolder == nil, page > 0, page < libraryPageIndex,
+                      abs(value.translation.height) > abs(value.translation.width) * 1.4 else { return }
+                if value.translation.height > 65 { beginSearch() }
+                else if iosHomeAppearance.novaDrawer && value.translation.height < -65 {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                        page = libraryPageIndex
+                    }
                 }
-            }, including: isNova ? .none : .all)
+            })
     }
 
     private func desktopInteraction(size: CGSize) -> some View {
@@ -785,17 +702,6 @@ struct BloomBoxHomeScreen: View {
                 if phase == .active { ramPlus.refresh(); refreshHuskGames() }
                 if phase == .active, #available(iOS 16.2, *) {
                     Task { await ManzanaExpiryReminderCenter.shared.synchronize() }
-                }
-            }
-            .onChange(of: isNova) { active in
-                if active {
-                    stopAlivePlayfulness()
-                    aliveBooting = false
-                    aliveIntroVisible = false
-                    aliveRevealed = true
-                    editing = false
-                    searching = false
-                    openFolder = nil
                 }
             }
             .onChange(of: page) { _ in stopAlivePlayfulness() }
@@ -891,7 +797,7 @@ struct BloomBoxHomeScreen: View {
             do {
                 try await Task.sleep(nanoseconds: UInt64.random(in: 9...16) * 1_000_000_000)
             } catch { break }
-            guard !isNova, scenePhase == .active, aliveEnabled, aliveIdleEnabled,
+            guard scenePhase == .active, aliveEnabled, aliveIdleEnabled,
                   Date().timeIntervalSince(aliveLastInteraction) >= 5,
                   !reduceMotion, !aliveBooting, !editing, !searching,
                   openFolder == nil, !pageManager, !customizing,
@@ -1065,7 +971,7 @@ struct BloomBoxHomeScreen: View {
     private var desktopTourObservers: some View {
         desktopGeometry
         .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.focus)) { note in
-            guard !isNova, let intent = note.object as? String else { return }
+            guard let intent = note.object as? String else { return }
             librarySearchFocused = false
             libraryQuery = ""
             switch intent {
@@ -1092,10 +998,10 @@ struct BloomBoxHomeScreen: View {
             case "jit": jitSetup = true
             case "tweaks": storeFocusedApp = nil; tweakStorePresented = true
             case "themes": themesPresented = true
-            case "library": if !isNova { page = libraryPageIndex }
-            case "news": if !isNova { page = 0 }
-            case "desktop": if !isNova { desktopSettings = true }
-            case "widgets": if !isNova { showWidgetGallery = true }
+            case "library": page = libraryPageIndex
+            case "news": page = 0
+            case "desktop": desktopSettings = true
+            case "widgets": showWidgetGallery = true
             default: break
             }
         }
@@ -1111,8 +1017,7 @@ struct BloomBoxHomeScreen: View {
                         .foregroundStyle(.orange)
                         .padding(14)
                         .background {
-                            if isNova { RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
-                            else { RoundedRectangle(cornerRadius: 18).fill(.regularMaterial) }
+                            RoundedRectangle(cornerRadius: 18).fill(.regularMaterial)
                         }
                 }
                 .padding(.horizontal, 18)
@@ -1145,10 +1050,9 @@ struct BloomBoxHomeScreen: View {
                 .foregroundStyle(.white)
                 .padding(14)
                 .background {
-                    if isNova { RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.11, green: 0.13, blue: 0.15)) }
-                    else { RoundedRectangle(cornerRadius: 20).fill(.ultraThinMaterial) }
+                    RoundedRectangle(cornerRadius: 20).fill(.ultraThinMaterial)
                 }
-                .overlay(RoundedRectangle(cornerRadius: isNova ? 12 : 20).strokeBorder(.white.opacity(0.25)))
+                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.25)))
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -1592,6 +1496,70 @@ struct BloomBoxHomeScreen: View {
         BloomBoxAppLibraryPolicy.search(libraryEntries(), query: libraryQuery)
     }
 
+    private func novaStyleLibrary(width: CGFloat) -> some View {
+        let iconSize = min(54, max(32, (width - 32) / 5 - 12))
+        let entries = libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? libraryEntries().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map(\.key)
+            : librarySearchMatches
+        return VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Button {
+                    libraryQuery = ""
+                    librarySearchFocused = false
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                        page = (visiblePageIndices.first ?? 0) + 1
+                    }
+                } label: {
+                    Image(systemName: "chevron.backward").frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(englishUI ? "Back to Home" : "Volver al inicio")
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                    TextField(englishUI ? "Search apps" : "Buscar apps", text: $libraryQuery)
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                        .focused($librarySearchFocused)
+                        .submitLabel(.search)
+                    if !libraryQuery.isEmpty {
+                        Button { libraryQuery = "" } label: {
+                            Image(systemName: "xmark.circle.fill").frame(minWidth: 44, minHeight: 44)
+                        }
+                        .accessibilityLabel(englishUI ? "Clear search" : "Borrar búsqueda")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 48)
+                .background(.white.opacity(0.09), in: Capsule())
+                Button(action: openInstall) {
+                    Image(systemName: "plus").frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(englishUI ? "Install app" : "Instalar app")
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.top, 12)
+            if entries.isEmpty {
+                Text(englishUI ? "No matching apps" : "No se encontraron aplicaciones")
+                    .foregroundStyle(.secondary)
+                    .frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 20) {
+                        ForEach(entries, id: \.self) { key in
+                            libraryLaunchIcon(key, size: iconSize, label: true)
+                                .frame(maxWidth: .infinity, minHeight: iconSize + 24, alignment: .top)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 14)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color(red: 0.09, green: 0.10, blue: 0.12).ignoresSafeArea())
+        .accessibilityIdentifier("bloombox.ios.novaDrawer")
+    }
+
     private func appLibrary(width: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 23) {
@@ -1722,40 +1690,6 @@ struct BloomBoxHomeScreen: View {
                 .frame(width: size, height: size)
         } else {
             Color.clear.frame(width: size, height: size)
-        }
-    }
-
-    @ViewBuilder private func novaIcon(_ key: String, size: CGFloat, appsByKey: [String: LCAppModel]) -> some View {
-        if let game = huskGames.first(where: { $0.key == key }) {
-            if let image = BloomMemory.shared.android(game.directory.appendingPathComponent("icon.png")) {
-                Image(uiImage: image).resizable().scaledToFill().frame(width: size, height: size).clipped()
-            } else {
-                Image(systemName: "gamecontroller.fill").frame(width: size, height: size).background(Color.indigo)
-            }
-        } else if let app = appsByKey[key] {
-            LiveBoardIconImage(app: app, dark: darkIcons).frame(width: size, height: size)
-        } else if key == Self.sideStoreKey,
-                  let image = LiveContainerHomeAdapter.builtInSignerIcon(dark: darkIcons) {
-            Image(uiImage: image).resizable().scaledToFill().frame(width: size, height: size).clipped()
-        } else {
-            let symbol: String = {
-                switch key {
-                case Self.installKey: return "square.and.arrow.down"
-                case Self.androidFilesKey: return "folder.fill"
-                case Self.appStoreKey: return "bag.fill"
-                case Self.portStoreKey: return "gamecontroller.fill"
-                case Self.modulesKey: return "square.stack.3d.up.fill"
-                case Self.themesKey: return "paintpalette.fill"
-                case Self.tweakStoreKey: return "puzzlepiece.extension.fill"
-                default: return "app.fill"
-                }
-            }()
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.44, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .frame(width: size, height: size)
-                .background(key == Self.androidFilesKey ? Color(red: 0.16, green: 0.52, blue: 0.34)
-                            : Color(red: 0.23, green: 0.33, blue: 0.44))
         }
     }
 
@@ -2739,7 +2673,7 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func startBloomBoxAlive() {
-        guard !isNova, !aliveStartupPlayed else { return }
+        guard !aliveStartupPlayed else { return }
         aliveStartupPlayed = true
         guard aliveEnabled, !reduceMotion,
               page > 0, page < libraryPageIndex else { return }
@@ -3545,9 +3479,10 @@ struct BloomBoxHomeScreen: View {
     private func dock(width: CGFloat, homePageIndex: Int) -> some View {
         let models = appMap
         let panelWidth = max(240, width - 24)
-        let panelHeight: CGFloat = largeIcons ? 112 : 102
+        let novaStyle = iosHomeAppearance.novaDock
+        let panelHeight: CGFloat = novaStyle ? (largeIcons ? 82 : 68) : (largeIcons ? 112 : 102)
         let cellWidth = (panelWidth - 16) / 4
-        return HStack(spacing: 0) {
+        let icons = HStack(spacing: 0) {
             ForEach(0..<4, id: \.self) { slot in
                 ZStack {
                     if layout.dock.indices.contains(slot) {
@@ -3574,7 +3509,10 @@ struct BloomBoxHomeScreen: View {
         }
         .padding(.horizontal, 8)
         .frame(width: panelWidth, height: panelHeight)
-        .bloomBoxHomeDockGlass(radius: 33)
+        return Group {
+            if novaStyle { icons }
+            else { icons.bloomBoxHomeDockGlass(radius: 33) }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 33))
         .bloomBoxTourAnchor("dock")
         .accessibilityIdentifier("home.dock")
