@@ -39,7 +39,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
 
         func checkedURL() throws -> URL {
             guard address.utf8.count <= 1024 else { throw Problem.creatorLinks }
-            let url = try BBCommunityCatalog.link(address, feed: false)
+            let url = try BBCommunityCatalog.link(address, feed: false, allowDirectPackage: false)
             let host = url.host?.lowercased() ?? ""
             switch kind {
             case .youtube:
@@ -144,7 +144,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
             guard Self.valid(app.description, 1200) else { throw Problem.summary(n) }
             guard groups.contains(app.category) || (!isROMStore && app.category.isEmpty) else { throw Problem.group(n) }
             guard Self.valid(app.pageURL, 1024),
-                  let url = try? BBCommunityCatalog.link(app.pageURL, feed: false) else { throw Problem.page(n) }
+                  let url = try? BBCommunityCatalog.link(app.pageURL, feed: false, allowDirectPackage: !isROMStore) else { throw Problem.page(n) }
             if isROMStore, let address = app.romURL {
                 guard let group = categories.first(where: { $0.id == app.category }),
                       BBRomFile.link(address, console: group) != nil else { throw Problem.romDownload(n) }
@@ -290,19 +290,26 @@ struct BBCommunityCatalog: Sendable {
         return draft
     }
 
-    static func link(_ raw: String, feed: Bool) throws -> URL {
+    static func link(_ raw: String, feed: Bool, allowDirectPackage: Bool = true) throws -> URL {
         guard let url = BBExternalCatalog.link(raw), BBPublicFetch.valid(url),
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
               let decoded = path.removingPercentEncoding,
               !decoded.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
               !path.lowercased().contains("%2f"), !path.lowercased().contains("%5c"),
-              url.query == nil, !url.path.contains("\\"), !url.path.contains("%"),
+              ((!feed && allowDirectPackage) || url.query == nil), !url.path.contains("\\"), !url.path.contains("%"),
               !url.path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
               !url.pathComponents.contains(".."), !url.pathComponents.contains(".") else { throw BBPublicFetch.Failure.origin }
         let ext = url.pathExtension.lowercased()
         let leaf = url.lastPathComponent.lowercased()
-        guard feed ? ext == "json" : (["", "html", "htm"].contains(ext) &&
-            !["download","install"].contains(leaf) && !url.path.lowercased().contains(".ipa")) else {
+        let segments = decoded.split(separator: "/")
+        let mediaFirePage = allowDirectPackage && url.host.map { ["mediafire.com", "www.mediafire.com"].contains($0.lowercased()) } == true &&
+            (segments.count == 2 || segments.count == 4) && segments[0] == "file" &&
+            segments[1].utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) } &&
+            (segments.count == 2 || segments[3] == "file")
+        let directPackage = allowDirectPackage && ["ipa", "apk"].contains(ext)
+        let webPage = ["", "html", "htm"].contains(ext) || (allowDirectPackage && ["php", "aspx"].contains(ext))
+        guard feed ? ext == "json" : (directPackage || mediaFirePage || (webPage &&
+            (allowDirectPackage || !["download","install"].contains(leaf)) && !url.path.lowercased().contains(".ipa"))) else {
             throw BBPublicFetch.Failure.format
         }
         return url
@@ -458,7 +465,7 @@ struct BBCommunityListing: Identifiable, Sendable {
         entry.description.isEmpty ? nil : entry.description
     }
 
-    // Both manifest versions validate pageURL as an app page, never an installer target.
+    // Both manifest versions validate the HTTPS link. The native installer only receives a reviewed file.
     var downloadPage: URL? {
         try? BBCommunityCatalog.link(entry.page.absoluteString, feed: false)
     }
@@ -760,6 +767,46 @@ actor BBVerifiedDirectory {
         }
     }
 
+    struct HomePick: Decodable, Identifiable, Sendable {
+        enum Kind: String, Decodable, Sendable { case app, rom, store }
+        let kind: Kind
+        let repoID: Int64
+        let entryID: String?
+        var id: String { kind.rawValue + ":" + String(repoID) + ":" + (entryID ?? "") }
+        var valid: Bool {
+            guard repoID > 0 else { return false }
+            if kind == .store { return entryID == nil }
+            guard let entryID else { return false }
+            return entryID.range(of: #"\A[a-z][a-z0-9._-]{0,79}\z"#, options: .regularExpression) != nil
+        }
+    }
+
+    struct HomeTarget: Identifiable, Sendable {
+        let pick: HomePick
+        let store: Store
+        var id: String { pick.id }
+    }
+
+    func homeTargets() -> [HomeTarget] {
+        let stores = Dictionary(uniqueKeysWithValues: cached().map { ($0.id, $0) })
+        return (last?.homePicks ?? []).compactMap { pick in
+            stores[pick.repoID].map { HomeTarget(pick: pick, store: $0) }
+        }
+    }
+
+    func catalogForHomeTarget(_ target: HomeTarget) async throws -> BBSubscription {
+        guard homeTargets().contains(where: { $0.id == target.id && $0.store.catalogKey == target.store.catalogKey })
+        else { throw Invalid.directory }
+        if let cached = catalogCache[target.store.id], cached.ownerID == target.store.ownerID,
+           cached.repository == target.store.repository, Date().timeIntervalSince(cached.item.saved) < 300 {
+            return cached.item
+        }
+        let item = try await catalog(target.store, preview: false)
+        guard homeTargets().contains(where: { $0.id == target.id && $0.store.catalogKey == target.store.catalogKey })
+        else { throw Invalid.directory }
+        return item
+    }
+
     private struct Envelope: Decodable {
         let payload: Data
         let signature: Data
@@ -771,6 +818,7 @@ actor BBVerifiedDirectory {
         let stores: [Store]
         let blockedRepoIDs: [Int64]
         let blockedOwnerIDs: [Int64]
+        let homePicks: [HomePick]?
 
         func approved() throws -> [Store] {
             let repoBlocks = Set(blockedRepoIDs)
@@ -891,6 +939,7 @@ actor BBVerifiedDirectory {
     private struct Snapshot {
         let revision: Int64
         let stores: [Store]
+        let homePicks: [HomePick]
     }
     private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -927,7 +976,13 @@ actor BBVerifiedDirectory {
                                    for: envelope.payload)
         else { throw Invalid.directory }
         let directory = try decoder.decode(Directory.self, from: envelope.payload)
-        return Snapshot(revision: directory.revision, stores: try directory.approved())
+        let stores = try directory.approved()
+        let homePicks = directory.homePicks ?? []
+        guard homePicks.count <= 8, homePicks.allSatisfy(\.valid),
+              Set(homePicks.map(\.id)).count == homePicks.count else { throw Invalid.directory }
+        let approvedIDs = Set(stores.map(\.id))
+        return Snapshot(revision: directory.revision, stores: stores,
+                        homePicks: homePicks.filter { approvedIDs.contains($0.repoID) })
     }
 
     private func loadedKey() -> P256.Signing.PublicKey? {

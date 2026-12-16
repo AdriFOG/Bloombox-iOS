@@ -7,6 +7,16 @@ import Foundation
         let generic = URL(string: "https://downloads.example.org/file")!
         let ipa = URL(string: "https://downloads.example.org/MyApp.IPA?token=demo")!
         let apk = URL(string: "https://downloads.example.org/MyApp.apk")!
+        let page = URL(string: "https://www.mediafire.com/file/id123/App.ipa/file?ref=store")!
+        let download = URL(string: "https://download123.mediafire.com/abc/App.ipa?token=demo")!
+        precondition(BBMiniDownloadKind.mediaFireHandoff(from: page, to: download))
+        precondition(BBMiniDownloadKind.infer(url: page) == nil)
+        precondition(BBMiniDownloadKind.infer(url: download) == .ipa)
+        for target in ["https://download123.mediafire.com.other.org/App.ipa", "https://ads.mediafire.com/App.ipa",
+                       "https://download.ads.mediafire.com/App.ipa", "http://download123.mediafire.com/App.ipa"] {
+            precondition(!BBMiniDownloadKind.mediaFireHandoff(from: page, to: URL(string: target)!))
+        }
+        precondition(!BBMiniDownloadKind.mediaFireHandoff(from: generic, to: download))
         precondition(BBMiniDownloadKind.infer(url: ipa) == .ipa)
         precondition(BBMiniDownloadKind.infer(url: apk) == .apk)
         precondition(BBMiniDownloadKind.infer(url: generic, attachment: "name.apk") == .apk)

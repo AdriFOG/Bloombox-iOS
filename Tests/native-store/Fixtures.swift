@@ -49,8 +49,10 @@ import Foundation
         precondition(BBStoreRepository.sample(live.rows, excluding: curated, retaining: sample.map(\.id)).map(\.id) == sample.map(\.id))
         precondition(BBStoreRepository.sample([], excluding: curated, retaining: sample.map(\.id)).isEmpty)
         let index = BBStoreIndex(curated: own, external: live.rows)
-        precondition(index.records.count == 6000 && index.externalCount == 5965)
+        precondition(index.records.count == 6035 && index.externalCount == 6000)
         precondition(index.results("", filter: .bloom, favorites: [], reverse: false).count == 35)
+        let bothEditions = index.records.filter { $0.bundle == "org.example.fixture3" }
+        precondition(Set(bothEditions.map(\.id)) == ["bloom:3", "accretion:org.example.fixture3"])
         let begin = Date()
         let result = index.results("musica 5999", filter: .tools, favorites: [], reverse: true)
         let elapsed = Date().timeIntervalSince(begin)

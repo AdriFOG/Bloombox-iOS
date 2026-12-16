@@ -366,6 +366,10 @@ struct BBCommunityListingSheet: View {
     @State private var confirm = false
     @State private var pending: URL?
     @State private var failed = false
+    @State private var originStore: BBSubscription?
+    @State private var originUnavailable = false
+    @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
+    private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
 
     private var palette: BBStorePalette { BBStorePalette(dark: scheme == .dark) }
     private var warning: String {
@@ -384,14 +388,19 @@ struct BBCommunityListingSheet: View {
                     BBCommunityAppIcon(app: row.designApp, size: 75)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(verbatim: row.entry.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        Text(verbatim: row.sourceLine).font(.subheadline).foregroundStyle(.secondary)
+                        Button(action: showOrigin) {
+                            Label(row.sourceLine, systemImage: "storefront")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }.buttonStyle(.plain).accessibilityIdentifier("store.community.app.openOrigin")
                     }
                 }
                 HStack(spacing: 10) {
                     BBStoreDetailMetric(value: row.entry.version, label: communityText("Versión", "Version"),
                                         palette: palette)
-                    BBStoreDetailMetric(value: row.store.catalog.name, label: communityText("Origen", "Source"),
-                                        palette: palette)
+                    Button(action: showOrigin) {
+                        BBStoreDetailMetric(value: row.store.catalog.name, label: communityText("Origen", "Source"),
+                                            palette: palette)
+                    }.buttonStyle(.plain).accessibilityIdentifier("store.community.app.originTile")
                     BBStoreDetailMetric(value: communityText("Sin revisar", "Unreviewed"),
                                         label: communityText("Estado", "Status"), palette: palette)
                 }
@@ -406,6 +415,15 @@ struct BBCommunityListingSheet: View {
         .background(palette.background.ignoresSafeArea())
         .accessibilityIdentifier("store.community.app." + row.id)
         .bbMiniDownload($miniRequest) { dismiss() }
+        .sheet(item: $originStore) { store in
+            if externalAccepted {
+                BBCommunityDetail(item: store, closeSheet: { originStore = nil })
+            }
+        }
+        .alert(communityText("La tienda de origen no está disponible", "The source store is unavailable"),
+               isPresented: $originUnavailable) {
+            Button(communityText("Aceptar", "OK"), role: .cancel) {}
+        }
         .task(id: pending) {
             guard let page = pending else { return }
             defer { pending = nil }
@@ -416,6 +434,25 @@ struct BBCommunityListingSheet: View {
             guard valid, page == row.downloadPage else { failed = true; return }
             guard miniImporter != nil, BBPublicFetch.valid(page) else { failed = true; return }
             miniRequest = .init(page: page, directKind: BBMiniDownloadKind.infer(url: page))
+        }
+    }
+
+    @MainActor private func showOrigin() {
+        Task { @MainActor in
+            guard externalAccepted else { return }
+            let stores = await BBCommunityCache.shared.list()
+            guard externalAccepted, let current = stores.first(where: { $0.id == row.store.id }) else {
+                originUnavailable = externalAccepted
+                return
+            }
+            if let radar = current.radarOrigin {
+                let available = await BBVerifiedDirectory.shared.cached()
+                guard externalAccepted, available.contains(where: { $0.catalogKey == radar.catalogKey }) else {
+                    originUnavailable = externalAccepted
+                    return
+                }
+            }
+            originStore = current
         }
     }
 
@@ -927,7 +964,7 @@ private struct BBVerifiedDirectorySection: View {
                     BBVerifiedDirectoryLink(store: store)
                 }
             } header: {
-                Text(communityText("Tiendas recomendadas", "Recommended stores")).font(.title2.bold()).textCase(nil)
+                Text(communityText("Tiendas de la comunidad", "Community stores")).font(.title2.bold()).textCase(nil)
             } footer: {
                 Text(communityText("Lista publicada por BloomBox. Puedes abrir la tienda sin instalar nada. Las apps y ROMs no están verificadas.",
                                    "List published by BloomBox. You can open a store without installing anything. Apps and ROMs are not verified."))
@@ -937,23 +974,81 @@ private struct BBVerifiedDirectorySection: View {
 }
 
 
-struct BBVerifiedDirectoryHome: View {
-    let stores: [BBVerifiedDirectory.Store]
+struct BBVerifiedHomeHighlights: View {
+    let hiddenCatalogs: Set<String>
+    private struct Card: Identifiable {
+        let target: BBVerifiedDirectory.HomeTarget
+        let row: BBCommunityListing?
+        var id: String { target.id }
+    }
+    @State private var cards: [Card] = []
+    @State private var selected: Card?
+    @State private var revision = 0
+    @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
+    private var allowed: Bool { BBExternalStoreConsent.accepted(externalVersion) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(communityText("Tiendas recomendadas", "Recommended stores")).font(.headline)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 8) {
-                    ForEach(stores, id: \.catalogKey) { store in
-                        BBVerifiedDirectoryLink(store: store)
-                            .frame(width: 180)
-                            .padding(10)
-                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        let visible = cards.filter { !hiddenCatalogs.contains($0.target.store.catalogKey) }
+        // A concrete container keeps the loading task alive even before the first card exists.
+        VStack(alignment: .leading, spacing: 0) {
+            if allowed && !visible.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(communityText("Destacados", "Highlights")).font(.headline)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 8) {
+                            ForEach(visible.prefix(8)) { card in
+                                Group {
+                                if let row = card.row {
+                                    Button { selected = card } label: {
+                                        BBCommunityListingLabel(row: row, sourceOverride: card.target.store.name)
+                                    }.buttonStyle(.plain)
+                                } else {
+                                    BBVerifiedDirectoryLink(store: card.target.store)
+                                        .padding(10)
+                                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                                }
+                                }.frame(width: 210)
+                            }.frame(minHeight: 100)
+                        }
                     }
-                }
+                }.accessibilityIdentifier("minimal.radar.highlights")
             }
         }
+        .task(id: "\(revision):\(externalVersion):\(hiddenCatalogs.sorted().joined(separator: "|"))") { await reload() }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in revision += 1 }
+        .sheet(item: $selected) { card in
+            if let row = card.row, allowed && visible.contains(where: { $0.id == card.id }) {
+                BBCommunityDetail(item: row.store, focusedEntryID: row.entry.id,
+                                  closeSheet: { selected = nil }, radarStore: card.target.store)
+            }
+        }
+    }
+
+    @MainActor private func reload() async {
+        guard allowed else { cards = []; selected = nil; return }
+        let directory = BBVerifiedDirectory.shared
+        let targets = await directory.homeTargets().filter { !hiddenCatalogs.contains($0.store.catalogKey) }
+        guard !Task.isCancelled, allowed else { return }
+        let keys = Set(targets.map(\.id))
+        cards.removeAll { !keys.contains($0.id) }
+        if let selected, !keys.contains(selected.id) { self.selected = nil }
+        var resolved: [Card] = []
+        for target in targets.prefix(8) {
+            guard !Task.isCancelled, allowed else { return }
+            if target.pick.kind == .store {
+                resolved.append(Card(target: target, row: nil))
+            } else if let item = try? await directory.catalogForHomeTarget(target),
+                      item.catalog.isROMStore == (target.pick.kind == .rom),
+                      let entry = item.catalog.apps.first(where: { $0.id == target.pick.entryID }) {
+                resolved.append(Card(target: target, row: BBCommunityListing(store: item, entry: entry)))
+            }
+        }
+        guard !Task.isCancelled, allowed else { return }
+        if let selected, !resolved.contains(where: {
+            $0.id == selected.id && $0.target.store.catalogKey == selected.target.store.catalogKey &&
+            $0.row?.store.saved == selected.row?.store.saved
+        }) { self.selected = nil }
+        cards = resolved
     }
 }
 

@@ -619,8 +619,8 @@ private struct BBStoreEditor: View {
                 showListingProblem(n, fallback: problem.hint, detail: record.content.isROMStore ? communityText(
                     "En «Página original HTTPS» pega la página del proyecto o del repositorio. El archivo .nes u otra ROM va en «Descarga directa HTTPS».",
                     "Use the project's web page or repository under Original HTTPS page. The .nes or other ROM file belongs under Direct HTTPS download.") : communityText(
-                    "En «Página original HTTPS» usa una página pública sin parámetros, no la descarga directa.",
-                    "Use a public web page without query parameters instead of a direct download."))
+                    "Usa una URL HTTPS pública a la página de descarga o al archivo IPA o APK.",
+                    "Use a public HTTPS URL to the download page or the IPA or APK file."))
             case .romDownload(let n):
                 showListingProblem(n, fallback: problem.hint, detail: communityText(
                     "En «Descarga directa HTTPS» usa el enlace sin parámetros al archivo compatible con la consola elegida.",
@@ -753,7 +753,8 @@ private struct BBStoreAppFields: View {
             }.pickerStyle(.menu)
             BBStoreField(title: roms ? communityText("Descripción de la ROM", "ROM description") :
                          communityText("Descripción de la app", "App description"), value: $app.description, limit: 1200)
-            BBStoreField(title: communityText("Página original HTTPS", "Original HTTPS page"), value: $app.pageURL,
+            BBStoreField(title: roms ? communityText("Página original HTTPS", "Original HTTPS page") :
+                         communityText("Enlace de descarga HTTPS", "HTTPS download link"), value: $app.pageURL,
                          limit: 1024, url: true)
             if roms {
                 BBStoreField(title: communityText("Descarga directa HTTPS (opcional)", "Direct HTTPS download (optional)"),
@@ -763,8 +764,8 @@ private struct BBStoreAppFields: View {
                                    "Original page: use the website or repository. Direct download: use the ROM file link to save it in its console folder."))
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
-                Text(communityText("Usa una página pública sin parámetros ni descargas directas.",
-                                   "Use a public page without query parameters or direct downloads."))
+                Text(communityText("Pega la página de descarga o un enlace directo al archivo IPA o APK.",
+                                   "Paste the download page or a direct link to the IPA or APK file."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }.padding(.vertical, 8)
@@ -786,7 +787,7 @@ private extension BBStoreDraft.Problem {
         case .appName(let n): return communityText("App \(n) · Revisa el nombre.", "App \(n) · Check the name.")
         case .version(let n): return communityText("App \(n) · Revisa la versión.", "App \(n) · Check the version.")
         case .summary(let n): return communityText("App \(n) · Revisa la descripción de un párrafo.", "App \(n) · Check the one-paragraph description.")
-        case .page(let n): return communityText("App \(n) · Usa una página HTTPS pública sin parámetros.", "App \(n) · Use a public HTTPS page without query parameters.")
+        case .page(let n): return communityText("App \(n) · Revisa que el enlace de descarga sea HTTPS y público.", "App \(n) · Check that the download link is public and uses HTTPS.")
         case .romDownload(let n): return communityText("ROM \(n) · Usa un enlace HTTPS directo a un archivo compatible con la consola.",
                                                           "ROM \(n) · Use a direct HTTPS link to a file supported by the console.")
         case .group(let n): return communityText("App \(n) · Revisa la categoría.", "App \(n) · Check the category.")

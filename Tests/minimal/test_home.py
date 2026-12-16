@@ -95,7 +95,7 @@ for height in (548, 647, 759, 818, 932):
             previous = grid
         assert {1, 2, 3} <= rows
 assert 'BloomBoxGameBoxNewsView()' in feed and 'BloomBoxRemoteNewsSection()' in news
-assert 'recommendations()' in feed and 'BloomBoxMinimalRecommendations(apps: apps)' in adapter
+assert 'recommendations(communityPicks)' in feed and 'BloomBoxMinimalRecommendations(apps: apps, community: community)' in adapter
 shelf = store.split('struct BloomBoxMinimalRecommendations')[1]
 assert 'catalog.$listings' in shelf and 'ports.$iosPorts' in shelf
 assert 'retained + Array(remaining.shuffled()' in shelf

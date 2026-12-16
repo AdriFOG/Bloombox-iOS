@@ -20,7 +20,7 @@ struct BloomBoxMinimalView: View {
     let storefront: (CGFloat) -> AnyView
     @EnvironmentObject private var sharedModel: SharedModel
     let modules: (SharedModel, CGFloat) -> AnyView
-    let recommendations: () -> AnyView
+    let recommendations: ([BBCommunityListing]) -> AnyView
     let androidMenu: (String) -> AnyView
     @Environment(\.scenePhase) private var phase
     @State private var usage = MinimalUsage()
@@ -45,6 +45,15 @@ struct BloomBoxMinimalView: View {
     @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
     @State private var communityStores: [BBSubscription] = []
     @State private var verifiedStoreRecommendations: [BBVerifiedDirectory.Store] = []
+    private var hiddenRadarHomeKeys: Set<String> {
+        let legacyPaused = BBStoreVisibility.paused(pausedStores)
+        let overrides = BBStoreVisibility.overrides(homeOverrides)
+        return Set(communityStores.compactMap { store in
+            guard !BBStoreVisibility.onHome(store, overrides: overrides, legacyPaused: legacyPaused) else { return nil }
+            return store.radarOrigin?.catalogKey
+        })
+    }
+
     private var communityPicks: [BBCommunityListing] {
         guard externalAccepted else { return [] }
         let legacyPaused = BBStoreVisibility.paused(pausedStores)
@@ -55,7 +64,6 @@ struct BloomBoxMinimalView: View {
         })
     }
     @State private var communityRevision = 0
-    @State private var communitySelection: BBCommunityListing?
     @AppStorage("BloomBox.Minimal.Dock.Height") private var dockSize = 60.0
     @AppStorage("BloomBox.Minimal.Dock.Lift") private var dockLift = 0.0
     @AppStorage("BloomBox.Minimal.Dock.Caption") private var dockCaption = ""
@@ -172,9 +180,8 @@ struct BloomBoxMinimalView: View {
             draftExportRevision += 1
         }
         .onChange(of: plusMenu) { shown in if shown { draftExportRevision += 1 } }
-        .sheet(item: $communitySelection) { if externalAccepted { BBCommunityListingSheet(row: $0) } }
         .onChange(of: externalAccepted) { accepted in
-            if !accepted { communitySelection = nil; verifiedStoreRecommendations = [] }
+            if !accepted { verifiedStoreRecommendations = [] }
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
             communityRevision += 1
@@ -626,36 +633,14 @@ struct BloomBoxMinimalView: View {
     private func trackedFeed(onOffset: @escaping (CGFloat) -> Void) -> some View {
         MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset) {
             VStack(alignment: .leading, spacing: 20) {
-                if !communityPicks.isEmpty { communityRecommendations }
-                if externalAccepted && !verifiedStoreRecommendations.isEmpty {
-                    BBVerifiedDirectoryHome(stores: verifiedStoreRecommendations)
-                }
+                if externalAccepted { BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys) }
                 BloomBoxGameBoxNewsView()
-                recommendations()
+                recommendations(communityPicks)
             }
             .padding(.horizontal, 16)
             .padding(.top, Metrics.headerHandleOverhang + 12)
             .padding(.bottom, 39)
         }
-    }
-
-    private var communityRecommendations: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(english ? "From your stores" : "Recomendadas de tus tiendas").font(.headline)
-            Text(english ? "Unverified external stores" : "Tiendas externas sin verificar")
-                .font(.caption).foregroundStyle(.secondary)
-            VStack(spacing: 14) {
-                ForEach(communityPicks) { row in
-                    Button { communitySelection = row } label: {
-                        BBCommunityListingLabel(row: row)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("minimal.community.app." + row.id)
-                }
-            }
-        }
-        .foregroundColor(tint.ink)
-        .accessibilityIdentifier("minimal.community.recommendations")
     }
 
     @MainActor private func loadExportedStore() async {

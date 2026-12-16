@@ -395,10 +395,55 @@ private struct BBStoreFront: View {
     private enum StoreAction { case addExternal, create }
     @State private var communityStores: [BBSubscription] = []
     @State private var communityRevision = 0
-    @State private var communityLimit = 12
     @State private var communitySelection: BBCommunityListing?
+    @State private var addedStoreSelection: BBSubscription?
     @State private var romSelection: BBROMSearchResult?
     @State private var approvedCommunityKeys: Set<String> = []
+    @State private var approvedSearchStores: [BBVerifiedDirectory.Store] = []
+    @State private var previewSearchCatalogs: [String: BBSubscription] = [:]
+    @State private var previewSearchSelection: SearchPreview?
+    @State private var previewSearchLimit = 6
+    @State private var previewSearchLoading = false
+
+    private struct SearchPreview: Identifiable {
+        let source: BBVerifiedDirectory.Store
+        let row: BBCommunityListing
+        var id: String { source.catalogKey + ":" + row.entry.id }
+    }
+
+    private enum UnifiedResult: Identifiable {
+        case builtIn(BBStoreRecord), community(BBCommunityListing), rom(BBROMSearchResult), preview(SearchPreview)
+        var id: String {
+            switch self {
+            case .builtIn(let item): return "builtin:" + item.id
+            case .community(let row): return "community:" + row.id
+            case .rom(let row): return "rom:" + row.id
+            case .preview(let hit): return "preview:" + hit.id
+            }
+        }
+        var title: String {
+            switch self {
+            case .builtIn(let item): return item.title
+            case .community(let row): return row.entry.name
+            case .rom(let row): return row.entry.name
+            case .preview(let hit): return hit.row.entry.name
+            }
+        }
+    }
+
+    private var hasSearchText: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private var unaddedSearchStores: [BBVerifiedDirectory.Store] {
+        guard externalAccepted && filter == .all && hasSearchText else { return [] }
+        let addedKeys = Set(communityStores.compactMap { $0.radarOrigin?.catalogKey })
+        let addedURLs = Set(communityStores.compactMap(\.source))
+        return approvedSearchStores.filter { !addedKeys.contains($0.catalogKey) && !addedURLs.contains($0.catalogURL) }
+    }
+
+    private var searchPreviewTaskID: [String] {
+        Array(unaddedSearchStores.prefix(previewSearchLimit)).map(\.catalogKey)
+    }
+
 
     private var searchingROMs: Bool {
         externalAccepted && filter == .all
@@ -415,6 +460,22 @@ private struct BBStoreFront: View {
             BBStoreVisibility.activeInListings($0, overrides: overrides, legacyPaused: paused,
                                               approved: approvedCommunityKeys)
         }
+    }
+
+    private var addedStoreShelfItems: [BBSubscription] {
+        guard externalAccepted else { return [] }
+        return communityStores.filter { item in
+            item.radarOrigin.map { approvedCommunityKeys.contains($0.catalogKey) } ?? true
+        }
+    }
+
+    private var hiddenRadarHighlightKeys: Set<String> {
+        let overrides = BBStoreVisibility.overrides(homeOverrides)
+        let paused = BBStoreVisibility.paused(legacyPaused)
+        return Set(communityStores.compactMap { store in
+            guard !BBStoreVisibility.onHome(store, overrides: overrides, legacyPaused: paused) else { return nil }
+            return store.radarOrigin?.catalogKey
+        })
     }
 
     private var visibleResults: [BBStoreRecord] {
@@ -469,15 +530,24 @@ private struct BBStoreFront: View {
             .sheet(item: $communitySelection) {
                 if externalAccepted { BBCommunityListingSheet(row: $0).preferredColorScheme(customScheme) }
             }
+            .sheet(item: $addedStoreSelection) { store in
+                if addedStoreShelfItems.contains(where: { $0.id == store.id }) {
+                    BBCommunityDetail(item: store, closeSheet: { addedStoreSelection = nil })
+                        .preferredColorScheme(customScheme)
+                }
+            }
+            .onChange(of: addedStoreShelfItems.map(\.id)) { ids in
+                if let selected = addedStoreSelection, !ids.contains(selected.id) { addedStoreSelection = nil }
+            }
             .onChange(of: externalAccepted) { accepted in
                 if !accepted {
-                    community = false; communitySelection = nil; romSelection = nil; approvedCommunityKeys = []
+                    community = false; communitySelection = nil; romSelection = nil; addedStoreSelection = nil; approvedCommunityKeys = []
+                    approvedSearchStores = []; previewSearchCatalogs = [:]; previewSearchSelection = nil
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
                 communityRevision += 1
             }
-            .onChange(of: query) { _ in communityLimit = 12 }
             .task(id: communityRevision) {
                 let subscriptions = await BBCommunityCache.shared.list()
                 guard !Task.isCancelled else { return }
@@ -679,7 +749,7 @@ private struct BBStoreFront: View {
             .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in
                 Task { @MainActor in
                     let stores = await BBVerifiedDirectory.shared.cached()
-                    if externalAccepted { approvedCommunityKeys = Set(stores.map(\.catalogKey)) }
+                    if externalAccepted { setApprovedSearchStores(stores) }
                 }
             }
             .onChange(of: enabledCommunityStores.map(\.id)) { ids in
@@ -689,9 +759,48 @@ private struct BBStoreFront: View {
                 guard externalAccepted else { return }
                 let stores = await BBVerifiedDirectory.shared.cached()
                 guard !Task.isCancelled, externalAccepted else { return }
-                approvedCommunityKeys = Set(stores.map(\.catalogKey))
+                setApprovedSearchStores(stores)
+            }
+            .onChange(of: hasSearchText) { searching in
+                if !searching { previewSearchLimit = 6 }
+            }
+            .task(id: searchPreviewTaskID) {
+                await loadSearchPreviews()
+            }
+            .sheet(item: $previewSearchSelection) { hit in
+                if externalAccepted && approvedCommunityKeys.contains(hit.source.catalogKey) {
+                    BBCommunityDetail(item: hit.row.store, focusedEntryID: hit.row.entry.id,
+                                      closeSheet: { previewSearchSelection = nil }, radarStore: hit.source)
+                        .preferredColorScheme(customScheme)
+                }
             }
             .task(id: "\(externalVersion):\(refreshID)") { await refreshLinkedCatalogs() }
+    }
+
+    @MainActor private func setApprovedSearchStores(_ stores: [BBVerifiedDirectory.Store]) {
+        approvedSearchStores = stores
+        let keys = Set(stores.map(\.catalogKey))
+        approvedCommunityKeys = keys
+        previewSearchCatalogs = previewSearchCatalogs.filter { keys.contains($0.key) }
+        if let hit = previewSearchSelection, !keys.contains(hit.source.catalogKey) { previewSearchSelection = nil }
+    }
+
+    @MainActor private func loadSearchPreviews() async {
+        // New batches are user-initiated; never refetch every earlier store on "more".
+        let sources = Array(unaddedSearchStores.dropFirst(max(0, previewSearchLimit - 6)).prefix(6))
+        guard !sources.isEmpty else { previewSearchLoading = false; return }
+        previewSearchLoading = true
+        defer { if !Task.isCancelled { previewSearchLoading = false } }
+        for source in sources {
+            guard !Task.isCancelled, externalAccepted else { return }
+            if let cached = previewSearchCatalogs[source.catalogKey],
+               Date().timeIntervalSince(cached.saved) < 300 { continue }
+            // Only load a bounded batch while searching. Additional batches require a tap.
+            guard let item = try? await BBVerifiedDirectory.shared.catalog(source, preview: previewSearchLimit == 6),
+                  !Task.isCancelled, externalAccepted, approvedCommunityKeys.contains(source.catalogKey)
+            else { continue }
+            previewSearchCatalogs[source.catalogKey] = item
+        }
     }
 
     @MainActor private func refreshLinkedCatalogs() async {
@@ -708,28 +817,9 @@ private struct BBStoreFront: View {
         }
     }
 
-    private func romListings(_ rows: [BBROMSearchResult]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("ROMs").font(.title3.bold())
-            ForEach(rows.prefix(communityLimit)) { result in
-                Button { romSelection = result } label: {
-                    let row = BBCommunityListing(store: result.item, entry: result.entry)
-                    BBCommunityListingLabel(row: row,
-                        sourceOverride: result.console.name + " · " + result.item.catalog.name)
-                }
-            }
-            if rows.count > communityLimit {
-                Button { communityLimit += 12 } label: {
-                    Text(storeLocalized("Ver más ROMs", "Show more ROMs")).font(.subheadline.bold())
-                }
-            }
-        }
-        .accessibilityIdentifier("store.community.rom.searchResults")
-    }
-
     private var store: some View {
-        let communityRows = filter == .all ? BBCommunityListing.matching(enabledCommunityStores, query: query, reverse: reverse) : []
-        let romRows = searchingROMs ? BBROMSearchResult.matching(query, activeStores: enabledCommunityStores) : []
+        let communityRows = hasSearchText && filter == .all ? BBCommunityListing.matching(enabledCommunityStores, query: query, reverse: reverse) : []
+        let romRows = hasSearchText && searchingROMs ? BBROMSearchResult.matching(query, activeStores: enabledCommunityStores) : []
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
@@ -738,23 +828,27 @@ private struct BBStoreFront: View {
                     searchBar
                     sources
                     chips
-                    if !communityRows.isEmpty { communityListings(communityRows) }
-                    if !romRows.isEmpty { romListings(romRows) }
+                    if hasSearchText {
+                        unifiedSearch(communityRows, roms: romRows)
+                    } else if discovery && externalAccepted {
+                        BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHighlightKeys)
+                        if !addedStoreShelfItems.isEmpty { addedStoresShelf }
+                    }
                     if discovery && (bloomEnabled || accretionEnabled) {
                         hero { withAnimation(transition) { proxy.scrollTo("store.grid", anchor: .top) } }
                         if bloomEnabled && !highlights.isEmpty { featured }
                     }
-                    if bloomEnabled || accretionEnabled {
+                    if !hasSearchText && (bloomEnabled || accretionEnabled) {
                         gridHeader.id("store.grid")
-                        VStack(spacing: 12) { grid(hasCommunityMatches: !communityRows.isEmpty || !romRows.isEmpty) }
+                        VStack(spacing: 12) { grid() }
                             .id(filter)
                             .transition(.opacity)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: filter)
-                    } else if communityRows.isEmpty && romRows.isEmpty {
+                    } else if !hasSearchText {
                         Text(enabledCommunityStores.isEmpty ?
                              storeLocalized("Activa un catálogo en Mis catálogos para ver sus apps.",
                                             "Enable a catalog in My catalogs to see its apps.") :
-                             storeLocalized("Sin coincidencias en tus tiendas activas.", "No matches in your enabled stores."))
+                             storeLocalized("Busca una app o ROM de tus tiendas activas.", "Search for an app or ROM in your enabled stores."))
                             .foregroundStyle(.secondary).padding(.vertical, 20)
                     }
                     if bloomEnabled { Button { collections = true } label: {
@@ -995,31 +1089,109 @@ private struct BBStoreFront: View {
         }
     }
 
-    private func communityListings(_ rows: [BBCommunityListing]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(storeLocalized("Apps de tus tiendas", "Apps from your stores")).font(.title3.bold())
-            Text(storeLocalized("Tiendas externas sin verificar", "Unverified external stores"))
-                .font(.caption).foregroundStyle(.secondary)
-            ForEach(rows.prefix(communityLimit)) { row in
-                Button { communitySelection = row } label: { BBCommunityListingLabel(row: row) }
-            }
-            if rows.count > communityLimit {
-                Button { communityLimit += 12 } label: {
-                    Text(storeLocalized("Ver más apps externas", "Show more external apps")).font(.subheadline.bold())
+    private var addedStoresShelf: some View {
+        let enabled = Set(enabledCommunityStores.map(\.id))
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(storeLocalized("Mis tiendas", "My stores")).font(.title3.bold())
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 10) {
+                    ForEach(addedStoreShelfItems) { store in
+                        Button { addedStoreSelection = store } label: {
+                            HStack(spacing: 9) {
+                                BBCommunityStoreIcon(design: store.catalog.design, size: 40)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: store.catalog.name).font(.subheadline.bold()).lineLimit(2)
+                                    Text(enabled.contains(store.id) ? storeLocalized("Activa", "Enabled") :
+                                             storeLocalized("Oculta del catálogo general", "Hidden from the main catalog"))
+                                        .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                            }
+                            .multilineTextAlignment(.leading).padding(10).frame(width: 205).frame(minHeight: 68)
+                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                        }.accessibilityIdentifier("store.myStores." + store.id.uuidString)
+                    }
                 }
             }
-        }
-        .accessibilityIdentifier("store.community.listings")
+        }.accessibilityIdentifier("store.myStores")
     }
 
-    @ViewBuilder private func grid(hasCommunityMatches: Bool) -> some View {
+    private func unifiedSearch(_ community: [BBCommunityListing], roms: [BBROMSearchResult]) -> some View {
+        let previews: [UnifiedResult] = unaddedSearchStores.prefix(previewSearchLimit).flatMap { source -> [UnifiedResult] in
+            guard let item = previewSearchCatalogs[source.catalogKey] else { return [] }
+            let rows: [BBCommunityListing]
+            if item.catalog.isROMStore {
+                rows = BBROMSearchResult.matching(query, activeStores: [item]).map {
+                    BBCommunityListing(store: $0.item, entry: $0.entry)
+                }
+            } else {
+                rows = BBCommunityListing.matching([item], query: query)
+            }
+            return rows.map { UnifiedResult.preview(SearchPreview(source: source, row: $0)) }
+        }
+        // During the index debounce don't mix the previous query's hits into this query.
+        let builtIn = searching ? [] : visibleResults.map(UnifiedResult.builtIn)
+        let added = community.map(UnifiedResult.community) + roms.map(UnifiedResult.rom)
+        let results = (builtIn + added + previews).sorted { lhs, rhs in
+            let order = lhs.title.localizedStandardCompare(rhs.title)
+            if order == .orderedSame { return lhs.id < rhs.id }
+            return reverse ? order == .orderedDescending : order == .orderedAscending
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(storeLocalized("Resultados", "Results") + " · " + String(results.count)).font(.title3.bold())
+                Spacer()
+                Button { reverse.toggle() } label: {
+                    Label(reverse ? "Z–A" : "A–Z", systemImage: "arrow.up.arrow.down")
+                        .font(.caption.bold()).padding(9).background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            ForEach(results.prefix(limit)) { result in
+                switch result {
+                case .builtIn(let item):
+                    Button { selection = item } label: {
+                        BBRecommendationLabel(title: item.title, source: item.source, summary: item.summary,
+                                              icon: BBStoreArtwork(url: item.icon, size: 62))
+                    }
+                case .community(let row):
+                    Button { communitySelection = row } label: { BBCommunityListingLabel(row: row) }
+                case .rom(let result):
+                    Button { romSelection = result } label: {
+                        BBCommunityListingLabel(row: BBCommunityListing(store: result.item, entry: result.entry),
+                                                sourceOverride: result.item.catalog.name + " · " + result.console.name)
+                    }
+                case .preview(let hit):
+                    Button { previewSearchSelection = hit } label: {
+                        BBCommunityListingLabel(row: hit.row,
+                            sourceOverride: hit.row.store.catalog.name + " · " + storeLocalized("Vista previa", "Preview"))
+                    }
+                }
+            }
+            if searching || previewSearchLoading { ProgressView().frame(maxWidth: .infinity) }
+            if !searching && !previewSearchLoading && results.isEmpty {
+                Text(storeLocalized("Sin resultados en los catálogos cargados.", "No results in the loaded catalogs."))
+                    .foregroundStyle(.secondary).padding(.vertical, 14)
+            }
+            if results.count > limit {
+                Button { limit += 48 } label: {
+                    Text(storeLocalized("Ver más resultados", "Show more results")).font(.subheadline.bold())
+                }
+            }
+            if unaddedSearchStores.count > previewSearchLimit {
+                Button { previewSearchLimit += 6 } label: {
+                    Text(storeLocalized("Buscar en más tiendas aprobadas", "Search more approved stores")).font(.subheadline.bold())
+                }.disabled(previewSearchLoading)
+            }
+        }.accessibilityIdentifier("store.unifiedSearch")
+    }
+
+    @ViewBuilder private func grid() -> some View {
         let rows = visibleResults
         if searching || (accretionEnabled && loading && rows.isEmpty) {
             ProgressView().frame(maxWidth: .infinity)
         } else if rows.isEmpty {
-            Text(hasCommunityMatches ?
-                 storeLocalized("Sin coincidencias en el catálogo general.", "No matches in the main catalog.") :
-                 storeLocalized("Sin resultados. Prueba otra búsqueda o categoría.", "No results. Try another search or category."))
+            Text(storeLocalized("Sin resultados. Prueba otra categoría.", "No results. Try another category."))
                 .foregroundStyle(.secondary).padding(.vertical, 20)
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 134, maximum: 218), spacing: 12)], spacing: 12) {

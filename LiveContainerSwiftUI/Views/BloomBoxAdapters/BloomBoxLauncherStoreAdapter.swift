@@ -35,7 +35,7 @@ extension BloomBoxMinimalView {
                   modules: { sharedModel, inset in
                       AnyView(BloomBoxModulesPanel(apps: LiveContainerHomeAdapter.moduleGuests(apps, sharedModel: sharedModel),
                                                   embeddedInMinimal: true, minimalInset: inset) { openModule?($0) })
-                  }, recommendations: { AnyView(BloomBoxMinimalRecommendations(apps: apps)) },
+                  }, recommendations: { community in AnyView(BloomBoxMinimalRecommendations(apps: apps, community: community)) },
                   androidMenu: androidMenu, androidApps: androidApps, launchAndroid: launchAndroid)
     }
 }

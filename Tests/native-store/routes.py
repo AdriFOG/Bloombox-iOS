@@ -71,15 +71,21 @@ assert Counter(re.findall(r'"(https://[^"]+)"', verified)) == Counter([
 for check in ["loadedKey()", "isValidSignature", "incoming.revision > revisionFloor",
               "identity.id == store.id", "identity.owner.id == store.ownerID", "completionHandler(nil)"]:
     assert check in verified, check
-assert "BBVerifiedDirectoryHome(stores: verifiedStoreRecommendations)" in home
-assert radar_views.count("BBVerifiedDirectoryLink(store: store)") == 2
+assert "BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys)" in home
+assert "homePicks.count <= 8" in verified and "directory.homePicks ?? []" in verified
+assert "homePicks.filter { approvedIDs.contains($0.repoID) }" in verified
+assert "ForEach(visible.prefix(8))" in radar_views and "catalogForHomeTarget(target)" in radar_views
+assert "BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHighlightKeys)" in storefront
+assert '"Apps de tus tiendas"' not in storefront and "private func romListings" not in storefront
+assert "ScrollView(.horizontal" in radar_views and "BBVerifiedDirectoryHome(stores:" not in home
+assert radar_views.count("BBVerifiedDirectoryLink(store: store)") == 1 and "BBVerifiedDirectoryLink(store: card.target.store)" in radar_views
 assert 'file.path == "bloombox-store.json"' in verified and "data.count == file.size" in verified
 assert "BBCommunityCatalog.maxBytes" in verified and "stillApproved(store)" in verified
 assert "BBCommunityDetail(item: item, closeSheet:" in radar_views
 assert "previewDesign?.coverJPEG" in radar_views and "BBCommunityStoreIcon(design: previewDesign" in radar_views
 assert "openURL(" not in radar_views
 assert 'if let radarStore {' in manual_community and 'Button { target = radarStore.repoURL }' in manual_community
-assert radar_views.count(r'ForEach(stores, id: \.catalogKey)') == 2
+assert radar_views.count(r'ForEach(stores, id: \.catalogKey)') == 1
 assert '.task(id: checking)' in radar_views and 'guard !Task.isCancelled, allowed else' in radar_views
 assert 'let requestKey = store.catalogKey' in verified and 'let approvedKeys = Set(' in verified
 assert 'BBCommunityDetail(item: item, closeSheet: { selected = nil }, radarStore: store)' in radar_views
@@ -107,7 +113,7 @@ assert "Activa un catálogo en Mis catálogos" in storefront
 assert "BBStoreVisibility.activeInListings" in home and "BBStoreVisibility.settingHome" in store
 assert "NavigationLink { BBCommunityDetail(item: item) }" in community
 assert "BloomBox.Store.ExternalSuggestions" in catalog and "BBStoreVisibility.accretionHomeKey" in store and "BBStoreVisibility.accretionHomeKey" in native
-assert "ForEach(showExternal ? external : [])" in native and "guard bloomEnabled else { return [] }" in native
+assert "(showExternal ? external : []).map(AppPick.accretion)" in native and "guard bloomEnabled else { return [] }" in native
 assert "reduceMotion ? nil : .spring" in store and ".accessibilityRepresentation" in store
 print("PASS: persisted catalog switches filter Home and storefront search without deleting subscriptions.")
 
@@ -151,21 +157,30 @@ assert "BBStoreDetailMetric(value: value, label: label, palette: palette)" in st
 print("PASS: curated details share store metrics and keep publisher integrity checks.")
 
 # Both community entry points carry the selected app, never just its parent store.
-shelf = home.split("private var communityRecommendations:", 1)[1].split("private func loadExportedStore", 1)[0]
-assert "ForEach(communityPicks)" in shelf and "ScrollView(.horizontal" not in shelf and "width: 175" not in shelf
-for route in (shelf, storefront):
-    assert "communitySelection = row" in route and "BBCommunityListingLabel(row: row)" in route
-    assert "Tiendas externas sin verificar" in route
-for route in (home, storefront):
-    assert ".sheet(item: $communitySelection)" in route
-    assert "if externalAccepted { BBCommunityListingSheet(row: $0)" in route
+assert "recommendations(communityPicks)" in home and "private var communityRecommendations" not in home
+shelf = native.split("struct BloomBoxMinimalRecommendations:", 1)[1]
+assert "ForEach(mixedAppPicks)" in shelf and "community.prefix(6).map(AppPick.community)" in shelf
+assert "_ = community" not in shelf and "selectedCommunity = row" in shelf
+assert "BBCommunityListingSheet(row: row)" in shelf
+assert "communitySelection = row" in storefront and "BBCommunityListingLabel(row: row)" in storefront
+assert "if externalAccepted { BBCommunityListingSheet(row: $0)" in storefront
+assert 'let results = (builtIn + added + previews)' in storefront
+assert 'case .preview(let hit): return "preview:" + hit.id' in storefront
+assert 'source.catalogKey + ":" + row.entry.id' in storefront
+assert 'seen.insert($0.id).inserted' in index and 'seen.insert($0.bundle).inserted' not in index
+assert 'Set(communityStores.compactMap' in storefront and 'approvedCommunityKeys.contains(hit.source.catalogKey)' in storefront
 cards = community.split("private struct BBCommunityAppIcon:", 1)[1].split("struct BBROMSearchResult:", 1)[0]
 assert "BBRecommendationLabel(title: row.entry.name, source: sourceOverride ?? row.sourceLine" in cards
 assert "BBRecommendationLabel(title: app.name" in native
 assert "Text(verbatim: summary).font(.subheadline).lineLimit(2)" in native
 assert "await BBStoreImages.shared.communityIcon(bytes)" in cards and "UIImage(data:" not in cards
 assert "row.designApp" in cards and "Sin descripción" in cards and "cube.fill" in cards
-assert "BBCommunityDetail(" not in cards and "creatorLinks" not in cards and "row.store.source" not in cards
+assert 'Button(action: showOrigin)' in cards and 'store.community.app.originTile' in cards
+assert 'stores.first(where: { $0.id == row.store.id })' in cards and 'BBCommunityDetail(item: store' in cards
+assert 'available.contains(where: { $0.catalogKey == radar.catalogKey })' in cards
+assert 'creatorLinks' not in cards and 'row.store.source' not in cards
+assert 'if !addedStoreShelfItems.isEmpty { addedStoresShelf }' in storefront
+assert 'addedStoreSelection = store' in storefront and 'BBCommunityDetail(item: store, closeSheet:' in storefront
 assert "Tienda externa sin revisar" in cards and "Ver descarga" in cards
 assert "if let page = row.downloadPage" in cards and "BBCommunityCatalog.link(entry.page.absoluteString, feed: false)" in catalog
 assert cards.index(".confirmationDialog(") < cards.index("pending = page")
@@ -253,7 +268,13 @@ print("PASS: summary errors jump to the specific listing while preserving valida
 
 assert 'case .page(let n):' in studio and 'case .romDownload(let n):' in studio
 assert 'El archivo .nes u otra ROM va en «Descarga directa HTTPS».' in studio
-assert 'url.query == nil' in catalog and '["", "html", "htm"].contains(ext)' in catalog
+assert '((!feed && allowDirectPackage) || url.query == nil)' in catalog and '["", "html", "htm"].contains(ext)' in catalog
+assert 'directPackage || mediaFirePage' in catalog and 'allowDirectPackage: !isROMStore' in catalog
+assert 'mediaFireHandoff(from: owner.page, to: url)' in mini and 'action.sourceFrame.isMainFrame' in mini
+assert '(direct || afterTap || url == owner.page || providerHandoff)' in mini
+assert 'guard isMainTarget else { decisionHandler(.cancel); return }' in mini
+assert 'allowDirectPackage: false' in catalog and 'let mediaFirePage = allowDirectPackage' in catalog
+assert 'BBPublicFetch.valid(choice.url)' in mini and 'BBPackageInspection.check' in mini
 print("PASS: page and ROM file errors identify their own field without weakening URL validation.")
 
 management = store.split("struct BBStoreManagement: View", 1)[1].split("private struct BBStoreHomeSwitchStyle:", 1)[0]
@@ -288,7 +309,7 @@ assert "externalAccepted && filter == .all" in storefront
 assert "focusedEntryID: result.entry.id" in storefront
 assert "enabledCommunityStores.contains(where: { $0.id == result.item.id })" in storefront
 assert "ForEach(romEntries(in: group))" in community
-print("PASS: storefront lists ROMs separately and searches by title, source and console, opening native details.")
+print("PASS: storefront searches enabled ROMs by title, source and console, opening native details.")
 
 linked_refresh = catalog.split("func refreshLinked(ids:", 1)[1].split("func fetch(", 1)[0]
 assert "prior.source" in linked_refresh and "fetch(source, previous: prior)" in linked_refresh
@@ -319,8 +340,8 @@ assert "read(Self.freshEndpoint(), limit: Self.limit, fresh: true, firstPartyDir
 assert "incoming.revision > revisionFloor" in verified and "key.isValidSignature" in verified
 assert "recommendedStores = await BBVerifiedDirectory.shared.refresh(force: true)" in manual_community
 assert "let stores = await BBVerifiedDirectory.shared.refresh(force: true)" in startup_refresh
-assert "bloomBoxVerifiedDirectoryUpdated" in storefront and "approvedCommunityKeys = Set(stores.map(" in storefront
-print("PASS: Radar rechecks opt-in and global search excludes unadded, disabled or retired Radar stores.")
+assert "bloomBoxVerifiedDirectoryUpdated" in storefront and "approvedCommunityKeys = keys" in storefront
+print("PASS: active listings exclude unadded, disabled or retired stores; approved previews are separate search routes.")
 
 radar_detail = manual_community.split("struct BBCommunityDetail:", 1)[1].split("private struct BBRomDownloadButton:", 1)[0]
 assert 'Button { confirmRadarSave = true }' in radar_detail

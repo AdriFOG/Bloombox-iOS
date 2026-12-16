@@ -100,10 +100,9 @@ struct BBStoreIndex: Sendable {
     let externalCount: Int
 
     init(curated: [BBStoreRecord], external: [BBStoreRecord]) {
-        // Never merge install data. Keep all curated editions and only the
-        // first external listing for each remaining case-insensitive bundle.
-        var seen = Set(curated.map(\.bundle))
-        let additions = external.filter { !$0.bundle.isEmpty && seen.insert($0.bundle).inserted }
+        // Editions from different stores keep distinct IDs, even for the same bundle.
+        var seen = Set(curated.map(\.id))
+        let additions = external.filter { !$0.bundle.isEmpty && seen.insert($0.id).inserted }
         externalCount = additions.count
         records = (curated + additions).sorted {
             $0.sortKey == $1.sortKey ? $0.id < $1.id : $0.sortKey < $1.sortKey

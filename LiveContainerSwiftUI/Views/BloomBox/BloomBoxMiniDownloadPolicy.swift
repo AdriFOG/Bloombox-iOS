@@ -3,6 +3,17 @@ import Foundation
 enum BBMiniDownloadKind: String, Sendable {
     case ipa, apk
 
+    // MediaFire can start a file navigation with script rather than a link action.
+    // This only proposes a candidate; the normal confirmation and validation still run.
+    static func mediaFireHandoff(from page: URL, to target: URL) -> Bool {
+        guard page.scheme?.lowercased() == "https", target.scheme?.lowercased() == "https",
+              let source = page.host?.lowercased(), ["mediafire.com", "www.mediafire.com"].contains(source),
+              page.pathComponents.dropFirst().first == "file",
+              let host = target.host?.lowercased(), host.hasSuffix(".mediafire.com") else { return false }
+        let label = host.dropLast(".mediafire.com".count)
+        return label.hasPrefix("download") && label.dropFirst("download".count).utf8.allSatisfy { (48...57).contains($0) }
+    }
+
     // Extension, attachment name and specific MIME must not disagree.
     static func infer(url: URL, attachment: String? = nil, mime: String? = nil) -> Self? {
         let type = mime?.lowercased()

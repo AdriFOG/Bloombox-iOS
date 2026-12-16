@@ -105,7 +105,7 @@ struct BBMiniDownloadSheet: View {
                     candidate = .init(url: page, kind: directKind)
                 }.buttonStyle(.borderedProminent)
             } else if pageAllowed {
-                BBMiniDownloadWeb(page: page, pick: { candidate = $0 },
+                BBMiniDownloadWeb(page: page, pick: { if candidate == nil && !transferring { candidate = $0 } },
                                   failed: { failure = t("No se pudo abrir esta página en BloomBox.", "This page could not open in BloomBox.") })
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             } else {
@@ -271,19 +271,31 @@ private struct BBMiniDownloadWeb: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         var owner: BBMiniDownloadWeb
+        private var lastMainPageLink: Date?
         init(owner: BBMiniDownloadWeb) { self.owner = owner }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard let url = action.request.url, BBPublicFetch.valid(url),
-                  action.targetFrame?.isMainFrame != false else { decisionHandler(.cancel); return }
-            let direct = action.navigationType == .linkActivated || action.shouldPerformDownload
-            if (direct || url == owner.page), (action.request.httpMethod ?? "GET") == "GET",
+            guard let url = action.request.url, BBPublicFetch.valid(url) else { decisionHandler(.cancel); return }
+            let fromMainPage = action.sourceFrame.isMainFrame &&
+                (action.sourceFrame.request.url?.host?.lowercased() == owner.page.host?.lowercased())
+            if fromMainPage, action.navigationType == .linkActivated { lastMainPageLink = Date() }
+            let direct = fromMainPage && (action.navigationType == .linkActivated || action.shouldPerformDownload)
+            let afterTap = fromMainPage && lastMainPageLink.map { abs($0.timeIntervalSinceNow) <= 8 } == true
+            let providerHandoff = fromMainPage && BBMiniDownloadKind.mediaFireHandoff(from: owner.page, to: url)
+            // A main-page button may target an invisible frame. Propose only a package
+            // for explicit native confirmation; never navigate that embedded frame.
+            let isMainTarget = action.targetFrame?.isMainFrame != false
+            if (isMainTarget || direct || providerHandoff),
+               (direct || afterTap || url == owner.page || providerHandoff),
+               (action.request.httpMethod ?? "GET") == "GET",
                let kind = BBMiniDownloadKind.infer(url: url) {
                 decisionHandler(.cancel)
+                lastMainPageLink = nil
                 owner.pick(.init(url: url, kind: kind))
                 return
             }
+            guard isMainTarget else { decisionHandler(.cancel); return }
             guard url.host?.lowercased() == owner.page.host?.lowercased() else {
                 decisionHandler(.cancel)
                 if direct { owner.failed() }
@@ -298,22 +310,25 @@ private struct BBMiniDownloadWeb: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor navigation: WKNavigationResponse,
                      decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
             guard navigation.isForMainFrame, let response = navigation.response as? HTTPURLResponse,
-                  let url = response.url, BBPublicFetch.valid(url),
-                  url.host?.lowercased() == owner.page.host?.lowercased() else {
+                  let url = response.url, BBPublicFetch.valid(url) else {
                 decisionHandler(.cancel)
                 return
             }
+            let sameHost = url.host?.lowercased() == owner.page.host?.lowercased()
+            let providerHandoff = BBMiniDownloadKind.mediaFireHandoff(from: owner.page, to: url)
+            guard sameHost || providerHandoff else { decisionHandler(.cancel); return }
             let attachment = response.value(forHTTPHeaderField: "Content-Disposition")?
                 .lowercased().hasPrefix("attachment") == true
             if (attachment || !navigation.canShowMIMEType),
                (200...299).contains(response.statusCode),
                let kind = BBMiniDownloadKind.infer(url: url, attachment: response.suggestedFilename, mime: response.mimeType) {
                 decisionHandler(.cancel)
+                lastMainPageLink = nil
                 owner.pick(.init(url: url, kind: kind))
             } else if attachment || !navigation.canShowMIMEType {
                 decisionHandler(.cancel)
                 owner.failed()
-            } else { decisionHandler(.allow) }
+            } else { decisionHandler(sameHost ? .allow : .cancel) }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

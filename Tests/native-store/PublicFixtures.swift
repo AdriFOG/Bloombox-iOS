@@ -9,7 +9,13 @@ import ImageIO
         let online = try BBSubscription(source: source, data: sample)
         precondition(file.catalog.apps.count == 1 && online.catalog.name == file.catalog.name)
         precondition((try? BBCommunityCatalog.decode(Data(count: 262145))) == nil)
-        precondition((try? BBCommunityCatalog.link("https://example.org/sample.ipa", feed: false)) == nil)
+        let package = try BBCommunityCatalog.link("https://example.org/sample.ipa?source=store", feed: false)
+        precondition(package.pathExtension == "ipa" && package.query == "source=store")
+        let mediaFire = try BBCommunityCatalog.link("https://www.mediafire.com/file/abc123/Demo.ipa/file?from=share", feed: false)
+        precondition(mediaFire.lastPathComponent == "file" && mediaFire.query == "from=share")
+        precondition((try? BBCommunityCatalog.link("https://mediafire.com.evil.org/file/abc123/Demo.ipa/file", feed: false)) == nil)
+        precondition((try? BBCommunityCatalog.link("https://example.org/sample.ipa", feed: false, allowDirectPackage: false)) == nil)
+        precondition((try? BBCommunityCatalog.link("https://example.org/catalog.json?source=store", feed: true)) == nil)
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: temp) }
         let cache = BBCommunityCache(folder: temp)
@@ -133,6 +139,16 @@ import ImageIO
             .init(name: "Refile", version: "1", description: "Organiza tus archivos.", pageURL: page, icon: .book)
         ]
         let store = try BBSubscription(source: source, data: draft.export())
+        for address in ["https://files.example.org/download?file=ipa", "https://files.example.org/download.php?id=7",
+                        "https://files.example.org/app.ipa?sig=abc%2B123", "https://files.example.org/app.apk?download=1",
+                        "https://www.mediafire.com/file/AbC123/Sample.ipa/file?source=share"] {
+            var alternate = draft
+            alternate.apps[0].pageURL = address
+            let imported = try BBSubscription(source: source, data: alternate.export())
+            precondition(imported.catalog.apps[0].page.absoluteString == address)
+            precondition((try? BBCommunityCatalog.link(address, feed: true)) == nil)
+            precondition((try? BBCommunityCatalog.link(address, feed: false, allowDirectPackage: false)) == nil)
+        }
         func visible(_ settings: Data) -> [BBSubscription] {
             [store].filter {
                 BBStoreVisibility.onHome($0, overrides: BBStoreVisibility.overrides(settings), legacyPaused: [])
@@ -158,13 +174,16 @@ import ImageIO
         let other = try BBSubscription(source: nil, data: draft.export())
         let second = BBCommunityListing.matching([other], query: "Refile")[0]
         precondition(second.id != search[0].id && second.downloadPage != search[0].downloadPage)
+        let duplicateNameResults = BBCommunityListing.matching([store, other], query: "Refile")
+        precondition(duplicateNameResults.count == 2 && Set(duplicateNameResults.map(\.id)).count == 2)
+        precondition(Set(duplicateNameResults.compactMap { $0.downloadPage?.host }).count == 2)
         let legacy = Data(#"{"schemaVersion":1,"id":"legacy","name":"Local","author":"Fixture","apps":[{"id":"app","name":"Refile","version":"1","description":"Demo","pageURL":"https://example.org/refile"}]}"#.utf8)
         let local = try BBSubscription(source: nil, data: legacy)
         let row = BBCommunityListing.recommendations([local])[0]
         precondition(row.designApp == nil && row.downloadPage?.absoluteString == "https://example.org/refile")
         var json = try JSONSerialization.jsonObject(with: legacy) as! [String: Any]
         var app = (json["apps"] as! [[String: Any]])[0]
-        for invalid in [nil, "", "http://example.org/refile", "https://example.org/sample.ipa",
+        for invalid in [nil, "", "http://example.org/refile", "https://example.org/sample.exe",
                         "https://localhost/app", source.absoluteString] as [String?] {
             app["pageURL"] = invalid
             json["apps"] = [app]
@@ -400,6 +419,7 @@ import ImageIO
         }
         try reject { $0["creatorLinks"] = [["kind": "youtube", "label": "Canal", "address": "https://example.org/"]] }
         try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "http://example.org/"]] }
+        try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "https://example.org/installer.ipa"]] }
         try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "https://example.org/", "verified": true]] }
         var withoutPhotos = draft
         withoutPhotos.creatorLinks = nil
@@ -413,7 +433,7 @@ import ImageIO
         try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 2) }
         try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 101) }
         for path in ["file:///tmp/demo", "javascript:demo", "http://example.org", "https://127.0.0.1",
-                     "https://example.org/test.ipa", "https://example.org/%2Fdownload", "https://example.org/a?b",
+                     "https://example.org/test.exe", "https://example.org/%2Fdownload",
                      "https://example.org/../file", "https://user@example.org/file", "https://example.org/file#test"] {
             var invalid = draft
             invalid.apps[0].pageURL = path

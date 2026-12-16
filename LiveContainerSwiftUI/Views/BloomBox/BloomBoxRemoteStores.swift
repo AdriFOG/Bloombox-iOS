@@ -1560,6 +1560,31 @@ struct BBRecommendationLabel<Icon: View>: View {
 // against the store's current validated records, including after a refresh.
 struct BloomBoxMinimalRecommendations: View {
     let apps: [LCAppModel]
+    var community: [BBCommunityListing] = []
+    @State private var selectedCommunity: BBCommunityListing?
+
+    private enum AppPick: Identifiable {
+        case bloom(BloomBoxAppListing), accretion(BBStoreRecord), community(BBCommunityListing)
+        var id: String {
+            switch self {
+            case .bloom(let app): return "bloom:" + app.id
+            case .accretion(let record): return "accretion:" + record.id
+            case .community(let row): return "community:" + row.id
+            }
+        }
+    }
+
+    private var mixedAppPicks: [AppPick] {
+        let groups: [[AppPick]] = [
+            recommendations.map(AppPick.bloom),
+            (showExternal ? external : []).map(AppPick.accretion),
+            community.prefix(6).map(AppPick.community)
+        ]
+        return (0..<(groups.map(\.count).max() ?? 0)).flatMap { index in
+            groups.compactMap { $0.indices.contains(index) ? $0[index] : nil }
+        }
+    }
+
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
     @ObservedObject private var ports = BloomBoxPortCatalog.shared
     @AppStorage(BBStoreVisibility.accretionHomeKey) private var suggestions = true
@@ -1616,10 +1641,10 @@ struct BloomBoxMinimalRecommendations: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if bloomEnabled || showExternal {
+            if bloomEnabled || showExternal || !community.isEmpty {
                 Text(english ? "Recommended apps" : "Apps recomendadas").font(.headline)
             }
-            if bloomEnabled && recommendations.isEmpty && (!showExternal || external.isEmpty) {
+            if bloomEnabled && mixedAppPicks.isEmpty {
                 if catalog.refreshing {
                     ProgressView()
                 } else {
@@ -1630,33 +1655,27 @@ struct BloomBoxMinimalRecommendations: View {
                     }
                 }
             }
-            ForEach(recommendations) { app in
-                Button { selectedApp = app } label: {
-                    BBRecommendationLabel(title: app.name, source: "BloomBox · " + app.creator,
-                                          summary: app.localizedDescription(english: english),
-                                          icon: BloomBoxAppStoreIcon(app: app))
+            ForEach(mixedAppPicks) { pick in
+                switch pick {
+                case .bloom(let app):
+                    Button { selectedApp = app } label: {
+                        BBRecommendationLabel(title: app.name, source: "BloomBox · " + app.creator,
+                                              summary: app.localizedDescription(english: english),
+                                              icon: BloomBoxAppStoreIcon(app: app))
+                    }.buttonStyle(.plain)
+                    .accessibilityIdentifier("minimal.recommendation." + app.id)
+                case .accretion(let item):
+                    Button { selectedExternal = item } label: {
+                        BBRecommendationLabel(title: item.title,
+                                              source: english ? "Accretion · External, unreviewed" : "Accretion · Externa sin revisar",
+                                              summary: item.summary, icon: BBStoreArtwork(url: item.icon, size: 62))
+                    }.buttonStyle(.plain)
+                    .accessibilityIdentifier("minimal.recommendation." + item.id)
+                case .community(let row):
+                    Button { selectedCommunity = row } label: { BBCommunityListingLabel(row: row) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("minimal.recommendation.community." + row.id)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("minimal.recommendation." + app.id)
-            }
-            ForEach(showExternal ? external : []) { item in
-                Button { selectedExternal = item } label: {
-                    HStack(spacing: 12) {
-                        BBStoreArtwork(url: item.icon, size: 62)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.title).font(.headline).lineLimit(2)
-                            Text(english ? "Accretion · External, unreviewed" : "Accretion · Externa sin revisar")
-                                .font(.caption.bold()).foregroundStyle(.secondary)
-                            Text(item.summary).font(.subheadline).lineLimit(2)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                    }
-                    .multilineTextAlignment(.leading).padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("minimal.recommendation." + item.id)
             }
             if !games.isEmpty { portShelf }
         }
@@ -1676,6 +1695,12 @@ struct BloomBoxMinimalRecommendations: View {
                 requestedRefresh = true
                 await discover()
             }
+        }
+        .onChange(of: community.map(\.id)) { ids in
+            if let selectedCommunity, !ids.contains(selectedCommunity.id) { self.selectedCommunity = nil }
+        }
+        .sheet(item: $selectedCommunity) { row in
+            if community.contains(where: { $0.id == row.id }) { BBCommunityListingSheet(row: row) }
         }
         .sheet(item: $selectedExternal) { item in if showExternal { BBExternalDetails(item: item) } }
         .sheet(item: $selectedApp) { app in
