@@ -128,6 +128,15 @@ struct LCTabView: View {
     
     func dispatchURL(url: URL) {
         repeat {
+            if BloomBoxMeloNXLibrary.acceptsCallback(url, appScheme: LCUtils.appUrlScheme()) {
+                guard url.absoluteString.utf8.count <= BloomBoxMeloNXLibrary.maxURLBytes,
+                      let data = LCUtils.appGroupUserDefault.data(forKey: BloomBoxMeloNXLibrary.requestKey),
+                      let pending = try? JSONDecoder().decode(BloomBoxMeloNXLibrary.Pending.self, from: data),
+                      pending.isCurrent(profileID: BloomBoxProfileStore.active.id, now: Date())
+                else { return }
+                sharedModel.selectedTab = .apps
+                break
+            }
             if url.host == "bb-guest", url.scheme == LCUtils.appUrlScheme() {
                 sharedModel.selectedTab = .apps
                 break
