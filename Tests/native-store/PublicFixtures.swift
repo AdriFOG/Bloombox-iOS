@@ -255,34 +255,34 @@ import ImageIO
         precondition((try? invalid.export()) == nil)
         let snes = seed.first { $0.name == "SNES" }!
         let signedROM = "https://downloads.example.org/Test.sfc?token=abc%2B123"
-        var reopened = try JSONDecoder().decode(BBStoreDraft.self, from: JSONEncoder().encode(draft))
-        reopened.description = " Test\nSegunda línea 🧑‍💻 "
-        reopened.apps[0].description = "Test\nInfo de la ROM"
-        reopened.apps[0].category = snes.id
-        reopened.apps[0].pageURL = ""
-        reopened.apps[0].romURL = signedROM
-        let imported = try BBCommunityCatalog.decode(reopened.export())
+        var reopenedDraft = try JSONDecoder().decode(BBStoreDraft.self, from: JSONEncoder().encode(draft))
+        reopenedDraft.description = " Test\nSegunda línea 🧑‍💻 "
+        reopenedDraft.apps[0].description = "Test\nInfo de la ROM"
+        reopenedDraft.apps[0].category = snes.id
+        reopenedDraft.apps[0].pageURL = ""
+        reopenedDraft.apps[0].romURL = signedROM
+        let imported = try BBCommunityCatalog.decode(reopenedDraft.export())
         precondition(imported.apps[0].page.absoluteString == signedROM)
         precondition(imported.design?.description == "Test\nSegunda línea 🧑‍💻")
-        precondition(imported.design?.directROM(reopened.apps[0], console: snes)?.absoluteString == signedROM)
-        precondition(imported.design?.directROM(reopened.apps[0], console: ds) == nil)
-        precondition(reopened.apps[0].pageURL.isEmpty)
-        reopened.apps[0].romURL = nil
-        reopened.apps[0].pageURL = signedROM
-        precondition((try? reopened.export()) != nil)
-        reopened.apps[0].pageURL = "https://files.example.org/download.php?game=demo"
-        precondition((try? reopened.export()) != nil)
-        precondition(reopened.directROM(reopened.apps[0], console: snes) == nil)
-        reopened.apps[0].pageURL = ""
-        precondition((try? reopened.export()) == nil)
-        reopened = draft
-        reopened.description = String(repeating: "á", count: 300)
-        precondition((try? reopened.export()) != nil)
-        reopened.description += "a"
-        precondition((try? reopened.export()) == nil)
-        reopened = draft
-        reopened.apps[0].romURL = "http://example.org/not-public.nes"
-        precondition((try? reopened.export()) == nil)
+        precondition(imported.design?.directROM(reopenedDraft.apps[0], console: snes)?.absoluteString == signedROM)
+        precondition(imported.design?.directROM(reopenedDraft.apps[0], console: ds) == nil)
+        precondition(reopenedDraft.apps[0].pageURL.isEmpty)
+        reopenedDraft.apps[0].romURL = nil
+        reopenedDraft.apps[0].pageURL = signedROM
+        precondition((try? reopenedDraft.export()) != nil)
+        reopenedDraft.apps[0].pageURL = "https://files.example.org/download.php?game=demo"
+        precondition((try? reopenedDraft.export()) != nil)
+        precondition(reopenedDraft.directROM(reopenedDraft.apps[0], console: snes) == nil)
+        reopenedDraft.apps[0].pageURL = ""
+        precondition((try? reopenedDraft.export()) == nil)
+        reopenedDraft = draft
+        reopenedDraft.description = String(repeating: "á", count: 300)
+        precondition((try? reopenedDraft.export()) != nil)
+        reopenedDraft.description += "a"
+        precondition((try? reopenedDraft.export()) == nil)
+        reopenedDraft = draft
+        reopenedDraft.apps[0].romURL = "http://example.org/not-public.nes"
+        precondition((try? reopenedDraft.export()) == nil)
         var root = try JSONSerialization.jsonObject(with: json) as! [String: Any]
         for wrong: Any in ["unknown", NSNull(), true] {
             root["kind"] = wrong
