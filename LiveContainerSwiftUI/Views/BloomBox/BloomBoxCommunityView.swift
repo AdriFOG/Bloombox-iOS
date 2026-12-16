@@ -976,38 +976,64 @@ private struct BBVerifiedDirectorySection: View {
 
 struct BBVerifiedHomeHighlights: View {
     let hiddenCatalogs: Set<String>
+    let openBloom: (String) -> AnyView
+
     private struct Card: Identifiable {
-        let target: BBVerifiedDirectory.HomeTarget
-        let row: BBCommunityListing?
-        var id: String { target.id }
+        enum Content {
+            case community(BBVerifiedDirectory.HomeTarget, BBCommunityListing?)
+            case bloom(BloomBoxAppListing)
+            case accretion(BBStoreRecord)
+        }
+        let id: String
+        let content: Content
     }
-    @State private var cards: [Card] = []
+
+    @State private var picks: [BBVerifiedDirectory.HomePick] = []
+    @State private var communityCards: [String: Card] = [:]
+    @State private var accretionRows: [BBStoreRecord] = []
     @State private var selected: Card?
     @State private var revision = 0
+    @State private var accretionRevision = 0
+    @ObservedObject private var catalog = BloomBoxAppCatalog.shared
+    @ObservedObject private var builtInGate = BBBuiltInStoreGate.shared
+    @AppStorage(BBStoreVisibility.bloomKey) private var bloomPreference = true
+    @AppStorage(BBStoreVisibility.accretionHomeKey) private var accretionPreference = true
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
-    private var allowed: Bool { BBExternalStoreConsent.accepted(externalVersion) }
+    private var externalAllowed: Bool { BBExternalStoreConsent.accepted(externalVersion) }
+    private var bloomEnabled: Bool { bloomPreference && builtInGate.allows(.bloomBox) }
+    private var accretionEnabled: Bool { externalAllowed && accretionPreference && builtInGate.allows(.accretion) }
+    private var needsBloom: Bool { bloomEnabled && picks.contains { $0.catalog == .bloomBox } }
+    private var needsAccretion: Bool { accretionEnabled && picks.contains { $0.catalog == .accretion } }
+
+    private var visible: [Card] {
+        picks.compactMap { pick in
+            switch pick.catalog {
+            case .bloomBox:
+                return pick.builtInListing(catalog.listings, source: .bloomBox, enabled: bloomEnabled, id: \.id)
+                    .map { Card(id: pick.id, content: .bloom($0)) }
+            case .accretion:
+                return pick.builtInListing(accretionRows, source: .accretion, enabled: accretionEnabled, id: \.bundle)
+                    .map { Card(id: pick.id, content: .accretion($0)) }
+            case nil:
+                guard externalAllowed, let card = communityCards[pick.id],
+                      case .community(let target, _) = card.content,
+                      !hiddenCatalogs.contains(target.store.catalogKey) else { return nil }
+                return card
+            }
+        }
+    }
 
     var body: some View {
-        let visible = cards.filter { !hiddenCatalogs.contains($0.target.store.catalogKey) }
-        // A concrete container keeps the loading task alive even before the first card exists.
+        let visible = self.visible
+        // Keep the loading task alive even before the first card exists.
         VStack(alignment: .leading, spacing: 0) {
-            if allowed && !visible.isEmpty {
+            if !visible.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(communityText("Destacados", "Highlights")).font(.headline)
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 8) {
                             ForEach(visible.prefix(8)) { card in
-                                Group {
-                                if let row = card.row {
-                                    Button { selected = card } label: {
-                                        BBCommunityListingLabel(row: row, sourceOverride: card.target.store.name)
-                                    }.buttonStyle(.plain)
-                                } else {
-                                    BBVerifiedDirectoryLink(store: card.target.store)
-                                        .padding(10)
-                                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                                }
-                                }.frame(width: 210)
+                                cardView(card).frame(width: 210)
                             }.frame(minHeight: 100)
                         }
                     }
@@ -1015,40 +1041,110 @@ struct BBVerifiedHomeHighlights: View {
             }
         }
         .task(id: "\(revision):\(externalVersion):\(hiddenCatalogs.sorted().joined(separator: "|"))") { await reload() }
+        .task {
+            await builtInGate.refresh()
+            // The signed directory itself is a first-party fetch. Its community
+            // catalog links are never fetched without consent.
+            _ = await BBVerifiedDirectory.shared.refresh()
+        }
+        .task(id: needsBloom) {
+            if needsBloom { await catalog.refreshIfNeeded() }
+        }
+        .task(id: "\(needsAccretion):\(accretionRevision)") {
+            guard needsAccretion else { accretionRows = []; return }
+            let snapshot = await BBStoreRepository.shared.offline()
+            guard !Task.isCancelled, needsAccretion else { return }
+            accretionRows = snapshot.rows
+        }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in revision += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: BBStoreRepository.snapshotUpdated)) { _ in accretionRevision += 1 }
+        .onChange(of: visible.map(\.id)) { ids in
+            if let selected, !ids.contains(selected.id) { self.selected = nil }
+        }
         .sheet(item: $selected) { card in
-            if let row = card.row, allowed && visible.contains(where: { $0.id == card.id }) {
-                BBCommunityDetail(item: row.store, focusedEntryID: row.entry.id,
-                                  closeSheet: { selected = nil }, radarStore: card.target.store)
+            if let current = self.visible.first(where: { $0.id == card.id }) {
+                detail(current)
             }
         }
     }
 
+    @ViewBuilder private func cardView(_ card: Card) -> some View {
+        switch card.content {
+        case .community(let target, let row):
+            if let row {
+                Button { selected = card } label: {
+                    BBCommunityListingLabel(row: row, sourceOverride: target.store.name)
+                }.buttonStyle(.plain)
+            } else {
+                BBVerifiedDirectoryLink(store: target.store)
+                    .padding(10)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+        case .bloom(let listing):
+            Button { selected = card } label: {
+                BBRecommendationLabel(title: listing.name, source: "BloomBox Store",
+                                      summary: listing.localizedDescription(english: BloomBoxL10n.isEnglish),
+                                      icon: BBStoreArtwork(url: listing.catalogIcon, size: 48))
+            }.buttonStyle(.plain)
+        case .accretion(let row):
+            Button { selected = card } label: {
+                BBRecommendationLabel(title: row.title,
+                                      source: communityText("Accretion · Externa sin revisar", "Accretion · External, unreviewed"),
+                                      summary: row.summary, icon: BBStoreArtwork(url: row.icon, size: 48))
+            }.buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private func detail(_ card: Card) -> some View {
+        switch card.content {
+        case .community(let target, let row):
+            if let row {
+                BBCommunityDetail(item: row.store, focusedEntryID: row.entry.id,
+                                  closeSheet: { selected = nil }, radarStore: target.store)
+            }
+        case .bloom(let listing):
+            openBloom(listing.id)
+        case .accretion(let row):
+            BBExternalDetails(item: row)
+        }
+    }
+
     @MainActor private func reload() async {
-        guard allowed else { cards = []; selected = nil; return }
         let directory = BBVerifiedDirectory.shared
+        let current = await directory.homePicks()
+        guard !Task.isCancelled else { return }
+        picks = current
+        guard externalAllowed else { communityCards = [:]; return }
         let targets = await directory.homeTargets().filter { !hiddenCatalogs.contains($0.store.catalogKey) }
-        guard !Task.isCancelled, allowed else { return }
-        let keys = Set(targets.map(\.id))
-        cards.removeAll { !keys.contains($0.id) }
-        if let selected, !keys.contains(selected.id) { self.selected = nil }
-        var resolved: [Card] = []
+        guard !Task.isCancelled, externalAllowed else { return }
+        let origins = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, $0.store.catalogKey) })
+        communityCards = communityCards.filter { id, card in
+            guard case .community(let target, _) = card.content else { return false }
+            return origins[id] == target.store.catalogKey
+        }
+        var resolved: [String: Card] = [:]
         for target in targets.prefix(8) {
-            guard !Task.isCancelled, allowed else { return }
+            guard !Task.isCancelled, externalAllowed else { return }
             if target.pick.kind == .store {
-                resolved.append(Card(target: target, row: nil))
+                resolved[target.id] = Card(id: target.id, content: .community(target, nil))
             } else if let item = try? await directory.catalogForHomeTarget(target),
                       item.catalog.isROMStore == (target.pick.kind == .rom),
                       let entry = item.catalog.apps.first(where: { $0.id == target.pick.entryID }) {
-                resolved.append(Card(target: target, row: BBCommunityListing(store: item, entry: entry)))
+                let row = BBCommunityListing(store: item, entry: entry)
+                resolved[target.id] = Card(id: target.id, content: .community(target, row))
             }
         }
-        guard !Task.isCancelled, allowed else { return }
-        if let selected, !resolved.contains(where: {
-            $0.id == selected.id && $0.target.store.catalogKey == selected.target.store.catalogKey &&
-            $0.row?.store.saved == selected.row?.store.saved
-        }) { self.selected = nil }
-        cards = resolved
+        guard !Task.isCancelled, externalAllowed else { return }
+        if let selected,
+           case .community(let oldTarget, let oldRow) = selected.content {
+            if let new = resolved[selected.id], case .community(let target, let row) = new.content,
+               target.store.catalogKey == oldTarget.store.catalogKey, row?.store.saved == oldRow?.store.saved {
+                // Same verified catalog and entry.
+            } else {
+                self.selected = nil
+            }
+        }
+        communityCards = resolved
     }
 }
 

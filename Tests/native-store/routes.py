@@ -52,7 +52,7 @@ catalog = (b / "BloomBoxCommunityCatalog.swift").read_text()
 assert "BBCommunityView()" in store and "store.community" in store
 assert "Abrir página original" in community and ".fileImporter" in community
 assert "BBCommunityCatalog.read(file)" in community and "BBCommunityCatalog.read(file)" in catalog
-for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall", "installFromUrl", "WKWebView", "BBStoreRepository"]:
+for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall", "installFromUrl", "WKWebView"]:
     assert name not in community + catalog, name
 # Manual imports do not hard-code a third-party store. Only the signed directory
 # may make requests to the fixed publisher and GitHub identity endpoints.
@@ -60,6 +60,8 @@ manual_community, radar_views = community.split("private struct BBVerifiedDirect
 catalog, verified = catalog.split("actor BBVerifiedDirectory", 1)
 verified, built_in_policy = verified.split("enum BBBuiltInStoreID:", 1)
 assert "https://" not in manual_community + catalog
+assert "BBStoreRepository" not in manual_community + catalog + verified + built_in_policy
+assert radar_views.count("BBStoreRepository.shared.") == 1 and "BBStoreRepository.shared.offline()" in radar_views
 import re
 from collections import Counter
 assert Counter(re.findall(r'"(https://[^"]+)"', verified)) == Counter([
@@ -71,14 +73,19 @@ assert Counter(re.findall(r'"(https://[^"]+)"', verified)) == Counter([
 for check in ["loadedKey()", "isValidSignature", "incoming.revision > revisionFloor",
               "identity.id == store.id", "identity.owner.id == store.ownerID", "completionHandler(nil)"]:
     assert check in verified, check
-assert "BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys)" in home
-assert "homePicks.count <= 8" in verified and "directory.homePicks ?? []" in verified
-assert "homePicks.filter { approvedIDs.contains($0.repoID) }" in verified
+assert "BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys, openBloom: openBloomHighlight)" in home
+assert "if externalAccepted { BBVerifiedHomeHighlights(" not in home
+assert "current.count <= 8" in verified and "homePicksV2 ?? legacy" in verified
+assert "if let repoID = pick.repoID { return approvedIDs.contains(repoID) }" in verified
 assert "ForEach(visible.prefix(8))" in radar_views and "catalogForHomeTarget(target)" in radar_views
-assert "BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHighlightKeys)" in storefront
+assert "BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHighlightKeys) { id in" in storefront
+assert "if externalAccepted && !addedStoreShelfItems.isEmpty" in storefront
+assert "openBloom(listing.id)" in radar_views and "BBExternalDetails(item: row)" in radar_views
+assert "bloomPreference && builtInGate.allows(.bloomBox)" in radar_views
+assert "externalAllowed && accretionPreference && builtInGate.allows(.accretion)" in radar_views
 assert '"Apps de tus tiendas"' not in storefront and "private func romListings" not in storefront
 assert "ScrollView(.horizontal" in radar_views and "BBVerifiedDirectoryHome(stores:" not in home
-assert radar_views.count("BBVerifiedDirectoryLink(store: store)") == 1 and "BBVerifiedDirectoryLink(store: card.target.store)" in radar_views
+assert radar_views.count("BBVerifiedDirectoryLink(store: store)") == 1 and "BBVerifiedDirectoryLink(store: target.store)" in radar_views
 assert 'file.path == "bloombox-store.json"' in verified and "data.count == file.size" in verified
 assert "BBCommunityCatalog.maxBytes" in verified and "stillApproved(store)" in verified
 assert "BBCommunityDetail(item: item, closeSheet:" in radar_views
@@ -179,7 +186,7 @@ assert 'Button(action: showOrigin)' in cards and 'store.community.app.originTile
 assert 'stores.first(where: { $0.id == row.store.id })' in cards and 'BBCommunityDetail(item: store' in cards
 assert 'available.contains(where: { $0.catalogKey == radar.catalogKey })' in cards
 assert 'creatorLinks' not in cards and 'row.store.source' not in cards
-assert 'if !addedStoreShelfItems.isEmpty { addedStoresShelf }' in storefront
+assert 'if externalAccepted && !addedStoreShelfItems.isEmpty { addedStoresShelf }' in storefront
 assert 'addedStoreSelection = store' in storefront and 'BBCommunityDetail(item: store, closeSheet:' in storefront
 assert "Tienda externa sin revisar" in cards and "Ver descarga" in cards
 assert "if let page = row.downloadPage" in cards and "BBCommunityCatalog.link(entry.page.absoluteString, feed: false)" in catalog

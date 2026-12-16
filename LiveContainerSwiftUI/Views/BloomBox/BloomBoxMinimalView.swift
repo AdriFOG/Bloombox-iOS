@@ -21,6 +21,7 @@ struct BloomBoxMinimalView: View {
     @EnvironmentObject private var sharedModel: SharedModel
     let modules: (SharedModel, CGFloat) -> AnyView
     let recommendations: ([BBCommunityListing]) -> AnyView
+    let openBloomHighlight: (String) -> AnyView
     let androidMenu: (String) -> AnyView
     @Environment(\.scenePhase) private var phase
     @State private var usage = MinimalUsage()
@@ -633,7 +634,7 @@ struct BloomBoxMinimalView: View {
     private func trackedFeed(onOffset: @escaping (CGFloat) -> Void) -> some View {
         MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset) {
             VStack(alignment: .leading, spacing: 20) {
-                if externalAccepted { BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys) }
+                BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys, openBloom: openBloomHighlight)
                 BloomBoxGameBoxNewsView()
                 recommendations(communityPicks)
             }

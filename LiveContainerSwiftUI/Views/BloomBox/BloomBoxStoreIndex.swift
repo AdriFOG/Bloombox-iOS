@@ -215,6 +215,7 @@ enum BBExternalCatalog {
 // One actor serializes atomic cache updates and manifest revocation. A
 // disabled manifest invalidates older snapshots before an offline reopen.
 actor BBStoreRepository {
+    static let snapshotUpdated = Notification.Name("BloomBoxAccretionSnapshotUpdated")
     enum State: String, Sendable { case fresh, cached, disabled, unavailable }
     struct Snapshot: Sendable {
         let rows: [BBStoreRecord]
@@ -261,7 +262,12 @@ actor BBStoreRepository {
 
         generation += 1
         let request = generation
-        defer { if request == generation { refreshing = false } }
+        defer {
+            if request == generation {
+                refreshing = false
+                Task { @MainActor in NotificationCenter.default.post(name: Self.snapshotUpdated, object: nil) }
+            }
+        }
         let fm = FileManager.default
         do {
             let manifest = try await fetch(BBExternalCatalog.manifestURL, 128 * 1024)

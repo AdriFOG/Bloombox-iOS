@@ -25,7 +25,10 @@ else:
 # Compile the actual Foundation model without requiring the Apple CryptoKit/UI SDK.
 s = src.read_text()
 parts = []
-for start, end in [('    struct Store:','    private struct Envelope:'),('    private struct Directory:','    private struct GitHubIdentity:')]:
+for start, end in [('    struct Store:', '    struct HomePick:'),
+                   ('    struct HomePick:', '    struct HomeTarget:'),
+                   ('    private struct Directory:', '    private struct GitHubIdentity:'),
+                   ('enum BBBuiltInStoreID:', 'struct BBBuiltInPolicy:')]:
     parts.append(s[s.index(start):s.index(end)].replace('private struct Directory:', 'struct Directory:'))
 swift.write_text('import Foundation\nenum Invalid: Error { case directory }\n' + ''.join(parts) + '''
 let original = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
@@ -68,6 +71,51 @@ entries[0]["repository"] = "user/.."
 object["stores"] = entries
 precondition((try? changed(object)) == nil)
 print("Swift decoder: order, repo/owner blocks, schema, revision and invalid/duplicate IDs or paths: OK")
+
+func highlights(_ object: [String: Any]) throws -> [HomePick] {
+    let data = try JSONSerialization.data(withJSONObject: object)
+    let directory = try JSONDecoder().decode(Directory.self, from: data)
+    return try directory.highlights(approved: directory.approved())
+}
+let legacyApp: [String: Any] = ["kind":"app", "repoID":31, "entryID":"same.app", "label":"External app"]
+let bloomApp: [String: Any] = ["kind":"app", "catalog":"bloombox", "entryID":"same.app", "label":"BloomBox app"]
+let accretionApp: [String: Any] = ["kind":"app", "catalog":"accretion", "entryID":"same.app", "label":"Accretion app"]
+object = valid
+object["homePicks"] = [legacyApp]
+let old = try highlights(object)
+precondition(old.count == 1 && old[0].repoID == 31)
+object["homePicksV2"] = [accretionApp, legacyApp, bloomApp]
+let mixed = try highlights(object)
+precondition(mixed.count == 3 && mixed[0].catalog == .accretion && mixed[1].repoID == 31 && mixed[2].catalog == .bloomBox)
+precondition(Set(mixed.map(\\.id)).count == 3)
+precondition(mixed[2].builtInListing(["same.app"], source: .bloomBox, enabled: true, id: { $0 }) == "same.app")
+precondition(mixed[2].builtInListing(["same.app"], source: .bloomBox, enabled: false, id: { $0 }) == nil)
+precondition(mixed[2].builtInListing(["removed.app"], source: .bloomBox, enabled: true, id: { $0 }) == nil)
+precondition(mixed[2].builtInListing(["same.app"], source: .accretion, enabled: true, id: { $0 }) == nil)
+object["blockedRepoIDs"] = [31]
+let blocked = try highlights(object)
+precondition(blocked.map(\\.id) == [mixed[0].id, mixed[2].id])
+object["homePicksV2"] = []
+let withdrawn = try highlights(object)
+precondition(withdrawn.isEmpty, "An explicit empty v2 may never read legacy picks")
+object["homePicksV2"] = NSNull()
+precondition((try? highlights(object)) == nil)
+let badBuiltIns: [[String: Any]] = [
+    ["kind":"rom", "catalog":"bloombox", "entryID":"some.app", "label":"Wrong kind"],
+    ["kind":"app", "catalog":"bloombox", "repoID":31, "entryID":"some.app", "label":"Mixed source"],
+    ["kind":"app", "catalog":"accretion", "entryID":"Same.App", "label":"Wrong case"],
+    ["kind":"app", "catalog":"accretion", "entryID":"same.app", "label":""],
+]
+for invalid in badBuiltIns {
+    object["homePicksV2"] = [invalid]
+    precondition((try? highlights(object)) == nil)
+}
+object["homePicksV2"] = [bloomApp, bloomApp]
+precondition((try? highlights(object)) == nil)
+object["homePicksV2"] = (1...9).map { ["kind":"app", "catalog":"bloombox", "entryID":"app.\\($0)", "label":"BloomBox"] }
+precondition((try? highlights(object)) == nil)
+print("Highlights v2: legacy/empty, order, cross-source IDs, withdrawal, local gate, and strict bounds: OK")
+
 ''')
 output.write_bytes(payload)
 PY
