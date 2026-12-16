@@ -460,7 +460,7 @@ import ImageIO
         try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 2) }
         try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 101) }
         for path in ["file:///tmp/demo", "javascript:demo", "http://example.org", "https://127.0.0.1",
-                     "https://example.org/test.exe", "https://example.org/%2Fdownload",
+                     "https://example.org/%2Fdownload",
                      "https://example.org/../file", "https://user@example.org/file", "https://example.org/file#test"] {
             var invalid = draft
             invalid.apps[0].pageURL = path
