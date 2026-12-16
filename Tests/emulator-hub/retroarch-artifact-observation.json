@@ -1,0 +1,29 @@
+{
+  "observed": "2026-12-16",
+  "url": "https://buildbot.libretro.com/stable/1.22.2/apple/ios-arm64/RetroArch.ipa",
+  "bytes": 461036714,
+  "verification": "ZIP index and selected metadata only; no full digest or signature verification",
+  "entries": [
+    {
+      "path": "Payload/RetroArch.app/Info.plist",
+      "method": 8,
+      "packed": 5944,
+      "size": 11083,
+      "offset": 460888103,
+      "metadata": {
+        "CFBundleIdentifier": "com.libretro.RetroArchiOS11",
+        "CFBundleExecutable": "RetroArch",
+        "CFBundleShortVersionString": "1.22.2",
+        "CFBundleVersion": "1",
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLName": "com.retroarch.url",
+            "CFBundleURLSchemes": [
+              "retroarch"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
