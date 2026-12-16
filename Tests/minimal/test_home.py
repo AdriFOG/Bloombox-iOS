@@ -220,8 +220,13 @@ recovery = (project / "MultitaskSupport/MultitaskAppWindow.swift").read_text()
 assert '"lc.multitaskAppWindow.appTerminated".loc' not in recovery
 assert 'BloomRecoveryMascot()' in recovery and 'Reiniciar app' in recovery and 'Cerrar y volver al inicio' in recovery
 assert 'reopen(app)' in recovery and 'requestSceneDestruction(isManual: true)' in recovery
-assert 'exit code / signal' in recovery and 'Date()' in recovery
-assert 'BloomGuestTermination.report(termination, appName: nil' in recovery
+# The new recovery log reports the observed time and does not fabricate an exit signal.
+assert 'string(from: $0.observedAt)' in recovery and 'Date()' in recovery
+assert 'hasImportedTrace: importedCrash != nil' in recovery and 'crash trace' in recovery
+assert 'BloomGuestTermination.report(termination, appName: appName' in recovery
+assert 'let safeText = recoveryLog(appName: nil)' in recovery
+assert 'includeSymbols: appName != nil' in recovery
+assert '.localOnly: true' in recovery and '.expirationDate:' in recovery
 assert 'source.localizedDescription' not in recovery and 'UIPasteboard.general.string' not in recovery
 assert 'accessibilityReduceMotion' in recovery and 'BloomRecoveryEntrance' in recovery
 decorated = (project / "MultitaskSupport/DecoratedAppSceneViewController.m").read_text()
@@ -230,7 +235,7 @@ assert "isManual || skipTerminationScreen" in exit_path
 assert exit_path.index("isManual || skipTerminationScreen") < exit_path.index("[self showGuestRecoveryAt:")
 assert "value:@\"The app closed unexpectedly.\"" in exit_path
 bridge = decorated.split("- (void)showGuestRecoveryAt:", 1)[1].split("- (void)appSceneVC:", 1)[0]
-assert "makeControllerWithObservedAt:" in bridge and "[self addChildViewController:host]" in bridge
+assert "makeControllerWithObservedAt:observedAt guestPID:self.appSceneVC.pid" in bridge and "[self addChildViewController:host]" in bridge
 assert "self.contentView.hidden = YES" in bridge and "[host didMoveToParentViewController:self]" in bridge
 assert "[controller returnToLauncher]" in bridge and "removeRecoveredWindow" in bridge
 assert "removeRunningApp" not in bridge.split("- (void)removeRecoveredWindow", 1)[1]
