@@ -347,6 +347,33 @@ struct BBCommunityCatalog: Sendable {
         return url
     }
 
+    // Schema v1 has no editor context; preserve its established URL format.
+    private static func legacyListingLink(_ raw: String) throws -> URL {
+        let feed = false, allowDirectPackage = true
+        guard let url = BBExternalCatalog.link(raw), BBPublicFetch.valid(url),
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+              let decoded = path.removingPercentEncoding,
+              !decoded.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
+              !path.lowercased().contains("%2f"), !path.lowercased().contains("%5c"),
+              ((!feed && allowDirectPackage) || url.query == nil), !url.path.contains("\\"), !url.path.contains("%"),
+              !url.path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+              !url.pathComponents.contains(".."), !url.pathComponents.contains(".") else { throw BBPublicFetch.Failure.origin }
+        let ext = url.pathExtension.lowercased()
+        let leaf = url.lastPathComponent.lowercased()
+        let segments = decoded.split(separator: "/")
+        let mediaFirePage = allowDirectPackage && url.host.map { ["mediafire.com", "www.mediafire.com"].contains($0.lowercased()) } == true &&
+            (segments.count == 2 || segments.count == 4) && segments[0] == "file" &&
+            segments[1].utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) } &&
+            (segments.count == 2 || segments[3] == "file")
+        let directPackage = allowDirectPackage && ["ipa", "apk"].contains(ext)
+        let webPage = ["", "html", "htm"].contains(ext) || (allowDirectPackage && ["php", "aspx"].contains(ext))
+        guard feed ? ext == "json" : (directPackage || mediaFirePage || (webPage &&
+            (allowDirectPackage || !["download","install"].contains(leaf)) && !url.path.lowercased().contains(".ipa"))) else {
+            throw BBPublicFetch.Failure.format
+        }
+        return url
+    }
+
     static func decode(_ data: Data) throws -> Self {
         typealias Object = [String: Any]
         guard data.count <= maxBytes, let raw = String(data: data, encoding: .utf8),
@@ -383,7 +410,7 @@ struct BBCommunityCatalog: Sendable {
             }
             apps.append(try Entry(id: id, name: field(row, "name", 100), version: field(row, "version", 40),
                                   description: field(row, "description", 1200),
-                                  page: link(field(row, "pageURL", 1024), feed: false)))
+                                  page: legacyListingLink(field(row, "pageURL", 1024))))
         }
         return try Self(id: field(root, "id", 80), name: field(root, "name", 100),
                         author: field(root, "author", 100), apps: apps)
