@@ -1127,9 +1127,14 @@ struct BloomBoxCuratedCollection: View {
     let openSources: () -> Void
 
     private let focusedListingID: String?
+    private let detailClose: (() -> Void)?
+    private let offersOriginNavigation: Bool
 
-    init(apps: [LCAppModel], focusedListingID: String? = nil, openSources: @escaping () -> Void) {
+    init(apps: [LCAppModel], focusedListingID: String? = nil,
+         detailClose: (() -> Void)? = nil, offersOriginNavigation: Bool = true, openSources: @escaping () -> Void) {
         self.focusedListingID = focusedListingID
+        self.detailClose = detailClose
+        self.offersOriginNavigation = offersOriginNavigation
         self.apps = apps
         self.openSources = openSources
     }
@@ -1153,6 +1158,10 @@ struct BloomBoxCuratedCollection: View {
     @ObservedObject private var builtInGate = BBBuiltInStoreGate.shared
     @ObservedObject private var iosPorts = BloomBoxPortCatalog.shared
 
+    @State private var originPresented = false
+    @State private var originSelection: String?
+    @State private var detailBackdrop = UIColor(red: 31.0/255, green: 19.0/255, blue: 20.0/255, alpha: 1)
+    @State private var detailArtwork: URL?
     @State private var section = 0
     @State private var query = ""
     @State private var miniRequest: BBMiniDownloadRequest?
@@ -1208,25 +1217,21 @@ struct BloomBoxCuratedCollection: View {
         }
     }
 
+    private func closeDetail() { if let detailClose { detailClose() } else { dismiss() } }
+
     var body: some View {
         NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let focusedListingID {
-                        if let listing = catalog.listings.first(where: { $0.id == focusedListingID }) {
-                            curatedDetail(listing)
-                        } else {
-                            detailCloseButton
-                            Text(englishUI ? "This app is no longer listed." : "Esta app ya no está en el catálogo.")
-                        }
+            Group {
+                if let focusedListingID {
+                    if let listing = catalog.listings.first(where: { $0.id == focusedListingID }) {
+                        curatedDetail(listing)
                     } else {
-                        storeContents
+                        VStack { detailCloseButton; Text(englishUI ? "This app is no longer listed." : "Esta app ya no está en el catálogo.") }.padding(22)
                     }
-                }.padding(focusedListingID == nil ? 20 : 22)
-            }
-            .background {
-                if focusedListingID != nil { detailPalette.background.ignoresSafeArea() }
-                else { BloomBoxProfileThemeBackdrop() }
+                } else {
+                    ScrollView { VStack(alignment: .leading, spacing: 18) { storeContents }.padding(20) }
+                        .background { BloomBoxProfileThemeBackdrop() }
+                }
             }
             .navigationBarHidden(focusedListingID != nil)
             .tint(profileAccent)
@@ -1234,11 +1239,11 @@ struct BloomBoxCuratedCollection: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Cerrar") { dismiss() }
+                    if focusedListingID == nil { Button("Cerrar") { dismiss() } }
                 }
             }
             .task { if focusedListingID == nil { await catalog.refreshIfNeeded(force: true) } }
-            .bbMiniDownload($miniRequest) { dismiss() }
+            .bbMiniDownload($miniRequest) { closeDetail() }
 
         }
     }
@@ -1376,14 +1381,14 @@ struct BloomBoxCuratedCollection: View {
             Label(englishUI ? "Detected in BloomBox" : "Detectada en BloomBox", systemImage: "checkmark.circle")
                 .font(.footnote).foregroundStyle(.green)
         } else if miniImporter != nil, let target = curatedTarget(item), let host = target.host {
-            Text(verbatim: host).font(.subheadline.bold())
+            Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary)
             Text(item.verifiedGuestIPA == nil
                  ? (englishUI ? "The original download will open in BloomBox. Compatibility is not verified." :
                                 "Se abrirá la descarga original en BloomBox. La compatibilidad no está verificada.")
                  : (englishUI ? "Guest IPA · SHA-256 required. Integrity does not guarantee safety." :
                                 "IPA invitada · SHA-256 obligatorio. La integridad no garantiza su seguridad."))
                 .font(.footnote).foregroundStyle(.secondary)
-            BBInstallSlide(domain: host) { openCuratedDownload(item) }
+            BBInstallSlide(domain: host, installationStyle: focusedListingID != nil, busy: miniRequest != nil) { openCuratedDownload(item) }
             if item.verifiedGuestIPA == nil, BBPackage.isReviewCandidate(target) {
                 DisclosureGroup(englishUI ? "Review without installing" : "Solo revisar sin instalar") {
                     BBPackageReview(target: target, source: "BloomBox", expectedBundle: item.bundleID,
@@ -1399,7 +1404,7 @@ struct BloomBoxCuratedCollection: View {
     private var detailCloseButton: some View {
         HStack {
             Spacer()
-            Button { dismiss() } label: {
+            Button { closeDetail() } label: {
                 Image(systemName: "xmark").frame(width: 36, height: 36)
                     .background(detailPalette.panel, in: Circle())
             }
@@ -1409,29 +1414,22 @@ struct BloomBoxCuratedCollection: View {
     }
 
     private func curatedDetail(_ item: BloomBoxAppListing) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
-            detailCloseButton
-            HStack(spacing: 14) {
-                BloomBoxAppStoreIcon(app: item, size: 75)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(item.name).font(.title2.bold())
-                    Text(item.creator + " · " + item.categoryTitle)
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
+        BBInstallationPresentation(title: item.name, author: item.creator,
+                                   iconURL: detailArtwork, close: closeDetail, onBackdropChange: { detailBackdrop = $0 }) {
+            BBInstallationOrigin(name: "BloomBox Store",
+                                 subtitle: (englishUI ? "BloomBox catalog" : "Catálogo BloomBox") + " · \(catalog.listings.count) apps",
+                                 canOpen: offersOriginNavigation && builtInGate.allows(.bloomBox), action: { originPresented = true }) {
+                Image(systemName: "shippingbox.fill")
             }
-            HStack(spacing: 10) {
-                BBStoreDetailMetric(value: item.currentOfficialRelease ?? "—",
-                                    label: englishUI ? "Version" : "Versión", palette: detailPalette)
-                BBStoreDetailMetric(value: "BloomBox", label: englishUI ? "Source" : "Origen",
-                                    palette: detailPalette)
-                BBStoreDetailMetric(value: installed(item)
-                                    ? (englishUI ? "Installed" : "Instalada")
-                                    : (englishUI ? "Catalog" : "Catálogo"),
-                                    label: englishUI ? "Status" : "Estado", palette: detailPalette)
+            HStack(alignment: .top, spacing: 8) {
+                BBInstallationChip(value: item.currentOfficialRelease ?? "—", label: englishUI ? "Version" : "Versión")
+                BBInstallationChip(value: item.categoryTitle, label: englishUI ? "Category" : "Categoría")
+                BBInstallationChip(value: installed(item) ? (englishUI ? "Installed" : "Instalada") :
+                                    (englishUI ? "Catalog" : "Catálogo"), label: englishUI ? "Status" : "Estado")
             }
             VStack(alignment: .leading, spacing: 9) { curatedActions(item) }
             HStack {
-                BBStoreSave(id: "bloom:" + item.id)
+                BBStoreSave(id: "bloom:" + item.id, installationStyle: true)
                 Spacer()
                 if builtInGate.allows(.bloomBox), miniImporter != nil, curatedTarget(item) != nil {
                     Button { openCuratedDownload(item) } label: {
@@ -1450,8 +1448,39 @@ struct BloomBoxCuratedCollection: View {
             }
         }
         .buttonStyle(.plain)
-        .foregroundStyle(detailPalette.ink)
         .accessibilityIdentifier("store.curated.detail")
+        .sheet(isPresented: $originPresented, onDismiss: { originSelection = nil }) {
+            if builtInGate.allows(.bloomBox) {
+                BBInstallationCatalogNavigation(selected: originSelection != nil) {
+
+                    BBStoreOriginCatalog(store: BBOriginCatalogStore(id: "bloomBox", name: "BloomBox Store",
+                        provenance: englishUI ? "BloomBox catalog" : "Catálogo BloomBox", warning: nil),
+                        items: catalog.listings.map { BBOriginCatalogItem(id: $0.id, name: $0.name, category: $0.categoryTitle) },
+                        backdrop: detailBackdrop, onBack: { originPresented = false }, onSelect: { originSelection = $0 },
+                        storeIcon: { Image(systemName: "shippingbox.fill") },
+                        appIcon: { row in
+                            Group { if let listing = catalog.listings.first(where: { $0.id == row.id }) {
+                                BloomBoxAppStoreIcon(app: listing, size: 48)
+                            } }
+                        })
+                } detail: {
+                    if let id = originSelection {
+                    BloomBoxCuratedCollection(apps: apps, focusedListingID: id,
+                        detailClose: { originSelection = nil }, offersOriginNavigation: false, openSources: openSources)
+                    }
+                }
+            }
+        }
+        .task(id: item.id) {
+            detailArtwork = nil
+            if let icon = item.catalogIcon { detailArtwork = icon }
+            else if let address = item.appIconURL, let url = URL(string: address),
+                    BloomBoxAppStoreArtwork.isTrustedArtwork(url) { detailArtwork = url }
+            else if item.appStoreID != nil || item.bundleID != nil {
+                let url = await BloomBoxAppStoreArtwork.shared.iconURL(appStoreID: item.appStoreID, bundleID: item.bundleID)
+                if !Task.isCancelled { detailArtwork = url }
+            }
+        }
     }
 
     private func listingCard(_ item: BloomBoxAppListing) -> some View {

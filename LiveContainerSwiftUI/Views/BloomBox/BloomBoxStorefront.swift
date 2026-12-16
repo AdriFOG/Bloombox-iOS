@@ -52,6 +52,7 @@ struct BBStorePalette {
 
 struct BBStoreSave: View {
     let id: String
+    var installationStyle = false
     @AppStorage("BloomBox.Store.Favorites.v1") private var data = Data()
     private var favorites: Set<String> { BBStoreFavorites.read(data) }
 
@@ -60,10 +61,13 @@ struct BBStoreSave: View {
         Button {
             data = BBStoreFavorites.toggle(id, in: data)
         } label: {
-            Label(saved ? storeLocalized("Guardada", "Saved") : storeLocalized("Guardar", "Save"),
+            Label(saved ? storeLocalized(installationStyle ? "Guardado" : "Guardada", "Saved") : storeLocalized("Guardar", "Save"),
                   systemImage: saved ? "heart.fill" : "heart")
                 .font(.subheadline.bold()).padding(.horizontal, 12).frame(minHeight: 46)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .background {
+                    if installationStyle { RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.08)) }
+                    else { RoundedRectangle(cornerRadius: 14).fill(.regularMaterial) }
+                }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("store.favorite")
@@ -1274,38 +1278,42 @@ struct BBExternalDetails: View {
     }
 
     let item: BBStoreRecord
+    var offersOriginNavigation = true
+    var closeSheet: (() -> Void)? = nil
+    @State private var originPresented = false
+    @State private var sourceCount: Int?
+    @State private var originRows: [BBStoreRecord] = []
+    @State private var originSelection: String?
+    @State private var detailBackdrop = BBInstallationArtworkColor.fallback
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.bbMiniImport) private var miniImporter
     @State private var miniRequest: BBMiniDownloadRequest?
     @State private var confirm = false
     @State private var failed = false
-    private var palette: BBStorePalette { BBStorePalette(dark: scheme == .dark) }
+    private var palette: BBStorePalette { BBStorePalette(dark: true) }
+
+    private func close() { if let closeSheet { closeSheet() } else { dismiss() } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").frame(width: 36, height: 36)
-                            .background(palette.panel, in: Circle())
-                    }.accessibilityLabel(storeLocalized("Cerrar", "Close"))
-                }
-                HStack(spacing: 14) {
-                    BBStoreArtwork(url: item.icon, size: 75)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(item.title).font(.title2.bold())
-                        Text([item.author, item.categoryName].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                HStack(spacing: 10) {
-                    metric(item.version ?? "—", storeLocalized("Versión", "Version"))
-                    metric("Accretion", storeLocalized("Origen", "Source"))
-                    metric(storeLocalized("Sin probar", "Untested"), storeLocalized("Estado", "Status"))
+        BBInstallationPresentation(title: item.title, author: item.author, iconURL: item.icon,
+                                   close: close, onBackdropChange: { detailBackdrop = $0 }) {
+                BBInstallationOrigin(name: "Accretion", subtitle: storeLocalized("Tienda externa", "External store") +
+                                     (sourceCount.map { " · \($0) apps" } ?? ""),
+                                     canOpen: offersOriginNavigation && allowed, action: { originPresented = true }) {
+                    Image(systemName: "square.stack.3d.up.fill")
+                }.accessibilityIdentifier("store.external.origin")
+                HStack(alignment: .top, spacing: 8) {
+                    BBInstallationChip(value: item.version ?? "—", label: storeLocalized("Versión", "Version"))
+                    BBInstallationChip(value: item.categoryName, label: storeLocalized("Categoría", "Category"))
+                    BBInstallationChip(value: storeLocalized("Sin probar", "Untested"), label: storeLocalized("Estado", "Status"))
                 }
                 if allowed { externalActions }
+                if !allowed || item.origin?.host == nil {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote).foregroundStyle(Color.orange).padding(14)
+                        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
+                }
                 if allowed && !item.screenshots.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: 12) {
@@ -1318,14 +1326,36 @@ struct BBExternalDetails: View {
                 Text(storeLocalized("Acerca de esta app", "About this app")).font(.headline)
                 Text(item.summary.isEmpty ? storeLocalized("Sin descripción", "No description") : item.summary)
                     .font(.subheadline).lineSpacing(4).foregroundStyle(.secondary)
-                Text(item.bundle).font(.caption.monospaced()).textSelection(.enabled)
-            }.padding(22)
+                if !item.bundle.isEmpty { Text(item.bundle).font(.caption.monospaced()).textSelection(.enabled) }
         }
         .buttonStyle(.plain)
         .foregroundColor(palette.ink)
-        .background(palette.background.ignoresSafeArea())
-        .bbMiniDownload($miniRequest) { dismiss() }
-        .onChange(of: allowed) { value in if !value { confirm = false; miniRequest = nil; dismiss() } }
+        .task {
+            let snapshot = await BBStoreRepository.shared.offline()
+            guard !Task.isCancelled else { return }
+            if snapshot.state != .unavailable { sourceCount = snapshot.rows.count; originRows = snapshot.rows }
+        }
+        .sheet(isPresented: $originPresented, onDismiss: { originSelection = nil }) {
+            if allowed {
+                BBInstallationCatalogNavigation(selected: originSelection != nil) {
+
+                    BBStoreOriginCatalog(store: BBOriginCatalogStore(id: "accretion", name: "Accretion",
+                        provenance: storeLocalized("Tienda externa sin verificar", "Unverified external store"), warning: warning),
+                        items: originRows.map { BBOriginCatalogItem(id: $0.id, name: $0.title, category: $0.categoryName) },
+                        backdrop: detailBackdrop, onBack: { originPresented = false },
+                        onSelect: { originSelection = $0 },
+                        storeIcon: { Image(systemName: "square.stack.3d.up.fill") },
+                        appIcon: { row in BBStoreArtwork(url: originRows.first(where: { $0.id == row.id })?.icon, size: 48) })
+                } detail: {
+                    if let id = originSelection, let selected = originRows.first(where: { $0.id == id }) {
+                    BBExternalDetails(item: selected, offersOriginNavigation: false,
+                                      closeSheet: { originSelection = nil })
+                    }
+                }
+            }
+        }
+        .bbMiniDownload($miniRequest) { close() }
+        .onChange(of: allowed) { value in if !value { confirm = false; miniRequest = nil; originPresented = false; close() } }
         .confirmationDialog("Accretion · " + (item.origin?.host ?? "—"),
                             isPresented: $confirm, titleVisibility: .visible) {
             if allowed, let target = item.origin {
@@ -1346,10 +1376,13 @@ struct BBExternalDetails: View {
     @ViewBuilder private var externalActions: some View {
         VStack(alignment: .leading, spacing: 9) {
             if let target = item.origin, let host = target.host {
-                Text(verbatim: host).font(.subheadline.bold()).textSelection(.enabled)
-                Text(warning).font(.footnote).foregroundStyle(.secondary)
+                Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote).foregroundStyle(Color.orange)
+                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
                 if miniImporter != nil && BBPublicFetch.valid(target) && item.publisherDigest != "invalid" {
-                    BBInstallSlide(domain: host) {
+                    BBInstallSlide(domain: host, installationStyle: true, busy: checking || miniRequest != nil) {
                         requestedInstall = true
                         confirm = true
                     }
@@ -1357,7 +1390,7 @@ struct BBExternalDetails: View {
                 }
                 if miniImporter != nil {
                     HStack {
-                        BBStoreSave(id: item.id)
+                        BBStoreSave(id: item.id, installationStyle: true)
                         Spacer()
                         Button {
                             requestedInstall = false
@@ -1376,7 +1409,7 @@ struct BBExternalDetails: View {
                         }.font(.caption)
                     }
                 }
-            } else { BBStoreSave(id: item.id) }
+            } else { BBStoreSave(id: item.id, installationStyle: true) }
             if failed || item.origin == nil {
                 Text(storeLocalized("Enlace de origen no disponible.", "Source link unavailable."))
                     .font(.footnote).foregroundStyle(.secondary)
@@ -1685,6 +1718,196 @@ private struct BBApprovedStoreSwitches: View {
             } catch {
                 if !Task.isCancelled { failed = true }
             }
+        }
+    }
+}
+
+// MARK: - Shared app installation presentation (UI only)
+// Uses the existing bounded artwork loader. Never fetches a package or starts an install.
+@MainActor
+private enum BBInstallationArtworkColor {
+    static let fallback = UIColor(red: 31.0/255, green: 19.0/255, blue: 20.0/255, alpha: 1)
+    static let cache: NSCache<NSObject, UIColor> = {
+        let cache = NSCache<NSObject, UIColor>()
+        cache.countLimit = 128
+        return cache
+    }()
+
+    static func color(for image: UIImage?, key: NSObject) -> UIColor {
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let cg = image?.cgImage else { return fallback }
+        // A tiny, alpha-aware area sample; computed once per artwork identity, not per frame.
+        var bytes = [UInt8](repeating: 0, count: 8 * 8 * 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: 8, height: 8,
+                bitsPerComponent: 8, bytesPerRow: 32, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: 8, height: 8))
+            return true
+        }
+        guard drawn else { return fallback }
+        var red = 0.0, green = 0.0, blue = 0.0, alpha = 0.0
+        for offset in stride(from: 0, to: bytes.count, by: 4) {
+            red += Double(bytes[offset]); green += Double(bytes[offset + 1])
+            blue += Double(bytes[offset + 2]); alpha += Double(bytes[offset + 3])
+        }
+        guard alpha > 0 else { return fallback }
+        let average = UIColor(red: CGFloat(red / alpha), green: CGFloat(green / alpha),
+                              blue: CGFloat(blue / alpha), alpha: 1)
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, opacity: CGFloat = 0
+        average.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &opacity)
+        let result = saturation < 0.08 || brightness < 0.03 ? fallback :
+            UIColor(hue: hue, saturation: min(0.55, saturation), brightness: min(0.20, brightness), alpha: 1)
+        cache.setObject(result, forKey: key)
+        return result
+    }
+}
+
+struct BBInstallationHeading: View {
+    let title: String
+    let close: () -> Void
+    var body: some View {
+        VStack(spacing: 16) {
+            Capsule().fill(Color.white.opacity(0.30)).frame(width: 36, height: 5)
+                .accessibilityHidden(true)
+            HStack(spacing: 12) {
+                Color.clear.frame(width: 40, height: 40).accessibilityHidden(true)
+                Text(title).font(.system(size: 16, weight: .medium)).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+                        .frame(width: 40, height: 40).background(Color.white.opacity(0.08), in: Circle())
+                }.accessibilityLabel(storeLocalized("Cerrar", "Close"))
+            }
+        }
+    }
+}
+
+struct BBInstallationChip: View {
+    let value: String
+    let label: String
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(value).font(.footnote.bold()).multilineTextAlignment(.center).lineLimit(3)
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 66).padding(.horizontal, 6).padding(.vertical, 8)
+        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct BBInstallationOrigin<Icon: View>: View {
+    let name: String
+    let subtitle: String
+    let canOpen: Bool
+    let action: () -> Void
+    @ViewBuilder let icon: () -> Icon
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                icon().frame(width: 42, height: 42)
+                    .background(Color.white.opacity(0.08), in: Circle())
+                    .clipShape(Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.headline)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if canOpen {
+                    Text(storeLocalized("Catálogo", "Catalog")).font(.caption.weight(.medium))
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 20))
+        }.disabled(!canOpen).buttonStyle(.plain)
+    }
+}
+
+struct BBInstallationPresentation<Content: View>: View {
+    let title: String
+    let author: String
+    var iconURL: URL? = nil
+    var iconData: Data? = nil
+    var fallbackSymbol = "app.dashed"
+    let close: () -> Void
+    var onBackdropChange: ((UIColor) -> Void)? = nil
+    @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var artwork: UIImage?
+    @State private var backdrop = BBInstallationArtworkColor.fallback
+
+    private var heroTint: Color {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        backdrop.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        return Color(uiColor: UIColor(hue: hue, saturation: min(0.55, saturation),
+                                     brightness: min(0.42, max(0.28, brightness * 2)), alpha: 1))
+    }
+    private var artworkKey: NSObject {
+        if let iconData { return iconData as NSData }
+        return (iconURL?.absoluteString ?? "missing") as NSString
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                BBInstallationHeading(title: title, close: close)
+                ZStack {
+                    LinearGradient(colors: [heroTint, Color(uiColor: backdrop), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Group {
+                        if let artwork { Image(uiImage: artwork).resizable().scaledToFill() }
+                        else { Image(systemName: fallbackSymbol).resizable().scaledToFit().padding(24) }
+                    }
+                    .frame(width: 100, height: 100)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity).frame(height: 190)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                if !author.isEmpty {
+                    Text(author).font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                }
+                content()
+            }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
+        }
+        .foregroundStyle(.white).buttonStyle(.plain).tint(.white)
+        .background {
+            LinearGradient(stops: [.init(color: Color(uiColor: backdrop), location: 0),
+                                   .init(color: .black, location: 0.65)],
+                           startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+        }
+        .preferredColorScheme(.dark)
+        .presentationDragIndicator(.hidden)
+        // Native bottom safe-area/home indicator is deliberately not recreated.
+        .task(id: artworkKey) {
+            artwork = nil
+            let loaded: UIImage?
+            if let iconData { loaded = await BBStoreImages.shared.communityIcon(iconData) }
+            else if let iconURL { loaded = await BBStoreImages.shared.thumbnail(iconURL, pixels: 240) }
+            else { loaded = nil }
+            guard !Task.isCancelled else { return }
+            artwork = loaded
+            let color = BBInstallationArtworkColor.color(for: loaded, key: artworkKey)
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { backdrop = color }
+            onBackdropChange?(color)
+        }
+    }
+}
+
+// Keep catalog search, category and scroll state alive while inspecting an app.
+// The selected detail occupies the same sheet; closing it reveals the prior catalog.
+struct BBInstallationCatalogNavigation<Catalog: View, Detail: View>: View {
+    let selected: Bool
+    @ViewBuilder let catalog: () -> Catalog
+    @ViewBuilder let detail: () -> Detail
+    var body: some View {
+        ZStack {
+            catalog().opacity(selected ? 0 : 1)
+                .allowsHitTesting(!selected).accessibilityHidden(selected)
+            if selected { detail().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
     }
 }

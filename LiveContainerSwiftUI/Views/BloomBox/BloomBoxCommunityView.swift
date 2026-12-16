@@ -359,6 +359,10 @@ struct BBCommunityListingLabel: View {
 // Shared by Minimal and the storefront. This sheet represents one app only.
 struct BBCommunityListingSheet: View {
     let row: BBCommunityListing
+    var radarStore: BBVerifiedDirectory.Store? = nil
+    var offersOriginNavigation = true
+    var closeSheet: (() -> Void)? = nil
+    var reviewActions: AnyView? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.bbMiniImport) private var miniImporter
@@ -367,70 +371,87 @@ struct BBCommunityListingSheet: View {
     @State private var pending: URL?
     @State private var failed = false
     @State private var originStore: BBSubscription?
+    @State private var originSelection: String?
+    @State private var detailBackdrop = UIColor(red: 31.0/255, green: 19.0/255, blue: 20.0/255, alpha: 1)
     @State private var originUnavailable = false
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
 
-    private var palette: BBStorePalette { BBStorePalette(dark: scheme == .dark) }
+    private var palette: BBStorePalette { BBStorePalette(dark: true) }
     private var warning: String {
         communityText("Tienda externa sin revisar. BloomBox no ha revisado esta app.",
                       "Unreviewed external store. BloomBox has not reviewed this app.")
     }
 
+    private func close() { if let closeSheet { closeSheet() } else { dismiss() } }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    Spacer()
-                    BBCommunityRoundControl(symbol: "xmark", inverse: false) { dismiss() }
+        BBInstallationPresentation(title: row.entry.name, author: row.store.catalog.author,
+                                   iconData: row.designApp?.iconJPEG,
+                                   fallbackSymbol: row.designApp?.icon.rawValue ?? "cube.fill", close: close, onBackdropChange: { detailBackdrop = $0 }) {
+                BBInstallationOrigin(name: row.store.catalog.name,
+                                     subtitle: communityText("Tienda externa", "External store") + " · \(row.store.catalog.apps.count) apps",
+                                     canOpen: externalAccepted && offersOriginNavigation, action: showOrigin) {
+                    BBCommunityStoreIcon(design: row.store.catalog.design, size: 42)
+                }.accessibilityIdentifier("store.community.app.openOrigin")
+                HStack(alignment: .top, spacing: 8) {
+                    BBInstallationChip(value: row.entry.version, label: communityText("Versión", "Version"))
+                    BBInstallationChip(value: row.store.catalog.design?.categories.first(where: { $0.id == row.designApp?.category })?.name ?? communityText("Sin categoría", "Uncategorized"),
+                                       label: communityText("Categoría", "Category"))
+                    BBInstallationChip(value: communityText("Sin revisar", "Unreviewed"), label: communityText("Estado", "Status"))
                 }
-                HStack(spacing: 14) {
-                    BBCommunityAppIcon(app: row.designApp, size: 75)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(verbatim: row.entry.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        Button(action: showOrigin) {
-                            Label(row.sourceLine, systemImage: "storefront")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }.buttonStyle(.plain).accessibilityIdentifier("store.community.app.openOrigin")
-                    }
+                if let host = row.downloadPage?.host {
+                    Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary)
                 }
-                HStack(spacing: 10) {
-                    BBStoreDetailMetric(value: row.entry.version, label: communityText("Versión", "Version"),
-                                        palette: palette)
-                    Button(action: showOrigin) {
-                        BBStoreDetailMetric(value: row.store.catalog.name, label: communityText("Origen", "Source"),
-                                            palette: palette)
-                    }.buttonStyle(.plain).accessibilityIdentifier("store.community.app.originTile")
-                    BBStoreDetailMetric(value: communityText("Sin revisar", "Unreviewed"),
-                                        label: communityText("Estado", "Status"), palette: palette)
-                }
-                Label(warning, systemImage: "exclamationmark.triangle").font(.footnote)
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote).foregroundStyle(Color.orange).padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
+                if let reviewActions { reviewActions }
                 downloadAction
                 Text(communityText("Acerca de esta app", "About this app")).font(.headline)
                 Text(verbatim: row.summary ?? communityText("Sin descripción", "No description"))
                     .font(.subheadline).lineSpacing(4).foregroundStyle(.secondary)
-            }.padding(22)
         }
-        .foregroundColor(palette.ink)
-        .background(palette.background.ignoresSafeArea())
+
         .accessibilityIdentifier("store.community.app." + row.id)
-        .bbMiniDownload($miniRequest) { dismiss() }
-        .sheet(item: $originStore) { store in
+        .bbMiniDownload($miniRequest) { close() }
+        .sheet(item: $originStore, onDismiss: { originSelection = nil }) { store in
             if externalAccepted {
-                BBCommunityDetail(item: store, closeSheet: { originStore = nil })
+                BBInstallationCatalogNavigation(selected: originSelection != nil) {
+
+                    BBStoreOriginCatalog(store: BBOriginCatalogStore(id: store.id.uuidString, name: store.catalog.name,
+                        provenance: communityText("Tienda externa sin verificar", "Unverified external store"), warning: warning),
+                        items: store.catalog.apps.map { entry in
+                            let app = store.catalog.design?.apps.first { $0.id == entry.id }
+                            let category = store.catalog.design?.categories.first { $0.id == app?.category }?.name
+                            return BBOriginCatalogItem(id: entry.id, name: entry.name,
+                                category: category ?? communityText("Sin categoría", "Uncategorized"))
+                        }, backdrop: detailBackdrop, onBack: { originStore = nil }, onSelect: { originSelection = $0 },
+                        storeIcon: { BBCommunityStoreIcon(design: store.catalog.design, size: 42) },
+                        appIcon: { item in BBCommunityAppIcon(app: store.catalog.design?.apps.first { $0.id == item.id }, size: 48) })
+                } detail: {
+                    if let id = originSelection, let entry = store.catalog.apps.first(where: { $0.id == id }) {
+                    BBCommunityListingSheet(row: BBCommunityListing(store: store, entry: entry),
+                        radarStore: radarStore, offersOriginNavigation: false, closeSheet: { originSelection = nil })
+                    }
+                }
             }
         }
         .alert(communityText("La tienda de origen no está disponible", "The source store is unavailable"),
                isPresented: $originUnavailable) {
             Button(communityText("Aceptar", "OK"), role: .cancel) {}
         }
+        .onChange(of: externalAccepted) { accepted in
+            if !accepted { pending = nil; miniRequest = nil; confirm = false; originStore = nil; close() }
+        }
         .task(id: pending) {
-            guard let page = pending else { return }
+            guard externalAccepted, let page = pending else { return }
             defer { pending = nil }
             let valid = await Task.detached(priority: .utility) {
                 (try? BBPublicFetch.address(page.host ?? "")) != nil
             }.value
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, externalAccepted else { return }
             guard valid, page == row.downloadPage else { failed = true; return }
             guard miniImporter != nil, BBPublicFetch.validWebPage(page) else { failed = true; return }
             miniRequest = .init(page: page, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
@@ -441,10 +462,14 @@ struct BBCommunityListingSheet: View {
         Task { @MainActor in
             guard externalAccepted else { return }
             let stores = await BBCommunityCache.shared.list()
-            guard externalAccepted, let current = stores.first(where: { $0.id == row.store.id }) else {
-                originUnavailable = externalAccepted
-                return
-            }
+            guard externalAccepted else { return }
+            let current: BBSubscription
+            if let saved = stores.first(where: { $0.id == row.store.id }) { current = saved }
+            else if let radarStore,
+                    let preview = try? await BBVerifiedDirectory.shared.catalog(radarStore, preview: false) {
+                guard externalAccepted else { return }
+                current = preview
+            } else { originUnavailable = true; return }
             if let radar = current.radarOrigin {
                 let available = await BBVerifiedDirectory.shared.cached()
                 guard externalAccepted, available.contains(where: { $0.catalogKey == radar.catalogKey }) else {
@@ -458,6 +483,12 @@ struct BBCommunityListingSheet: View {
 
     @ViewBuilder private var downloadAction: some View {
         if let page = row.downloadPage, let host = page.host {
+            if miniImporter != nil && externalAccepted {
+                BBInstallSlide(domain: host, installationStyle: true, busy: pending != nil || miniRequest != nil) {
+                    failed = false
+                    confirm = true
+                }
+            }
             Button {
                 failed = false
                 confirm = true
@@ -558,6 +589,12 @@ struct BBCommunityDetail: View {
     @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
 
     var body: some View {
+        Group {
+            if !item.catalog.isROMStore, let focusedEntryID,
+               let entry = item.catalog.apps.first(where: { $0.id == focusedEntryID }) {
+                BBCommunityListingSheet(row: BBCommunityListing(store: item, entry: entry), radarStore: radarStore,
+                    closeSheet: close, reviewActions: radarStore == nil ? nil : AnyView(radarPreviewActions))
+            } else {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if let design = item.catalog.design {
@@ -597,6 +634,8 @@ struct BBCommunityDetail: View {
                     ForEach(entries) { entry in appCard(entry) }
                 }
             }.padding(16)
+        }
+            }
         }
         .background((scheme == .dark ? Color(white: 0.055) : Color(uiColor: .systemGroupedBackground)).ignoresSafeArea())
         .navigationBarHidden(true)
@@ -649,6 +688,18 @@ struct BBCommunityDetail: View {
         } message: { url in
             Text((url.host ?? "") + "\n" + communityText("El navegador controla las redirecciones. Revisa el destino final.",
                                                          "The browser controls redirects. Check the final destination."))
+        }
+    }
+
+    private var radarPreviewActions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            radarSaveAction
+            if let radarStore {
+                Button { target = radarStore.repoURL } label: {
+                    Label(communityText("Ver en GitHub", "View on GitHub"), systemImage: "arrow.up.right")
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
         }
     }
 
