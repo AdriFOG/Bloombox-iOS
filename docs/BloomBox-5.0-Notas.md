@@ -19,6 +19,13 @@ La compilación independiente del fix de enlaces HTTPS no incluye este rediseño
 
 ## Launcher iPhone: apariencia de Nova
 
-Nova se retiró del selector de launchers. El Dock, el cajón de apps y la barra superior con reloj y batería son opciones separadas en Personalización → Launcher iPhone. Los perfiles que usaban Nova pasan a iPhone con esos estilos activados; se conserva su configuración de la barra superior. Minimal, GameBox y el IPA independiente del fix HTTPS no cambian.
+Nova se retiró del selector de launchers. El Dock, el cajón de apps y la barra superior con reloj y batería son opciones independientes en Apariencia del iPhone. Los perfiles que usaban Nova pasan a iPhone con esos estilos activados; se conserva su configuración de la barra superior. Minimal, GameBox y el IPA independiente del fix HTTPS no cambian.
 
-En Personalización → Launcher iPhone se puede activar por separado la barra blanca bajo el Dock. Está apagada por defecto. La lupa reutiliza la búsqueda de Inicio; la estrella permite elegir un acceso rápido por perfil y cambiarlo al mantenerla pulsada. No se cambia el indicador de inicio de iOS.
+En Apariencia del iPhone se puede activar por separado la barra blanca bajo el Dock. Está apagada por defecto. La lupa reutiliza la búsqueda de Inicio; la estrella permite elegir un acceso rápido por perfil y cambiarlo al mantenerla pulsada. No se cambia el indicador de inicio de iOS.
+
+
+### Vista previa en Ajustes
+
+**Ajustes → Apariencia del iPhone** abre una sola pantalla para ver los estilos de Inicio y Cajón antes de volver al launcher. La maqueta usa iconos de ejemplo: no abre apps ni cambia el orden del Dock. Cada cambio se guarda al momento en el perfil activo. La pantalla sigue disponible desde Personalización. La configuración detallada de hora y batería conserva su pantalla.
+
+**Prueba pendiente en iPhone:** entrar desde Ajustes y desde Personalización; alternar las cuatro opciones y comparar Inicio/Cajón con el launcher. Confirmar que el perfil A conserve sus cambios sin copiarlos al perfil B, que mantener pulsada la estrella siga abriendo las opciones de acceso rápido en el launcher real y que Minimal/GameBox no cambien. Repetir con Reducir movimiento y texto grande.
