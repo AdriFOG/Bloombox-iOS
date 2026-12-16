@@ -50,7 +50,7 @@ assert "try? fm.removeItem(at: directory)" in fetch and "count < 3" in fetch
 community = (b / "BloomBoxCommunityView.swift").read_text()
 catalog = (b / "BloomBoxCommunityCatalog.swift").read_text()
 assert "BBCommunityView()" in store and "store.community" in store
-assert "Abrir página original" in community and ".fileImporter" in community
+assert "Abrir enlace de la ROM" in community and ".fileImporter" in community
 assert "BBCommunityCatalog.read(file)" in community and "BBCommunityCatalog.read(file)" in catalog
 for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall", "installFromUrl", "WKWebView"]:
     assert name not in community + catalog, name
@@ -218,7 +218,7 @@ print("PASS: shared persistent external opt-in, wizard route, upgrade prompt, an
 files = (b / "BloomBoxFilesView.swift").read_text()
 paths = (b / "BloomBoxFileStore.swift").read_text()
 assert "store.community.rom.download" in community and "BBPublicFetch.downloadROM(url, console: console)" in community
-assert "BBRomFile.link(address, console: group)" in catalog
+assert "BBRomFile.link(file, console: console)" in catalog
 assert "BBPublicFetch.staged" in review and "InstallAppNotification" not in community
 assert "case catalog, package, selection, page, rom" in fetch and "romReleaseHop" in fetch
 assert "romFolder(console: console)" in paths and "try fm.moveItem(at: partial, to: checkedTarget)" in paths
@@ -260,8 +260,8 @@ assert "BBStoreCropGeometry(image: photo.size" in crop_picker and "BBStoreCropGe
 assert "BBStoreDraft.validImage(result, cover: cover)" in crop_encoder
 print("PASS: all four store artwork targets share confirm-only crop and the existing manifest limits.")
 
-editor_toolbar = studio.split("private var editor: some View", 1)[1].split("private func picker", 1)[0]
-assert 'Text(communityText("Exportar tienda", "Export store"))' in editor_toolbar
+editor_toolbar = studio.split("private var storeHeader: some View", 1)[1].split("private func picker", 1)[0]
+assert 'headerButton(communityText("Exportar tienda", "Export store")' in editor_toolbar
 assert "prepare(share: false)" in editor_toolbar and "close(toShelf: true)" in editor_toolbar
 assert "close(toShelf: false)" not in editor_toolbar
 assert ".fileExporter(isPresented: $exporting" in studio and "finishExport(completed: true)" in studio
@@ -270,17 +270,19 @@ print("PASS: store toolbar exports through Files without closing the editor.")
 assert "case .summary(let n):" in studio and "repairListing = item.id" in studio
 assert 'record.content.isROMStore ? "ROM" : "App"' in studio
 assert '"Ir a la ficha"' in studio and "expanded = id" in studio and "proxy.scrollTo(id, anchor: .center)" in studio
-assert '"Descripción de la ROM"' in studio and "guard Self.valid(app.description, 1200)" in catalog
+assert '"Descripción de la ROM"' in studio and "Self.descriptionLimit : 1200, multiline: true" in catalog
 print("PASS: summary errors jump to the specific listing while preserving validation.")
 
 assert 'case .page(let n):' in studio and 'case .romDownload(let n):' in studio
-assert 'El archivo .nes u otra ROM va en «Descarga directa HTTPS».' in studio
-assert '((!feed && allowDirectPackage) || url.query == nil)' in catalog and '["", "html", "htm"].contains(ext)' in catalog
-assert 'directPackage || mediaFirePage' in catalog and 'allowDirectPackage: !isROMStore' in catalog
+assert 'Con un enlace válido basta.' in studio
+assert '(!feed || url.query == nil)' in catalog and 'url.pathExtension.lowercased() == "json"' in catalog
+assert 'func directROM(_ app: App, console: Category)' in catalog
+assert 'isROMStore && page.isEmpty ? file : page' in catalog
+assert 'var limit: Int? = nil' in studio and 'multiline: true' in studio
+assert 'design.directROM(app, console: group)' in community
 assert 'mediaFireHandoff(from: owner.page, to: url)' in mini and 'action.sourceFrame.isMainFrame' in mini
 assert '(direct || afterTap || url == owner.page || providerHandoff)' in mini
 assert 'guard isMainTarget else { decisionHandler(.cancel); return }' in mini
-assert 'allowDirectPackage: false' in catalog and 'let mediaFirePage = allowDirectPackage' in catalog
 assert 'BBPublicFetch.valid(choice.url)' in mini and 'BBPackageInspection.check' in mini
 print("PASS: page and ROM file errors identify their own field without weakening URL validation.")
 
@@ -295,10 +297,29 @@ print("PASS: both external-store lists show confirmed catalog-only removal.")
 
 studio = (root / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxStoreStudio.swift").read_text()
 assert ".interactiveDismissDisabled(editing != nil)" in studio
-assert "ToolbarItem(placement: .principal)" in studio
-assert studio.count("closeSwipeArea") == 3
+assert 'ToolbarItem(placement: .principal)' not in studio
+assert studio.count("closeSwipeArea") == 2
+assert '.presentationDragIndicator(editing != nil ? .hidden : .automatic)' in studio
+assert '.safeAreaInset(edge: .top, spacing: 0) { storeHeader }' in studio
+assert '.toolbar(.hidden, for: .navigationBar)' in studio
+header = studio.split("private var storeHeader: some View", 1)[1].split("private var editor: some View", 1)[0]
+for specification in ['.frame(width: 36, height: 5)', '.frame(height: 21)',
+                      'Color.white.opacity(0.30)', 'Color.white.opacity(0.08)',
+                      'icon: "tray.full"', 'icon: "square.and.arrow.up"',
+                      'red: 10.0 / 255, green: 132.0 / 255, blue: 1',
+                      '.padding(.horizontal, 16)', '.padding(.bottom, 16)',
+                      'HStack(spacing: 6)', 'size: 17, weight: .medium',
+                      'size: 14, weight: .medium', '.padding(.vertical, 9)',
+                      '.padding(.horizontal, 14)', '.background(background, in: Capsule())',
+                      '.accessibilityRepresentation', '.allowsHitTesting(false)']:
+    assert specification in header, specification
+assert '.gesture' not in header and '.shadow' not in header
+assert header.index('closeSwipeArea') < header.index('HStack(spacing: 8)')
+form = studio.split('private var form: some View', 1)[1].split('private var closeSwipeArea', 1)[0]
+assert 'closeSwipeArea' not in form
+assert 'form.contentMargins(.top, 0, for: .scrollContent)' in studio
 assert "movement.height >= 50" in studio and "abs(movement.width) * 1.5" in studio
-gesture_close = studio.split("private func requestClose()", 1)[1].split("private var editor", 1)[0]
+gesture_close = studio.split("private func requestClose()", 1)[1].split("@ViewBuilder", 1)[0]
 assert "!closing, !exporting, !sharing, photo == nil" in gesture_close
 assert "close(toShelf: false)" in gesture_close and "dismiss()" not in gesture_close
 editor_close = studio.split("private func close(toShelf:", 1)[1].split("private var design", 1)[0]

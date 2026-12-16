@@ -38,8 +38,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         var id: LinkKind { kind }
 
         func checkedURL() throws -> URL {
-            guard address.utf8.count <= 1024 else { throw Problem.creatorLinks }
-            let url = try BBCommunityCatalog.link(address, feed: false, allowDirectPackage: false)
+            let url = try BBCommunityCatalog.link(address, feed: false)
             let host = url.host?.lowercased() ?? ""
             switch kind {
             case .youtube:
@@ -51,6 +50,12 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
             return url
         }
     }
+
+    static let descriptionLimit = 300
+    static let nameLimit = 100
+    static let versionLimit = 40
+    static let categoryLimit = 60
+    static let buttonLimit = 32
 
     var creatorLinks: [CreatorLink]?
     var schemaVersion = 2
@@ -114,22 +119,39 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
             id.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || "-._".contains($0)) }
     }
 
-    private static func valid(_ text: String, _ limit: Int) -> Bool {
-        !text.isEmpty && text.utf8.count <= limit &&
+    private static func valid(_ text: String, _ limit: Int, multiline: Bool = false) -> Bool {
+        !text.isEmpty && text.count <= limit &&
         text == text.trimmingCharacters(in: .whitespacesAndNewlines) &&
         !text.contains("<") && !text.contains(">") &&
-        !text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) ||
-            $0.properties.generalCategory == .format }
+        !text.unicodeScalars.contains {
+            if $0.value == 0x200D || (multiline && CharacterSet.newlines.contains($0)) { return false }
+            return CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
+        }
     }
 
-    fileprivate func checkedApps() throws -> [BBCommunityCatalog.Entry] {
-        guard schemaVersion == 2, Self.validID(id), Self.valid(name, 100) else { throw Problem.name }
-        guard Self.valid(author, 100) else { throw Problem.author }
-        guard Self.valid(description, 1200) else { throw Problem.description }
+    func listingDestination(_ app: App) throws -> URL {
+        let text = app.pageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let file = app.romURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !text.isEmpty { return try BBCommunityCatalog.link(text, feed: false) }
+        if isROMStore && !file.isEmpty { return try BBCommunityCatalog.link(file, feed: false) }
+        throw BBPublicFetch.Failure.origin
+    }
+
+    func directROM(_ app: App, console: Category) -> URL? {
+        guard isROMStore else { return nil }
+        let file = app.romURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let text = app.pageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        return BBRomFile.link(file, console: console) ?? BBRomFile.link(text, console: console)
+    }
+
+    fileprivate func checkedApps(exporting: Bool = false) throws -> [BBCommunityCatalog.Entry] {
+        guard schemaVersion == 2, Self.validID(id), Self.valid(name, Self.nameLimit) else { throw Problem.name }
+        guard Self.valid(author, Self.nameLimit) else { throw Problem.author }
+        guard Self.valid(description, exporting ? Self.descriptionLimit : 1200, multiline: true) else { throw Problem.description }
         guard categories.count <= 24 else { throw Problem.categoryCount }
         var groups = Set<String>(), titles = Set<String>()
         for (n, group) in categories.enumerated() {
-            guard Self.validID(group.id), Self.valid(group.name, 60),
+            guard Self.validID(group.id), Self.valid(group.name, Self.categoryLimit),
                   groups.insert(group.id).inserted, titles.insert(group.name.lowercased()).inserted
             else { throw Problem.category(n + 1) }
         }
@@ -139,15 +161,14 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         for (index, app) in apps.enumerated() {
             let n = index + 1
             guard Self.validID(app.id), seen.insert(app.id).inserted,
-                  Self.valid(app.name, 100) else { throw Problem.appName(n) }
-            guard (isROMStore && app.version.isEmpty) || Self.valid(app.version, 40) else { throw Problem.version(n) }
-            guard Self.valid(app.description, 1200) else { throw Problem.summary(n) }
+                  Self.valid(app.name, Self.nameLimit) else { throw Problem.appName(n) }
+            guard (isROMStore && app.version.isEmpty) || Self.valid(app.version, Self.versionLimit) else { throw Problem.version(n) }
+            guard Self.valid(app.description, exporting ? Self.descriptionLimit : 1200, multiline: true) else { throw Problem.summary(n) }
             guard groups.contains(app.category) || (!isROMStore && app.category.isEmpty) else { throw Problem.group(n) }
-            guard Self.valid(app.pageURL, 1024),
-                  let url = try? BBCommunityCatalog.link(app.pageURL, feed: false, allowDirectPackage: !isROMStore) else { throw Problem.page(n) }
-            if isROMStore, let address = app.romURL {
-                guard let group = categories.first(where: { $0.id == app.category }),
-                      BBRomFile.link(address, console: group) != nil else { throw Problem.romDownload(n) }
+            guard let url = try? listingDestination(app) else { throw Problem.page(n) }
+            if isROMStore, let address = app.romURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !address.isEmpty, (try? BBCommunityCatalog.link(address, feed: false)) == nil {
+                throw Problem.romDownload(n)
             }
             if let bytes = app.iconJPEG, !Self.validImage(bytes, cover: false) { throw Problem.resource }
             result.append(.init(id: app.id, name: app.name, version: app.version,
@@ -156,7 +177,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         if let creatorLinks {
             guard creatorLinks.count <= LinkKind.allCases.count,
                   Set(creatorLinks.map(\.kind)).count == creatorLinks.count,
-                  creatorLinks.allSatisfy({ Self.valid($0.label, 32) && (try? $0.checkedURL()) != nil })
+                  creatorLinks.allSatisfy({ Self.valid($0.label, Self.buttonLimit) && (try? $0.checkedURL()) != nil })
             else { throw Problem.creatorLinks }
         }
         if let iconJPEG, !Self.validImage(iconJPEG, cover: false) { throw Problem.resource }
@@ -165,13 +186,34 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
     }
 
     func export() throws -> Data {
-        _ = try checkedApps()
+        var exported = self
+        let trim = CharacterSet.whitespacesAndNewlines
+        exported.name = name.trimmingCharacters(in: trim)
+        exported.author = author.trimmingCharacters(in: trim)
+        exported.description = description.trimmingCharacters(in: trim)
+        for index in exported.categories.indices {
+            exported.categories[index].name = categories[index].name.trimmingCharacters(in: trim)
+        }
+        for index in exported.apps.indices {
+            exported.apps[index].name = apps[index].name.trimmingCharacters(in: trim)
+            exported.apps[index].version = apps[index].version.trimmingCharacters(in: trim)
+            exported.apps[index].description = apps[index].description.trimmingCharacters(in: trim)
+            let page = apps[index].pageURL.trimmingCharacters(in: trim)
+            let file = apps[index].romURL?.trimmingCharacters(in: trim) ?? ""
+            // Keep the existing JSON shape, with a usable primary link even if
+            // the author supplied a single ROM download rather than a project page.
+            exported.apps[index].pageURL = isROMStore && page.isEmpty ? file : page
+            exported.apps[index].romURL = isROMStore && !file.isEmpty ? file : nil
+        }
+        if let links = creatorLinks {
+            exported.creatorLinks = links.map {
+                .init(kind: $0.kind, label: $0.label.trimmingCharacters(in: trim),
+                      address: $0.address.trimmingCharacters(in: trim))
+            }
+        }
+        _ = try exported.checkedApps(exporting: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        var exported = self
-        if !isROMStore {
-            for index in exported.apps.indices { exported.apps[index].romURL = nil }
-        }
         let data = try encoder.encode(exported)
         guard data.count <= BBCommunityCatalog.maxBytes else { throw Problem.size }
         return data
@@ -239,8 +281,8 @@ enum BBRomFile {
     }
 
     static func link(_ address: String, console: BBStoreDraft.Category? = nil) -> URL? {
-        guard address.utf8.count <= 1024, let url = BBExternalCatalog.link(address), BBPublicFetch.valid(url),
-              url.query == nil, let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+        guard let url = BBExternalCatalog.link(address), BBPublicFetch.valid(url),
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
               let decoded = path.removingPercentEncoding,
               !path.lowercased().contains("%2f"), !path.lowercased().contains("%5c"),
               !decoded.utf8.contains(92), !decoded.contains("%"),
@@ -290,26 +332,16 @@ struct BBCommunityCatalog: Sendable {
         return draft
     }
 
-    static func link(_ raw: String, feed: Bool, allowDirectPackage: Bool = true) throws -> URL {
+    static func link(_ raw: String, feed: Bool) throws -> URL {
         guard let url = BBExternalCatalog.link(raw), BBPublicFetch.valid(url),
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
               let decoded = path.removingPercentEncoding,
               !decoded.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
               !path.lowercased().contains("%2f"), !path.lowercased().contains("%5c"),
-              ((!feed && allowDirectPackage) || url.query == nil), !url.path.contains("\\"), !url.path.contains("%"),
+              (!feed || url.query == nil), !url.path.contains("\\"), !url.path.contains("%"),
               !url.path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
               !url.pathComponents.contains(".."), !url.pathComponents.contains(".") else { throw BBPublicFetch.Failure.origin }
-        let ext = url.pathExtension.lowercased()
-        let leaf = url.lastPathComponent.lowercased()
-        let segments = decoded.split(separator: "/")
-        let mediaFirePage = allowDirectPackage && url.host.map { ["mediafire.com", "www.mediafire.com"].contains($0.lowercased()) } == true &&
-            (segments.count == 2 || segments.count == 4) && segments[0] == "file" &&
-            segments[1].utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) } &&
-            (segments.count == 2 || segments[3] == "file")
-        let directPackage = allowDirectPackage && ["ipa", "apk"].contains(ext)
-        let webPage = ["", "html", "htm"].contains(ext) || (allowDirectPackage && ["php", "aspx"].contains(ext))
-        guard feed ? ext == "json" : (directPackage || mediaFirePage || (webPage &&
-            (allowDirectPackage || !["download","install"].contains(leaf)) && !url.path.lowercased().contains(".ipa"))) else {
+        guard !feed || url.pathExtension.lowercased() == "json" else {
             throw BBPublicFetch.Failure.format
         }
         return url

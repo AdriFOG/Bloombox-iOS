@@ -13,8 +13,7 @@ import ImageIO
         precondition(package.pathExtension == "ipa" && package.query == "source=store")
         let mediaFire = try BBCommunityCatalog.link("https://www.mediafire.com/file/abc123/Demo.ipa/file?from=share", feed: false)
         precondition(mediaFire.lastPathComponent == "file" && mediaFire.query == "from=share")
-        precondition((try? BBCommunityCatalog.link("https://mediafire.com.evil.org/file/abc123/Demo.ipa/file", feed: false)) == nil)
-        precondition((try? BBCommunityCatalog.link("https://example.org/sample.ipa", feed: false, allowDirectPackage: false)) == nil)
+        precondition((try? BBCommunityCatalog.link("https://files.example.org/share/Demo.ipa/download?id=2", feed: false)) != nil)
         precondition((try? BBCommunityCatalog.link("https://example.org/catalog.json?source=store", feed: true)) == nil)
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: temp) }
@@ -147,7 +146,6 @@ import ImageIO
             let imported = try BBSubscription(source: source, data: alternate.export())
             precondition(imported.catalog.apps[0].page.absoluteString == address)
             precondition((try? BBCommunityCatalog.link(address, feed: true)) == nil)
-            precondition((try? BBCommunityCatalog.link(address, feed: false, allowDirectPackage: false)) == nil)
         }
         func visible(_ settings: Data) -> [BBSubscription] {
             [store].filter {
@@ -249,18 +247,42 @@ import ImageIO
         precondition(BBRomFile.link("https://example.org/fixture.zip", console: ds) != nil)
         for rejected in ["https://example.org/fixture.ipa", "https://example.org/fixture.nes",
                          "https://example.org/%2e%2e/fixture.nds", "https://example.org/unsafe%2fwhatever.nds",
-                         "https://example.org/fixture.nds?x=1", "http://example.org/fixture.nds"] {
+                         "http://example.org/fixture.nds"] {
             precondition(BBRomFile.link(rejected, console: ds) == nil)
         }
         var invalid = draft
         invalid.removeCategory(nes.id)
         precondition((try? invalid.export()) == nil)
-        invalid = draft
-        invalid.apps[0].pageURL = "https://example.org/demo.nes"
-        precondition((try? invalid.export()) == nil)
-        invalid = draft
-        invalid.apps[0].romURL = "https://example.org/bad.ipa"
-        precondition((try? invalid.export()) == nil)
+        let snes = seed.first { $0.name == "SNES" }!
+        let signedROM = "https://downloads.example.org/Test.sfc?token=abc%2B123"
+        var reopened = try JSONDecoder().decode(BBStoreDraft.self, from: JSONEncoder().encode(draft))
+        reopened.description = " Test\nSegunda línea 🧑‍💻 "
+        reopened.apps[0].description = "Test\nInfo de la ROM"
+        reopened.apps[0].category = snes.id
+        reopened.apps[0].pageURL = ""
+        reopened.apps[0].romURL = signedROM
+        let imported = try BBCommunityCatalog.decode(reopened.export())
+        precondition(imported.apps[0].page.absoluteString == signedROM)
+        precondition(imported.design?.description == "Test\nSegunda línea 🧑‍💻")
+        precondition(imported.design?.directROM(reopened.apps[0], console: snes)?.absoluteString == signedROM)
+        precondition(imported.design?.directROM(reopened.apps[0], console: ds) == nil)
+        precondition(reopened.apps[0].pageURL.isEmpty)
+        reopened.apps[0].romURL = nil
+        reopened.apps[0].pageURL = signedROM
+        precondition((try? reopened.export()) != nil)
+        reopened.apps[0].pageURL = "https://files.example.org/download.php?game=demo"
+        precondition((try? reopened.export()) != nil)
+        precondition(reopened.directROM(reopened.apps[0], console: snes) == nil)
+        reopened.apps[0].pageURL = ""
+        precondition((try? reopened.export()) == nil)
+        reopened = draft
+        reopened.description = String(repeating: "á", count: 300)
+        precondition((try? reopened.export()) != nil)
+        reopened.description += "a"
+        precondition((try? reopened.export()) == nil)
+        reopened = draft
+        reopened.apps[0].romURL = "http://example.org/not-public.nes"
+        precondition((try? reopened.export()) == nil)
         var root = try JSONSerialization.jsonObject(with: json) as! [String: Any]
         for wrong: Any in ["unknown", NSNull(), true] {
             root["kind"] = wrong

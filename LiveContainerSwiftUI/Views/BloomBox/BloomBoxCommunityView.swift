@@ -507,7 +507,7 @@ struct BBROMSearchResult: Identifiable {
             guard item.catalog.isROMStore, let design = item.catalog.design else { continue }
             for (entry, app) in zip(item.catalog.apps, design.apps) {
                 guard let console = design.categories.first(where: { $0.id == app.category }) else { continue }
-                let suffix = app.romURL.flatMap { BBRomFile.link($0, console: console) }?.pathExtension ?? ""
+                let suffix = design.directROM(app, console: console)?.pathExtension ?? ""
                 let fields = [entry.name, entry.description, console.name, console.id,
                               suffix, item.catalog.name, item.catalog.author]
                 if terms.allSatisfy({ term in
@@ -631,7 +631,7 @@ struct BBCommunityDetail: View {
         .confirmationDialog(communityText("¿Abrir en el navegador?", "Open in browser?"),
             isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
             titleVisibility: .visible, presenting: target) { url in
-            Button(communityText("Abrir página original", "Open original page")) {
+            Button(communityText("Abrir enlace de la ROM", "Open ROM link")) {
                 guard externalAccepted else { return }
                 checking = true
                 failed = false
@@ -748,9 +748,8 @@ struct BBCommunityDetail: View {
         VStack(alignment: .leading, spacing: 12) {
             if let design = item.catalog.design, let app = design.apps.first(where: { $0.id == entry.id }) {
                 BBCommunityCard(app: app, design: design, prominent: true)
-                if design.isROMStore, let address = app.romURL,
-                   let group = design.categories.first(where: { $0.id == app.category }),
-                   let url = BBRomFile.link(address, console: group) {
+                if design.isROMStore, let group = design.categories.first(where: { $0.id == app.category }),
+                   let url = design.directROM(app, console: group) {
                     BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin, url: url, console: group)
                 }
             } else {
@@ -759,7 +758,9 @@ struct BBCommunityDetail: View {
             }
             Button {
                 if item.catalog.isROMStore {
-                    target = entry.page
+                    let secondary = item.catalog.design?.apps.first(where: { $0.id == entry.id })?.romURL
+                    let fallback = secondary.flatMap { try? BBCommunityCatalog.link($0, feed: false) }
+                    target = BBRomFile.link(entry.page.absoluteString) == nil ? entry.page : (fallback ?? entry.page)
                 } else {
                     let row = BBCommunityListing(store: item, entry: entry)
                     guard externalAccepted, miniImporter != nil, let page = row.downloadPage,
@@ -768,7 +769,7 @@ struct BBCommunityDetail: View {
                 }
             } label: {
                 VStack(spacing: 3) {
-                    Text(item.catalog.isROMStore ? communityText("Abrir página original", "Open original page") :
+                    Text(item.catalog.isROMStore ? communityText("Abrir enlace de la ROM", "Open ROM link") :
                                                    communityText("Ver descarga en BloomBox", "View download in BloomBox"))
                         .font(.subheadline.bold())
                     if let host = entry.page.host { Text(host).font(.caption).lineLimit(1) }
