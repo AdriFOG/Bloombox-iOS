@@ -36,3 +36,33 @@ let both = Library.saving(.init(scope: scopeB, games: []), into: encoded)!
 precondition(Library.snapshots(both)["profile-A"]?.games == result)
 precondition(Library.snapshots(both)["profile-B"]?.scope == scopeB)
 print("15 MeloNX link, import and profile checks passed")
+
+// Wii U sends a raw UInt64 plus title, and can also include local paths.
+let decimalID = "9007199254740993"
+let cafeJSON = Data("""
+[{"id":\(decimalID),"title":"Wii U demo","path":"/private/guest/private-path","icon":"unused","bundleId":"ignored"},
+ {"id":\(decimalID),"title":"Duplicate","path":"/private/duplicate"},
+ {"id":0,"title":"Invalid"}]
+""".utf8)
+let cafeEncoded = cafeJSON.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+    .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+let cafeURL = URL(string: "livecontainer://melocafe?games=\(cafeEncoded)")!
+let cafe = Library.decodeCatalog(cafeURL, appScheme: "livecontainer", provider: .cafe)!
+precondition(cafe.count == 1 && cafe[0].titleName == "Wii U demo" && cafe[0].source == .cafe)
+precondition(Library.gameLink(cafe[0])?.absoluteString == "melocafe://game?id=\(decimalID)")
+precondition(cafe[0].id == "melocafe/" + decimalID)
+precondition(Library.catalogRequest(callbackScheme: "livecontainer", provider: .cafe)?.absoluteString
+             == "melocafe://gameInfo?scheme=livecontainer")
+precondition(Library.decodeCatalog(cafeURL, appScheme: "livecontainer", provider: .nx) == nil)
+precondition(Library.decodeCatalog(callback([game]), appScheme: "livecontainer", provider: .cafe) == nil)
+let cafeRequest = Library.Pending(scope: scopeB, startedAt: observed, provider: .cafe)
+let encodedRequest = try JSONEncoder().encode(cafeRequest)
+let decodedCafeRequest = try JSONDecoder().decode(Library.Pending.self, from: encodedRequest)
+precondition(decodedCafeRequest.source == .cafe)
+let persisted = Library.saving(.init(scope: scopeB, games: cafe), into: Data())!
+let persistedText = String(decoding: persisted, as: UTF8.self)
+precondition(!persistedText.contains("private-path") && !persistedText.contains("unused") && !persistedText.contains("bundleId"))
+precondition(Library.snapshots(persisted)["profile-B"]?.games.first?.source == .cafe)
+let overflow = Library.Game(titleId: "18446744073709551616", titleName: "Invalid", provider: .cafe)
+precondition(Library.gameLink(overflow) == nil)
+print("10 MeloCafe decimal ID, isolation and privacy checks passed")

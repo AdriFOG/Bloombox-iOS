@@ -441,6 +441,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var gameBoxJIT = false
     @AppStorage("BloomBoxMeloNXCatalogV1", store: LCUtils.appGroupUserDefault)
     private var meloCatalogData = Data()
+    @AppStorage("BloomBoxMeloCafeCatalogV1", store: LCUtils.appGroupUserDefault)
+    private var cafeCatalogData = Data()
+    @State private var meloLibraryProvider: BloomBoxMeloNXLibrary.Provider = .nx
     @AppStorage(BloomBoxMeloNXLibrary.requestKey, store: LCUtils.appGroupUserDefault)
     private var meloRequestData = Data()
     @State private var showMeloLibrary = false
@@ -650,10 +653,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         return LiveContainerHomeAdapter.installedAndroidApps(host: host, profileID: activeLauncherProfileID)
     }
 
-    private var meloHost: LCAppModel? {
+    private func meloHost(_ provider: BloomBoxMeloNXLibrary.Provider) -> LCAppModel? {
         sharedModel.apps.first { app in
-            app.bundleIdentifier.lowercased() == "com.stossy11.melonx" && !app.appInfo.isLocked &&
-            ((app.appInfo.urlSchemes() as? [String]) ?? []).contains(BloomBoxMeloNXLibrary.scheme)
+            app.bundleIdentifier.lowercased() == provider.bundleID && !app.appInfo.isLocked &&
+            ((app.appInfo.urlSchemes() as? [String]) ?? []).contains(provider.rawValue)
         }
     }
 
@@ -671,26 +674,30 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         return .init(profileID: profile, guestKey: key, container: container)
     }
 
-    private var meloGames: [BloomBoxMeloNXLibrary.Game] {
-        guard let host = meloHost, let scope = meloScope(for: host),
-              let cached = BloomBoxMeloNXLibrary.snapshots(meloCatalogData)[activeLauncherProfileID],
+    private func meloData(_ provider: BloomBoxMeloNXLibrary.Provider) -> Data {
+        provider == .nx ? meloCatalogData : cafeCatalogData
+    }
+
+    private func meloGames(_ provider: BloomBoxMeloNXLibrary.Provider) -> [BloomBoxMeloNXLibrary.Game] {
+        guard let host = meloHost(provider), let scope = meloScope(for: host),
+              let cached = BloomBoxMeloNXLibrary.snapshots(meloData(provider))[activeLauncherProfileID],
               cached.scope == scope else { return [] }
-        return cached.games
+        return cached.games.filter { $0.source == provider }
     }
 
     @MainActor
-    private func requestMeloLibrary() async {
+    private func requestMeloLibrary(_ provider: BloomBoxMeloNXLibrary.Provider) async {
         do {
-            guard let host = meloHost, let scheme = LCUtils.appUrlScheme(),
-                  let request = BloomBoxMeloNXLibrary.catalogRequest(callbackScheme: scheme) else {
-                throw "Necesitas una copia compatible de MeloNX instalada en BloomBox."
+            guard let host = meloHost(provider), let scheme = LCUtils.appUrlScheme(),
+                  let request = BloomBoxMeloNXLibrary.catalogRequest(callbackScheme: scheme, provider: provider) else {
+                throw "Necesitas una copia compatible de \(provider.name) instalada en BloomBox."
             }
             host.ensurePrimaryContainer()
             _ = try BloomBoxProfileContainerAdapter.containerForLaunch(app: host, explicitlyRequested: nil)
             guard let scope = meloScope(for: host) else {
-                throw "No se encontró el contenedor de MeloNX de este perfil."
+                throw "No se encontró el contenedor de \(provider.name) de este perfil."
             }
-            meloRequestData = try JSONEncoder().encode(BloomBoxMeloNXLibrary.Pending(scope: scope, startedAt: Date()))
+            meloRequestData = try JSONEncoder().encode(BloomBoxMeloNXLibrary.Pending(scope: scope, startedAt: Date(), provider: provider))
             try await host.runApp(containerFolderName: scope.container, urlStr: request.absoluteString)
         } catch {
             meloRequestData = Data()
@@ -701,26 +708,28 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     private func receiveMeloLibrary(_ url: URL) {
         guard let pending = try? JSONDecoder().decode(BloomBoxMeloNXLibrary.Pending.self, from: meloRequestData),
+              pending.source == BloomBoxMeloNXLibrary.callbackProvider(url),
               pending.isCurrent(profileID: activeLauncherProfileID, now: Date()),
-              let host = meloHost, meloScope(for: host) == pending.scope,
+              let host = meloHost(pending.source), meloScope(for: host) == pending.scope,
               let scheme = LCUtils.appUrlScheme() else { return }
         meloRequestData = Data()
-        guard let games = BloomBoxMeloNXLibrary.decodeCatalog(url, appScheme: scheme), !games.isEmpty else {
+        guard let games = BloomBoxMeloNXLibrary.decodeCatalog(url, appScheme: scheme, provider: pending.source), !games.isEmpty else {
             errorInfo = BloomBoxL10n.isEnglish
                 ? "No compatible games were returned. Your saved list was kept."
-                : "MeloNX no devolvió juegos compatibles. Se conservó tu lista guardada."
+                : "\(pending.source.name) no devolvió juegos compatibles. Se conservó tu lista guardada."
             errorShow = true
             return
         }
         // A custom URL isn't proof of sender identity. Show the data for review
         // and never launch games or overwrite a list just from a callback.
+        meloLibraryProvider = pending.source
         pendingMeloReview = .init(scope: pending.scope, games: games)
         showMeloLibrary = true
     }
 
     @MainActor
     private func launchMeloGame(_ game: BloomBoxMeloNXLibrary.Game, forceJIT: Bool) async {
-        guard let app = meloHost, let scope = meloScope(for: app), meloGames.contains(game),
+        guard let app = meloHost(game.source), let scope = meloScope(for: app), meloGames(game.source).contains(game),
               let target = BloomBoxMeloNXLibrary.gameLink(game) else { return }
         do {
             try await app.runApp(containerFolderName: scope.container, urlStr: target.absoluteString,
@@ -733,48 +742,52 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     private var meloLibrarySheet: some View {
         let en = BloomBoxL10n.isEnglish
+        let provider = meloLibraryProvider
+        let cached = meloGames(provider)
         return NavigationStack {
             List {
                 if let reviewed = pendingMeloReview {
                     Section {
                         Button(en ? "Add to GameBox" : "Añadir a GameBox") {
-                            guard let host = meloHost, meloScope(for: host) == reviewed.scope,
-                                  let updated = BloomBoxMeloNXLibrary.saving(reviewed, into: meloCatalogData) else { return }
-                            meloCatalogData = updated
+                            guard let host = meloHost(provider), meloScope(for: host) == reviewed.scope,
+                                  reviewed.games.allSatisfy({ $0.source == provider }),
+                                  let updated = BloomBoxMeloNXLibrary.saving(reviewed, into: meloData(provider)) else { return }
+                            if provider == .nx { meloCatalogData = updated }
+                            else { cafeCatalogData = updated }
                             pendingMeloReview = nil
                             showMeloLibrary = false
                         }
                         .accessibilityIdentifier("bloombox.melonx.confirm-library")
                         ForEach(reviewed.games) { game in Text(game.titleName) }
                     } header: {
-                        Text(en ? "Review games returned by MeloNX" : "Revisa los juegos recibidos de MeloNX")
+                        Text(en ? "Review games returned by \(provider.name)" : "Revisa los juegos recibidos de \(provider.name)")
                     }
                 } else {
                     Section {
-                        Button(en ? "Connect MeloNX library" : "Conectar biblioteca de MeloNX") {
+                        Button(en ? "Connect \(provider.name) library" : "Conectar biblioteca de \(provider.name)") {
                             showMeloLibrary = false
                             Task { @MainActor in
                                 try? await Task.sleep(nanoseconds: 400_000_000)
-                                await requestMeloLibrary()
+                                await requestMeloLibrary(provider)
                             }
                         }
-                        .disabled(meloHost == nil)
+                        .disabled(meloHost(provider) == nil)
                         .accessibilityIdentifier("bloombox.melonx.connect")
                     } footer: {
-                        Text(meloHost == nil
-                             ? (en ? "Install a compatible MeloNX inside BloomBox first."
-                                   : "Instala primero una versión compatible de MeloNX dentro de BloomBox.")
-                             : (en ? "MeloNX sends game names and IDs for this profile. No ROMs or saves are copied."
-                                   : "MeloNX devuelve los nombres e IDs de este perfil. No se copian ROMs ni partidas."))
+                        Text(meloHost(provider) == nil
+                             ? (en ? "Install a compatible \(provider.name) inside BloomBox first."
+                                   : "Instala primero una versión compatible de \(provider.name) dentro de BloomBox.")
+                             : (en ? "\(provider.name) sends the games for this profile. No ROMs or saves are copied."
+                                   : "\(provider.name) devuelve los juegos de este perfil. No se copian ROMs ni partidas."))
                     }
-                    if !meloGames.isEmpty {
+                    if !cached.isEmpty {
                         Section(en ? "In GameBox" : "En GameBox") {
-                            ForEach(meloGames) { game in Text(game.titleName) }
+                            ForEach(cached) { game in Text(game.titleName) }
                         }
                     }
                 }
             }
-            .navigationTitle(en ? "MeloNX library" : "Biblioteca de MeloNX")
+            .navigationTitle(en ? "\(provider.name) library" : "Biblioteca de \(provider.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -805,14 +818,15 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 BloomBoxGameBoxEntry(id: game.key, bundleID: "com.husk.app",
                                      name: game.title, loadIcon: { game.icon }, requiresJIT: true)
         }
-        let meloEntries = meloGames.map { game in
-                BloomBoxGameBoxEntry(id: game.id, bundleID: "com.stossy11.MeloNX",
+        let emulatorGames = BloomBoxMeloNXLibrary.Provider.allCases.flatMap { meloGames($0) }
+        let meloEntries = emulatorGames.map { game in
+                BloomBoxGameBoxEntry(id: game.id, bundleID: game.source.bundleID,
                                      name: game.titleName, loadIcon: { nil }, requiresJIT: true)
         }
         return BloomBoxGameBoxV2Screen(
             entries: guestEntries + apkEntries + meloEntries,
             launch: { key in
-                if let game = meloGames.first(where: { $0.id == key }) {
+                if let game = emulatorGames.first(where: { $0.id == key }) {
                     Task { await launchMeloGame(game, forceJIT: false) }
                     return
                 }
@@ -825,7 +839,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { await launchFromLiveBoard(app) }
             },
             launchWithJIT: { key in
-                if let game = meloGames.first(where: { $0.id == key }) {
+                if let game = emulatorGames.first(where: { $0.id == key }) {
                     Task { await launchMeloGame(game, forceJIT: true) }
                     return
                 }
@@ -838,7 +852,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { await launchFromLiveBoard(app, forceJIT: true) }
             },
             manage: { key in
-                if meloGames.contains(where: { $0.id == key }) {
+                if let game = emulatorGames.first(where: { $0.id == key }) {
+                    meloLibraryProvider = game.source
                     showMeloLibrary = true
                     return
                 }
@@ -866,7 +881,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         case "sources": sharedModel.selectedTab = .sources
         case "modules": gameBoxModules = true
         case "jit": gameBoxJIT = true
-        case "melonx": showMeloLibrary = true
+        case "melonx", "melocafe":
+            guard let provider = BloomBoxMeloNXLibrary.Provider(rawValue: destination) else { return }
+            meloLibraryProvider = provider
+            showMeloLibrary = true
         case "settings": sharedModel.selectedTab = .settings
         default: break
         }

@@ -132,6 +132,7 @@ struct LCTabView: View {
                 guard url.absoluteString.utf8.count <= BloomBoxMeloNXLibrary.maxURLBytes,
                       let data = LCUtils.appGroupUserDefault.data(forKey: BloomBoxMeloNXLibrary.requestKey),
                       let pending = try? JSONDecoder().decode(BloomBoxMeloNXLibrary.Pending.self, from: data),
+                      pending.source == BloomBoxMeloNXLibrary.callbackProvider(url),
                       pending.isCurrent(profileID: BloomBoxProfileStore.active.id, now: Date())
                 else { return }
                 sharedModel.selectedTab = .apps
