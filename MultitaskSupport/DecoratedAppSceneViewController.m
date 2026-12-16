@@ -817,7 +817,7 @@
 - (void)showGuestRecoveryAt:(NSDate *)observedAt API_AVAILABLE(ios(16.1)) {
     if (self.recoveryHost || !self.recoveryContext) { return; }
     __weak typeof(self) weakSelf = self;
-    UIViewController *host = [self.recoveryContext makeControllerWithObservedAt:observedAt onRestarted:^{
+    UIViewController *host = [self.recoveryContext makeControllerWithObservedAt:observedAt guestPID:self.appSceneVC.pid onRestarted:^{
         // The new window owns this container's dock entry. Only remove the old UI.
         [weakSelf removeRecoveredWindow];
     } onHome:^{
