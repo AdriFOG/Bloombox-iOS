@@ -167,6 +167,7 @@ struct BBCommunityCard: View {
     let app: BBStoreDraft.App
     let design: BBStoreDraft
     var prominent = false
+    var descriptionLineLimit: Int? = nil
     var body: some View {
         let iconSize: CGFloat = prominent ? 55 : 42
         VStack(alignment: .leading, spacing: prominent ? 12 : 6) {
@@ -188,7 +189,16 @@ struct BBCommunityCard: View {
                         .filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if !app.description.isEmpty { Text(app.description).font(.subheadline) }
+            if !app.description.isEmpty {
+                if let descriptionLineLimit {
+                    Text(app.description).font(.subheadline)
+                        .lineLimit(descriptionLineLimit)
+                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(app.description).font(.subheadline)
+                }
+            }
         }.accessibilityElement(children: .combine)
     }
 }

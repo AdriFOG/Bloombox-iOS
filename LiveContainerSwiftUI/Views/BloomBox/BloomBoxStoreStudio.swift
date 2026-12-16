@@ -152,6 +152,7 @@ private struct BBStoreEditor: View {
     @State private var sharing = false
     @State private var editMode = EditMode.inactive
     @State private var expanded: String?
+    @State private var expandedPreview: String?
     @State private var repairListing: String?
     @State private var scrollToListing: String?
     private enum Photo: Hashable, Identifiable {
@@ -281,7 +282,10 @@ private struct BBStoreEditor: View {
         .safeAreaInset(edge: .top, spacing: 0) { storeHeader }
         .toolbar(.hidden, for: .navigationBar)
         .environment(\.editMode, $editMode)
-        .onChange(of: pane) { _ in editMode = .inactive }
+        .onChange(of: pane) { _ in
+            editMode = .inactive
+            expandedPreview = nil
+        }
         .onChange(of: record.content) { _ in queueSave() }
         .onChange(of: phase) { if $0 != .active && saving && !closing { queueSave(immediate: true) } }
     }
@@ -555,7 +559,8 @@ private struct BBStoreEditor: View {
                     BBStoreAppFields(app: $app, categories: record.content.categories,
                                      roms: record.content.isROMStore, choosePhoto: { photo = .app(key) })
                 } label: {
-                    BBCommunityCard(app: app, design: record.content)
+                    BBCommunityCard(app: app, design: record.content,
+                                    descriptionLineLimit: record.content.isROMStore && expanded != key ? 3 : nil)
                 }
                 .id(key)
             }.onDelete { indices in
@@ -609,13 +614,27 @@ private struct BBStoreEditor: View {
         } header: { Text(communityText("Vista previa", "Preview")) }
     }
 
-    private func previewCard(_ app: BBStoreDraft.App) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            BBCommunityCard(app: app, design: record.content)
-            Text((try? record.content.listingDestination(app))?.host ??
-                 communityText("Falta un enlace HTTPS válido", "Enter a valid HTTPS link"))
-                .font(.caption.bold())
+    @ViewBuilder private func previewCard(_ app: BBStoreDraft.App) -> some View {
+        if record.content.isROMStore {
+            DisclosureGroup(isExpanded: Binding(get: { expandedPreview == app.id },
+                                                 set: { expandedPreview = $0 ? app.id : nil })) {
+                previewDestination(app)
+            } label: {
+                BBCommunityCard(app: app, design: record.content,
+                                descriptionLineLimit: expandedPreview == app.id ? nil : 3)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                BBCommunityCard(app: app, design: record.content)
+                previewDestination(app)
+            }
         }
+    }
+
+    private func previewDestination(_ app: BBStoreDraft.App) -> some View {
+        Text((try? record.content.listingDestination(app))?.host ??
+             communityText("Falta un enlace HTTPS válido", "Enter a valid HTTPS link"))
+            .font(.caption.bold())
     }
 
     private var delivery: some View {
