@@ -15,3 +15,23 @@ jobs:
         with:
           persist-credentials: false
       - run: bash Tests/container-guard/run.sh
+      - name: Upload complete source files with their original paths
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomBox-5.0-ContainerGuard-source
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            .github/workflows/container-guard.yml
+            .github/workflows/reliable-ipa.yml
+            LiveContainer/LCBootstrap.m
+            LiveContainer/LivePlugInSupport/NSExtension+GuestHooks.m
+            LiveContainer/Tweaks/ContainerGuard/
+            LiveContainer/Tweaks/NSFileManager+GuestHooks.m
+            LiveContainer/Tweaks/SecItem.m
+            LiveContainer/Tweaks/Tweaks.h
+            LiveContainerSwiftUI/Models/LCContainer.swift
+            LiveContainerSwiftUI/Views/AppList/AppSettings/LCContainerView.swift
+            Tests/container-guard/
+            Tests/security-phase23/keychain/main.m
+            docs/licenses/ContainerGuard-fishhook.txt

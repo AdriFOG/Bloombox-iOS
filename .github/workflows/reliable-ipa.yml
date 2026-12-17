@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: bloombox-reliable-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref_name == 'feature/bloombox-5.0-container-guard' }}
 
 
 jobs:
@@ -215,6 +215,16 @@ jobs:
             tail -n 120 "$log"
             exit 1
           fi
+
+      - name: Verify ContainerGuard is linked into the iOS guest runtime
+        if: github.ref_name == 'feature/bloombox-5.0-container-guard'
+        run: |
+          set -euo pipefail
+          runtime="$archive_path.xcarchive/Products/Applications/LiveContainer.app/Frameworks/LiveContainerShared.framework/LiveContainerShared"
+          test -s "$runtime"
+          xcrun lipo "$runtime" -verify_arch arm64
+          LC_ALL=C grep -aFq 'lcg_fileExistsAtPath:' "$runtime"
+          LC_ALL=C grep -aFq 'native.container.guard.ready' "$runtime"
 
       - name: Check Xcode cache size
         if: ${{ inputs.clean != true }}
