@@ -8,12 +8,13 @@
   quick.setAttribute('aria-label','BloomBox quick installer');
   byId('wizard').after(quick);
   const KEY='bloombox-quick-flow-v1';
-  const initial={stage:0,mode:'new',shell:false,vpn:false,developer:false,paired:false,finished:false,opened:false};
+  const initial={stage:0,substep:0,mode:'new',shell:false,vpn:false,developer:false,paired:false,finished:false,opened:false};
   let q={...initial};
   try {
     const stored=JSON.parse(localStorage.getItem(KEY)||'null');
     if(stored && typeof stored==='object') {
       q.stage=Number.isInteger(stored.stage)&&stored.stage>=0&&stored.stage<=3?stored.stage:0;
+      q.substep=Number.isInteger(stored.substep)&&stored.substep>=0?stored.substep:0;
       q.mode=stored.mode==='existing'?'existing':'new';
       for(const k of ['shell','vpn','developer','paired','finished','opened'])q[k]=stored[k]===true;
     }
@@ -283,15 +284,71 @@
       '<div class="q-tool"><h3>'+tr('quickSupport')+'</h3><p>'+tr('supportDesc')+'</p>'+
       '<button type="button" class="q-button" data-q-action="advanced">'+tr('advanced')+'</button></div>';
   }
-  function screen(){
-    const content=baseScreen();
-    if(!USE_NEW_OPTION_PREVIEW||q.stage===0)return content;
-    // Preserve all original instructions and controls; add the example before the first tool.
-    const marker='<div class="q-tool">';
-    const at=content.indexOf(marker);
-    return at<0?content+stageVisual():content.slice(0,at)+stageVisual()+content.slice(at);
+
+  // A single actionable screen at a time. The old full-stage renderer is retained.
+  const stepNumber=()=>Math.max(0,Math.min(guideSteps().length-1,Number.isInteger(q.substep)?q.substep:0));
+  const activeStep=()=>guideSteps()[stepNumber()];
+  const splitActive=()=>USE_NEW_OPTION_PREVIEW&&q.stage>0;
+  function stepReady(){
+    if(!splitActive())return true;
+    switch(activeStep()){
+      case 'shell':return q.shell;
+      case 'vpn':return q.vpn;
+      case 'dev':return q.developer;
+      case 'ipa':return q.mode==='existing'||loaded;
+      case 'paired':return q.paired&&q.finished&&loaded;
+      case 'sideApp':return q.finished&&loaded;
+      case 'finishApp':return q.opened;
+      default:return true;
+    }
   }
+  function stepVisual(id){
+    const w=guideWords();
+    return '<div class="q-start-preview q-stage-preview q-single-preview" data-paused="'+previewPaused+'"><div class="q-demo-top"><span>'+pv('demo')+'</span><button class="q-demo-toggle" type="button" data-q-preview-toggle aria-pressed="'+previewPaused+'" aria-label="'+pv(previewPaused?'play':'pause')+'">'+(previewPaused?'▶':'Ⅱ')+'</button></div>'+
+      '<div class="q-guide-stage"><div class="q-demo-phone q-guide-phone" aria-hidden="true"><div class="q-demo-screen"><div class="q-demo-island"></div><div class="q-guide-frame current">'+guideArt(id)+'</div><div class="q-demo-home"></div></div></div><div class="q-guide-caption"><div><small class="q-guide-number">'+(stepNumber()+1)+' / '+guideSteps().length+'</small><strong>'+w[id][0]+'</strong><p>'+w[id][1]+'</p></div></div></div>'+
+      '<small class="q-demo-disclaimer">'+pv('illustrative')+'</small></div>'
+  }
+  function stepTools(id){
+    const tool=(body)=>'<div class="q-tool">'+body+'</div>';
+    const existing=q.mode==='existing';
+    const ipa=loaded?selectedIPA():'';
+    const releaseURL=ipa?ipa.slice(0,ipa.lastIndexOf('/')).replace('/releases/download/','/releases/tag/'):'https://github.com/AdriFOG/Bloombox-iOS/releases/latest';
+    switch(id){
+      case 'shell':return '<p class="q-note">'+tr('wifi')+'</p>'+tool(ext('https://apps.apple.com/app/id1543537943',tr('installButton'),'q-button q-main')+check('shell',tr('alreadyShell')))+'<p class="q-note">'+tr('experimental')+'</p>';
+      case 'vpn':return tool('<div class="q-actions">'+ext('https://apps.apple.com/app/clash-mi/id6744321968',tr('installButton'),'q-button q-main')+ext('https://iamgasgass.github.io/iLoaderX/loopback.html',tr('loopback'),'q-button')+'</div><small>'+tr('vpnOther')+'</small>'+check('vpn',tr('alreadyVpn')));
+      case 'dev':return tool(ext('https://apps.apple.com/mx/app/ll-pair/id6819981217',tr('llPair'),'q-button')+check('developer',tr('alreadyDev')))+'<p class="q-note">'+tr('manually')+'</p>';
+      case 'existingPrep':return '<p class="q-note">'+tr('existingReady')+'</p>';
+      case 'existingTool':return tool('<p>'+tr('installedRoute')+'</p>');
+      case 'ipa':return tool((existing?'<p class="q-note">'+(language==='en'?'Skip this download if you are using the in-app updater.':'Si usas el actualizador integrado, no necesitas descargar la IPA aquí.')+'</p>':'')+
+        (ipa?ext(ipa,tr('downloadIPA'),'q-button q-main'):'<p class="q-note" role="status">'+tr(fetching?'loading':'noIPA')+'</p>')+
+        '<div class="q-actions">'+ext(releaseURL,tr('release'),'q-button')+'</div>'+
+        (phase==='backup'?'<small>'+tr('backup')+'</small>':'')+
+        (!ipa&&!fetching?'<button type="button" class="q-button" data-q-action="retry-ipa">'+(language==='en'?'Try again':'Reintentar')+'</button>':''));
+      case 'siboot':return tool('<div class="q-actions">'+ext('ashellmini://siboot',tr('openSiboot'),'q-button q-main')+'<button type="button" class="q-button" data-q-action="copy">'+tr('copyCommand')+'</button></div><p class="q-note">'+tr('manualLaunch')+'</p><pre class="q-command" tabindex="0">'+SHELL_COMMAND+'</pre><p class="q-note" aria-live="polite">'+copyStatus+'</p>'+ext('https://github.com/FrizzleM/siboot/blob/main/ashell/README.md','siboot · GitHub','q-link'))+'<p class="q-note">'+tr('localOnly')+'</p>';
+      case 'choose':return tool('<p>'+tr('newRoute')+'</p>');
+      case 'paired':return tool(check('paired',tr('pair'))+check('finished',tr('done')))+'<details class="q-help"><summary>'+tr('connectionIssue')+'</summary><p>'+tr('connectionFix')+'</p><pre>siboot update</pre></details><p class="q-note">'+tr('localOnly')+' '+tr('private')+'</p>';
+      case 'updateApp':return '<p class="q-note">'+tr('installedRoute')+'</p>';
+      case 'sideApp':return tool('<p>'+tr('trust')+'</p>'+check('finished',tr('existingDone'))+(!loaded&&!fetching?'<p class="q-note">'+tr('noIPA')+'</p><button type="button" class="q-button" data-q-action="retry-ipa">'+(language==='en'?'Try again':'Reintentar')+'</button>':''))+'<p class="q-note">'+tr('private')+'</p>';
+      case 'trustApp':return '<p class="q-note">'+tr('step3hint')+'</p>';
+      case 'openApp':return '<p class="q-note">'+tr('trust')+'</p>';
+      case 'finishApp':return tool(check('opened',tr('checked')))+tool('<h3>'+tr('quickSupport')+'</h3><p>'+tr('supportDesc')+'</p><button type="button" class="q-button" data-q-action="advanced">'+tr('advanced')+'</button>');
+      default:return '';
+    }
+  }
+  function splitScreen(){
+    const id=activeStep(),w=guideWords(),n=stepNumber(),count=guideSteps().length;
+    return '<div class="q-substep-head"><span>'+tr(q.stage===1?'prep':q.stage===2?'install':'finish')+' · '+(n+1)+' / '+count+'</span><div class="q-substep-progress" aria-hidden="true">'+guideSteps().map((_,i)=>'<i class="'+(i<=n?'filled':'')+'"></i>').join('')+'</div></div><h2>'+w[id][0]+'</h2>'+stepVisual(id)+stepTools(id);
+  }
+  function setSubstep(n){
+    q.substep=Math.max(0,Math.min(guideSteps().length-1,n));saveQuick();renderQuick();window.scrollTo(0,0);
+  }
+
+  function screen(){return splitActive()?splitScreen():baseScreen();}
   function footer(){
+    if(splitActive()){
+      const last=stepNumber()===guideSteps().length-1,complete=q.stage===3&&last;
+      return '<nav class="q-navigation"><button type="button" class="q-button q-back" data-q-action="back">'+tr('back')+'</button><button type="button" class="q-button q-main" data-q-action="next"'+(stepReady()?'':' disabled')+'>'+(complete?tr('complete'):tr('start'))+'</button></nav><button type="button" class="q-advanced" data-q-action="advanced">'+tr('advanced')+'</button>';
+    }
     const canNext=q.stage===0||q.stage===1&&(q.mode==='existing'||q.shell&&q.vpn&&q.developer)||
       q.stage===2&&(q.mode==='existing'?q.finished:q.paired&&q.finished)&&loaded;
     return '<nav class="q-navigation">'+
@@ -311,11 +368,12 @@
     quick.hidden=true;
     document.documentElement.dataset.quickFlow='false';
   }
-  function openQuickFlow(stage){
+  function openQuickFlow(stage,substep){
     byId('landing').hidden=true;
     byId('wizard').hidden=true;
     quick.hidden=false;
-    if(Number.isInteger(stage))q.stage=Math.max(0,Math.min(3,stage));
+    if(Number.isInteger(stage)){const target=Math.max(0,Math.min(3,stage));if(target!==q.stage){q.stage=target;q.substep=0}}
+    if(Number.isInteger(substep))q.substep=substep<0?guideSteps().length-1:substep;
     if(q.stage>0&&!termsAccepted()){requestConsent(q.stage);return}
     if(q.stage===2&&!loaded&&!fetching)void prepareIPA();
     saveQuick();renderQuick();window.scrollTo(0,0);
@@ -350,7 +408,7 @@
   }
   quick.addEventListener('change',event=>{
     const el=event.target;
-    if(el.matches('[name="qMode"]')){q.mode=el.value==='existing'?'existing':'new';q.finished=false;q.paired=false;q.opened=false}
+    if(el.matches('[name="qMode"]')){q.mode=el.value==='existing'?'existing':'new';q.substep=0;q.finished=false;q.paired=false;q.opened=false}
     if(el.matches('[data-q-check]'))q[el.dataset.qCheck]=el.checked;
     saveQuick();
     if(q.stage===0&&USE_NEW_OPTION_PREVIEW&&el.matches('[name="qMode"]')){const panel=quick.querySelector('.q-start-preview');if(panel){panel.outerHTML=startVisual();return}}
@@ -365,14 +423,22 @@
     if(!button)return;
     const action=button.dataset.qAction;
     if(action==='back'){
-      if(q.stage===0)goQuickHome();else openQuickFlow(q.stage-1);
+      if(q.stage===0)goQuickHome();
+      else if(splitActive()&&stepNumber()>0)setSubstep(stepNumber()-1);
+      else openQuickFlow(q.stage-1,splitActive()&&q.stage>1?-1:0);
     }else if(action==='next'){
-      if(q.stage===3){if(q.opened){q.stage=0;q.paired=false;q.finished=false;q.opened=false;saveQuick();goQuickHome()}return}
+      if(splitActive()){
+        if(!stepReady())return;
+        if(stepNumber()<guideSteps().length-1){setSubstep(stepNumber()+1);return}
+      }
+      if(q.stage===3){if(q.opened){q.stage=0;q.substep=0;q.paired=false;q.finished=false;q.opened=false;saveQuick();goQuickHome()}return}
       const destination=q.stage+1;
       if(q.stage===0&&requestConsent(destination))return;
       if(q.stage===1&&q.mode==='new'&&!(q.shell&&q.vpn&&q.developer))return;
       if(q.stage===2&&(!loaded||!q.finished||(q.mode==='new'&&!q.paired)))return;
       openQuickFlow(destination);
+    }else if(action==='retry-ipa'&&q.stage===2&&termsAccepted()){
+      if(!fetching&&!loaded){void prepareIPA();renderQuick()}
     }else if(action==='advanced'){
       hideQuick();openWizard(0,false);
     }else if(action==='copy'&&loaded&&termsAccepted()&&q.mode==='new'){
