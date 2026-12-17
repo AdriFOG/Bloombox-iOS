@@ -413,6 +413,17 @@ struct BloomBoxModulesPanel: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("bloombox.security.apps")
                 NavigationLink {
+                    BloomBoxManageContainers(
+                        apps: LiveContainerHomeAdapter.moduleGuests(sharedModel.apps, sharedModel: sharedModel)
+                    )
+                } label: {
+                    moduleShortcut(englishUI ? "Manage containers" : "Administrar contenedores",
+                                   subtitle: englishUI ? "Open ContainerGuard and shared folders for each app" : "Abre ContainerGuard y las carpetas compartidas de cada app",
+                                   symbol: "shippingbox", color: .orange)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bloombox.security.containers")
+                NavigationLink {
                     BloomBoxConnectivityModule(apps: apps)
                 } label: {
                     moduleShortcut(englishUI ? "Connectivity" : "Conectividad",
@@ -1162,6 +1173,56 @@ private struct BloomBoxJITGuestExperimentRow: View {
 
 /// Uses the same app property as the established per-app Internet switch.
 /// Turning Internet on means networkBlocked=false; turning it off means true.
+private struct BloomBoxManageContainers: View {
+    let apps: [LCAppModel]
+    @State private var search = ""
+
+    private var availableApps: [LCAppModel] {
+        var seen = Set<String>()
+        return apps.filter { app in
+            !(app.appInfo is BuiltInSideStoreAppInfo) &&
+            seen.insert(liveBoardAppKey(app)).inserted
+        }.sorted { a, b in
+            let nameOrder = a.displayName.localizedStandardCompare(b.displayName)
+            return nameOrder == .orderedSame ? liveBoardAppKey(a) < liveBoardAppKey(b) : nameOrder == .orderedAscending
+        }
+    }
+
+    var body: some View {
+        let en = BloomBoxL10n.isEnglish
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = availableApps.filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) ||
+            $0.bundleIdentifier.localizedCaseInsensitiveContains(query) }
+        List {
+            if visible.isEmpty {
+                Text(query.isEmpty
+                     ? (en ? "No guest apps installed." : "No hay aplicaciones invitadas instaladas.")
+                     : (en ? "No apps found." : "No se encontraron aplicaciones."))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(visible, id: \.self) { app in
+                BloomBoxManageContainersRow(app: app)
+            }
+        }
+        .navigationTitle(en ? "Manage containers" : "Administrar contenedores")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: en ? "Find an app" : "Buscar aplicación")
+    }
+}
+
+private struct BloomBoxManageContainersRow: View {
+    @ObservedObject var app: LCAppModel
+
+    var body: some View {
+        NavigationLink {
+            LCAppSettingsView(model: app, containersOnly: true)
+        } label: {
+            Label(app.displayName, systemImage: app.uiIsLocked ? "lock" : "app")
+        }
+        .disabled(app.uiIsLocked)
+    }
+}
+
 private struct BloomBoxConnectivityModule: View {
     let apps: [LCAppModel]
     @State private var search = ""

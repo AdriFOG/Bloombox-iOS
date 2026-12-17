@@ -24,6 +24,7 @@ struct LCAppSettingsView: View {
     }
     
     private var appInfo : LCAppInfo
+    private let containersOnly: Bool
     
     @ObservedObject private var model : LCAppModel
     
@@ -46,12 +47,67 @@ struct LCAppSettingsView: View {
     
     @EnvironmentObject private var sharedModel : SharedModel
     
-    init(model: LCAppModel) {
+    init(model: LCAppModel, containersOnly: Bool = false) {
         self.appInfo = model.appInfo
+        self.containersOnly = containersOnly
         self._model = ObservedObject(wrappedValue: model)
     }
     
     var body: some View {
+        if containersOnly {
+            containerShortcut
+                .alert("lc.common.error".loc, isPresented: $errorShow) {
+                    Button("lc.common.ok".loc, role: .cancel) {}
+                } message: {
+                    Text(errorInfo)
+                }
+        } else {
+            appSettingsForm
+        }
+    }
+
+    @ViewBuilder
+    private var containerShortcut: some View {
+        if model.uiIsLocked {
+            Text(BloomBoxL10n.isEnglish ? "Unlock this app first." : "Desbloquea esta app primero.")
+                .foregroundStyle(.secondary)
+                .navigationTitle(appInfo.displayName())
+        } else if model.uiContainers.count == 1, let container = model.uiContainers.first {
+            containerDetails(container)
+        } else {
+            List {
+                if model.uiContainers.isEmpty {
+                    Section {
+                        Text(BloomBoxL10n.isEnglish ? "This app does not have a container yet." : "Esta app todavía no tiene un contenedor.")
+                            .foregroundStyle(.secondary)
+                        NavigationLink {
+                            LCAppSettingsView(model: model)
+                        } label: {
+                            Text(BloomBoxL10n.isEnglish ? "Open app settings" : "Abrir ajustes de la app")
+                        }
+                    }
+                } else {
+                    Section(BloomBoxL10n.isEnglish ? "Choose a container" : "Elige un contenedor") {
+                        ForEach(model.uiContainers, id: \.folderName) { container in
+                            NavigationLink {
+                                containerDetails(container)
+                            } label: {
+                                Label(container.name, systemImage: "shippingbox")
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(appInfo.displayName())
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func containerDetails(_ container: LCContainer) -> some View {
+        LCContainerView(container: container, uiDefaultDataFolder: $model.uiDefaultDataFolder, delegate: self)
+    }
+
+    private var appSettingsForm: some View {
         Form {
             Section("Revisión del llavero") {
                 Button("Registrar revisión pendiente") {
@@ -162,7 +218,7 @@ struct LCAppSettingsView: View {
                 List{
                     ForEach(model.uiContainers.indices, id:\.self) { i in
                         NavigationLink {
-                            LCContainerView(container: model.uiContainers[i], uiDefaultDataFolder: $model.uiDefaultDataFolder, delegate: self)
+                            containerDetails(model.uiContainers[i])
                         } label: {
                             Text(model.uiContainers[i].name)
                         }
