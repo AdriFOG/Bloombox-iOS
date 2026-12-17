@@ -34,8 +34,7 @@ static NSString *guardScope;
 // Prefix the password primary key as well so identical logins can coexist.
 static BOOL LCGuardItem(NSMutableDictionary *item, BOOL adding) {
     if (!guardScope) return YES;
-    if (item[(__bridge id)kSecValuePersistentRef] || item[(__bridge id)kSecMatchItemList] ||
-        item[(__bridge id)kSecUseItemList]) return NO;
+    if (item[(__bridge id)kSecValuePersistentRef] || item[(__bridge id)kSecMatchItemList]) return NO;
     item[(__bridge id)kSecAttrLabel] = guardScope;
     for (id key in @[(__bridge id)kSecAttrService, (__bridge id)kSecAttrServer]) {
         id cls = item[(__bridge id)kSecClass];
@@ -77,11 +76,11 @@ static OSStatus LCFinishItem(OSStatus status, CFTypeRef *result) {
 
 // No operation may fall back to the caller's unscoped parameters after failure.
 // Nested key attributes override top-level attributes in Security.framework.
-static NSMutableDictionary *LCScopedKeychainParameters(CFDictionaryRef parameters, BOOL keyAttributes) {
+static NSMutableDictionary *LCScopedKeychainParameters(CFDictionaryRef parameters, BOOL keyAttributes, BOOL adding) {
     if (!accessGroup.length || !parameters || CFGetTypeID(parameters) != CFDictionaryGetTypeID()) return nil;
     NSMutableDictionary *copy = [(__bridge NSDictionary *)parameters mutableCopy];
     copy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
-    if (!LCGuardItem(copy, NO)) return nil;
+    if (!LCGuardItem(copy, adding)) return nil;
     if (keyAttributes) {
         for (id key in @[(__bridge id)kSecPrivateKeyAttrs, (__bridge id)kSecPublicKeyAttrs]) {
             id value = copy[key];
@@ -107,26 +106,20 @@ static SecKeyRef LCKeychainKeyError(CFErrorRef *error) {
 }
 
 OSStatus new_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
-    NSMutableDictionary *copy = LCScopedKeychainParameters(attributes, NO);
+    NSMutableDictionary *copy = LCScopedKeychainParameters(attributes, NO, YES);
     if (!copy || !containerId.length) return LCKeychainParameterError();
-    if (guardScope) {
-        // Apply the add-time defaults to the original (unprefixed) fields.
-        copy = [(__bridge NSDictionary *)attributes mutableCopy];
-        copy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
-        if (!LCGuardItem(copy, YES)) return errSecParam;
-    }
     copy[@"alis"] = containerId; // Used by the UI's per-container cleanup.
     return LCFinishItem(orig_SecItemAdd((__bridge CFDictionaryRef)copy, result), result);
 }
 
 OSStatus new_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
-    NSMutableDictionary *copy = LCScopedKeychainParameters(query, NO);
+    NSMutableDictionary *copy = LCScopedKeychainParameters(query, NO, NO);
     if (!copy) return LCKeychainParameterError();
     return LCFinishItem(orig_SecItemCopyMatching((__bridge CFDictionaryRef)copy, result), result);
 }
 
 OSStatus new_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate) {
-    NSMutableDictionary *copy = LCScopedKeychainParameters(query, NO);
+    NSMutableDictionary *copy = LCScopedKeychainParameters(query, NO, NO);
     if (!copy) return LCKeychainParameterError();
     if (!attributesToUpdate || CFGetTypeID(attributesToUpdate) != CFDictionaryGetTypeID()) return errSecParam;
     NSMutableDictionary *attributes = [(__bridge NSDictionary *)attributesToUpdate mutableCopy];
@@ -141,25 +134,25 @@ OSStatus new_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUp
 }
 
 OSStatus new_SecItemDelete(CFDictionaryRef query) {
-    NSMutableDictionary *copy = LCScopedKeychainParameters(query, NO);
+    NSMutableDictionary *copy = LCScopedKeychainParameters(query, NO, NO);
     if (!copy) return LCKeychainParameterError();
     return orig_SecItemDelete((__bridge CFDictionaryRef)copy);
 }
 
 SecKeyRef new_SecKeyCreateRandomKey(CFDictionaryRef parameters, CFErrorRef *error) {
-    NSMutableDictionary *copy = LCScopedKeychainParameters(parameters, YES);
+    NSMutableDictionary *copy = LCScopedKeychainParameters(parameters, YES, NO);
     if (!copy) return LCKeychainKeyError(error);
     return orig_SecKeyCreateRandomKey((__bridge CFDictionaryRef)copy, error);
 }
 
 SecKeyRef new_SecKeyCreateWithData(CFDataRef keyData, CFDictionaryRef parameters, CFErrorRef *error) {
-    NSMutableDictionary *copy = LCScopedKeychainParameters(parameters, YES);
+    NSMutableDictionary *copy = LCScopedKeychainParameters(parameters, YES, NO);
     if (!copy) return LCKeychainKeyError(error);
     return orig_SecKeyCreateWithData(keyData, (__bridge CFDictionaryRef)copy, error);
 }
 
 OSStatus new_SecKeyGeneratePair(CFDictionaryRef parameters, SecKeyRef *publicKey, SecKeyRef *privateKey) {
-    NSMutableDictionary *copy = LCScopedKeychainParameters(parameters, YES);
+    NSMutableDictionary *copy = LCScopedKeychainParameters(parameters, YES, NO);
     if (!copy) return LCKeychainParameterError();
     return orig_SecKeyGeneratePair((__bridge CFDictionaryRef)copy, publicKey, privateKey);
 }

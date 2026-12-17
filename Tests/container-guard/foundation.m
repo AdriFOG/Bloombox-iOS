@@ -15,9 +15,12 @@ int main(void) { @autoreleasepool {
     assert(error.code == NSFileReadNoSuchFileError);
     NSArray *entries = [fm contentsOfDirectoryAtPath:root error:nil];
     assert(entries.count == 1 && [entries.firstObject isEqual:@"A"]);
-    NSArray *urls = [fm contentsOfDirectoryAtURL:[NSURL fileURLWithPath:root] includingPropertiesForKeys:nil options:0 error:nil];
+    error = nil;
+    NSArray *urls = [fm contentsOfDirectoryAtURL:[NSURL fileURLWithPath:root] includingPropertiesForKeys:nil options:0 error:&error];
+    NSLog(@"URL entries %@, error %@", urls, error);
     assert(urls.count == 1 && [[urls.firstObject lastPathComponent] isEqual:@"A"]);
     NSArray *walk = [fm enumeratorAtPath:root].allObjects;
+    NSLog(@"Recursive entries %@",walk);
     assert([walk containsObject:@"A/tmp"]);
     assert(![walk containsObject:@"AB"] && ![walk containsObject:@"AB/secret"]);
     assert(![walk containsObject:@"A/link"]);

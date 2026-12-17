@@ -89,6 +89,9 @@ static NSDirectoryEnumerator *filtered(NSDirectoryEnumerator *source, NSString *
         missing(error); return nil;
     }
     if (url.isFileURL && !visible(url.path)) { missing(error); return nil; }
+    // The URL enumerator does not descend into a symlink used as the
+    // directory itself. Check it first, then enumerate its canonical target.
+    if (url.isFileURL) url = url.URLByResolvingSymlinksInPath;
     NSArray *items = [self lcg_contentsOfDirectoryAtURL:url includingPropertiesForKeys:keys options:options error:error];
     return [items filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSURL *item, NSDictionary *bindings) {
         return !item.isFileURL || visible(item.path);
@@ -96,12 +99,13 @@ static NSDirectoryEnumerator *filtered(NSDirectoryEnumerator *source, NSString *
 }
 - (NSDirectoryEnumerator *)lcg_enumeratorAtPath:(NSString *)path {
     if (!visible(path)) { errno = ENOENT; return nil; }
-    return filtered([self lcg_enumeratorAtPath:path], path);
+    return filtered([self lcg_enumeratorAtPath:path.stringByResolvingSymlinksInPath], path);
 }
 - (NSDirectoryEnumerator *)lcg_enumeratorAtURL:(NSURL *)url includingPropertiesForKeys:(NSArray *)keys
                                       options:(NSDirectoryEnumerationOptions)options
                                  errorHandler:(BOOL (^)(NSURL *, NSError *))handler {
     if (url.isFileURL && !visible(url.path)) { errno = ENOENT; return nil; }
+    if (url.isFileURL) url = url.URLByResolvingSymlinksInPath;
     BOOL (^safeHandler)(NSURL *, NSError *) = nil;
     if (handler) safeHandler = ^BOOL(NSURL *item, NSError *error) {
         return !visible(item.path) || handler(item, error);
