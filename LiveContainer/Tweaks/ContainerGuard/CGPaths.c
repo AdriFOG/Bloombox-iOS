@@ -18,9 +18,10 @@
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-// Static function pointers are resolved before rebinding. Never let a later
-// image overwrite an original with its lazy stub or another replacement.
-#define ORIGINAL(fn) static __typeof__(&fn) sys_##fn = fn
+// Keep the original call indirect even at -Os. An optimized direct call
+// would go through the import slot that fishhook replaces in guest images.
+// Later images must never populate these pointers from their lazy stubs.
+#define ORIGINAL(fn) static __typeof__(&fn) volatile sys_##fn = fn
 ORIGINAL(open); ORIGINAL(openat); ORIGINAL(stat); ORIGINAL(lstat);
 ORIGINAL(access); ORIGINAL(fopen); ORIGINAL(opendir); ORIGINAL(realpath);
 ORIGINAL(readdir); ORIGINAL(readdir_r);

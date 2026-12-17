@@ -62,6 +62,11 @@ typedef struct nlist nlist_t;
 
 struct rebindings_entry *_rebindings_head;
 
+// ContainerGuard and this private fishhook copy share a Mach-O image.
+// Rebinding that image can redirect a Release build's own calls to the
+// wrappers again. Compare image bases, independent of the installed path.
+static const void *guard_image_base;
+
 static int prepend_rebindings(struct rebindings_entry **rebindings_head,
                               struct rebinding rebindings[],
                               size_t nel) {
@@ -182,7 +187,7 @@ static void rebind_symbols_for_image(struct rebindings_entry *rebindings,
                                      const struct mach_header *header,
                                      intptr_t slide) {
   // ContainerGuard: leave the shared cache (including libc itself) alone.
-  if (!header || (header->flags & MH_DYLIB_IN_CACHE)) return;
+  if (!header || header == guard_image_base || (header->flags & MH_DYLIB_IN_CACHE)) return;
   Dl_info info;
   if (dladdr(header, &info) == 0) {
     return;
@@ -265,6 +270,11 @@ int rebind_symbols_image(void *header,
 }
 
 int rebind_symbols(struct rebinding rebindings[], size_t rebindings_nel) {
+  if (!guard_image_base) {
+    Dl_info owner = {0};
+    if (!dladdr(&guard_image_base, &owner) || !owner.dli_fbase) return -1;
+    guard_image_base = owner.dli_fbase;
+  }
   int retval = prepend_rebindings(&_rebindings_head, rebindings, rebindings_nel);
   if (retval < 0) {
     return retval;

@@ -14,7 +14,25 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: bash Tests/container-guard/run.sh
+          fetch-depth: 2
+      - name: Compare optimized startup with the original 5.0 guard
+        if: github.event.before == '227371c38c7b086e0d7616dceae690cbce68b3b1'
+        run: |
+          set -euo pipefail
+          old=$(mktemp -d)
+          git archive HEAD^ LiveContainer/Tweaks/ContainerGuard | tar -x -C "$old"
+          mkdir -p "$old/Tests"
+          cp -R Tests/container-guard Tests/security-phase23 "$old/Tests/"
+          cp LiveContainer/Tweaks/SecItem.m "$old/LiveContainer/Tweaks/"
+          if CG_OPT=-Os bash "$old/Tests/container-guard/run.sh"; then
+            echo "Previous optimized module passed on this runner"
+          else
+            echo "Previous optimized module stopped with status $?"
+          fi
+      - name: Verify optimized module and Foundation startup
+        run: CG_OPT=-Os bash Tests/container-guard/run.sh
+      - name: Verify unoptimized startup
+        run: CG_OPT=-O0 bash Tests/container-guard/run.sh
       - name: Upload complete source files with their original paths
         uses: actions/upload-artifact@v4
         with:

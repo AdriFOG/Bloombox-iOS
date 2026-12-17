@@ -16,10 +16,13 @@ static void *reader(void *unused) {
 }
 int main(int argc, char **argv) {
     assert(argc == 2);
+    // Bound the regression test even if a compiler turns recursion into a loop.
+    alarm(20);
     assert(cg_access("data/AB/secret", F_OK) == 0);
     int parent = open("data", O_RDONLY);
     assert(parent >= 0);
     assert(CGStartPaths(getenv("HOST_PATH"), NULL, getenv("GROUP_PATH"), getenv("HOME_PATH"), getenv("BUNDLE_PATH"), NULL, NULL));
+    fputs("Guard installed, checking first path before guest load\n", stderr);
     struct stat st;
     assert(cg_stat("data/A/Library/Caches", &st) == 0);
     assert(cg_access("host/Documents/Applications/Mine.app", F_OK) == 0);
@@ -60,5 +63,6 @@ int main(int argc, char **argv) {
     assert(lib);
     int (*entry)(void) = dlsym(lib, "guest_main");
     assert(entry && entry() == 1);
+    alarm(0);
     puts("PASS: paths, concurrent readers and late guest constructor + entry");
 }

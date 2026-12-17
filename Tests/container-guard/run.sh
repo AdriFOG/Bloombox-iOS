@@ -5,16 +5,18 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 src=Tests/container-guard
 guard=LiveContainer/Tweaks/ContainerGuard
+opt="${CG_OPT:--Os}"
+echo "Testing ContainerGuard with $opt"
 if [[ $(uname) == Darwin ]]; then
-  xcrun clang -dynamiclib "$src/guest.c" -o "$work/guest.dylib"
-  xcrun clang "$src/main.c" "$guard/fishhook/fishhook.c" -o "$work/runner"
-  xcrun clang -fobjc-arc -framework Foundation -framework Security Tests/security-phase23/keychain/main.m -o "$work/keychain"
+  xcrun clang "$opt" -dynamiclib "$src/guest.c" -o "$work/guest.dylib"
+  xcrun clang "$opt" "$src/main.c" "$guard/fishhook/fishhook.c" -o "$work/runner"
+  xcrun clang "$opt" -fobjc-arc -framework Foundation -framework Security Tests/security-phase23/keychain/main.m -o "$work/keychain"
   "$work/keychain"
-  xcrun clang -fobjc-arc -framework Foundation "$src/foundation.m" "$guard/ContainerGuard.m" "$guard/CGPaths.c" "$guard/fishhook/fishhook.c" -o "$work/foundation"
-  xcrun --sdk iphoneos clang -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios16.0 -fobjc-arc -fsyntax-only "$guard/ContainerGuard.m" "$guard/CGPaths.c" "$guard/fishhook/fishhook.c" Tests/security-phase23/keychain/main.m
+  xcrun clang "$opt" -fobjc-arc -framework Foundation "$src/foundation.m" "$guard/ContainerGuard.m" "$guard/CGPaths.c" "$guard/fishhook/fishhook.c" -o "$work/foundation"
+  xcrun --sdk iphoneos clang "$opt" -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios16.0 -fobjc-arc -fsyntax-only "$guard/ContainerGuard.m" "$guard/CGPaths.c" "$guard/fishhook/fishhook.c" Tests/security-phase23/keychain/main.m
 else
-  gcc -shared -fPIC "$src/guest.c" -o "$work/guest.dylib"
-  gcc -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-deprecated-declarations -rdynamic "$src/main.c" -pthread -ldl -o "$work/runner"
+  gcc "$opt" -shared -fPIC "$src/guest.c" -o "$work/guest.dylib"
+  gcc "$opt" -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-deprecated-declarations -rdynamic "$src/main.c" -pthread -ldl -o "$work/runner"
 fi
 cd "$work"
 mkdir -p host/Documents/{Data/Application,Applications/{Mine.app,Other.app},Tweaks} group/LiveContainer

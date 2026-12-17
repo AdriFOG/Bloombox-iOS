@@ -765,8 +765,11 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         NSString *loader = lcMainBundle.bundlePath;
         if (isLiveProcess) loader = loader.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
         loader = [loader stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"];
-        if (!CGInstall(newHomePath, bundlePath, lcAppGroupPath, nil, translatorPath, scope, loader))
+        BBInspectorMark("native.container.guard.begin");
+        if (!CGInstall(newHomePath, bundlePath, lcAppGroupPath, nil, translatorPath, scope, loader)) {
+            BBInspectorMark("native.container.guard.failed");
             return @"ContainerGuard could not initialize. Guest launch stopped.";
+        }
         BBInspectorMark("native.container.guard.ready");
     }
     BBInspectorMark("native.dlopen.begin");
