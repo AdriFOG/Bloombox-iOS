@@ -17,6 +17,8 @@
 #include "../litehook/src/litehook.h"
 #import "Tweaks/Tweaks.h"
 #import "Tweaks/ContainerGuard/ContainerGuard.h"
+#import "Tweaks/ContainerGuard/CGFolders.h"
+#import "Tweaks/ContainerGuard/CGPaths.h"
 #include <mach-o/ldsyms.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -403,6 +405,44 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     return nil;
 }
 
+// Only unlink a shortcut created for a managed directory. Never remove
+// regular files, directories or unrelated user links, even on a name clash.
+static void CGPrepareFolders(NSString *home, NSString *documents, NSDictionary *raw) {
+    NSString *guestDocs = [home stringByAppendingPathComponent:@"Documents"];
+    struct stat st;
+    if (lstat(guestDocs.fileSystemRepresentation,&st) || !S_ISDIR(st.st_mode)) return;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *name in [fm contentsOfDirectoryAtPath:guestDocs error:nil]) {
+        if (![name hasPrefix:@"BloomBox "]) continue;
+        NSString *file = [guestDocs stringByAppendingPathComponent:name];
+        if (lstat(file.fileSystemRepresentation,&st) || !S_ISLNK(st.st_mode)) continue;
+        NSString *target = [fm destinationOfSymbolicLinkAtPath:file error:nil];
+        NSRange divider = [target rangeOfString:@"/Documents/./"];
+        if (!target || divider.location == NSNotFound) continue;
+        NSString *relative = [target substringFromIndex:NSMaxRange(divider)];
+        if ([CGFolderAlias(relative) isEqualToString:name] &&
+            [@[@"ROMs",@"BIOS",@"Saves",@"BloomBox Files",@"Manzana Files"] containsObject:relative.pathComponents.firstObject])
+            unlink(file.fileSystemRepresentation);
+    }
+    NSDictionary *selected = CGValidFolders(documents,raw);
+    for (NSString *name in selected) {
+        NSString *target = CGFolderTarget(documents,name);
+        NSString *shortcut = [guestDocs stringByAppendingPathComponent:CGFolderAlias(name)];
+        // Preserve a marker in the raw link so cleanup leaves unrelated links alone.
+        NSString *marked = [NSString stringWithFormat:@"%@/./%@",documents,name];
+        if (!target || symlink(marked.fileSystemRepresentation,shortcut.fileSystemRepresentation)) {
+            BBInspectorMark("native.folder.shortcut.unavailable");
+            continue;
+        }
+        if (!CGAddFolder(getenv("LC_HOME_PATH"),target.fileSystemRepresentation,[selected[name] isEqual:@"write"])) {
+            unlink(shortcut.fileSystemRepresentation);
+            BBInspectorMark("native.folder.rejected");
+        } else {
+            BBInspectorMark("native.folder.ready");
+        }
+    }
+}
+
 static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContainer, int argc, char *argv[]) {
     BBInspectorMark("native.bootstrap.begin");
     NSString *appError = nil;
@@ -666,6 +706,12 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         [fm createDirectoryAtPath:dirPath withIntermediateDirectories:YES attributes:nil error:nil];
     }
     
+    if (!isSideStore) {
+        NSString *key = isLiveProcess ? @"CGPendingFolders" : CGFolderKey(lcGuestAppId, dataUUID);
+        NSDictionary *grants = guarded && key ? [lcUserDefaults dictionaryForKey:key] : nil;
+        if (isLiveProcess) [lcUserDefaults removeObjectForKey:@"CGPendingFolders"];
+        CGPrepareFolders(newHomePath, docPath, grants);
+    }
     [LCSharedUtils setContainerUsingByLC:lcAppUrlScheme folderName:dataUUID auditToken:0];
 
     // Overwrite NSBundle

@@ -43,6 +43,9 @@ jobs:
             .github/workflows/container-guard.yml
             .github/workflows/reliable-ipa.yml
             LiveContainer/LCBootstrap.m
+            LiveProcess/main.m
+            MultitaskSupport/AppSceneViewController.m
+            LiveContainerSwiftUI/Views/AppList/AppSettings/CGSharedFoldersView.swift
             LiveContainer/LivePlugInSupport/NSExtension+GuestHooks.m
             LiveContainer/Tweaks/ContainerGuard/
             LiveContainer/Tweaks/NSFileManager+GuestHooks.m

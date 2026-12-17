@@ -21,8 +21,53 @@ int main(int argc, char **argv) {
     assert(cg_access("data/AB/secret", F_OK) == 0);
     int parent = open("data", O_RDONLY);
     assert(parent >= 0);
+    if (getenv("CG_GRANTS")) {
+        const char *host = getenv("HOST_PATH");
+        assert(!CGAddFolder(host,"data/AB",true));
+        assert(CGAddFolder(host,"host/Documents/ROMs/GBA",false));
+        assert(!CGAddFolder(host,"host/Documents/ROMs",true));
+        assert(CGAddFolder(host,"host/Documents/Saves",true));
+    }
     assert(CGStartPaths(getenv("HOST_PATH"), NULL, getenv("GROUP_PATH"), getenv("HOME_PATH"), getenv("BUNDLE_PATH"), NULL, NULL));
     fputs("Guard installed, checking first path before guest load\n", stderr);
+    #define RO "data/A/Documents/BloomBox ROMs - GBA"
+    #define GAME RO "/game"
+    #define RW "data/A/Documents/BloomBox Saves"
+    #define LOCKED(expr) do { errno=0; assert((expr) && errno==EROFS); } while(0)
+    DENIED(cg_open("host/Documents/ROMs/GBAX/other",O_RDONLY)<0);
+    DENIED(cg_open(RO "/escape/secret",O_RDONLY)<0);
+    if (!getenv("CG_GRANTS")) {
+        DENIED(cg_open(GAME,O_RDONLY)<0);
+        DENIED(cg_open(RW "/new",O_CREAT|O_WRONLY,0600)<0);
+    } else {
+        int game = cg_open(GAME,O_RDONLY);
+        char bytes[3];
+        assert(game>=0 && read(game,bytes,3)==3 && !memcmp(bytes,"rom",3)); close(game);
+        int dir = cg_open(RO,O_RDONLY); assert(dir>=0);
+        LOCKED(cg_open(GAME,O_RDWR)<0);
+        LOCKED(cg_access(GAME,W_OK)<0);
+        LOCKED(cg_openat(dir,"game",O_TRUNC|O_WRONLY)<0);
+        LOCKED(cg_unlinkat(dir,"game",0)<0);
+        LOCKED(cg_mkdirat(dir,"new",0700)<0);
+        LOCKED(cg_renameat(dir,"game",dir,"new")<0);
+        close(dir);
+        LOCKED(cg_truncate(GAME,0)<0);
+        LOCKED(cg_fopen(GAME,"w")==NULL);
+        LOCKED(cg_creat(RO "/new",0600)<0);
+        LOCKED(cg_unlink(GAME)<0);
+        LOCKED(cg_remove(GAME)<0);
+        LOCKED(cg_mkdir(RO "/new",0700)<0);
+        LOCKED(cg_rmdir(RW)<0);
+        LOCKED(cg_link(GAME,RW "/copy")<0);
+        LOCKED(cg_symlink(GAME,RO "/alias")<0);
+        LOCKED(cg_rename(GAME,RW "/new")<0);
+        int save = cg_open(RW "/new",O_CREAT|O_WRONLY,0600);
+        assert(save>=0 && write(save,"x",1)==1); close(save);
+        LOCKED(cg_rename(RW "/new",GAME)<0);
+        assert(!cg_rename(RW "/new",RW "/old"));
+        assert(!cg_unlink(RW "/old"));
+        puts("PASS: scoped ROM reads, blocked mutations and writable saves");
+    }
     struct stat st;
     assert(cg_stat("data/A/Library/Caches", &st) == 0);
     assert(cg_access("host/Documents/Applications/Mine.app", F_OK) == 0);

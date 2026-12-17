@@ -20,6 +20,12 @@ __attribute__((constructor)) static void guest_init(void) {
     assert(fd >= 0);
     close(fd);
 #ifdef __APPLE__
+    if (getenv("CG_GRANTS")) {
+        const char *rom = "data/A/Documents/BloomBox ROMs - GBA/game";
+        assert(open(rom,O_RDWR)==-1 && errno==EROFS);
+        assert(unlink(rom)==-1 && errno==EROFS);
+        assert(rename(rom,"data/A/tmp/move")==-1 && errno==EROFS);
+    }
     const char *other = getenv("CG_OTHER");
     struct stat st;
     assert(stat(other, &st) == -1 && errno == ENOENT);

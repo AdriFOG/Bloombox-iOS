@@ -62,6 +62,19 @@ static NSDirectoryEnumerator *filtered(NSDirectoryEnumerator *source, NSString *
     return result;
 }
 
+// Foundation operations may never call an imported libc function in the
+// guest image. Apply the same destination checks to these high-level APIs.
+static BOOL mayChange(NSString *path, NSError **error) {
+    if (path && CGMayWrite(path.fileSystemRepresentation)) return YES;
+    if (errno == EROFS) {
+        if (error) *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:EROFS userInfo:nil];
+    } else missing(error);
+    return NO;
+}
+static BOOL mayChangeURL(NSURL *url, NSError **error) {
+    return !url.isFileURL || mayChange(url.path,error);
+}
+
 @implementation NSFileManager (LCContainerGuard)
 - (BOOL)lcg_fileExistsAtPath:(NSString *)path {
     if (!visible(path)) { errno = ENOENT; return NO; }
@@ -115,6 +128,77 @@ static NSDirectoryEnumerator *filtered(NSDirectoryEnumerator *source, NSString *
     };
     return filtered([self lcg_enumeratorAtURL:url includingPropertiesForKeys:keys options:options
                                 errorHandler:safeHandler], url.path);
+}
+- (BOOL)lcg_isWritableFileAtPath:(NSString *)path {
+    return mayChange(path,NULL) && [self lcg_isWritableFileAtPath:path];
+}
+- (BOOL)lcg_isDeletableFileAtPath:(NSString *)path {
+    return mayChange(path,NULL) && [self lcg_isDeletableFileAtPath:path];
+}
+- (BOOL)lcg_createFileAtPath:(NSString *)path contents:(NSData *)data attributes:(NSDictionary *)attrs {
+    return mayChange(path,NULL) && [self lcg_createFileAtPath:path contents:data attributes:attrs];
+}
+- (BOOL)lcg_setAttributes:(NSDictionary *)attrs ofItemAtPath:(NSString *)path error:(NSError **)error {
+    return mayChange(path,error) && [self lcg_setAttributes:attrs ofItemAtPath:path error:error];
+}
+- (BOOL)lcg_replaceItemAtURL:(NSURL *)dst withItemAtURL:(NSURL *)src backupItemName:(NSString *)backup
+                       options:(NSFileManagerItemReplacementOptions)opts resultingItemURL:(NSURL **)out error:(NSError **)error {
+    if (!mayChangeURL(dst,error) || !mayChangeURL(src,error)) return NO;
+    return [self lcg_replaceItemAtURL:dst withItemAtURL:src backupItemName:backup options:opts resultingItemURL:out error:error];
+}
+- (BOOL)lcg_removeItemAtPath:(NSString *)path error:(NSError **)err {
+    return mayChange(path,err) && [self lcg_removeItemAtPath:path error:err];
+}
+- (BOOL)lcg_createDirectoryAtPath:(NSString *)path withIntermediateDirectories:(BOOL)recursive attributes:(NSDictionary *)attrs error:(NSError **)err {
+    return mayChange(path,err) && [self lcg_createDirectoryAtPath:path withIntermediateDirectories:recursive attributes:attrs error:err];
+}
+- (BOOL)lcg_moveItemAtPath:(NSString *)src toPath:(NSString *)dst error:(NSError **)err {
+    return mayChange(src,err) && mayChange(dst,err) && [self lcg_moveItemAtPath:src toPath:dst error:err];
+}
+- (BOOL)lcg_copyItemAtPath:(NSString *)src toPath:(NSString *)dst error:(NSError **)err {
+    return visible(src) && mayChange(dst,err) && [self lcg_copyItemAtPath:src toPath:dst error:err];
+}
+- (BOOL)lcg_linkItemAtPath:(NSString *)src toPath:(NSString *)dst error:(NSError **)err {
+    return mayChange(src,err) && mayChange(dst,err) && [self lcg_linkItemAtPath:src toPath:dst error:err];
+}
+- (BOOL)lcg_removeItemAtURL:(NSURL *)path error:(NSError **)err {
+    return mayChangeURL(path,err) && [self lcg_removeItemAtURL:path error:err];
+}
+- (BOOL)lcg_createDirectoryAtURL:(NSURL *)path withIntermediateDirectories:(BOOL)recursive attributes:(NSDictionary *)attrs error:(NSError **)err {
+    return mayChangeURL(path,err) && [self lcg_createDirectoryAtURL:path withIntermediateDirectories:recursive attributes:attrs error:err];
+}
+- (BOOL)lcg_moveItemAtURL:(NSURL *)src toURL:(NSURL *)dst error:(NSError **)err {
+    return mayChangeURL(src,err) && mayChangeURL(dst,err) && [self lcg_moveItemAtURL:src toURL:dst error:err];
+}
+- (BOOL)lcg_copyItemAtURL:(NSURL *)src toURL:(NSURL *)dst error:(NSError **)err {
+    return (!src.isFileURL || visible(src.path)) && mayChangeURL(dst,err) && [self lcg_copyItemAtURL:src toURL:dst error:err];
+}
+- (BOOL)lcg_linkItemAtURL:(NSURL *)src toURL:(NSURL *)dst error:(NSError **)err {
+    return mayChangeURL(src,err) && mayChangeURL(dst,err) && [self lcg_linkItemAtURL:src toURL:dst error:err];
+}
+@end
+
+@implementation NSData (LCGuardWrites)
+- (BOOL)lcg_writeToFile:(NSString *)path atomically:(BOOL)atomic {
+    return mayChange(path,NULL) && [self lcg_writeToFile:path atomically:atomic];
+}
+- (BOOL)lcg_writeToFile:(NSString *)path options:(NSDataWritingOptions)options error:(NSError **)err {
+    return mayChange(path,err) && [self lcg_writeToFile:path options:options error:err];
+}
+- (BOOL)lcg_writeToURL:(NSURL *)path atomically:(BOOL)atomic {
+    return mayChangeURL(path,NULL) && [self lcg_writeToURL:path atomically:atomic];
+}
+- (BOOL)lcg_writeToURL:(NSURL *)path options:(NSDataWritingOptions)options error:(NSError **)err {
+    return mayChangeURL(path,err) && [self lcg_writeToURL:path options:options error:err];
+}
+@end
+
+@implementation NSString (LCGuardWrites)
+- (BOOL)lcg_writeToFile:(NSString *)path atomically:(BOOL)atomic encoding:(NSStringEncoding)enc error:(NSError **)err {
+    return mayChange(path,err) && [self lcg_writeToFile:path atomically:atomic encoding:enc error:err];
+}
+- (BOOL)lcg_writeToURL:(NSURL *)path atomically:(BOOL)atomic encoding:(NSStringEncoding)enc error:(NSError **)err {
+    return mayChangeURL(path,err) && [self lcg_writeToURL:path atomically:atomic encoding:enc error:err];
 }
 @end
 
@@ -174,6 +258,29 @@ BOOL CGInstall(NSString *home, NSString *bundle, NSString *group,
     INSTALL(NSFileManager.class, contentsOfDirectoryAtURL:includingPropertiesForKeys:options:error:);
     INSTALL(NSFileManager.class, enumeratorAtPath:);
     INSTALL(NSFileManager.class, enumeratorAtURL:includingPropertiesForKeys:options:errorHandler:);
+    if (CGHasFolders()) {
+        INSTALL(NSFileManager.class, isWritableFileAtPath:);
+        INSTALL(NSFileManager.class, isDeletableFileAtPath:);
+        INSTALL(NSFileManager.class, createFileAtPath:contents:attributes:);
+        INSTALL(NSFileManager.class, setAttributes:ofItemAtPath:error:);
+        INSTALL(NSFileManager.class, replaceItemAtURL:withItemAtURL:backupItemName:options:resultingItemURL:error:);
+        INSTALL(NSFileManager.class, removeItemAtPath:error:);
+        INSTALL(NSFileManager.class, createDirectoryAtPath:withIntermediateDirectories:attributes:error:);
+        INSTALL(NSFileManager.class, moveItemAtPath:toPath:error:);
+        INSTALL(NSFileManager.class, copyItemAtPath:toPath:error:);
+        INSTALL(NSFileManager.class, linkItemAtPath:toPath:error:);
+        INSTALL(NSFileManager.class, removeItemAtURL:error:);
+        INSTALL(NSFileManager.class, createDirectoryAtURL:withIntermediateDirectories:attributes:error:);
+        INSTALL(NSFileManager.class, moveItemAtURL:toURL:error:);
+        INSTALL(NSFileManager.class, copyItemAtURL:toURL:error:);
+        INSTALL(NSFileManager.class, linkItemAtURL:toURL:error:);
+        INSTALL(NSData.class, writeToFile:atomically:);
+        INSTALL(NSData.class, writeToFile:options:error:);
+        INSTALL(NSData.class, writeToURL:atomically:);
+        INSTALL(NSData.class, writeToURL:options:error:);
+        INSTALL(NSString.class, writeToFile:atomically:encoding:error:);
+        INSTALL(NSString.class, writeToURL:atomically:encoding:error:);
+    }
     INSTALL(NSUserDefaults.class, initWithSuiteName:);
     INSTALL(NSUserDefaults.class, addSuiteNamed:);
     INSTALL(NSUserDefaults.class, removeSuiteNamed:);

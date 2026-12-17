@@ -24,6 +24,9 @@
 #define ORIGINAL(fn) static __typeof__(&fn) volatile sys_##fn = fn
 ORIGINAL(open); ORIGINAL(openat); ORIGINAL(stat); ORIGINAL(lstat);
 ORIGINAL(access); ORIGINAL(fopen); ORIGINAL(opendir); ORIGINAL(realpath);
+ORIGINAL(unlink); ORIGINAL(unlinkat); ORIGINAL(rename); ORIGINAL(renameat);
+ORIGINAL(remove); ORIGINAL(mkdir); ORIGINAL(mkdirat); ORIGINAL(rmdir);
+ORIGINAL(truncate); ORIGINAL(link); ORIGINAL(symlink); ORIGINAL(creat);
 ORIGINAL(readdir); ORIGINAL(readdir_r);
 
 typedef char Path[PATH_MAX];
@@ -44,16 +47,55 @@ static bool under(const char *path, const char *root) {
     size_t n = strlen(root);
     return n && !strncasecmp(path, root, n) && (!path[n] || path[n] == '/');
 }
+static struct { Path path; bool writable; } grants[24];
+static unsigned grantCount;
+bool CGHasFolders(void) { return grantCount != 0; }
+
+static bool protectedPath(const char *input, Path out);
+bool CGAddFolder(const char *host, const char *target, bool writable) {
+    if (roots.active || grantCount >= 24 || !host || !target) return false;
+    Path base, docs, path;
+    struct stat st;
+    if (!protectedPath(host,base) || !join(docs,base,"Documents") ||
+        !sys_realpath(target,path) || !under(path,docs) || !path[strlen(docs)] ||
+        sys_stat(path,&st) || !S_ISDIR(st.st_mode)) return false;
+    const char *relative = path + strlen(docs) + 1;
+    if (!under(relative,"ROMs") && !under(relative,"BIOS") &&
+        !under(relative,"Saves") && !under(relative,"BloomBox Files") &&
+        !under(relative,"Manzana Files")) return false;
+    for (unsigned i=0; i<grantCount; i++)
+        if (under(path,grants[i].path) || under(grants[i].path,path)) return false;
+    strcpy(grants[grantCount].path,path);
+    grants[grantCount++].writable = writable;
+    return true;
+}
+static int grantIndex(const char *path) {
+    for (unsigned i=0;i<grantCount;i++)
+        if (!strncmp(path,grants[i].path,strlen(grants[i].path)) &&
+            under(path,grants[i].path)) return (int)i;
+    return -1;
+}
+static _Thread_local bool checkingWrite;
 static bool dataRoot(const char *p) {
     return !strcasecmp(p, roots.localData) ||
            (roots.sharedData[0] && !strcasecmp(p, roots.sharedData)) ||
            (roots.deviceData[0] && !strcasecmp(p, roots.deviceData));
 }
 static bool allowed(const char *p) {
+    int grant = grantIndex(p);
+    if (grant >= 0) {
+        if (!checkingWrite) return true;
+        // Even writable grants never allow deleting or renaming the root.
+        if (!grants[grant].writable || !strcasecmp(p,grants[grant].path)) {
+            errno = EROFS;
+            return false;
+        }
+        return true;
+    }
     if (under(p, roots.metadata)) return false;
     if (under(p, roots.home) || under(p, roots.bundle) ||
         under(p, roots.parentGroup) || under(p, roots.translator)) return true;
-    if (dataRoot(p)) return true; // enumeration is filtered separately
+    if (dataRoot(p)) return !checkingWrite; // enumeration is filtered separately
     return !under(p, roots.host) && !under(p, roots.process) &&
            !under(p, roots.group) && !under(p, roots.deviceData);
 }
@@ -144,20 +186,34 @@ static bool visibleAt(int fd, const char *path) {
     if (ok) ok = permittedSpelling(absolute) && resolveAllowed(absolute);
     int failure = errno;
     resolving--;
-    errno = ok ? saved : (failure == EBADF || failure == ENAMETOOLONG ? failure : ENOENT);
+    errno = ok ? saved : (failure == EBADF || failure == ENAMETOOLONG || failure == EROFS ? failure : ENOENT);
     return ok;
 }
 bool CGVisible(const char *path) { return visibleAt(AT_FDCWD, path); }
 
+static bool writableAt(int fd, const char *path) {
+    if (!grantCount) return visibleAt(fd,path);
+    bool saved = checkingWrite;
+    checkingWrite = true;
+    bool ok = visibleAt(fd,path);
+    checkingWrite = saved;
+    return ok;
+}
+bool CGMayWrite(const char *path) { return writableAt(AT_FDCWD,path); }
+static bool mayOpen(int fd, const char *path, int flags) {
+    if ((flags & O_ACCMODE) != O_RDONLY || (flags & (O_CREAT|O_TRUNC|O_APPEND)))
+        return writableAt(fd,path);
+    return visibleAt(fd,path);
+}
 static int cg_open(const char *p, int flags, ...) {
-    if (!CGVisible(p)) return -1;
+    if (!mayOpen(AT_FDCWD,p,flags)) return -1;
     if (!(flags & O_CREAT)) return sys_open(p, flags);
     va_list args; va_start(args, flags);
     int mode = va_arg(args, int); va_end(args);
     return sys_open(p, flags, mode);
 }
 static int cg_openat(int fd, const char *p, int flags, ...) {
-    if (!visibleAt(fd, p)) return -1;
+    if (!mayOpen(fd,p,flags)) return -1;
     if (!(flags & O_CREAT)) return sys_openat(fd, p, flags);
     va_list args; va_start(args, flags);
     int mode = va_arg(args, int); va_end(args);
@@ -165,8 +221,22 @@ static int cg_openat(int fd, const char *p, int flags, ...) {
 }
 static int cg_stat(const char *p, struct stat *s) { return CGVisible(p) ? sys_stat(p,s) : -1; }
 static int cg_lstat(const char *p, struct stat *s) { return CGVisible(p) ? sys_lstat(p,s) : -1; }
-static int cg_access(const char *p, int mode) { return CGVisible(p) ? sys_access(p,mode) : -1; }
-static FILE *cg_fopen(const char *p, const char *mode) { return CGVisible(p) ? sys_fopen(p,mode) : NULL; }
+static int cg_access(const char *p, int mode) { return ((mode & W_OK) ? CGMayWrite(p) : CGVisible(p)) ? sys_access(p,mode) : -1; }
+static FILE *cg_fopen(const char *p, const char *mode) { return ((mode && strpbrk(mode,"wa+x")) ? CGMayWrite(p) : CGVisible(p)) ? sys_fopen(p,mode) : NULL; }
+static int cg_unlink(const char *p) { return CGMayWrite(p) ? sys_unlink(p) : -1; }
+static int cg_unlinkat(int fd,const char *p,int flags) { return writableAt(fd,p) ? sys_unlinkat(fd,p,flags) : -1; }
+static int cg_rename(const char *a,const char *b) { return CGMayWrite(a) && CGMayWrite(b) ? sys_rename(a,b) : -1; }
+static int cg_renameat(int f,const char *a,int g,const char *b) {
+    return writableAt(f,a) && writableAt(g,b) ? sys_renameat(f,a,g,b) : -1;
+}
+static int cg_remove(const char *p) { return CGMayWrite(p) ? sys_remove(p) : -1; }
+static int cg_mkdir(const char *p,mode_t mode) { return CGMayWrite(p) ? sys_mkdir(p,mode) : -1; }
+static int cg_mkdirat(int fd,const char *p,mode_t mode) { return writableAt(fd,p) ? sys_mkdirat(fd,p,mode) : -1; }
+static int cg_rmdir(const char *p) { return CGMayWrite(p) ? sys_rmdir(p) : -1; }
+static int cg_truncate(const char *p,off_t length) { return CGMayWrite(p) ? sys_truncate(p,length) : -1; }
+static int cg_creat(const char *p,mode_t mode) { return CGMayWrite(p) ? sys_creat(p,mode) : -1; }
+static int cg_link(const char *a,const char *b) { return CGMayWrite(a) && CGMayWrite(b) ? sys_link(a,b) : -1; }
+static int cg_symlink(const char *a,const char *b) { return CGMayWrite(b) ? sys_symlink(a,b) : -1; }
 static DIR *cg_opendir(const char *p) { return CGVisible(p) ? sys_opendir(p) : NULL; }
 static char *cg_realpath(const char *p, char *buffer) {
     if (!roots.active || resolving || !p || !*p) return sys_realpath(p,buffer);
@@ -263,9 +333,16 @@ bool CGStartPaths(const char *host, const char *process, const char *group,
         {"stat$INODE64", (void *)cg_stat, NULL}, {"lstat$INODE64", (void *)cg_lstat, NULL},
         {"readdir$INODE64", (void *)cg_readdir, NULL},
         {"readdir_r$INODE64", (void *)cg_readdir_r, NULL},
-        {"opendir$INODE64", (void *)cg_opendir, NULL}
+        {"opendir$INODE64", (void *)cg_opendir, NULL},
+        BIND(unlink), BIND(unlinkat), BIND(rename), BIND(renameat),
+        BIND(remove), BIND(mkdir), BIND(mkdirat), BIND(rmdir),
+        BIND(truncate), BIND(creat), BIND(link), BIND(symlink)
     };
-    if (rebind_symbols(hooks, sizeof hooks / sizeof hooks[0]) != 0) return false;
+    size_t count = sizeof hooks / sizeof hooks[0];
+    if (!grantCount) {
+        while (count && strcmp(hooks[count-1].name,"opendir$INODE64")) count--;
+    }
+    if (rebind_symbols(hooks, count) != 0) return false;
 #endif
     return true;
 }

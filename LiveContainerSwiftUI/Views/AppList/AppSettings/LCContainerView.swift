@@ -89,6 +89,12 @@ struct LCContainerView : View {
                          : "Se aplica al volver a abrir la app. Separa archivos, sesiones, preferencias y portapapeles. Puede pedirte iniciar sesión de nuevo.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    NavigationLink {
+                        CGSharedFoldersView(container: container, bundleID: delegate.getBundleId())
+                    } label: {
+                        Label(BloomBoxL10n.isEnglish ? "Shared folders" : "Carpetas compartidas", systemImage: "folder.badge.plus")
+                    }
+                    .disabled(inUse || !container.containerGuardEnabled)
                     Toggle(isOn: Binding(
                         get: { container.containerGuardEnabled || container.isolateAppGroup },
                         set: { container.isolateAppGroup = $0 }

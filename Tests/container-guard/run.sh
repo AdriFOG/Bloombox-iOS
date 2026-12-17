@@ -23,12 +23,23 @@ mkdir -p host/Documents/{Data/Application,Applications/{Mine.app,Other.app},Twea
 ln -s host/Documents/Data/Application data
 mkdir -p data/{A/{Library/Caches,tmp},AB}
 touch data/AB/secret data/A/LCContainerInfo.plist
+mkdir -p host/Documents/{ROMs/{GBA,GBAX},Saves} data/A/Documents
+printf 'rom' >host/Documents/ROMs/GBA/game
+touch host/Documents/ROMs/GBAX/other
+ln -s "$PWD/host/Documents/ROMs/GBA" "data/A/Documents/BloomBox ROMs - GBA"
+ln -s "$PWD/host/Documents/Saves" "data/A/Documents/BloomBox Saves"
+ln -s "$PWD/data/AB" host/Documents/ROMs/GBA/escape
 ln -s ../AB data/A/link
 ln -s A data/alias
 ln -s "$PWD/data/A" host/Documents/Tweaks/alias
 ln -s ../AB/new data/A/dangling
 export HOST_PATH="$PWD/host" GROUP_PATH="$PWD/group" HOME_PATH="$PWD/data/A" BUNDLE_PATH="$PWD/host/Documents/Applications/Mine.app"
 export CG_OTHER="$PWD/data/AB/secret" CG_OWN="$PWD/data/A/tmp/fresh"
+./runner "$PWD/guest.dylib"
+CG_GRANTS=1 ./runner "$PWD/guest.dylib"
+if [[ -x ./foundation ]]; then CG_GRANTS=1 LC_HOME_PATH="$HOST_PATH" ./foundation; fi
+test "$(cat host/Documents/ROMs/GBA/game)" = rom
+# A fresh launch with the same links but no permission must deny access.
 ./runner "$PWD/guest.dylib"
 test ! -e data/AB/new
 if [[ -x ./foundation ]]; then LC_HOME_PATH="$HOST_PATH" ./foundation; fi
