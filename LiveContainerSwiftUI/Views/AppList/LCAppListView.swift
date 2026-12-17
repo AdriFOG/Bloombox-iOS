@@ -687,6 +687,50 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     private func retroArchText(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
 
     @MainActor
+    private func testRPGLegacyLaunch(_ game: BloomBoxRPGGameLibrary.Game) async throws {
+        guard liveBoardMode == "gamebox", !retroArchOpening, retroArchRequestData.isEmpty,
+              let host = retroArchGuest(),
+              host.appInfo.version() == BloomBoxRPGLegacyLaunch.testedNightly,
+              let bundlePath = host.appInfo.bundlePath(), !bundlePath.isEmpty,
+              let bundleID = host.appInfo.bundleIdentifier() else {
+            throw retroArchText("Necesitas una sola copia de la Nightly 1.20261216.1609 instalada como invitada; cierra cualquier consulta de RetroArch.",
+                                "Install exactly one copy of Nightly 1.20261216.1609 as a guest and close any running RetroArch query.")
+        }
+        guard let scope = retroArchScope(host),
+              let container = host.uiContainers.first(where: { $0.folderName == scope.container }),
+              container.containerGuardEnabled else {
+            throw retroArchText("Configura el contenedor de RetroArch para este perfil y deja ContainerGuard activado.",
+                                "Set up this profile’s RetroArch container and keep ContainerGuard active.")
+        }
+        guard LCSharedUtils.getContainerUsingLCScheme(withFolderName: scope.container) == nil else {
+            throw retroArchText("Cierra RetroArch antes de probar. Los permisos se aplican al iniciar.",
+                                "Close RetroArch before testing. Folder grants take effect at startup.")
+        }
+
+        let grants = UserDefaults.standard.dictionary(forKey: BloomBoxRPGLegacyLaunch.grantKey(
+            bundleID: bundleID, container: scope.container)) as? [String: String] ?? [:]
+        let request: URL
+        do {
+            request = try BloomBoxRPGLegacyLaunch.request(game: game, documents: LCPath.docPath,
+                       guestApp: URL(fileURLWithPath: bundlePath, isDirectory: true), grants: grants)
+        } catch BloomBoxRPGLegacyLaunch.Failure.noWriteGrant {
+            throw retroArchText("Comparte solo la carpeta de este juego con lectura y escritura en los ajustes de su contenedor de RetroArch. BloomBox no cambia el permiso por ti.",
+                                "Share this game’s folder with read and write access in its RetroArch container settings. BloomBox doesn’t change it for you.")
+        } catch BloomBoxRPGLegacyLaunch.Failure.coreMissing {
+            throw retroArchText("No se encontró el EasyRPG incluido en esta copia de RetroArch.",
+                                "The EasyRPG core bundled with this copy of RetroArch wasn’t found.")
+        } catch {
+            throw retroArchText("El juego ya no está en esa ruta o no se puede abrir desde GameBox. Actualiza la lista.",
+                                "The game is no longer at that path or can’t be opened from GameBox. Refresh the library.")
+        }
+
+        retroArchOpening = true
+        defer { retroArchOpening = false }
+        try await host.runApp(multitask: false, containerFolderName: scope.container,
+                              urlStr: request.absoluteString, forceJIT: false)
+    }
+
+    @MainActor
     private func openRetroArchGuest(requestLibrary: Bool) async {
         guard liveBoardMode == "gamebox", !retroArchOpening, retroArchRequestData.isEmpty,
               let host = retroArchGuest() else { return }
@@ -1134,7 +1178,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             .sheet(isPresented: $showMeloLibrary, onDismiss: { pendingMeloReview = nil }) {
                 meloLibrarySheet
             }
-            .sheet(isPresented: $showRPGLegacyLibrary) { BloomBoxRPGGameLibrarySheet() }
+            .sheet(isPresented: $showRPGLegacyLibrary) {
+                BloomBoxRPGGameLibrarySheet(onTestLaunch: testRPGLegacyLaunch)
+            }
             .sheet(isPresented: $showRetroArchLibrary, onDismiss: {
                 if !showRetroArchLibrary { retroArchReview = nil }
             }) {

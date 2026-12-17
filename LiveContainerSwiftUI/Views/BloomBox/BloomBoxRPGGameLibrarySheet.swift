@@ -1,10 +1,14 @@
 import SwiftUI
 
 struct BloomBoxRPGGameLibrarySheet: View {
+    let onTestLaunch: @MainActor (BloomBoxRPGGameLibrary.Game) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var snapshot: BloomBoxRPGGameLibrary.Snapshot?
     @State private var failed = false
     @State private var scanID = UUID()
+    @State private var selectedGame: BloomBoxRPGGameLibrary.Game?
+    @State private var launching = false
+    @State private var launchIssue = ""
 
     private func text(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
 
@@ -13,8 +17,8 @@ struct BloomBoxRPGGameLibrarySheet: View {
             List {
                 Section {
                     Label("ROMs / RPG Legacy", systemImage: "folder")
-                    Text(text("BloomBox detecta juegos descomprimidos sin copiar archivos ni cambiar partidas. Por ahora, abre el juego desde RetroArch.",
-                              "BloomBox finds extracted games without copying files or changing saves. For now, open the game in RetroArch."))
+                    Text(text("BloomBox detecta juegos descomprimidos sin copiar archivos ni cambiar partidas. La apertura directa es experimental.",
+                              "BloomBox finds extracted games without copying files or changing saves. Direct launch is experimental."))
                         .foregroundStyle(.secondary)
                 }
                 Section(text("Juegos detectados", "Detected games")) {
@@ -27,9 +31,14 @@ struct BloomBoxRPGGameLibrarySheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(snapshot.games) { game in
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 8) {
                                 Text(verbatim: game.title).font(.headline)
                                 Text(verbatim: game.relativePath).font(.caption).foregroundStyle(.secondary)
+                                Button(text("Probar en RetroArch", "Test in RetroArch")) {
+                                    selectedGame = game
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(launching || game.relativePath.components(separatedBy: "/").count < 3)
                             }
                         }
                         if snapshot.incomplete {
@@ -53,6 +62,23 @@ struct BloomBoxRPGGameLibrarySheet: View {
                 }
             }
         }
+        .alert(text("Probar apertura directa", "Test direct launch"), isPresented: Binding(
+            get: { selectedGame != nil }, set: { if !$0 { selectedGame = nil } }
+        ), presenting: selectedGame) { game in
+            Button(text("Abrir", "Open")) { Task { await testLaunch(game) } }
+            Button(text("Cancelar", "Cancel"), role: .cancel) {}
+        } message: { game in
+            Text(verbatim: game.title + "\n" + text(
+                "RetroArch podrá modificar los archivos de la carpeta que ya compartiste.",
+                "RetroArch can modify files in the folder you already shared."))
+        }
+        .alert("RetroArch", isPresented: Binding(
+            get: { !launchIssue.isEmpty }, set: { if !$0 { launchIssue = "" } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(launchIssue)
+        }
         .task(id: scanID) {
             snapshot = nil
             failed = false
@@ -71,6 +97,18 @@ struct BloomBoxRPGGameLibrarySheet: View {
             } catch {
                 if !Task.isCancelled { failed = true }
             }
+        }
+    }
+
+    @MainActor
+    private func testLaunch(_ game: BloomBoxRPGGameLibrary.Game) async {
+        guard !launching else { return }
+        launching = true
+        defer { launching = false }
+        do {
+            try await onTestLaunch(game)
+        } catch {
+            launchIssue = error.localizedDescription
         }
     }
 }

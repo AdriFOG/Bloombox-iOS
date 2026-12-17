@@ -55,3 +55,45 @@ do {
     precondition(error.code == .fileReadNoPermission)
 }
 print("RPG Legacy: empty/missing, nested games, duplicate filenames, uppercase, invalid projects, symlinks and scan limits OK.")
+
+let guest = fixture.appendingPathComponent("RetroArch.app", isDirectory: true)
+let bundledCore = guest.appendingPathComponent("Frameworks/easyrpg.libretro.framework", isDirectory: true)
+try put(bundledCore, "easyrpg.libretro")
+let grant = ["ROMs/RPG Legacy/Ib": "write", "ROMs/RPG Legacy/Yume Nikki": "write",
+             "ROMs/RPG Legacy/Folder with spaces/Café": "write"]
+let urls = try snapshot.games.map {
+    try BloomBoxRPGLegacyLaunch.request(game: $0, documents: documents, guestApp: guest, grants: grant)
+}
+precondition(Set(urls).count == 3, "Identical filenames must have distinct launch URLs")
+for (game, url) in zip(snapshot.games, urls) {
+    let request = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+    precondition(request.scheme == "retroarch" && request.host == "topshelf")
+    precondition(request.queryItems?.first(where: { $0.name == "path" })?.value
+                 == documents.resolvingSymlinksInPath().appendingPathComponent("ROMs/" + game.relativePath).path)
+    precondition(request.queryItems?.first(where: { $0.name == "core_path" })?.value
+                 == bundledCore.resolvingSymlinksInPath().appendingPathComponent("easyrpg.libretro").path)
+}
+
+func assertRejected(_ game: BloomBoxRPGGameLibrary.Game, grants: [String: String], expected: BloomBoxRPGLegacyLaunch.Failure) {
+    do {
+        _ = try BloomBoxRPGLegacyLaunch.request(game: game, documents: documents, guestApp: guest, grants: grants)
+        preconditionFailure("Unauthorized or invalid launch accepted")
+    } catch let actual as BloomBoxRPGLegacyLaunch.Failure {
+        precondition(actual == expected)
+    } catch {
+        preconditionFailure("Wrong error type")
+    }
+}
+let ib = snapshot.games.first { $0.title == "Ib" }!
+assertRejected(ib, grants: ["ROMs/RPG Legacy/Ib": "read"], expected: .noWriteGrant)
+assertRejected(ib, grants: ["ROMs/RPG Legacy": "write"], expected: .noWriteGrant)
+assertRejected(.init(relativePath: "RPG Legacy/../Other/RPG_RT.ldb", title: "Traversal"),
+               grants: grant, expected: .invalidProject)
+assertRejected(.init(relativePath: "RPG Legacy/External/RPG_RT.ldb", title: "Alias"),
+               grants: ["ROMs/RPG Legacy/External": "write"], expected: .invalidProject)
+let coreFile = bundledCore.appendingPathComponent("easyrpg.libretro")
+try fm.removeItem(at: coreFile)
+try fm.createSymbolicLink(at: coreFile, withDestinationURL: outside.appendingPathComponent("RPG_RT.ldb"))
+assertRejected(ib, grants: grant, expected: .coreMissing)
+precondition(BloomBoxRPGLegacyLaunch.grantKey(bundleID: "abc", container: "container") == "CGFolders.v1.3.abc.container")
+print("RPG Legacy launch: distinct paths and encoding, exact write grant, blocked traversal/content/core links and scoped grant key OK.")
