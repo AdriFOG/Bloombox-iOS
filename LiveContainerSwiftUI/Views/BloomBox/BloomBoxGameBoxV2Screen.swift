@@ -805,6 +805,7 @@ struct BloomBoxGameBoxV2Screen: View {
             Button("Instalar IPA", action: openInstall)
             Button(BloomBoxL10n.isEnglish ? "MeloNX library" : "Biblioteca de MeloNX") { openTools("melonx") }
             Button(BloomBoxL10n.isEnglish ? "MeloCafe library" : "Biblioteca de MeloCafe") { openTools("melocafe") }
+            Button("RPG Legacy") { openTools("rpg-legacy") }
             Button(nativeString("RetroArch diagnostics", "Diagnóstico de RetroArch")) { openTools("retroarch") }
             Button(BloomBoxL10n.isEnglish ? "Modules" : "Módulos") { openTools("modules") }
             Button("JIT") { openTools("jit") }
@@ -1232,6 +1233,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 .init(title: nativeString("Expiry reminders", "Avisos de caducidad"), action: { nativeSettingsLeave { showExpiryReminders = true } }),
                 .init(title: nativeString("MeloNX library", "Biblioteca de MeloNX"), action: { nativeSettingsLeave { openTools("melonx") } }),
                 .init(title: nativeString("MeloCafe library", "Biblioteca de MeloCafe"), action: { nativeSettingsLeave { openTools("melocafe") } }),
+                .init(title: "RPG Legacy", action: { nativeSettingsLeave { openTools("rpg-legacy") } }),
                 .init(title: nativeString("RetroArch diagnostics", "Diagnóstico de RetroArch"), action: { nativeSettingsLeave { openTools("retroarch") } }),
                 .init(title: nativeString("Modules", "Módulos"), action: { nativeSettingsLeave { openTools("modules") } }),
                 .init(title: "JIT", action: { nativeSettingsLeave { openTools("jit") } }),

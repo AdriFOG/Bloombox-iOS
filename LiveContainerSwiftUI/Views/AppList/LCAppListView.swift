@@ -450,6 +450,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var pendingMeloReview: BloomBoxMeloNXLibrary.Snapshot?
     @AppStorage(BloomBoxRetroArchLibrary.requestKey, store: LCUtils.appGroupUserDefault)
     private var retroArchRequestData = Data()
+    @State private var showRPGLegacyLibrary = false
     @State private var showRetroArchLibrary = false
     @State private var retroArchOpening = false
     @State private var retroArchStatus: String?
@@ -1094,6 +1095,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         case "sources": sharedModel.selectedTab = .sources
         case "modules": gameBoxModules = true
         case "jit": gameBoxJIT = true
+        case "rpg-legacy":
+            guard liveBoardMode == "gamebox" else { return }
+            showRPGLegacyLibrary = true
         case "retroarch":
             guard liveBoardMode == "gamebox" else { return }
             expireRetroArchRequest()
@@ -1130,6 +1134,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             .sheet(isPresented: $showMeloLibrary, onDismiss: { pendingMeloReview = nil }) {
                 meloLibrarySheet
             }
+            .sheet(isPresented: $showRPGLegacyLibrary) { BloomBoxRPGGameLibrarySheet() }
             .sheet(isPresented: $showRetroArchLibrary, onDismiss: {
                 if !showRetroArchLibrary { retroArchReview = nil }
             }) {
