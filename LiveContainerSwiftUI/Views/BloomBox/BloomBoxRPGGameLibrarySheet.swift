@@ -25,9 +25,15 @@ struct BloomBoxRPGGameLibrarySheet: View {
                     if failed {
                         Text(text("No se pudo leer la carpeta RPG Legacy.", "Could not read the RPG Legacy folder."))
                     } else if let snapshot {
-                        if snapshot.games.isEmpty {
+                        if let missing = snapshot.missingFolder {
+                            let folder = missing == .roms ? "ROMs" : "ROMs / RPG Legacy"
+                            Text(verbatim: text("BloomBox no ve la carpeta ", "BloomBox can't see the folder ") + folder + ".")
+                                .foregroundStyle(.secondary)
+                        } else if snapshot.games.isEmpty {
                             Text(text("No se encontraron juegos. Cada juego necesita RPG_RT.ldb y RPG_RT.lmt en la misma carpeta.",
                                       "No games found. Each game needs RPG_RT.ldb and RPG_RT.lmt in the same folder."))
+                                .foregroundStyle(.secondary)
+                            Text(verbatim: text("Carpetas revisadas: ", "Folders scanned: ") + String(snapshot.scannedFolders))
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(snapshot.games) { game in

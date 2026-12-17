@@ -19,10 +19,18 @@ func project(_ relative: String, upper: Bool = false) throws {
 
 try fm.createDirectory(at: documents, withIntermediateDirectories: true)
 let empty = try BloomBoxRPGGameLibrary.scan(documents: documents)
-precondition(empty.games.isEmpty && !empty.incomplete)
+precondition(empty.games.isEmpty && !empty.incomplete && empty.missingFolder == .roms)
+precondition(empty.scannedFolders == 0)
 precondition(!fm.fileExists(atPath: module.path), "Scanning must not create folders")
+try fm.createDirectory(at: module.deletingLastPathComponent(), withIntermediateDirectories: true)
+let missingModule = try BloomBoxRPGGameLibrary.scan(documents: documents)
+precondition(missingModule.missingFolder == .rpgLegacy && missingModule.scannedFolders == 0)
+try fm.createDirectory(at: module, withIntermediateDirectories: true)
+let emptyModule = try BloomBoxRPGGameLibrary.scan(documents: documents)
+precondition(emptyModule.missingFolder == nil && emptyModule.scannedFolders == 1 && emptyModule.games.isEmpty)
 try project("Ib")
-try project("Yume Nikki")
+try project("Yume Nikki Español")
+try put(module.appendingPathComponent("Yume Nikki Español"), "RPG_RT.ldb.bak")
 try project("Folder with spaces/Café", upper: true)
 try project("Ib/Graphics/Not Another Game")
 try project(".Hidden")
@@ -34,10 +42,10 @@ try put(outside, "RPG_RT.lmt")
 try fm.createSymbolicLink(at: module.appendingPathComponent("External"), withDestinationURL: outside)
 
 let snapshot = try BloomBoxRPGGameLibrary.scan(documents: documents)
-precondition(!snapshot.incomplete)
+precondition(!snapshot.incomplete && snapshot.missingFolder == nil && snapshot.scannedFolders >= 4)
 precondition(Set(snapshot.games.map(\.relativePath)) == [
     "RPG Legacy/Ib/RPG_RT.ldb",
-    "RPG Legacy/Yume Nikki/RPG_RT.ldb",
+    "RPG Legacy/Yume Nikki Español/RPG_RT.ldb",
     "RPG Legacy/Folder with spaces/Café/RPG_RT.LDB"
 ])
 precondition(Set(snapshot.games.map(\.id)).count == 3)
@@ -59,7 +67,7 @@ print("RPG Legacy: empty/missing, nested games, duplicate filenames, uppercase, 
 let guest = fixture.appendingPathComponent("RetroArch.app", isDirectory: true)
 let bundledCore = guest.appendingPathComponent("Frameworks/easyrpg.libretro.framework", isDirectory: true)
 try put(bundledCore, "easyrpg.libretro")
-let grant = ["ROMs/RPG Legacy/Ib": "write", "ROMs/RPG Legacy/Yume Nikki": "write",
+let grant = ["ROMs/RPG Legacy/Ib": "write", "ROMs/RPG Legacy/Yume Nikki Español": "write",
              "ROMs/RPG Legacy/Folder with spaces/Café": "write"]
 let urls = try snapshot.games.map {
     try BloomBoxRPGLegacyLaunch.request(game: $0, documents: documents, guestApp: guest, grants: grant)

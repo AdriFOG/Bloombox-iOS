@@ -10,9 +10,13 @@ enum BloomBoxRPGGameLibrary {
         var id: String { relativePath }
     }
 
+    enum MissingFolder: Equatable, Sendable { case roms, rpgLegacy }
+
     struct Snapshot: Sendable {
         let games: [Game]
         let incomplete: Bool
+        let missingFolder: MissingFolder?
+        let scannedFolders: Int
     }
 
     static func scan(documents: URL, entryLimit: Int = 20_000, maxDepth: Int = 6) throws -> Snapshot {
@@ -24,7 +28,7 @@ enum BloomBoxRPGGameLibrary {
         func flagsFor(_ url: URL) throws -> URLResourceValues {
             try url.resourceValues(forKeys: flags)
         }
-        for dir in [roms, module] {
+        for (dir, missing) in [(roms, MissingFolder.roms), (module, .rpgLegacy)] {
             do {
                 let info = try flagsFor(dir)
                 guard info.isDirectory == true, info.isSymbolicLink == false,
@@ -32,11 +36,12 @@ enum BloomBoxRPGGameLibrary {
                     throw CocoaError(.fileReadNoPermission)
                 }
             } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-                return Snapshot(games: [], incomplete: false)
+                return Snapshot(games: [], incomplete: false, missingFolder: missing, scannedFolders: 0)
             }
         }
 
         var incomplete = false
+        var scannedFolders = 0
         var remaining = entryLimit
         var games: [Game] = []
         var pending: [(url: URL, components: [String])] = [(module, [])]
@@ -53,6 +58,7 @@ enum BloomBoxRPGGameLibrary {
                 incomplete = true
                 continue
             }
+            scannedFolders += 1
             var cutOff = false
             var children: [(URL, [String])] = []
             var database: String?
@@ -92,6 +98,6 @@ enum BloomBoxRPGGameLibrary {
             let order = $0.title.localizedStandardCompare($1.title)
             return order == .orderedSame ? $0.relativePath < $1.relativePath : order == .orderedAscending
         }
-        return Snapshot(games: games, incomplete: incomplete)
+        return Snapshot(games: games, incomplete: incomplete, missingFolder: nil, scannedFolders: scannedFolders)
     }
 }
