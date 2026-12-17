@@ -85,12 +85,63 @@
     return '<div class="q-brand"><img src="assets/bloom-floating.svg" alt="" width="64" height="64"><div><strong>BloomBox Installer</strong><small>'+tr('subtitle')+'</small></div></div>'+
       '<div class="q-progress" role="group" aria-label="Progress">'+labels.map((key,i)=>'<div class="'+(q.stage===i?'current':i<q.stage?'complete':'')+'"><span></span><small>'+tr(key)+'</small></div>').join('')+'</div>';
   }
-  function screen(){
-    if(q.stage===0) return '<h2>'+tr('stage0')+'</h2><p class="q-muted">'+tr('stage0hint')+'</p>'+
+
+  // Visual-only rollout. ?ui=legacy restores the exact previous stage-zero screen.
+  const USE_NEW_OPTION_PREVIEW=new URLSearchParams(location.search).get('ui')!=='legacy';
+  let previewPaused=false;
+  const previewText={
+    es:{demo:'Ejemplo animado',newDesc:'Te guiamos para preparar tu iPhone e instalar BloomBox desde cero.',existingDesc:'Usa tu instalación actual para actualizar BloomBox o instalar su IPA con SideStore, sin repetir la preparación inicial.',tools:'Prepara tu iPhone',vpn:'Configura la VPN',ready:'Instala BloomBox',existing:'Tu app actual',update:'Instala o actualiza',finish:'Abre BloomBox',settings:'Ajustes',pause:'Pausar animación',play:'Reproducir animación',choose:'Elige tu método',newStep:'Primera vez',existingStep:'Ya lo tengo',illustrative:'Solo es una demostración visual.',install:'Instalación',prep:'Preparar',done:'Listo para abrir'},
+    en:{demo:'Animated example',newDesc:'We guide you through preparing your iPhone and installing BloomBox from scratch.',existingDesc:'Use your existing setup to update BloomBox or install its IPA with SideStore, without repeating initial preparation.',tools:'Prepare your iPhone',vpn:'Set up the VPN',ready:'Install BloomBox',existing:'Your current app',update:'Install or update',finish:'Open BloomBox',settings:'Settings',pause:'Pause animation',play:'Play animation',choose:'Choose your method',newStep:'First time',existingStep:'Already installed',illustrative:'This is only a visual demonstration.',install:'Installation',prep:'Prepare',done:'Ready to open'}
+  };
+  function pv(k){return (previewText[language]||previewText.es)[k]}
+  function legacyStart(){
+    return '<h2>'+tr('stage0')+'</h2><p class="q-muted">'+tr('stage0hint')+'</p>'+
       '<div class="q-options">'+
       '<label class="q-option"><input type="radio" name="qMode" value="new"'+(q.mode==='new'?' checked':'')+'><span><strong>'+tr('new')+'</strong><small>'+tr('newHint')+'</small></span></label>'+
       '<label class="q-option"><input type="radio" name="qMode" value="existing"'+(q.mode==='existing'?' checked':'')+'><span><strong>'+tr('existing')+'</strong><small>'+tr('existingHint')+'</small></span></label></div>'+
       '<p class="q-note">'+tr('legal')+'</p>';
+
+  }
+  function previewIcon(name,body){return '<span class="q-demo-icon q-demo-'+name+'" aria-hidden="true">'+body+'</span>'}
+  function visualFrame(kind,step,title,body){
+    return '<div class="q-demo-frame q-demo-frame-'+step+'"><span class="q-demo-step">0'+(step+1)+' / 03</span><div class="q-demo-art">'+body+'</div><strong>'+title+'</strong><span class="q-demo-mini-progress"><i></i><i></i><i></i></span></div>'
+  }
+  function startVisual(){
+    const isNew=q.mode==='new';
+    const bloom=previewIcon('bloom','<img src="assets/bloombox.svg" alt="">');
+    const terminal=previewIcon('terminal','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 6 6-6 6m9 0h7"/></svg>');
+    const vpn=previewIcon('vpn','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6z"/><path d="m8 12 3 3 5-6"/></svg>');
+    const gear=previewIcon('gear','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.7"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>');
+    const download=previewIcon('download','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>');
+    const side=previewIcon('side','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="3" width="14" height="18" rx="4"/><path d="M9 10h6m-3-3v6"/></svg>');
+    const pair=(icon,label)=>'<div class="q-demo-item">'+icon+'<small>'+label+'</small></div>';
+    const frames=isNew?[
+      visualFrame('new',0,pv('tools'),'<div class="q-demo-pair">'+pair(terminal,'a-Shell mini')+pair(gear,pv('settings'))+'</div>'),
+      visualFrame('new',1,pv('vpn'),vpn+'<div class="q-demo-chip">Clash Mi · Loopback</div>'),
+      visualFrame('new',2,pv('ready'),bloom+'<div class="q-demo-chip">siboot · IPA</div>')
+    ]:[
+      visualFrame('existing',0,pv('existing'),'<div class="q-demo-pair">'+pair(bloom,'BloomBox')+pair(side,'SideStore')+'</div>'),
+      visualFrame('existing',1,pv('update'),download+'<div class="q-demo-chip">BloomBox · IPA</div><div class="q-demo-load"><i></i></div>'),
+      visualFrame('existing',2,pv('finish'),bloom+'<div class="q-demo-chip">'+pv('done')+'</div>')
+    ];
+    return '<div class="q-start-preview" data-preview-mode="'+q.mode+'" data-paused="'+previewPaused+'"><div class="q-demo-top"><span>'+pv('demo')+'</span><button class="q-demo-toggle" type="button" data-q-preview-toggle aria-pressed="'+previewPaused+'" aria-label="'+pv(previewPaused?'play':'pause')+'">'+(previewPaused?'▶':'Ⅱ')+'</button></div>'+
+      '<div class="q-demo-stage" aria-hidden="true"><div class="q-demo-phone"><div class="q-demo-screen"><div class="q-demo-island"></div>'+frames.join('')+'<div class="q-demo-home"></div></div></div><div class="q-demo-route"><span class="q-demo-route-dot">1</span><small>'+pv(isNew?'prep':'existing')+'</small><span class="q-demo-route-line"></span><span class="q-demo-route-dot">2</span><small>'+pv('install')+'</small><span class="q-demo-route-line"></span><span class="q-demo-route-dot">3</span><small>'+pv('finish')+'</small></div></div>'+
+      '<p class="q-demo-description">'+pv(isNew?'newDesc':'existingDesc')+'</p><small class="q-demo-disclaimer">'+pv('illustrative')+'</small></div>'
+  }
+  function startScreen(){
+    if(!USE_NEW_OPTION_PREVIEW)return legacyStart();
+    // Keep original markup hidden and inert, and retain its exact implementation above.
+    const legacy=legacyStart().replace(/name="qMode"/g,'name="legacyQMode" disabled');
+    return '<div id="legacy-start-options" hidden inert aria-hidden="true">'+legacy+'</div>'+
+      '<div id="start-option-preview"><h2>'+tr('stage0')+'</h2><p class="q-muted">'+tr('stage0hint')+'</p>'+
+      '<div class="q-options q-visual-options">'+
+      '<label class="q-option"><input type="radio" name="qMode" value="new"'+(q.mode==='new'?' checked':'')+'><span><strong>'+tr('new')+'</strong><small>'+tr('newHint')+'</small></span><span class="q-option-mark" aria-hidden="true">✦</span></label>'+
+      '<label class="q-option"><input type="radio" name="qMode" value="existing"'+(q.mode==='existing'?' checked':'')+'><span><strong>'+tr('existing')+'</strong><small>'+tr('existingHint')+'</small></span><span class="q-option-mark" aria-hidden="true">↻</span></label></div>'+
+      startVisual()+'<p class="q-note">'+tr('legal')+'</p></div>';
+  }
+
+  function screen(){
+    if(q.stage===0) return startScreen();
     if(q.stage===1 && q.mode==='existing')return '<h2>'+tr('stage1')+'</h2><p class="q-muted">'+tr('existingReady')+'</p>'+
       '<div class="q-tool"><h3>BloomBox / SideStore</h3><p>'+tr('installedRoute')+'</p></div>';
     if(q.stage===1)return '<h2>'+tr('stage1')+'</h2><p class="q-muted">'+tr('stage1hint')+'</p><p class="q-note">'+tr('wifi')+'</p>'+
@@ -188,9 +239,13 @@
     const el=event.target;
     if(el.matches('[name="qMode"]')){q.mode=el.value==='existing'?'existing':'new';q.finished=false;q.paired=false;q.opened=false}
     if(el.matches('[data-q-check]'))q[el.dataset.qCheck]=el.checked;
-    saveQuick();renderQuick();
+    saveQuick();
+    if(q.stage===0&&USE_NEW_OPTION_PREVIEW&&el.matches('[name="qMode"]')){const panel=quick.querySelector('.q-start-preview');if(panel){panel.outerHTML=startVisual();return}}
+    renderQuick();
   });
   quick.addEventListener('click',async event=>{
+    const previewToggle=event.target.closest('[data-q-preview-toggle]');
+    if(previewToggle){previewPaused=!previewPaused;const panel=previewToggle.closest('.q-start-preview');panel.dataset.paused=String(previewPaused);previewToggle.setAttribute('aria-pressed',String(previewPaused));previewToggle.setAttribute('aria-label',pv(previewPaused?'play':'pause'));previewToggle.textContent=previewPaused?'▶':'Ⅱ';return}
     const button=event.target.closest('[data-q-action]');
     if(!button)return;
     const action=button.dataset.qAction;
