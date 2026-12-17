@@ -129,13 +129,20 @@ struct LCTabView: View {
     func dispatchURL(url: URL) {
         repeat {
             if let scheme = LCUtils.appUrlScheme(),
-               BloomBoxRetroArchLibrary.callbackMatches(url, appScheme: scheme) {
-                guard url.absoluteString.utf8.count <= BloomBoxRetroArchLibrary.maxURLBytes,
-                      let data = LCUtils.appGroupUserDefault.data(forKey: BloomBoxRetroArchLibrary.requestKey),
-                      let pending = try? JSONDecoder().decode(BloomBoxRetroArchLibrary.Pending.self, from: data),
-                      pending.scope.profileID == BloomBoxProfileStore.active.id,
+               let delivery = BloomBoxRetroArchLibrary.delivery(url, appScheme: scheme) {
+                BloomBoxRetroArchLibrary.trace("host-received", transport: delivery.transport)
+                guard let data = LCUtils.appGroupUserDefault.data(forKey: BloomBoxRetroArchLibrary.requestKey),
+                      let pending = try? JSONDecoder().decode(BloomBoxRetroArchLibrary.Pending.self, from: data)
+                else {
+                    BloomBoxRetroArchLibrary.trace("no-pending-request", transport: delivery.transport)
+                    return
+                }
+                guard pending.scope.profileID == BloomBoxProfileStore.active.id,
                       pending.accepts(scope: pending.scope, scheme: scheme, now: Date())
-                else { return }
+                else {
+                    BloomBoxRetroArchLibrary.trace("request-stale-or-profile-changed", transport: delivery.transport)
+                    return
+                }
                 sharedModel.selectedTab = .apps
                 break
             }

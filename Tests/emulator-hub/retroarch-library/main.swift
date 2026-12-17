@@ -73,4 +73,24 @@ expect(!pending.accepts(scope: otherProfile, scheme: "livecontainer", now: t + 1
 expect(!pending.accepts(scope: otherContainer, scheme: "livecontainer", now: t + 1), "container changed")
 expect(!pending.accepts(scope: otherVersion, scheme: "livecontainer", now: t + 1), "guest version changed")
 expect(!pending.accepts(scope: scope, scheme: "livecontainer2", now: t + 1), "host scheme changed")
+func wrap(_ url: URL, scheme: String = "livecontainer") -> URL {
+    let encoded = Data(url.absoluteString.utf8).base64EncodedString()
+    return URL(string: "\(scheme)://open-url?url=\(encoded)")!
+}
+func delivery(_ url: URL) -> Library.Delivery? { Library.delivery(url, appScheme: "livecontainer") }
+let direct = reply([])
+let wrapped = wrap(direct)
+expect(delivery(direct)?.transport == .direct, "recognize direct reply")
+expect(delivery(wrapped)?.transport == .wrapped, "recognize existing wrapper")
+expect(delivery(wrapped).flatMap { decode($0.url) }?.rows.count == 0, "decode wrapped empty library")
+let wrappedInvalid = wrap(URL(string: "livecontainer://retroarch?games=W11")!)
+expect(delivery(wrappedInvalid).flatMap { decode($0.url) } == nil, "wrapped reply uses same payload checks")
+expect(delivery(wrap(wrapped)) == nil, "reject nested wrapper")
+expect(delivery(wrap(direct, scheme: "bloombox")) == nil, "reject foreign wrapper scheme")
+expect(delivery(wrap(reply([], scheme: "bloombox"))) == nil, "reject foreign inner scheme")
+expect(delivery(wrap(URL(string: "https://example.invalid/file")!)) == nil, "ignore ordinary wrapped links")
+expect(delivery(URL(string: wrapped.absoluteString + "&url=YQ==")!) == nil, "ambiguous wrapper rejected")
+expect(delivery(URL(string: wrapped.absoluteString + "#extra")!) == nil, "wrapper fragment rejected")
+expect(delivery(URL(string: "livecontainer://open-url?url=!")!) == nil, "malformed wrapper rejected")
+expect(delivery(wrap(reply(Data(repeating: 32, count: Library.maxURLBytes)))) == nil, "oversize wrapper rejected")
 print("\(checks) RetroArch diagnostics checks passed.")

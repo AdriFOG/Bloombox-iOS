@@ -61,6 +61,40 @@ enum BloomBoxRetroArchLibrary {
         return url.scheme?.lowercased() == appScheme && url.host?.lowercased() == guestScheme
     }
 
+    struct Delivery {
+        enum Transport: String { case direct, wrapped = "open-url" }
+        let url: URL
+        let transport: Transport
+    }
+
+    /// Recognize only this reply, never dispatch an arbitrary wrapped URL.
+    /// Accept at most one wrapper, addressed to this installation's scheme.
+    static func delivery(_ url: URL, appScheme: String?) -> Delivery? {
+        guard let appScheme, allowedCallbackScheme(appScheme) else { return nil }
+        if callbackMatches(url, appScheme: appScheme) {
+            return .init(url: url, transport: .direct)
+        }
+
+        let maxWrappedBytes = 4 * ((maxURLBytes + 2) / 3) + 256
+        guard url.scheme?.lowercased() == appScheme, url.host?.lowercased() == "open-url",
+              url.absoluteString.utf8.count <= maxWrappedBytes,
+              let outer = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              outer.user == nil, outer.password == nil, outer.port == nil, outer.fragment == nil,
+              outer.percentEncodedPath.isEmpty || outer.percentEncodedPath == "/",
+              let items = outer.queryItems, items.count == 1,
+              items[0].name == "url", let encoded = items[0].value,
+              let bytes = Data(base64Encoded: encoded), bytes.count <= maxURLBytes,
+              bytes.base64EncodedString() == encoded,
+              let raw = String(data: bytes, encoding: .utf8), let inner = URL(string: raw),
+              callbackMatches(inner, appScheme: appScheme) else { return nil }
+        return .init(url: inner, transport: .wrapped)
+    }
+
+    /// Only call with fixed status codes; URLs and decoded data stay out of logs.
+    static func trace(_ event: String, transport: Delivery.Transport) {
+        NSLog("[BloomBox RetroArch] %@ %@", transport.rawValue, event)
+    }
+
     static func libraryRequest(callbackScheme: String) -> URL? {
         guard allowedCallbackScheme(callbackScheme) else { return nil }
         var components = URLComponents()

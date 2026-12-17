@@ -727,14 +727,18 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
     }
 
-    private func receiveRetroArchLibrary(_ url: URL) {
+    private func receiveRetroArchLibrary(_ delivery: BloomBoxRetroArchLibrary.Delivery) {
         guard liveBoardMode == "gamebox",
               let pending = try? JSONDecoder().decode(BloomBoxRetroArchLibrary.Pending.self, from: retroArchRequestData),
               let host = retroArchGuest(), let scope = retroArchScope(host),
               let scheme = LCUtils.appUrlScheme(),
-              pending.accepts(scope: scope, scheme: scheme, now: Date()) else { return }
+              pending.accepts(scope: scope, scheme: scheme, now: Date()) else {
+            BloomBoxRetroArchLibrary.trace("inactive-request-or-guest-changed", transport: delivery.transport)
+            return
+        }
         retroArchRequestData = Data()
-        guard let report = BloomBoxRetroArchLibrary.decode(url, appScheme: scheme) else {
+        guard let report = BloomBoxRetroArchLibrary.decode(delivery.url, appScheme: scheme) else {
+            BloomBoxRetroArchLibrary.trace("invalid-reply", transport: delivery.transport)
             retroArchStatus = retroArchText(
                 "La respuesta no es válida o supera el límite. No se importaron juegos.",
                 "The reply is invalid or exceeds the size limit. No games were imported.")
@@ -744,7 +748,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         // This URL is not authenticated. Never launch or persist its data.
         // Show names only after an additional confirmation in GameBox.
         retroArchReview = .init(scope: scope, report: report)
-        retroArchStatus = nil
+        BloomBoxRetroArchLibrary.trace("reply-accepted", transport: delivery.transport)
+        retroArchStatus = retroArchText("Respuesta recibida de RetroArch.", "Reply received from RetroArch.")
         showRetroArchLibrary = true
     }
 
@@ -756,8 +761,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
               pending.accepts(scope: scope, scheme: scheme, now: Date()) else {
             retroArchRequestData = Data()
             retroArchStatus = retroArchText(
-                "No llegó una respuesta válida de RetroArch. Algunas builds no admiten esta consulta. Puedes abrirlo y elegir un juego manualmente.",
-                "No valid reply arrived from RetroArch. Some builds do not implement the library request. You can open it and choose a game manually.")
+                "La consulta acabó sin una respuesta aceptada. Puedes abrir RetroArch y elegir un juego manualmente.",
+                "The request ended without an accepted reply. You can open RetroArch and choose a game manually.")
             return
         }
     }
@@ -3291,8 +3296,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     func handleURL(url : URL) {
-        if BloomBoxRetroArchLibrary.callbackMatches(url, appScheme: LCUtils.appUrlScheme()) {
-            receiveRetroArchLibrary(url)
+        if let delivery = BloomBoxRetroArchLibrary.delivery(url, appScheme: LCUtils.appUrlScheme()) {
+            receiveRetroArchLibrary(delivery)
             return
         }
         if BloomBoxMeloNXLibrary.acceptsCallback(url, appScheme: LCUtils.appUrlScheme()) {
