@@ -140,7 +140,110 @@
       startVisual()+'<p class="q-note">'+tr('legal')+'</p></div>';
   }
 
-  function screen(){
+
+  // Visual tutorials are illustrative only. They never launch apps or mark requirements.
+  const guideCopy={
+    es:{
+      guide:'Así se hace',previous:'Anterior',next:'Siguiente',tap:'Toca aquí',get:'Obtener',open:'Abrir',files:'Archivos',connected:'Conectada',on:'Activado',settings:'Ajustes',privacy:'Privacidad y seguridad',developer:'Modo de desarrollador',trust:'Confiar',management:'VPN y gestión de dispositivos',download:'Descargar',save:'Guardar en Archivos',select:'Selecciona la IPA',confirm:'Marca la casilla',check:'Comprueba que funciona',ifAsked:'Solo si iOS lo solicita',manual:'Confirmación manual',update:'Actualizar',existing:'Ya lo tengo',downloaded:'Archivo descargado',
+      shell:['Instala y abre a-Shell mini','Pulsa Obtener en App Store y abre a-Shell mini al menos una vez. Permite la red local si iOS te lo solicita.'],
+      vpn:['Configura Loopback','Instala Clash Mi, importa el perfil Loopback y conecta esa VPN local. Si tu LocalDevVPN ya funciona, consérvala.'],
+      dev:['Activa el modo de desarrollador','En Ajustes → Privacidad y seguridad, activa el modo de desarrollador. LL Pair es opcional si no aparece.'],
+      existingPrep:['Conserva tu instalación','Si BloomBox o SideStore ya funciona, no borres la app ni repitas la configuración.'],
+      existingTool:['Usa tu herramienta actual','En BloomBox puedes usar su actualizador; con SideStore puedes instalar la IPA oficial.'],
+      ipa:['Descarga y guarda la IPA','Pulsa Descargar IPA oficial y guarda el archivo de BloomBox en Archivos.'],
+      siboot:['Abre siboot','Abre siboot desde a-Shell mini. Si el acceso directo falla, revisa el comando que muestra el instalador y ejecútalo manualmente.'],
+      choose:['Elige la IPA de BloomBox','En siboot toca Install → Custom .ipa → Choose File y selecciona el archivo oficial que descargaste.'],
+      paired:['Confirma la instalación','Si siboot solicita emparejar el iPhone, sigue sus instrucciones locales. Confirma los pasos solo cuando hayas terminado.'],
+      updateApp:['Actualiza desde BloomBox','Si ya tienes BloomBox, usa el actualizador integrado. No hace falta eliminar tu instalación.'],
+      sideApp:['O instala con SideStore','Abre SideStore y selecciona la IPA oficial descargada. Confirma la instalación cuando realmente termine.'],
+      trustApp:['Confía en tu cuenta si hace falta','Si iOS lo solicita, ve a Ajustes → General → VPN y gestión de dispositivos y confía en tu cuenta.'],
+      openApp:['Abre BloomBox','Busca el icono de BloomBox en tu pantalla de inicio y tócalo para abrir la app.'],
+      finishApp:['Comprueba y finaliza','Cuando hayas comprobado que BloomBox funciona, marca la casilla y pulsa Finalizar.']
+    },
+    en:{
+      guide:'How to do it',previous:'Previous',next:'Next',tap:'Tap here',get:'Get',open:'Open',files:'Files',connected:'Connected',on:'Enabled',settings:'Settings',privacy:'Privacy & Security',developer:'Developer Mode',trust:'Trust',management:'VPN & Device Management',download:'Download',save:'Save to Files',select:'Select the IPA',confirm:'Check the box',check:'Check that it works',ifAsked:'Only if iOS asks',manual:'Manual confirmation',update:'Update',existing:'Already installed',downloaded:'File downloaded',
+      shell:['Install and open a-Shell mini','Tap Get in the App Store and open a-Shell mini at least once. Allow local network access if iOS asks.'],
+      vpn:['Set up Loopback','Install Clash Mi, import the Loopback profile and connect that local VPN. Keep LocalDevVPN if it already works.'],
+      dev:['Enable Developer Mode','Go to Settings → Privacy & Security and enable Developer Mode. LL Pair is optional if the setting is missing.'],
+      existingPrep:['Keep your installation','If BloomBox or SideStore already works, do not remove the app or repeat setup.'],
+      existingTool:['Use your current installer','Use the built-in BloomBox updater, or install the official IPA with SideStore.'],
+      ipa:['Download and save the IPA','Tap Download official IPA and save the BloomBox file to Files.'],
+      siboot:['Open siboot','Open siboot in a-Shell mini. If the shortcut fails, review the command shown by the installer and run it manually.'],
+      choose:['Choose the BloomBox IPA','In siboot tap Install → Custom .ipa → Choose File and select the official file you downloaded.'],
+      paired:['Confirm the installation','If siboot requests pairing, follow its local instructions. Confirm each step only after completing it.'],
+      updateApp:['Update from BloomBox','If BloomBox is already installed, use its built-in updater. Do not remove your installation.'],
+      sideApp:['Or install with SideStore','Open SideStore and select the downloaded official IPA. Confirm only when installation has actually finished.'],
+      trustApp:['Trust your account if needed','If iOS asks, go to Settings → General → VPN & Device Management and trust your account.'],
+      openApp:['Open BloomBox','Find the BloomBox icon on the Home Screen and tap it to open the app.'],
+      finishApp:['Check and finish','After confirming BloomBox works, check the box and tap Finish.']
+    }
+  };
+  const guideWords=()=>guideCopy[language]||guideCopy.es;
+  const guideSteps=()=>q.stage===1?(q.mode==='new'?['shell','vpn','dev']:['existingPrep','existingTool']):q.stage===2?(q.mode==='new'?['ipa','siboot','choose','paired']:['updateApp','ipa','sideApp']):['trustApp','openApp','finishApp'];
+  let guideIndex=0,guideKey='',guideTimer=0,guideObserver=null,guideVisible=true;
+  const guideMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  function guideArt(id){
+    const w=guideWords();
+    const bloom='<img src="assets/bloombox.svg" class="q-guide-app-icon" alt="">';
+    const icon=(glyph,cls='')=>'<span class="q-guide-glyph '+cls+'">'+glyph+'</span>';
+    const head=(label)=>'<div class="q-guide-app-head">'+label+'</div>';
+    const button=(label)=>'<span class="q-guide-fake-button q-guide-target">'+label+'</span>';
+    const row=(label,tail='',cls='')=>'<div class="q-guide-row '+cls+'"><span>'+label+'</span>'+tail+'</div>';
+    const toggle=(label)=>row(label,'<span class="q-guide-switch q-guide-target"><i></i></span>');
+    const check=(label)=>row(label,'<span class="q-guide-fake-check q-guide-target">✓</span>');
+    const app=(name,im)=>'<div class="q-guide-app">'+im+'<strong>'+name+'</strong></div>';
+    const card=(body)=>'<div class="q-guide-mock">'+body+'</div>';
+    switch(id){
+      case 'shell':return card(head('App Store')+app('a-Shell mini',icon('›_','terminal'))+button(w.get)+row(w.open,'<b>›</b>')+'<div class="q-guide-terminal">a-Shell mini<br><span>›_</span><i></i></div>');
+      case 'vpn':return card(head('Clash Mi')+row('Loopback','<b>›</b>','highlight')+toggle(w.connected)+'<div class="q-guide-status">VPN · Loopback</div>');
+      case 'dev':return card(head(w.settings)+row(w.privacy,'<b>›</b>')+toggle(w.developer)+row('LL Pair','<b>+</b>')+'<div class="q-guide-status">'+w.on+'</div>');
+      case 'existingPrep':return card(head(w.existing)+app('BloomBox',bloom)+app('SideStore',icon('+','side'))+'<div class="q-guide-status">✓</div>');
+      case 'existingTool':return card(head('BloomBox / SideStore')+app('BloomBox',bloom)+button(w.update)+row('SideStore · IPA','<b>›</b>'));
+      case 'ipa':return card(head('BloomBox · IPA')+app('BloomBox.ipa',icon('↓','file'))+button(w.download)+row(w.save,'<b>›</b>','highlight')+'<div class="q-guide-file">'+icon('▤','file')+'<span>BloomBox.ipa</span></div>');
+      case 'siboot':return card(head('a-Shell mini')+'<div class="q-guide-terminal">siboot<br>────────<br><span>› Install</span><i></i></div>'+button(tr('openSiboot'))+row(tr('copyCommand'),'','small'));
+      case 'choose':return card(head('siboot')+row('Install','<b>›</b>')+row('Custom .ipa','<b>›</b>')+row('Choose File','<b>›</b>','highlight')+'<div class="q-guide-file q-guide-target">'+icon('▤','file')+'<span>BloomBox.ipa</span></div>');
+      case 'paired':return card(head(w.manual)+row('siboot','<b>›</b>')+check(language==='en'?'Pairing (if requested)':'Pairing (si se solicita)')+check(language==='en'?'Installation finished':'Instalación terminada')+'<div class="q-guide-status">'+w.confirm+'</div>');
+      case 'updateApp':return card(head('BloomBox')+app('BloomBox',bloom)+button(w.update)+'<div class="q-guide-load"><i></i></div>');
+      case 'sideApp':return card(head('SideStore')+app('SideStore',icon('+','side'))+row('BloomBox.ipa','<b>›</b>','highlight')+button(tr('installButton'))+'<div class="q-guide-load"><i></i></div>');
+      case 'trustApp':return card(head(w.settings)+row('General','<b>›</b>')+row(w.management,'<b>›</b>')+button(w.trust)+'<div class="q-guide-status">'+w.ifAsked+'</div>');
+      case 'openApp':return card(head('iPhone')+'<div class="q-guide-homegrid"><i></i><i></i><i></i><i></i><i></i><i></i><div class="q-guide-home-bloom q-guide-target">'+bloom+'<small>BloomBox</small></div><i></i><i></i></div>'+button(w.open));
+      default:return card(head('BloomBox')+app('BloomBox',bloom)+check(w.check)+button(tr('complete')));
+    }
+  }
+  function stageVisual(){
+    const key=q.stage+':'+q.mode, steps=guideSteps(),w=guideWords();
+    if(guideKey!==key){guideKey=key;guideIndex=0}
+    guideIndex=Math.min(guideIndex,steps.length-1);
+    return '<div class="q-start-preview q-stage-preview" data-q-guide data-paused="'+previewPaused+'"><div class="q-demo-top"><span>'+w.guide+' · '+pv('demo')+'</span><button class="q-demo-toggle" type="button" data-q-preview-toggle aria-pressed="'+previewPaused+'" aria-label="'+pv(previewPaused?'play':'pause')+'">'+(previewPaused?'▶':'Ⅱ')+'</button></div>'+
+      '<div class="q-guide-stage"><div class="q-demo-phone q-guide-phone" aria-hidden="true"><div class="q-demo-screen"><div class="q-demo-island"></div>'+steps.map((id,i)=>'<div class="q-guide-frame'+(i===guideIndex?' current':'')+'" data-guide-frame="'+i+'">'+guideArt(id)+'</div>').join('')+'<div class="q-demo-home"></div></div></div>'+
+      '<div class="q-guide-caption">'+steps.map((id,i)=>'<div data-guide-caption="'+i+'"'+(i===guideIndex?'':' hidden')+'><small class="q-guide-number">'+(i+1)+' / '+steps.length+'</small><strong>'+w[id][0]+'</strong><p>'+w[id][1]+'</p></div>').join('')+'</div></div>'+
+      '<div class="q-guide-controls"><button type="button" data-q-guide-move="-1" aria-label="'+w.previous+'">‹</button><div class="q-guide-dots">'+steps.map((_,i)=>'<button type="button" data-q-guide-index="'+i+'" aria-label="'+(i+1)+' / '+steps.length+'"'+(i===guideIndex?' aria-current="true"':'')+'></button>').join('')+'</div><button type="button" data-q-guide-move="1" aria-label="'+w.next+'">›</button></div>'+
+      '<small class="q-demo-disclaimer">'+pv('illustrative')+'</small></div>'
+  }
+  function stopGuide(){clearTimeout(guideTimer);guideTimer=0;if(guideObserver){guideObserver.disconnect();guideObserver=null}}
+  function scheduleGuide(){
+    clearTimeout(guideTimer);guideTimer=0;
+    if(quick.hidden||document.hidden||previewPaused||guideMotion.matches||!guideVisible||!quick.querySelector('[data-q-guide]'))return;
+    guideTimer=setTimeout(()=>moveGuide(guideIndex+1),5500)
+  }
+  function moveGuide(i){
+    const panel=quick.querySelector('[data-q-guide]');if(!panel)return;
+    const count=guideSteps().length;guideIndex=(i+count)%count;
+    panel.querySelectorAll('[data-guide-frame]').forEach(el=>el.classList.toggle('current',Number(el.dataset.guideFrame)===guideIndex));
+    panel.querySelectorAll('[data-guide-caption]').forEach(el=>el.hidden=Number(el.dataset.guideCaption)!==guideIndex);
+    panel.querySelectorAll('[data-q-guide-index]').forEach(el=>{if(Number(el.dataset.qGuideIndex)===guideIndex)el.setAttribute('aria-current','true');else el.removeAttribute('aria-current')});
+    scheduleGuide()
+  }
+  function startGuide(){
+    stopGuide();const panel=quick.querySelector('[data-q-guide]');if(!panel)return;
+    guideVisible=true;
+    if('IntersectionObserver'in window){guideObserver=new IntersectionObserver(entries=>{guideVisible=entries[0].isIntersecting;scheduleGuide()},{threshold:.15});guideObserver.observe(panel)}
+    scheduleGuide()
+  }
+  document.addEventListener('visibilitychange',scheduleGuide);
+  if(guideMotion.addEventListener)guideMotion.addEventListener('change',scheduleGuide);
+
+  function baseScreen(){
     if(q.stage===0) return startScreen();
     if(q.stage===1 && q.mode==='existing')return '<h2>'+tr('stage1')+'</h2><p class="q-muted">'+tr('existingReady')+'</p>'+
       '<div class="q-tool"><h3>BloomBox / SideStore</h3><p>'+tr('installedRoute')+'</p></div>';
@@ -180,6 +283,14 @@
       '<div class="q-tool"><h3>'+tr('quickSupport')+'</h3><p>'+tr('supportDesc')+'</p>'+
       '<button type="button" class="q-button" data-q-action="advanced">'+tr('advanced')+'</button></div>';
   }
+  function screen(){
+    const content=baseScreen();
+    if(!USE_NEW_OPTION_PREVIEW||q.stage===0)return content;
+    // Preserve all original instructions and controls; add the example before the first tool.
+    const marker='<div class="q-tool">';
+    const at=content.indexOf(marker);
+    return at<0?content+stageVisual():content.slice(0,at)+stageVisual()+content.slice(at);
+  }
   function footer(){
     const canNext=q.stage===0||q.stage===1&&(q.mode==='existing'||q.shell&&q.vpn&&q.developer)||
       q.stage===2&&(q.mode==='existing'?q.finished:q.paired&&q.finished)&&loaded;
@@ -193,8 +304,10 @@
     if(quick.hidden)return;
     quick.innerHTML='<div class="q-shell">'+head()+'<section class="q-panel">'+screen()+footer()+'</section></div>';
     document.documentElement.dataset.quickFlow='true';
+    startGuide();
   }
   function hideQuick(){
+    stopGuide();
     quick.hidden=true;
     document.documentElement.dataset.quickFlow='false';
   }
@@ -244,8 +357,10 @@
     renderQuick();
   });
   quick.addEventListener('click',async event=>{
+    const guideMove=event.target.closest('[data-q-guide-move]'),guideDot=event.target.closest('[data-q-guide-index]');
+    if(guideMove||guideDot){moveGuide(guideDot?Number(guideDot.dataset.qGuideIndex):guideIndex+Number(guideMove.dataset.qGuideMove));return}
     const previewToggle=event.target.closest('[data-q-preview-toggle]');
-    if(previewToggle){previewPaused=!previewPaused;const panel=previewToggle.closest('.q-start-preview');panel.dataset.paused=String(previewPaused);previewToggle.setAttribute('aria-pressed',String(previewPaused));previewToggle.setAttribute('aria-label',pv(previewPaused?'play':'pause'));previewToggle.textContent=previewPaused?'▶':'Ⅱ';return}
+    if(previewToggle){previewPaused=!previewPaused;const panel=previewToggle.closest('.q-start-preview');panel.dataset.paused=String(previewPaused);previewToggle.setAttribute('aria-pressed',String(previewPaused));previewToggle.setAttribute('aria-label',pv(previewPaused?'play':'pause'));previewToggle.textContent=previewPaused?'▶':'Ⅱ';scheduleGuide();return}
     const button=event.target.closest('[data-q-action]');
     if(!button)return;
     const action=button.dataset.qAction;

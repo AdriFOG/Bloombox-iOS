@@ -105,3 +105,62 @@ body:has(#quick-flow:not([hidden])){background:linear-gradient(to bottom,#291645
 @keyframes q-demo-load{from{transform:scaleX(.15);transform-origin:left}to{transform:scaleX(1);transform-origin:left}}
 @media(max-width:340px){#quick-flow .q-demo-stage{gap:12px}#quick-flow .q-demo-phone{width:130px}#quick-flow .q-option-mark{display:none}}
 @media(prefers-reduced-motion:reduce){#quick-flow .q-demo-frame,#quick-flow .q-demo-load i{animation:none!important}#quick-flow .q-demo-frame-0{opacity:1;transform:none}#quick-flow .q-demo-toggle{display:none}}
+
+/* Step-by-step visual examples. The actual installer controls remain separate. */
+#quick-flow .q-stage-preview{padding:12px}
+#quick-flow .q-guide-stage{display:grid;grid-template-columns:minmax(130px,156px) minmax(0,1fr);gap:14px;align-items:center;justify-content:center;padding:12px 0}
+#quick-flow .q-guide-phone{width:100%;aspect-ratio:156/292;border-radius:29px}
+#quick-flow .q-guide-phone .q-demo-screen{border-radius:24px}
+#quick-flow .q-guide-frame{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transform:translateY(8px) scale(.97);transition:opacity .38s ease,transform .45s ease;pointer-events:none;padding:24px 6px 12px}
+#quick-flow .q-guide-frame.current{opacity:1;transform:none;z-index:2}
+#quick-flow .q-guide-mock{width:100%;min-width:0;display:flex;flex-direction:column;gap:7px}
+#quick-flow .q-guide-app-head{font-size:10px;font-weight:800;line-height:1.25;color:#f3eaff;padding:0 2px 5px;border-bottom:1px solid #ffffff24}
+#quick-flow .q-guide-app{display:flex;align-items:center;gap:6px;min-width:0;color:#fff}
+#quick-flow .q-guide-app strong{font-size:9px;overflow-wrap:anywhere;line-height:1.25}
+#quick-flow .q-guide-app-icon,#quick-flow .q-guide-glyph{width:31px;height:31px;flex:none;border-radius:9px;object-fit:contain;background:linear-gradient(145deg,#ba9bef,#7649c1);color:#fff}
+#quick-flow .q-guide-glyph{display:grid;place-items:center;font-size:18px;font-weight:700}
+#quick-flow .q-guide-glyph.terminal{background:#171c23;color:#b2eac2;font-family:monospace;font-size:13px}
+#quick-flow .q-guide-glyph.file{background:#4d8bd9;font-size:16px}
+#quick-flow .q-guide-row{display:flex;justify-content:space-between;gap:4px;align-items:center;min-height:27px;padding:5px 6px;border:1px solid #ffffff17;border-radius:7px;background:#ffffff10;color:#f5eeff;font-size:9px;line-height:1.2;overflow-wrap:anywhere}
+#quick-flow .q-guide-row>span:first-child{min-width:0}
+#quick-flow .q-guide-row b{font-size:13px;color:#d5baff;flex:none}
+#quick-flow .q-guide-row.highlight{border-color:#d2adff;background:#b181ee26}
+#quick-flow .q-guide-row.small{font-size:8px}
+#quick-flow .q-guide-fake-button{display:block;text-align:center;font-size:9px;font-weight:750;line-height:1.25;padding:7px 5px;border-radius:8px;color:white;background:linear-gradient(120deg,#9c70f2,#7045ca)}
+#quick-flow .q-guide-target{position:relative}
+#quick-flow .q-guide-frame.current .q-guide-target:after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;border:2px solid #fff9;box-shadow:0 0 0 5px #d7b9ff40;right:1px;bottom:-3px;animation:q-guide-tap 2.6s ease-in-out infinite;pointer-events:none}
+#quick-flow .q-guide-switch{display:flex;align-items:center;justify-content:flex-end;width:25px;height:15px;border-radius:10px;background:#4bbd8e;padding:2px;flex:none}
+#quick-flow .q-guide-switch i{width:11px;height:11px;border-radius:50%;background:white}
+#quick-flow .q-guide-fake-check{display:grid;place-items:center;flex:none;width:15px;height:15px;border-radius:4px;background:#9069df;color:white;font-size:10px}
+#quick-flow .q-guide-status{font-size:9px;text-align:center;color:#b7efcd;line-height:1.25;padding:4px}
+#quick-flow .q-guide-terminal{background:#0e1117;color:#d6dbe2;padding:9px 6px;border-radius:8px;font:9px/1.55 monospace;overflow:hidden}
+#quick-flow .q-guide-terminal span{color:#96e8b3}
+#quick-flow .q-guide-terminal i{display:inline-block;width:5px;height:8px;background:#96e8b3;animation:q-guide-blink 1s steps(1) infinite}
+#quick-flow .q-guide-file{display:flex;align-items:center;gap:5px;padding:6px;border-radius:8px;background:#ffffff16;font-size:9px;overflow-wrap:anywhere}
+#quick-flow .q-guide-file .q-guide-glyph{width:23px;height:26px;border-radius:5px}
+#quick-flow .q-guide-load{height:5px;width:100%;border-radius:8px;background:#ffffff25;overflow:hidden}
+#quick-flow .q-guide-load i{display:block;height:100%;width:100%;background:#cbabff;transform-origin:left;animation:q-guide-fill 3.1s ease-in-out infinite}
+#quick-flow .q-guide-homegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:7px 2px}
+#quick-flow .q-guide-homegrid>i{width:28px;height:28px;border-radius:8px;background:linear-gradient(145deg,#ba8be8,#7754b8);opacity:.5;justify-self:center}
+#quick-flow .q-guide-homegrid>i:nth-child(3n){background:linear-gradient(145deg,#8ed5c6,#4677aa)}
+#quick-flow .q-guide-home-bloom{display:flex;flex-direction:column;align-items:center;gap:3px}
+#quick-flow .q-guide-home-bloom small{font-size:7px}
+#quick-flow .q-guide-caption{min-width:0}
+#quick-flow .q-guide-caption [hidden]{display:none!important}
+#quick-flow .q-guide-caption>div:not([hidden]){animation:q-guide-caption-in .38s ease both}
+#quick-flow .q-guide-number{display:block;color:var(--accent);font-size:11px;font-weight:800;margin-bottom:8px}
+#quick-flow .q-guide-caption strong{display:block;color:var(--text);font-size:16px;line-height:1.2;letter-spacing:-.025em;overflow-wrap:anywhere}
+#quick-flow .q-guide-caption p{font-size:12px;color:var(--muted);line-height:1.5;margin:8px 0 0;overflow-wrap:anywhere}
+#quick-flow .q-guide-controls{display:flex;justify-content:center;align-items:center;gap:13px;margin:1px 0 10px}
+#quick-flow .q-guide-controls>button{width:36px;height:36px;display:grid;place-items:center;background:#9472c522;border:1px solid var(--line);border-radius:50%;color:var(--text);font-size:23px;line-height:1;padding:0;cursor:pointer}
+#quick-flow .q-guide-dots{display:flex;align-items:center;gap:4px}
+#quick-flow .q-guide-dots button{width:23px;height:30px;display:grid;place-items:center;border:0;background:transparent;padding:0;cursor:pointer}
+#quick-flow .q-guide-dots button:before{content:"";width:7px;height:7px;background:var(--muted);opacity:.5;border-radius:99px;transition:width .25s}
+#quick-flow .q-guide-dots button[aria-current=true]:before{width:19px;background:var(--accent);opacity:1}
+#quick-flow .q-stage-preview[data-paused=true] *{animation-play-state:paused!important}
+@keyframes q-guide-tap{0%,22%,100%{opacity:0;transform:scale(.65)}40%,55%{opacity:1;transform:scale(1)}80%{opacity:0;transform:scale(1.45)}}
+@keyframes q-guide-fill{0%{transform:scaleX(.05)}75%,100%{transform:scaleX(1)}}
+@keyframes q-guide-blink{50%{opacity:0}}
+@keyframes q-guide-caption-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@media(max-width:355px){#quick-flow .q-guide-stage{grid-template-columns:minmax(0,130px) minmax(0,1fr);gap:10px}#quick-flow .q-guide-caption strong{font-size:14px}#quick-flow .q-guide-caption p{font-size:11px}#quick-flow .q-guide-mock{gap:5px}#quick-flow .q-guide-row{min-height:23px;padding:4px}}
+@media(prefers-reduced-motion:reduce){#quick-flow .q-stage-preview *{animation:none!important;transition:none!important}}
