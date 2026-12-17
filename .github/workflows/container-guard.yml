@@ -1,0 +1,17 @@
+name: ContainerGuard module
+on:
+  push:
+    branches: [feature/bloombox-5.0-container-guard]
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  module:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash Tests/container-guard/run.sh

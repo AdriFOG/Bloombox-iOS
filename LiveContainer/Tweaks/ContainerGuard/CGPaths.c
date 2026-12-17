@@ -1,0 +1,222 @@
+// In-process hardening only. Direct system calls (including ARM svc) bypass
+// these import hooks. This is not a kernel sandbox or a race-free filesystem.
+#include "CGPaths.h"
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <strings.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include "fishhook/fishhook.h"
+#endif
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+// Static function pointers are resolved before rebinding. Never let a later
+// image overwrite an original with its lazy stub or another replacement.
+#define ORIGINAL(fn) static __typeof__(&fn) sys_##fn = fn
+ORIGINAL(open); ORIGINAL(openat); ORIGINAL(stat); ORIGINAL(lstat);
+ORIGINAL(access); ORIGINAL(fopen); ORIGINAL(opendir); ORIGINAL(realpath);
+ORIGINAL(readdir); ORIGINAL(readdir_r);
+
+typedef char Path[PATH_MAX];
+static struct {
+    Path host, process, group, home, bundle, parentGroup, translator;
+    Path localData, sharedData, deviceData, metadata;
+    bool active;
+} roots;
+static _Thread_local unsigned resolving;
+
+static bool join(Path out, const char *base, const char *name) {
+    int length = snprintf(out, PATH_MAX, "%s%s%s", base, !strcmp(base,"/") ? "" : "/", name);
+    if (length >= 0 && length < PATH_MAX) return true;
+    errno = ENAMETOOLONG;
+    return false;
+}
+static bool under(const char *path, const char *root) {
+    size_t n = strlen(root);
+    return n && !strncasecmp(path, root, n) && (!path[n] || path[n] == '/');
+}
+static bool dataRoot(const char *p) {
+    return !strcasecmp(p, roots.localData) ||
+           (roots.sharedData[0] && !strcasecmp(p, roots.sharedData)) ||
+           (roots.deviceData[0] && !strcasecmp(p, roots.deviceData));
+}
+static bool allowed(const char *p) {
+    if (under(p, roots.metadata)) return false;
+    if (under(p, roots.home) || under(p, roots.bundle) ||
+        under(p, roots.parentGroup) || under(p, roots.translator)) return true;
+    if (dataRoot(p)) return true; // enumeration is filtered separately
+    return !under(p, roots.host) && !under(p, roots.process) &&
+           !under(p, roots.group) && !under(p, roots.deviceData);
+}
+
+static bool directoryPath(int fd, Path out) {
+    if (fd == AT_FDCWD) return getcwd(out, PATH_MAX) != NULL;
+#ifdef __APPLE__
+    return fcntl(fd, F_GETPATH, out) == 0;
+#else
+    char link[64];
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    ssize_t n = readlink(link, out, PATH_MAX - 1);
+    if (n < 0 || n == PATH_MAX - 1) return false;
+    out[n] = 0;
+    return true;
+#endif
+}
+
+// realpath needs an existing target. For creation, walk back to the nearest
+// existing parent. Never follow a dangling symlink through O_CREAT, and never
+// normalize ".." across an unexamined component.
+static bool resolveAllowed(char *absolute) {
+    Path canonical;
+    if (sys_realpath(absolute, canonical)) return allowed(canonical);
+    if (errno != ENOENT && errno != ENOTDIR) return false;
+    size_t n = strlen(absolute);
+    while (n > 1 && absolute[n-1] == '/') absolute[--n] = 0;
+    for (;;) {
+        struct stat st;
+        if (sys_lstat(absolute, &st) == 0 || (errno != ENOENT && errno != ENOTDIR)) return false;
+        char *last = strrchr(absolute, '/');
+        if (!last || !strcmp(last+1, "..") || !strcmp(last+1, ".")) return false;
+        char component[NAME_MAX + 1];
+        if (strlen(last+1) > NAME_MAX) return false;
+        strcpy(component, last+1);
+        if (last == absolute) absolute[1] = 0;
+        else *last = 0;
+        if (sys_realpath(absolute, canonical)) {
+            Path candidate;
+            return join(candidate, canonical, component) && allowed(candidate) && !dataRoot(candidate);
+        }
+        if (last == absolute || (errno != ENOENT && errno != ENOTDIR)) return false;
+    }
+}
+static bool visibleAt(int fd, const char *path) {
+    if (!roots.active || resolving || !path || !*path) return true;
+    int saved = errno;
+    resolving++;
+    Path absolute, base;
+    bool ok;
+    if (*path == '/') {
+        ok = strnlen(path, PATH_MAX) < PATH_MAX;
+        if (ok) strcpy(absolute, path);
+    } else {
+        ok = directoryPath(fd, base) && join(absolute, base, path);
+    }
+    if (ok) ok = resolveAllowed(absolute);
+    int failure = errno;
+    resolving--;
+    errno = ok ? saved : (failure == EBADF || failure == ENAMETOOLONG ? failure : ENOENT);
+    return ok;
+}
+bool CGVisible(const char *path) { return visibleAt(AT_FDCWD, path); }
+
+static int cg_open(const char *p, int flags, ...) {
+    if (!CGVisible(p)) return -1;
+    if (!(flags & O_CREAT)) return sys_open(p, flags);
+    va_list args; va_start(args, flags);
+    int mode = va_arg(args, int); va_end(args);
+    return sys_open(p, flags, mode);
+}
+static int cg_openat(int fd, const char *p, int flags, ...) {
+    if (!visibleAt(fd, p)) return -1;
+    if (!(flags & O_CREAT)) return sys_openat(fd, p, flags);
+    va_list args; va_start(args, flags);
+    int mode = va_arg(args, int); va_end(args);
+    return sys_openat(fd, p, flags, mode);
+}
+static int cg_stat(const char *p, struct stat *s) { return CGVisible(p) ? sys_stat(p,s) : -1; }
+static int cg_lstat(const char *p, struct stat *s) { return CGVisible(p) ? sys_lstat(p,s) : -1; }
+static int cg_access(const char *p, int mode) { return CGVisible(p) ? sys_access(p,mode) : -1; }
+static FILE *cg_fopen(const char *p, const char *mode) { return CGVisible(p) ? sys_fopen(p,mode) : NULL; }
+static DIR *cg_opendir(const char *p) { return CGVisible(p) ? sys_opendir(p) : NULL; }
+static char *cg_realpath(const char *p, char *buffer) {
+    if (!roots.active || resolving || !p || !*p) return sys_realpath(p,buffer);
+    Path resolved;
+    resolving++;
+    char *result = sys_realpath(p,resolved);
+    resolving--;
+    if (!result) {
+        int e = errno;
+        if (CGVisible(p)) errno = e;
+        return NULL;
+    }
+    if (!allowed(result)) { errno = ENOENT; return NULL; }
+    return buffer ? strcpy(buffer,result) : strdup(result);
+}
+
+static bool visibleEntry(DIR *dir, const struct dirent *entry) {
+    if (!roots.active || resolving) return true;
+    int saved = errno;
+    const char *name = entry->d_name;
+    Path base;
+    bool ok = directoryPath(dirfd(dir), base);
+    if (ok && dataRoot(base)) {
+        // Check the actual entry name too. An alias must not disclose another UUID.
+        Path child;
+        ok = join(child, base, name) && !strcmp(child, roots.home);
+    } else if (ok && (!strcmp(name, ".") || !strcmp(name, ".."))) {
+        ok = allowed(base);
+    }
+    if (ok && strcmp(name, ".") && strcmp(name, "..")) ok = visibleAt(dirfd(dir), name);
+    errno = saved;
+    return ok;
+}
+static struct dirent *cg_readdir(DIR *dir) {
+    struct dirent *entry;
+    do { entry = sys_readdir(dir); } while (entry && !visibleEntry(dir,entry));
+    return entry;
+}
+static int cg_readdir_r(DIR *dir, struct dirent *buf, struct dirent **result) {
+    int status;
+    do { status = sys_readdir_r(dir,buf,result); }
+    while (!status && *result && !visibleEntry(dir,*result));
+    return status;
+}
+
+static bool rootPath(const char *input, Path out) {
+    return input && input[0] == '/' && sys_realpath(input, out) && strcmp(out, "/");
+}
+bool CGStartPaths(const char *host, const char *process, const char *group,
+                  const char *home, const char *bundle, const char *parentGroup,
+                  const char *translator) {
+    if (roots.active || !rootPath(host, roots.host) || !rootPath(home, roots.home) ||
+        !rootPath(bundle, roots.bundle) || (process && !rootPath(process, roots.process)) ||
+        (group && !rootPath(group, roots.group)) ||
+        (parentGroup && !rootPath(parentGroup, roots.parentGroup)) ||
+        (translator && !rootPath(translator, roots.translator))) return false;
+    if (!join(roots.localData, roots.host, "Documents/Data/Application") ||
+        (group && !join(roots.sharedData, roots.group, "LiveContainer/Data/Application")) ||
+        !join(roots.metadata, roots.home, "LCContainerInfo.plist")) return false;
+    // The iOS data root is one level above the host UUID. Never whitelist
+    // that UUID wholesale, since it contains all the local guests.
+    strcpy(roots.deviceData, roots.host);
+    char *slash = strrchr(roots.deviceData, '/');
+    *slash = 0;
+    if (!strstr(roots.deviceData, "/Data/Application")) roots.deviceData[0] = 0;
+    if (under(roots.host, roots.home) || under(roots.host, roots.bundle) ||
+        (group && (under(roots.group,roots.home) || under(roots.group,roots.bundle))) ||
+        dataRoot(roots.home) || dataRoot(roots.bundle)) return false;
+    roots.active = true;
+#ifdef __APPLE__
+#define BIND(fn) { #fn, (void *)cg_##fn, NULL }
+    struct rebinding hooks[] = {
+        BIND(open), BIND(openat), BIND(stat), BIND(lstat), BIND(access),
+        BIND(fopen), BIND(opendir), BIND(realpath), BIND(readdir), BIND(readdir_r),
+        {"realpath$DARWIN_EXTSN", (void *)cg_realpath, NULL},
+        {"stat$INODE64", (void *)cg_stat, NULL}, {"lstat$INODE64", (void *)cg_lstat, NULL},
+        {"readdir$INODE64", (void *)cg_readdir, NULL},
+        {"readdir_r$INODE64", (void *)cg_readdir_r, NULL},
+        {"opendir$INODE64", (void *)cg_opendir, NULL}
+    };
+    if (rebind_symbols(hooks, sizeof hooks / sizeof hooks[0]) != 0) return false;
+#endif
+    return true;
+}
+#pragma clang diagnostic pop

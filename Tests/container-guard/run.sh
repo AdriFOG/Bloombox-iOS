@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+src=Tests/container-guard
+guard=LiveContainer/Tweaks/ContainerGuard
+if [[ $(uname) == Darwin ]]; then
+  xcrun clang -dynamiclib "$src/guest.c" -o "$work/guest.dylib"
+  xcrun clang "$src/main.c" "$guard/fishhook/fishhook.c" -o "$work/runner"
+  xcrun clang -fobjc-arc -framework Foundation -framework Security Tests/security-phase23/keychain/main.m -o "$work/keychain"
+  "$work/keychain"
+else
+  gcc -shared -fPIC "$src/guest.c" -o "$work/guest.dylib"
+  gcc -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-deprecated-declarations -rdynamic "$src/main.c" -pthread -ldl -o "$work/runner"
+fi
+cd "$work"
+mkdir -p host/Documents/{Data/Application,Applications/{Mine.app,Other.app},Tweaks} group/LiveContainer
+ln -s host/Documents/Data/Application data
+mkdir -p data/{A/{Library/Caches,tmp},AB}
+touch data/AB/secret data/A/LCContainerInfo.plist
+ln -s ../AB data/A/link
+ln -s ../AB/new data/A/dangling
+export HOST_PATH="$PWD/host" GROUP_PATH="$PWD/group" HOME_PATH="$PWD/data/A" BUNDLE_PATH="$PWD/host/Documents/Applications/Mine.app"
+export CG_OTHER="$PWD/data/AB/secret" CG_OWN="$PWD/data/A/tmp/fresh"
+./runner "$PWD/guest.dylib"
+test ! -e data/AB/new
