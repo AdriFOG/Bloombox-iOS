@@ -1,0 +1,41 @@
+name: BloomGuard Tester - IPAs A and B
+on:
+  push:
+    branches:
+      - feature/bloomguard-tester
+    paths:
+      - 'BloomGuardTester/**'
+      - '.github/workflows/bloomguard-tester.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-bloomguard-testers:
+    name: Compile standalone test apps (no BloomBox build)
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout tester source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm Xcode and iPhone SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Build unsigned test IPAs
+        run: bash BloomGuardTester/scripts/build-ipa.sh
+      - name: Upload Tester A IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomGuard-Tester-A-IPA
+          path: BloomGuardTester/dist/BloomGuard-Tester-A.ipa
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Tester B IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomGuard-Tester-B-IPA
+          path: BloomGuardTester/dist/BloomGuard-Tester-B.ipa
+          if-no-files-found: error
+          retention-days: 14
