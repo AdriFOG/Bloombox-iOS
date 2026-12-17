@@ -8,6 +8,7 @@ on:
     branches:
       - integration/bloomsecurity-livecontainer-tools-20261209
       - backup/minimal-fixes-20261214
+      - feature/bloombox-5.0-container-guard
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
@@ -71,6 +72,10 @@ jobs:
           ref: ${{ needs.source.outputs.sha }}
           submodules: recursive
           persist-credentials: false
+
+      - name: Validate ContainerGuard before archiving
+        if: github.ref_name == 'feature/bloombox-5.0-container-guard'
+        run: bash Tests/container-guard/run.sh
 
       - name: Fast regression checks
         run: |

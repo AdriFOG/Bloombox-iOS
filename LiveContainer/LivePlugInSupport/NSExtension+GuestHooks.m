@@ -6,6 +6,7 @@
 #import "LivePlugInServer.h"
 #import "../utils.h"
 #import "Tweaks.h"
+#import "../Tweaks/ContainerGuard/ContainerGuard.h"
 
 static NSURL *guestExtensionsAppURL;
 static NSURL *guestExtensionsContainerURL;
@@ -30,7 +31,7 @@ NSDictionary* prepareGuestPlugInConfig(NSBundle* guestBundle, NSError** errorOut
     }
     NSMutableArray *bookmarks = [NSMutableArray array];
     NSString *appGroupPath;
-    if ([NSUserDefaults.guestContainerInfo[@"isolateAppGroup"] boolValue]) {
+    if (CGEnabled(NSUserDefaults.guestContainerInfo) || [NSUserDefaults.guestContainerInfo[@"isolateAppGroup"] boolValue]) {
         appGroupPath = [guestExtensionsContainerURL.path stringByAppendingPathComponent:@"LCAppGroup"];
     } else if (NSUserDefaults.lcAppGroupPath.length) {
         appGroupPath = [NSUserDefaults.lcAppGroupPath stringByAppendingPathComponent:@"LiveContainer/Data/AppGroup"];
@@ -57,6 +58,7 @@ NSDictionary* prepareGuestPlugInConfig(NSBundle* guestBundle, NSError** errorOut
             @"containerPath": containerURL.path,
             @"bookmarks": bookmarks,
             @"guestAppInfo": NSUserDefaults.guestAppInfo ?: @{},
+            @"containerGuardScope": CGNamespace(guestExtensionsContainerURL.lastPathComponent) ?: @"",
             @"guestContainerInfo": NSUserDefaults.guestContainerInfo ?: @{},
             @"appGroupPath": NSUserDefaults.lcAppGroupPath ?: @"",
             @"parentContainerPath": guestExtensionsContainerURL.path,

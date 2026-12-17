@@ -10,6 +10,8 @@ if [[ $(uname) == Darwin ]]; then
   xcrun clang "$src/main.c" "$guard/fishhook/fishhook.c" -o "$work/runner"
   xcrun clang -fobjc-arc -framework Foundation -framework Security Tests/security-phase23/keychain/main.m -o "$work/keychain"
   "$work/keychain"
+  xcrun clang -fobjc-arc -framework Foundation "$src/foundation.m" "$guard/ContainerGuard.m" "$guard/CGPaths.c" "$guard/fishhook/fishhook.c" -o "$work/foundation"
+  xcrun --sdk iphoneos clang -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios16.0 -fobjc-arc -fsyntax-only "$guard/ContainerGuard.m" "$guard/CGPaths.c" "$guard/fishhook/fishhook.c" Tests/security-phase23/keychain/main.m
 else
   gcc -shared -fPIC "$src/guest.c" -o "$work/guest.dylib"
   gcc -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-deprecated-declarations -rdynamic "$src/main.c" -pthread -ldl -o "$work/runner"
@@ -25,3 +27,4 @@ export HOST_PATH="$PWD/host" GROUP_PATH="$PWD/group" HOME_PATH="$PWD/data/A" BUN
 export CG_OTHER="$PWD/data/AB/secret" CG_OWN="$PWD/data/A/tmp/fresh"
 ./runner "$PWD/guest.dylib"
 test ! -e data/AB/new
+if [[ -x ./foundation ]]; then LC_HOME_PATH="$HOST_PATH" ./foundation; fi

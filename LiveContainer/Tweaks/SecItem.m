@@ -8,6 +8,7 @@
 #import <Security/Security.h>
 #ifndef BLOOMBOX_KEYCHAIN_TESTING
 #import "utils.h"
+#import "ContainerGuard/ContainerGuard.h"
 #import <CommonCrypto/CommonDigest.h>
 #import "../../litehook/src/litehook.h"
 #import "LCSharedUtils.h"
@@ -26,6 +27,53 @@ OSStatus (*orig_SecKeyGeneratePair)(CFDictionaryRef query, SecKeyRef *publicKey,
 #pragma clang diagnostic pop
 NSString* accessGroup = nil;
 NSString* containerId = nil;
+static NSString *guardScope;
+
+// The 128 provisioned groups are reused between apps. Reserve a fixed label
+// as an equality constraint even for class-wide reads, updates and deletes.
+// Prefix the password primary key as well so identical logins can coexist.
+static BOOL LCGuardItem(NSMutableDictionary *item, BOOL adding) {
+    if (!guardScope) return YES;
+    if (item[(__bridge id)kSecValuePersistentRef] || item[(__bridge id)kSecMatchItemList] ||
+        item[(__bridge id)kSecUseItemList]) return NO;
+    item[(__bridge id)kSecAttrLabel] = guardScope;
+    for (id key in @[(__bridge id)kSecAttrService, (__bridge id)kSecAttrServer]) {
+        id cls = item[(__bridge id)kSecClass];
+        BOOL required = adding && ([key isEqual:(__bridge id)kSecAttrService] ?
+            [cls isEqual:(__bridge id)kSecClassGenericPassword] :
+            [cls isEqual:(__bridge id)kSecClassInternetPassword]);
+        id value = item[key];
+        if (value && ![value isKindOfClass:NSString.class]) return NO;
+        if (required || value) item[key] = [guardScope stringByAppendingFormat:@".%@", value ?: @""];
+    }
+    return YES;
+}
+
+static id LCGuestResult(id value) {
+    if ([value isKindOfClass:NSArray.class]) {
+        NSMutableArray *items = [NSMutableArray array];
+        for (id element in value) [items addObject:LCGuestResult(element)];
+        return items;
+    }
+    if (![value isKindOfClass:NSDictionary.class]) return value;
+    NSMutableDictionary *copy = [value mutableCopy];
+    NSString *prefix = [guardScope stringByAppendingString:@"."];
+    for (id key in @[(__bridge id)kSecAttrService, (__bridge id)kSecAttrServer]) {
+        id field = copy[key];
+        if ([field isKindOfClass:NSString.class] && [field hasPrefix:prefix])
+            copy[key] = [field substringFromIndex:prefix.length];
+    }
+    [copy removeObjectForKey:(__bridge id)kSecAttrLabel];
+    [copy removeObjectForKey:@"alis"];
+    return copy;
+}
+static OSStatus LCFinishItem(OSStatus status, CFTypeRef *result) {
+    if (guardScope && status == errSecSuccess && result && *result) {
+        id original = CFBridgingRelease(*result);
+        *result = CFBridgingRetain(LCGuestResult(original));
+    }
+    return status;
+}
 
 // No operation may fall back to the caller's unscoped parameters after failure.
 // Nested key attributes override top-level attributes in Security.framework.
@@ -33,6 +81,7 @@ static NSMutableDictionary *LCScopedKeychainParameters(CFDictionaryRef parameter
     if (!accessGroup.length || !parameters || CFGetTypeID(parameters) != CFDictionaryGetTypeID()) return nil;
     NSMutableDictionary *copy = [(__bridge NSDictionary *)parameters mutableCopy];
     copy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
+    if (!LCGuardItem(copy, NO)) return nil;
     if (keyAttributes) {
         for (id key in @[(__bridge id)kSecPrivateKeyAttrs, (__bridge id)kSecPublicKeyAttrs]) {
             id value = copy[key];
@@ -40,6 +89,7 @@ static NSMutableDictionary *LCScopedKeychainParameters(CFDictionaryRef parameter
             if (value) {
                 NSMutableDictionary *nested = [value mutableCopy];
                 nested[(__bridge id)kSecAttrAccessGroup] = accessGroup;
+                if (!LCGuardItem(nested, NO)) return nil;
                 copy[key] = nested;
             }
         }
@@ -59,14 +109,20 @@ static SecKeyRef LCKeychainKeyError(CFErrorRef *error) {
 OSStatus new_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
     NSMutableDictionary *copy = LCScopedKeychainParameters(attributes, NO);
     if (!copy || !containerId.length) return LCKeychainParameterError();
+    if (guardScope) {
+        // Apply the add-time defaults to the original (unprefixed) fields.
+        copy = [(__bridge NSDictionary *)attributes mutableCopy];
+        copy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
+        if (!LCGuardItem(copy, YES)) return errSecParam;
+    }
     copy[@"alis"] = containerId; // Used by the UI's per-container cleanup.
-    return orig_SecItemAdd((__bridge CFDictionaryRef)copy, result);
+    return LCFinishItem(orig_SecItemAdd((__bridge CFDictionaryRef)copy, result), result);
 }
 
 OSStatus new_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
     NSMutableDictionary *copy = LCScopedKeychainParameters(query, NO);
     if (!copy) return LCKeychainParameterError();
-    return orig_SecItemCopyMatching((__bridge CFDictionaryRef)copy, result);
+    return LCFinishItem(orig_SecItemCopyMatching((__bridge CFDictionaryRef)copy, result), result);
 }
 
 OSStatus new_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate) {
@@ -74,6 +130,11 @@ OSStatus new_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUp
     if (!copy) return LCKeychainParameterError();
     if (!attributesToUpdate || CFGetTypeID(attributesToUpdate) != CFDictionaryGetTypeID()) return errSecParam;
     NSMutableDictionary *attributes = [(__bridge NSDictionary *)attributesToUpdate mutableCopy];
+    if (guardScope) {
+        if (!LCGuardItem(attributes, NO)) return errSecParam;
+        [attributes removeObjectForKey:(__bridge id)kSecAttrLabel];
+        [attributes removeObjectForKey:@"alis"];
+    }
     // Access groups select items; they are not a mutable item attribute.
     [attributes removeObjectForKey:(__bridge id)kSecAttrAccessGroup];
     return orig_SecItemUpdate((__bridge CFDictionaryRef)copy, (__bridge CFDictionaryRef)attributes);
@@ -114,7 +175,8 @@ static NSString *LCGuestAccessGroup(id index, NSString *team) {
 }
 
 #ifndef BLOOMBOX_KEYCHAIN_TESTING
-void SecItemGuestHooksInit(void)  {
+void SecItemGuestHooksInit(NSString *scope) {
+    guardScope = scope;
 
     const char *home = getenv("HOME");
     containerId = home ? [NSString stringWithUTF8String:home].lastPathComponent : nil;

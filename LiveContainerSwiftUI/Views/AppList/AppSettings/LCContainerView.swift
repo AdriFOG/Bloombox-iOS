@@ -66,9 +66,34 @@ struct LCContainerView : View {
                         Text(container.folderName)
                             .foregroundStyle(.gray)
                     }
-                    Toggle(isOn: $container.isolateAppGroup) {
+                    Toggle("ContainerGuard", isOn: Binding(
+                        get: { container.containerGuardEnabled },
+                        set: { enabled in
+                            guard LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) == nil else {
+                                errorInfo = "lc.container.inUse".loc
+                                errorShow = true
+                                return
+                            }
+                            container.containerGuardEnabled = enabled
+                            delegate.saveContainer(container: container)
+                            container.loadName()
+                            if container.containerGuardEnabled != enabled {
+                                errorInfo = "No se pudo guardar ContainerGuard."
+                                errorShow = true
+                            }
+                        }
+                    ))
+                    .disabled(inUse)
+                    Text("Se aplica al volver a abrir la app. Separa archivos, sesiones, preferencias y portapapeles. Puede pedirte iniciar sesión de nuevo.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Toggle(isOn: Binding(
+                        get: { container.containerGuardEnabled || container.isolateAppGroup },
+                        set: { container.isolateAppGroup = $0 }
+                    )) {
                         Text("lc.container.isolateAppGroup".loc)
                     }
+                    .disabled(container.containerGuardEnabled)
                     .onChange(of: container.isolateAppGroup) { newValue in
                         saveContainer()
                     }

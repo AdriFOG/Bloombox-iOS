@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include "../litehook/src/litehook.h"
 #import "Tweaks/Tweaks.h"
+#import "Tweaks/ContainerGuard/ContainerGuard.h"
 #include <mach-o/ldsyms.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -365,6 +366,15 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
 #endif
         if (checkJITEnabled()) init_bypassDyldLibValidation();
     }
+    if (CGEnabled(guestContainerInfo)) {
+        NSString *scope = request[@"containerGuardScope"];
+        if (![scope isKindOfClass:NSString.class] || !scope.length)
+            return @"ContainerGuard could not identify the extension container.";
+        SecItemGuestHooksInit(scope);
+        if (!CGInstall(homePath, request[@"appBundlePath"], lcAppGroupPath,
+                       request[@"parentContainerPath"], nil, scope, nil))
+            return @"ContainerGuard could not protect the extension.";
+    }
     DyldHooksInit(false, true, 0);
     appMainImageIndex = _dyld_image_count();
     __block void *handle = NULL;
@@ -587,9 +597,25 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     BBInspectorMark("native.container.resolved");
     NSString *newTmpPath = [newHomePath stringByAppendingPathComponent:@"tmp"];
-    remove(newTmpPath.UTF8String);
-    symlink(getenv("TMPDIR"), newTmpPath.UTF8String);
-    
+    NSString *containerInfoPath = [newHomePath stringByAppendingPathComponent:@"LCContainerInfo.plist"];
+    guestContainerInfo = [NSDictionary dictionaryWithContentsOfFile:containerInfoPath];
+    BOOL guarded = !isSideStore && CGEnabled(guestContainerInfo);
+    NSString *scope = guarded ? CGNamespace(dataUUID) : nil;
+    if (guarded) {
+        // Older installations linked tmp to the entire host temporary directory.
+        // Unlink only the link itself. Preserve an existing private directory.
+        struct stat st;
+        if (lstat(newTmpPath.fileSystemRepresentation, &st) == 0 && S_ISLNK(st.st_mode) &&
+            unlink(newTmpPath.fileSystemRepresentation) != 0)
+            return @"ContainerGuard could not detach the shared temporary folder.";
+        if (![fm createDirectoryAtPath:newTmpPath withIntermediateDirectories:YES attributes:nil error:&error])
+            return error.localizedDescription ?: @"Unable to prepare the private temporary folder.";
+    } else {
+        struct stat st;
+        if (lstat(newTmpPath.fileSystemRepresentation, &st) != 0)
+            symlink(getenv("TMPDIR"), newTmpPath.fileSystemRepresentation);
+    }
+
     if([guestAppInfo[@"doSymlinkInbox"] boolValue]) {
         NSString* inboxSymlinkPath = [NSString stringWithFormat:@"%s/%@-Inbox", getenv("TMPDIR"), [appBundle bundleIdentifier]];
         NSString* inboxPath = [newHomePath stringByAppendingPathComponent:@"Inbox"];
@@ -623,8 +649,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     setenv("CFFIXED_USER_HOME", newHomePath.UTF8String, 1);
     setenv("HOME", newHomePath.UTF8String, 1);
-    // we don't change TMP's env in case some apps clear cache by directly deleting the tmp folder,
-    // which if symlinked, the new tmp cannot be recreated (#1040, #1125) or the app may camplain about the tmp folder being a symlimk (#884)
+    // Keep the host inbox handoff above on its original TMPDIR.
+    if (guarded && setenv("TMPDIR", [newTmpPath stringByAppendingString:@"/"].fileSystemRepresentation, 1))
+        return @"ContainerGuard could not redirect temporary storage.";
 
     // Setup directories
     NSArray *dirList = @[@"Library/Caches", @"Library/Cookies", @"Documents", @"SystemData"];
@@ -632,9 +659,6 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         NSString *dirPath = [newHomePath stringByAppendingPathComponent:dir];
         [fm createDirectoryAtPath:dirPath withIntermediateDirectories:YES attributes:nil error:nil];
     }
-    
-    NSString* containerInfoPath = [newHomePath stringByAppendingPathComponent:@"LCContainerInfo.plist"];
-    guestContainerInfo = [NSDictionary dictionaryWithContentsOfFile:containerInfoPath];
     
     [LCSharedUtils setContainerUsingByLC:lcAppUrlScheme folderName:dataUUID auditToken:0];
 
@@ -668,7 +692,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         NSExtensionGuestHooksInit(appBundle.bundleURL, [NSURL fileURLWithPath:newHomePath isDirectory:YES]);
     }
     if(!isSideStore) {
-        SecItemGuestHooksInit();
+        SecItemGuestHooksInit(scope);
         NSFMGuestHooksInit();
         initDead10ccFix();
     }
@@ -697,6 +721,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
     
     bool is32bit = [guestAppInfo[@"is32bit"] boolValue];
+    NSString *translatorPath = nil;
     if(is32bit) {
         [lcUserDefaults removeObjectForKey:@"LC32BitTranslationLayerLogFile"];
         if (!isJitEnabled) {
@@ -721,6 +746,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
             return appError;
         }
         // maybe need to save selected32bitLayerBundle to static variable?
+        translatorPath = selected32bitLayerBundle.bundlePath;
         appExecPath = strdup(selected32bitLayerBundle.executablePath.UTF8String);
         overwriteExecPath(appExecPath);
     }
@@ -728,6 +754,15 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         tweakLoaderLoaded = true;
     }
     
+    // Install before dlopen, including constructors and +load, not just main.
+    if (guarded) {
+        NSString *loader = lcMainBundle.bundlePath;
+        if (isLiveProcess) loader = loader.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+        loader = [loader stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"];
+        if (!CGInstall(newHomePath, bundlePath, lcAppGroupPath, nil, translatorPath, scope, loader))
+            return @"ContainerGuard could not initialize. Guest launch stopped.";
+        BBInspectorMark("native.container.guard.ready");
+    }
     BBInspectorMark("native.dlopen.begin");
     // Preload executable to bypass RT_NOLOAD
     appMainImageIndex = _dyld_image_count();
