@@ -8,7 +8,6 @@
 #import <Security/Security.h>
 #ifndef BLOOMBOX_KEYCHAIN_TESTING
 #import "utils.h"
-#import "ContainerGuard/ContainerGuard.h"
 #import <CommonCrypto/CommonDigest.h>
 #import "../../litehook/src/litehook.h"
 #import "LCSharedUtils.h"
@@ -109,7 +108,11 @@ OSStatus new_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
     NSMutableDictionary *copy = LCScopedKeychainParameters(attributes, NO, YES);
     if (!copy || !containerId.length) return LCKeychainParameterError();
     copy[@"alis"] = containerId; // Used by the UI's per-container cleanup.
-    return LCFinishItem(orig_SecItemAdd((__bridge CFDictionaryRef)copy, result), result);
+    if (!guardScope || !result) return orig_SecItemAdd((__bridge CFDictionaryRef)copy, result);
+    CFTypeRef value = NULL;
+    OSStatus status = orig_SecItemAdd((__bridge CFDictionaryRef)copy, &value);
+    if (status == errSecSuccess) *result = value;
+    return LCFinishItem(status, result);
 }
 
 OSStatus new_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {

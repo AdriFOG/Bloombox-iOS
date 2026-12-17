@@ -58,7 +58,7 @@ NSDictionary* prepareGuestPlugInConfig(NSBundle* guestBundle, NSError** errorOut
             @"containerPath": containerURL.path,
             @"bookmarks": bookmarks,
             @"guestAppInfo": NSUserDefaults.guestAppInfo ?: @{},
-            @"containerGuardScope": CGNamespace(guestExtensionsContainerURL.lastPathComponent) ?: @"",
+            @"containerGuardScope": CGCurrentScope() ?: @"",
             @"guestContainerInfo": NSUserDefaults.guestContainerInfo ?: @{},
             @"appGroupPath": NSUserDefaults.lcAppGroupPath ?: @"",
             @"parentContainerPath": guestExtensionsContainerURL.path,

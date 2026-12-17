@@ -600,7 +600,13 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     NSString *containerInfoPath = [newHomePath stringByAppendingPathComponent:@"LCContainerInfo.plist"];
     guestContainerInfo = [NSDictionary dictionaryWithContentsOfFile:containerInfoPath];
     BOOL guarded = !isSideStore && CGEnabled(guestContainerInfo);
-    NSString *scope = guarded ? CGNamespace(dataUUID) : nil;
+    NSString *scope = nil;
+    if (guarded) {
+        if (!lcGuestAppId.length || !dataUUID.length) return @"Missing guest container identity.";
+        // Preserve identity across moves between local and shared storage.
+        scope = CGNamespace([NSString stringWithFormat:@"%lu.%@.%@",
+                             (unsigned long)lcGuestAppId.length, lcGuestAppId, dataUUID]);
+    }
     if (guarded) {
         // Older installations linked tmp to the entire host temporary directory.
         // Unlink only the link itself. Preserve an existing private directory.

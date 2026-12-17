@@ -23,7 +23,11 @@ int main(int argc, char **argv) {
     struct stat st;
     assert(cg_stat("data/A/Library/Caches", &st) == 0);
     assert(cg_access("host/Documents/Applications/Mine.app", F_OK) == 0);
-    DENIED(cg_stat("data/AB", &st) < 0);
+    errno = EBADF;
+    assert(cg_stat("data/AB", &st) < 0 && errno == ENOENT);
+    DENIED(cg_stat("host/Documents/Data/Application/alias", &st) < 0);
+    DENIED(cg_realpath("host/Documents/Tweaks/alias", NULL) == NULL);
+    DENIED(cg_stat("host/Documents/Tweaks/alias/tmp", &st) < 0);
     DENIED(cg_lstat("data/A/link", &st) < 0);
     DENIED(cg_access("data/A/link/secret", F_OK) < 0);
     DENIED(cg_openat(parent, "A/../AB/secret", O_RDONLY) < 0);

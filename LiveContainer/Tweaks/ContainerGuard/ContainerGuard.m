@@ -11,6 +11,8 @@
 static NSString *profile;
 static NSString *trustedLoader;
 
+NSString *CGCurrentScope(void) { return profile; }
+
 NSString *CGNamespace(NSString *identifier) {
     if (!identifier.length) return nil;
     NSData *input = [identifier dataUsingEncoding:NSUTF8StringEncoding];
@@ -71,6 +73,7 @@ static NSDirectoryEnumerator *filtered(NSDirectoryEnumerator *source, NSString *
 }
 - (NSArray *)lcg_contentsOfDirectoryAtPath:(NSString *)path error:(NSError **)error {
     if (!visible(path)) { missing(error); return nil; }
+    path = path.stringByResolvingSymlinksInPath;
     NSArray *items = [self lcg_contentsOfDirectoryAtPath:path error:error];
     return [items filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *item, NSDictionary *bindings) {
         return visible([path stringByAppendingPathComponent:item]);
@@ -80,15 +83,14 @@ static NSDirectoryEnumerator *filtered(NSDirectoryEnumerator *source, NSString *
                                  options:(NSDirectoryEnumerationOptions)options error:(NSError **)error {
     // Only the host's own loader may obtain its startup list. The guest never
     // inherits a thread-wide exception while a tweak's initializer executes.
-    if (trustedLoader && url.isFileURL && !visible(url.path)) {
+    if (url.isFileURL && !visible(url.path)) {
         Dl_info image = {0};
-        if (dladdr(__builtin_return_address(0), &image) && image.dli_fname &&
+        if (trustedLoader && dladdr(__builtin_return_address(0), &image) && image.dli_fname &&
             [trustedLoader isEqualToString:[@(image.dli_fname) stringByResolvingSymlinksInPath]]) {
             return [self lcg_contentsOfDirectoryAtURL:url includingPropertiesForKeys:keys options:options error:error];
         }
         missing(error); return nil;
     }
-    if (url.isFileURL && !visible(url.path)) { missing(error); return nil; }
     // The URL enumerator does not descend into a symlink used as the
     // directory itself. Check it first, then enumerate its canonical target.
     if (url.isFileURL) url = url.URLByResolvingSymlinksInPath;
@@ -99,7 +101,8 @@ static NSDirectoryEnumerator *filtered(NSDirectoryEnumerator *source, NSString *
 }
 - (NSDirectoryEnumerator *)lcg_enumeratorAtPath:(NSString *)path {
     if (!visible(path)) { errno = ENOENT; return nil; }
-    return filtered([self lcg_enumeratorAtPath:path.stringByResolvingSymlinksInPath], path);
+    path = path.stringByResolvingSymlinksInPath;
+    return filtered([self lcg_enumeratorAtPath:path], path);
 }
 - (NSDirectoryEnumerator *)lcg_enumeratorAtURL:(NSURL *)url includingPropertiesForKeys:(NSArray *)keys
                                       options:(NSDirectoryEnumerationOptions)options

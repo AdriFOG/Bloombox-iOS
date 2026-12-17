@@ -57,6 +57,35 @@ static bool allowed(const char *p) {
            !under(p, roots.group) && !under(p, roots.deviceData);
 }
 
+// Check the spelling as well as the final destination. For example, a
+// symlink inside another profile must not make its name visible just because
+// it points back to the active guest. Only the canonical check can grant access.
+static bool permittedSpelling(const char *absolute) {
+    Path normal;
+    size_t n = 0;
+#ifdef __APPLE__
+    if (!strncmp(absolute, "/var/", 5)) {
+        memcpy(normal, "/private", 8);
+        n = 8;
+    }
+#endif
+    while (*absolute) {
+        if (*absolute == '/') { absolute++; continue; }
+        size_t len = strcspn(absolute, "/");
+        if (len == 2 && !memcmp(absolute, "..", 2)) {
+            while (n && normal[--n] != '/') {}
+        } else if (len != 1 || absolute[0] != '.') {
+            if (n + len + 2 > sizeof normal) return false;
+            normal[n++] = '/';
+            memcpy(normal+n, absolute, len);
+            n += len;
+        }
+        absolute += len;
+    }
+    normal[n] = 0;
+    return allowed(normal);
+}
+
 static bool directoryPath(int fd, Path out) {
     if (fd == AT_FDCWD) return getcwd(out, PATH_MAX) != NULL;
 #ifdef __APPLE__
@@ -101,15 +130,17 @@ static bool visibleAt(int fd, const char *path) {
     if (!roots.active || resolving || !path || !*path) return true;
     int saved = errno;
     resolving++;
+    errno = 0;
     Path absolute, base;
     bool ok;
     if (*path == '/') {
         ok = strnlen(path, PATH_MAX) < PATH_MAX;
         if (ok) strcpy(absolute, path);
+        else errno = ENAMETOOLONG;
     } else {
         ok = directoryPath(fd, base) && join(absolute, base, path);
     }
-    if (ok) ok = resolveAllowed(absolute);
+    if (ok) ok = permittedSpelling(absolute) && resolveAllowed(absolute);
     int failure = errno;
     resolving--;
     errno = ok ? saved : (failure == EBADF || failure == ENAMETOOLONG ? failure : ENOENT);
@@ -147,7 +178,7 @@ static char *cg_realpath(const char *p, char *buffer) {
         if (CGVisible(p)) errno = e;
         return NULL;
     }
-    if (!allowed(result)) { errno = ENOENT; return NULL; }
+    if (!allowed(result) || !CGVisible(p)) { errno = ENOENT; return NULL; }
     return buffer ? strcpy(buffer,result) : strdup(result);
 }
 
@@ -180,15 +211,28 @@ static int cg_readdir_r(DIR *dir, struct dirent *buf, struct dirent **result) {
     return status;
 }
 
+// A LiveProcess bookmark can grant a child directory without access to
+// the host root. Use the absolute host path as a deny rule only. Paths in
+// the allow list always require a successful realpath.
+static bool protectedPath(const char *input, Path out) {
+    if (!input || input[0] != '/' || !strcmp(input, "/")) return false;
+    if (sys_realpath(input, out)) return strcmp(out, "/") != 0;
+    if (errno != EACCES && errno != EPERM) return false;
+    if (strstr(input, "/../") || strstr(input, "/./") || strstr(input, "//")) return false;
+    const char *prefix = !strncmp(input, "/var/", 5) ? "/private" : "";
+    int count = snprintf(out, PATH_MAX, "%s%s", prefix, input);
+    return count > 1 && count < PATH_MAX;
+}
+
 static bool rootPath(const char *input, Path out) {
     return input && input[0] == '/' && sys_realpath(input, out) && strcmp(out, "/");
 }
 bool CGStartPaths(const char *host, const char *process, const char *group,
                   const char *home, const char *bundle, const char *parentGroup,
                   const char *translator) {
-    if (roots.active || !rootPath(host, roots.host) || !rootPath(home, roots.home) ||
+    if (roots.active || !protectedPath(host, roots.host) || !rootPath(home, roots.home) ||
         !rootPath(bundle, roots.bundle) || (process && !rootPath(process, roots.process)) ||
-        (group && !rootPath(group, roots.group)) ||
+        (group && !protectedPath(group, roots.group)) ||
         (parentGroup && !rootPath(parentGroup, roots.parentGroup)) ||
         (translator && !rootPath(translator, roots.translator))) return false;
     if (!join(roots.localData, roots.host, "Documents/Data/Application") ||
@@ -199,8 +243,13 @@ bool CGStartPaths(const char *host, const char *process, const char *group,
     strcpy(roots.deviceData, roots.host);
     char *slash = strrchr(roots.deviceData, '/');
     *slash = 0;
-    if (!strstr(roots.deviceData, "/Data/Application")) roots.deviceData[0] = 0;
-    if (under(roots.host, roots.home) || under(roots.host, roots.bundle) ||
+    size_t length = strlen(roots.deviceData);
+    const char *suffix = "/Data/Application";
+    if (length < strlen(suffix) || strcmp(roots.deviceData+length-strlen(suffix), suffix))
+        roots.deviceData[0] = 0;
+    if (under(roots.localData, roots.home) || under(roots.localData, roots.bundle) ||
+        (group && (under(roots.sharedData, roots.home) || under(roots.sharedData, roots.bundle))) ||
+        under(roots.host, roots.home) || under(roots.host, roots.bundle) ||
         (group && (under(roots.group,roots.home) || under(roots.group,roots.bundle))) ||
         dataRoot(roots.home) || dataRoot(roots.bundle)) return false;
     roots.active = true;

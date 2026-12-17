@@ -22,6 +22,8 @@ ln -s host/Documents/Data/Application data
 mkdir -p data/{A/{Library/Caches,tmp},AB}
 touch data/AB/secret data/A/LCContainerInfo.plist
 ln -s ../AB data/A/link
+ln -s A data/alias
+ln -s "$PWD/data/A" host/Documents/Tweaks/alias
 ln -s ../AB/new data/A/dangling
 export HOST_PATH="$PWD/host" GROUP_PATH="$PWD/group" HOME_PATH="$PWD/data/A" BUNDLE_PATH="$PWD/host/Documents/Applications/Mine.app"
 export CG_OTHER="$PWD/data/AB/secret" CG_OWN="$PWD/data/A/tmp/fresh"

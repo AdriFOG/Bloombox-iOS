@@ -78,13 +78,15 @@ struct LCContainerView : View {
                             delegate.saveContainer(container: container)
                             container.loadName()
                             if container.containerGuardEnabled != enabled {
-                                errorInfo = "No se pudo guardar ContainerGuard."
+                                errorInfo = BloomBoxL10n.isEnglish ? "Could not save ContainerGuard." : "No se pudo guardar ContainerGuard."
                                 errorShow = true
                             }
                         }
                     ))
                     .disabled(inUse)
-                    Text("Se aplica al volver a abrir la app. Separa archivos, sesiones, preferencias y portapapeles. Puede pedirte iniciar sesión de nuevo.")
+                    Text(BloomBoxL10n.isEnglish
+                         ? "Takes effect on next launch. Separates files, logins, preferences and clipboard. You may need to sign in again."
+                         : "Se aplica al volver a abrir la app. Separa archivos, sesiones, preferencias y portapapeles. Puede pedirte iniciar sesión de nuevo.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Toggle(isOn: Binding(
