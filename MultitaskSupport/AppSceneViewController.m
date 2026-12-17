@@ -12,6 +12,8 @@
 #import "PiPManager.h"
 #import "Localization.h"
 #import "LCSharedUtils.h"
+#import "../LiveContainer/Tweaks/ContainerGuard/CGFolders.h"
+#import "../LiveContainer/Tweaks/ContainerGuard/ContainerGuard.h"
 #import "utils.h"
 #import "UIKitPrivate+MultitaskSupport.h"
 
@@ -225,6 +227,29 @@
                         bookmarkError.localizedDescription ?: @"bookmark no disponible"]}];
             [delegate appSceneVC:self didInitializeWithError:permissionError];
             return nil;
+        }
+    }
+    // Add optional, individually scoped folders after checking the required
+    // bookmarks. Never request the Documents root for a folder permission.
+    NSString *grantKey = CGFolderKey(self.nikaidoProfileKey, dataUUID);
+    if (grantKey && docURL && ![bundleId isEqualToString:@"builtinSideStore"]) {
+        NSDictionary *selected = CGValidFolders(docURL.path, [NSUserDefaults.standardUserDefaults dictionaryForKey:grantKey]);
+        if (selected.count) {
+            NSString *root = isSharedApp ? [LCSharedUtils.appGroupPath.path stringByAppendingPathComponent:@"LiveContainer"] : docURL.path;
+            NSString *dataPath = [[root stringByAppendingPathComponent:@"Data/Application"] stringByAppendingPathComponent:dataUUID];
+            NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[dataPath stringByAppendingPathComponent:@"LCContainerInfo.plist"]];
+            NSMutableDictionary *approved = [NSMutableDictionary dictionary];
+            if (info && CGEnabled(info)) {
+                for (NSString *name in selected) {
+                    NSString *path = CGFolderTarget(docURL.path, name);
+                    if (!path) continue;
+                    NSURL *url = [NSURL fileURLWithPath:path isDirectory:YES];
+                    NSData *token = [url bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+                    if (!token) continue;
+                    approved[name] = @{@"mode":selected[name], @"token":token};
+                }
+            }
+            if (approved.count) userInfo[@"CGFolders"] = approved;
         }
     }
     item.userInfo = userInfo;

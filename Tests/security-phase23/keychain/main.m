@@ -83,5 +83,24 @@ int main(void) { @autoreleasepool {
     NSDictionary *malformed = @{(__bridge id)kSecPrivateKeyAttrs: @"invalid"};
     assert(new_SecKeyCreateRandomKey((__bridge CFDictionaryRef)malformed, NULL) == NULL);
     assert(calls == 0);
+    accessGroup = @"shared-group-0";
+    NSDictionary *password = @{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
+                              (__bridge id)kSecAttrService:@"example"};
+    CFDictionaryRef login = (__bridge CFDictionaryRef)password;
+    returnedStatus = errSecSuccess;
+    for (NSString *scope in @[@"profileA", @"profileB"]) {
+        guardScope = scope;
+        containerId = scope;
+        assert(new_SecItemAdd(login, NULL) == errSecSuccess);
+        assert([observed[(__bridge id)kSecAttrLabel] isEqual:scope]);
+        assert([observed[(__bridge id)kSecAttrService] isEqual:[scope stringByAppendingString:@".example"]]);
+        assert([LCGuestResult(observed)[(__bridge id)kSecAttrService] isEqual:@"example"]);
+        assert(new_SecItemCopyMatching(login, NULL) == errSecSuccess);
+        assert([observed[(__bridge id)kSecAttrLabel] isEqual:scope]);
+        assert(new_SecItemUpdate(login, q) == errSecSuccess);
+        assert(!updated[(__bridge id)kSecAttrLabel] && !updated[(__bridge id)kSecAttrAccessGroup]);
+        assert(new_SecItemDelete(q) == errSecSuccess);
+        assert([observed[(__bridge id)kSecAttrLabel] isEqual:scope]);
+    }
     puts("PASS: seven wrappers preserve scope, propagate errors once and deny invalid context (mocks).");
 } }

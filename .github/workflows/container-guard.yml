@@ -1,0 +1,58 @@
+name: ContainerGuard module
+on:
+  push:
+    branches: [feature/bloombox-5.0-container-guard]
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  module:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Compare optimized startup with the original 5.0 guard
+        if: github.event.before == '227371c38c7b086e0d7616dceae690cbce68b3b1'
+        run: |
+          set -euo pipefail
+          old=$(mktemp -d)
+          git archive HEAD^ LiveContainer/Tweaks/ContainerGuard | tar -x -C "$old"
+          mkdir -p "$old/Tests"
+          cp -R Tests/container-guard Tests/security-phase23 "$old/Tests/"
+          cp LiveContainer/Tweaks/SecItem.m "$old/LiveContainer/Tweaks/"
+          if CG_OPT=-Os bash "$old/Tests/container-guard/run.sh"; then
+            echo "Previous optimized module passed on this runner"
+          else
+            echo "Previous optimized module stopped with status $?"
+          fi
+      - name: Verify optimized module and Foundation startup
+        run: CG_OPT=-Os bash Tests/container-guard/run.sh
+      - name: Verify unoptimized startup
+        run: CG_OPT=-O0 bash Tests/container-guard/run.sh
+      - name: Upload complete source files with their original paths
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomBox-5.0-ContainerGuard-source
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            .github/workflows/container-guard.yml
+            .github/workflows/reliable-ipa.yml
+            LiveContainer/LCBootstrap.m
+            LiveProcess/main.m
+            MultitaskSupport/AppSceneViewController.m
+            LiveContainerSwiftUI/Views/AppList/AppSettings/CGSharedFoldersView.swift
+            LiveContainer/LivePlugInSupport/NSExtension+GuestHooks.m
+            LiveContainer/Tweaks/ContainerGuard/
+            LiveContainer/Tweaks/NSFileManager+GuestHooks.m
+            LiveContainer/Tweaks/SecItem.m
+            LiveContainer/Tweaks/Tweaks.h
+            LiveContainerSwiftUI/Models/LCContainer.swift
+            LiveContainerSwiftUI/Views/AppList/AppSettings/LCContainerView.swift
+            Tests/container-guard/
+            Tests/security-phase23/keychain/main.m
+            docs/licenses/ContainerGuard-fishhook.txt
