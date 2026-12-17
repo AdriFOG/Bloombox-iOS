@@ -5,6 +5,7 @@ struct BloomBoxRPGGameLibrarySheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var snapshot: BloomBoxRPGGameLibrary.Snapshot?
     @State private var failed = false
+    @State private var failureCode = ""
     @State private var scanID = UUID()
     @State private var selectedGame: BloomBoxRPGGameLibrary.Game?
     @State private var launching = false
@@ -24,16 +25,20 @@ struct BloomBoxRPGGameLibrarySheet: View {
                 Section(text("Juegos detectados", "Detected games")) {
                     if failed {
                         Text(text("No se pudo leer la carpeta RPG Legacy.", "Could not read the RPG Legacy folder."))
+                        Text(verbatim: failureCode).font(.caption).foregroundStyle(.secondary)
                     } else if let snapshot {
                         if let missing = snapshot.missingFolder {
                             let folder = missing == .roms ? "ROMs" : "ROMs / RPG Legacy"
                             Text(verbatim: text("BloomBox no ve la carpeta ", "BloomBox can't see the folder ") + folder + ".")
                                 .foregroundStyle(.secondary)
                         } else if snapshot.games.isEmpty {
-                            Text(text("No se encontraron juegos. Cada juego necesita RPG_RT.ldb y RPG_RT.lmt en la misma carpeta.",
-                                      "No games found. Each game needs RPG_RT.ldb and RPG_RT.lmt in the same folder."))
+                            Text(snapshot.incomplete
+                                 ? text("La búsqueda quedó incompleta; no se pudo confirmar si hay juegos.",
+                                        "The scan was incomplete; games may still be present.")
+                                 : text("No se encontraron juegos. Cada juego necesita RPG_RT.ldb y RPG_RT.lmt en la misma carpeta.",
+                                        "No games found. Each game needs RPG_RT.ldb and RPG_RT.lmt in the same folder."))
                                 .foregroundStyle(.secondary)
-                            Text(verbatim: text("Carpetas revisadas: ", "Folders scanned: ") + String(snapshot.scannedFolders))
+                            Text(verbatim: text("Carpetas intentadas: ", "Folders attempted: ") + String(snapshot.scannedFolders))
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(snapshot.games) { game in
@@ -46,6 +51,11 @@ struct BloomBoxRPGGameLibrarySheet: View {
                                 .buttonStyle(.borderless)
                                 .disabled(launching || game.relativePath.components(separatedBy: "/").count < 3)
                             }
+                        }
+                        if let issue = snapshot.readFailure {
+                            Text(verbatim: text("Error de lectura en ", "Read error in ") + issue.relativeFolder +
+                                 " (" + issue.domain + " " + String(issue.code) + ")")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                         if snapshot.incomplete {
                             Label(text("No se pudo revisar toda la carpeta.", "Some folders couldn’t be scanned."),
@@ -88,6 +98,7 @@ struct BloomBoxRPGGameLibrarySheet: View {
         .task(id: scanID) {
             snapshot = nil
             failed = false
+            failureCode = ""
             let worker = Task.detached(priority: .utility) {
                 guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
                 else { throw CocoaError(.fileReadNoSuchFile) }
@@ -101,7 +112,11 @@ struct BloomBoxRPGGameLibrarySheet: View {
             } catch is CancellationError {
                 return
             } catch {
-                if !Task.isCancelled { failed = true }
+                if !Task.isCancelled {
+                    let issue = error as NSError
+                    failureCode = issue.domain + " " + String(issue.code)
+                    failed = true
+                }
             }
         }
     }

@@ -42,6 +42,7 @@ try put(outside, "RPG_RT.lmt")
 try fm.createSymbolicLink(at: module.appendingPathComponent("External"), withDestinationURL: outside)
 
 let snapshot = try BloomBoxRPGGameLibrary.scan(documents: documents)
+precondition(snapshot.readFailure == nil)
 precondition(!snapshot.incomplete && snapshot.missingFolder == nil && snapshot.scannedFolders >= 4)
 precondition(Set(snapshot.games.map(\.relativePath)) == [
     "RPG Legacy/Ib/RPG_RT.ldb",
@@ -63,6 +64,32 @@ do {
     precondition(error.code == .fileReadNoPermission)
 }
 print("RPG Legacy: empty/missing, nested games, duplicate filenames, uppercase, invalid projects, symlinks and scan limits OK.")
+
+// Reproduce an actual enumeration failure without touching user data.
+func checkReadFailure() throws {
+    let deniedDocuments = fixture.appendingPathComponent("ReadFailure/Documents", isDirectory: true)
+    let deniedGame = deniedDocuments.appendingPathComponent("ROMs/RPG Legacy/Test Game", isDirectory: true)
+    try put(deniedGame, "RPG_RT.ldb")
+    try put(deniedGame, "RPG_RT.lmt")
+    try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: deniedGame.path)
+    defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: deniedGame.path) }
+    // Privileged runners can bypass mode bits; do not claim this case passed there.
+    guard !fm.isReadableFile(atPath: deniedGame.path) else {
+        print("SKIP: read-failure fixture requires an unprivileged runner")
+        return
+    }
+    let denied = try BloomBoxRPGGameLibrary.scan(documents: deniedDocuments)
+    precondition(denied.games.isEmpty && denied.incomplete && denied.missingFolder == nil)
+    precondition(denied.scannedFolders == 2, "The count includes the failed enumeration attempt")
+    precondition(denied.readFailure?.relativeFolder == "RPG Legacy/Test Game")
+    precondition(denied.readFailure?.domain.isEmpty == false)
+    precondition(denied.readFailure?.code != 0)
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: deniedGame.path)
+    let retry = try BloomBoxRPGGameLibrary.scan(documents: deniedDocuments)
+    precondition(retry.games.count == 1 && !retry.incomplete && retry.readFailure == nil)
+    print("RPG Legacy: real read error retains relative folder/domain/code; refreshed scan clears it OK.")
+}
+try checkReadFailure()
 
 let guest = fixture.appendingPathComponent("RetroArch.app", isDirectory: true)
 let bundledCore = guest.appendingPathComponent("Frameworks/easyrpg.libretro.framework", isDirectory: true)
