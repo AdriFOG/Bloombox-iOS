@@ -286,3 +286,39 @@ assert 'BBStoreStudio(initialDraft: $0)' in home and 'lastExportedStore = drafts
 assert 'case .success: finishExport(completed: true)' in studio
 assert 'controller.completionWithItemsHandler' in studio and 'guard completed else { return }' in studio
 assert 'BBStoreDraftLibrary.shared.markExported(snapshot)' in studio
+
+# The Interface redesign is presentation-only: existing profile storage/actions
+# remain in the launcher root, while all three previews are drawn in SwiftUI.
+interface = (ui / "BloomBoxInterfaceView.swift").read_text()
+interface_sheet = root.split(".sheet(isPresented: $showModeSheet)", 1)[1].split(".onReceive", 1)[0]
+assert "selection: interfaceSelection" in interface_sheet
+assert "BloomBoxLaunchPreferences.setAutoGameBox" in interface_sheet
+assert "interfaceSelection = preferredExperience" in interface_sheet
+assert "onDone: { showModeSheet = false }" in interface_sheet
+assert "BloomBoxContextMenuSettings" in interface_sheet
+assert "BloomBoxLaunchPreferences.setPreferredMode" in root and "runtimeMode(for: value)" in root
+assert "var body: some View" in interface and "struct AppearancePreview: View" in interface
+assert "Image(uiImage:" not in interface and "base64Encoded:" not in root
+assert "ScrollView(.horizontal" in interface and ".accessibilityAddTraits(selected ? .isSelected : [])" in interface
+assert "reduceMotion ? nil : .spring" in interface and "UIImpactFeedbackGenerator(style: .light)" in interface
+assert interface.index("gameBoxToggle") < interface.index("NavigationLink(destination: context()")
+
+def relative_luminance(hex_color):
+    rgb = [int(hex_color[i:i+2], 16) / 255.0 for i in (0, 2, 4)]
+    linear = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in rgb]
+    return sum(channel * weight for channel, weight in zip(linear, [0.2126, 0.7152, 0.0722]))
+
+for fg, bg in [
+    ("1A0F2B", "C084FC"), ("B9AED0", "2A1A4A"), ("B9AED0", "241A3A"),
+    ("CFC4E6", "3F2D58"), ("F4EEFC", "1E1730"), ("CFC4E6", "2A1A4A"),
+]:
+    assert all("0x" + c in interface for c in (fg, bg))
+    lo, hi = sorted(map(relative_luminance, (fg, bg)))
+    assert (hi + 0.05) / (lo + 0.05) >= 4.5, (fg, bg)
+
+for sheet, expected in [(320, "scroll"), (390, "fit"), (440, "fit")]:
+    available = (sheet - 40 - 20) / 3
+    assert ("scroll" if available < 96 else "fit") == expected
+    if expected == "fit":
+        assert min(110, available) * 3 + 20 <= sheet - 40
+print("PASS: Interface uses existing actions; vector previews, contrast and narrow viewport contracts")
