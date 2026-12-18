@@ -98,7 +98,8 @@ assert radar_views.count(r'ForEach(stores, id: \.catalogKey)') == 1
 assert '.task(id: checking)' in radar_views and 'guard !Task.isCancelled, allowed else' in radar_views
 assert 'let requestKey = store.catalogKey' in verified and 'let approvedKeys = Set(' in verified
 assert 'BBCommunityDetail(item: item, closeSheet: { selected = nil }, radarStore: store)' in radar_views
-assert 'BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin, url: url, console: group)' in manual_community
+assert 'BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin,' in manual_community
+assert 'url: download, console: console)' in manual_community
 rom_button = manual_community.split('private struct BBRomDownloadButton:', 1)[1]
 assert '.confirmationDialog(' in rom_button and 'action: start' in rom_button
 before_download = rom_button.split('@MainActor private func start()', 1)[1].split('BBPublicFetch.downloadROM(', 1)[0]
@@ -287,7 +288,7 @@ assert 'url.query == nil' in catalog and 'url.pathExtension.lowercased() == "jso
 assert 'func directROM(_ app: App, console: Category)' in catalog
 assert 'isROMStore && page.isEmpty ? file : page' in catalog
 assert 'var limit: Int? = nil' in studio and 'multiline: true' in studio
-assert 'design.romDownloadSource(app, console: group)' in community
+assert 'design?.romDownloadSource(app, console: $0)' in community
 assert 'if let direct = directROM(app, console: console)' in catalog and 'BBDriveROMSource(original) != nil' in catalog
 assert 'mediaFireHandoff(from: owner.page, to: url)' in mini and 'action.sourceFrame.isMainFrame' in mini
 assert '(direct || afterTap || url == owner.page || providerHandoff)' in mini
@@ -345,7 +346,7 @@ assert "approved.contains($0.catalogKey)" in catalog
 assert "externalAccepted && filter == .all" in storefront
 assert "focusedEntryID: result.entry.id" in storefront
 assert "enabledCommunityStores.contains(where: { $0.id == result.item.id })" in storefront
-assert "ForEach(romEntries(in: group))" in community
+assert "ForEach(item.catalog.entries(in: group))" in community
 print("PASS: storefront searches enabled ROMs by title, source and console, opening native details.")
 
 linked_refresh = catalog.split("func refreshLinked(ids:", 1)[1].split("func fetch(", 1)[0]
@@ -424,3 +425,14 @@ assert "if kind.isDrive, [\"text/html\"" in fetch
 assert ".onChange(of: value) { if downloadLink { recognizeDrive($0) } }" in studio
 assert "BBDriveROMSource(direct) != nil" in native and "BBDriveROMSource(target) != nil" in store
 print("PASS: Drive entries use the restricted native transfer, retain the original and validate app downloads.")
+
+rom_detail = radar_detail.split("private func romDetail(_ entry:", 1)[1].split("private func appCard", 1)[0]
+assert "if item.catalog.isROMStore {\n                    romDetail(entry)" in radar_detail
+assert "Button { selectedROM = entry }" in radar_detail
+assert "focusedEntryID: entry.id" in radar_detail and "returnToROMCatalog: { selectedROM = nil }" in radar_detail
+assert "BBInstallationPresentation(title: entry.name" in rom_detail
+assert "BBInstallationOrigin(name: item.catalog.name" in rom_detail and "showROMOrigin = true" in rom_detail
+assert "BBExpandableDescription(value: entry.description)" in rom_detail
+assert "BBRomDownloadButton" in rom_detail and "BBDriveROMSource.browserPage(for: fallback)" in rom_detail
+assert "return [highlighted]" not in radar_detail and "setInitialConsole" not in radar_detail
+print("PASS: tapping a ROM opens only that game; the origin card separately opens its catalog.")

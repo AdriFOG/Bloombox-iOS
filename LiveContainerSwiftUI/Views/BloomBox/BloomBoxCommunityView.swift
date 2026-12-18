@@ -557,6 +557,7 @@ struct BBCommunityDetail: View {
     var focusedEntryID: String? = nil
     var closeSheet: (() -> Void)? = nil
     var radarStore: BBVerifiedDirectory.Store? = nil
+    var returnToROMCatalog: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     private var closeSymbol: String { closeSheet == nil ? "chevron.left" : "xmark" }
@@ -565,12 +566,6 @@ struct BBCommunityDetail: View {
         if let closeSheet { closeSheet() } else { dismiss() }
     }
 
-    private var entries: [BBCommunityCatalog.Entry] {
-        guard let focusedEntryID, let highlighted = item.catalog.apps.first(where: { $0.id == focusedEntryID }) else {
-            return item.catalog.apps
-        }
-        return [highlighted] + item.catalog.apps.filter { $0.id != focusedEntryID }
-    }
     @Environment(\.openURL) private var openURL
     @Environment(\.bbMiniImport) private var miniImporter
     @State private var miniRequest: BBMiniDownloadRequest?
@@ -578,7 +573,8 @@ struct BBCommunityDetail: View {
     @State private var failed = false
     @State private var checking = false
     @State private var console: String?
-    @State private var setInitialConsole = false
+    @State private var selectedROM: BBCommunityCatalog.Entry?
+    @State private var showROMOrigin = false
     @State private var radarSaved = false
     @State private var radarVerified = false
     @State private var confirmRadarSave = false
@@ -591,10 +587,14 @@ struct BBCommunityDetail: View {
 
     var body: some View {
         Group {
-            if !item.catalog.isROMStore, let focusedEntryID,
+            if let focusedEntryID,
                let entry = item.catalog.apps.first(where: { $0.id == focusedEntryID }) {
-                BBCommunityListingSheet(row: BBCommunityListing(store: item, entry: entry), radarStore: radarStore,
-                    closeSheet: close, reviewActions: radarStore == nil ? nil : AnyView(radarPreviewActions))
+                if item.catalog.isROMStore {
+                    romDetail(entry)
+                } else {
+                    BBCommunityListingSheet(row: BBCommunityListing(store: item, entry: entry), radarStore: radarStore,
+                        closeSheet: close, reviewActions: radarStore == nil ? nil : AnyView(radarPreviewActions))
+                }
             } else {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
@@ -620,7 +620,7 @@ struct BBCommunityDetail: View {
                     }
                 }
                 HStack(alignment: .top, spacing: 8) {
-                    metric(item.catalog.isROMStore ? "ROMs" : "Apps") { Text("\(entries.count)") }
+                    metric(item.catalog.isROMStore ? "ROMs" : "Apps") { Text("\(item.catalog.apps.count)") }
                     metric(communityText("Actualizada", "Updated")) { Text(item.saved, style: .date) }
                     metric(communityText("Origen", "Source")) {
                         Text(item.source?.host ?? communityText("Local", "Local")).lineLimit(1)
@@ -631,7 +631,7 @@ struct BBCommunityDetail: View {
                     romListings(design.categories)
                 } else {
                     Text("Apps").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    ForEach(entries) { entry in appCard(entry) }
+                    ForEach(item.catalog.apps) { entry in appCard(entry) }
                 }
             }.padding(16)
         }
@@ -639,11 +639,16 @@ struct BBCommunityDetail: View {
         }
         .background((scheme == .dark ? Color(white: 0.055) : Color(uiColor: .systemGroupedBackground)).ignoresSafeArea())
         .navigationBarHidden(true)
-        .onAppear {
-            guard !setInitialConsole else { return }
-            setInitialConsole = true
-            if let focusedEntryID, item.catalog.isROMStore {
-                console = item.catalog.design?.apps.first(where: { $0.id == focusedEntryID })?.category
+        .sheet(item: $selectedROM) { entry in
+            if externalAccepted {
+                BBCommunityDetail(item: item, focusedEntryID: entry.id,
+                                  closeSheet: { selectedROM = nil }, radarStore: radarStore,
+                                  returnToROMCatalog: { selectedROM = nil })
+            }
+        }
+        .sheet(isPresented: $showROMOrigin) {
+            if externalAccepted {
+                BBCommunityDetail(item: item, closeSheet: { showROMOrigin = false }, radarStore: radarStore)
             }
         }
         .task(id: (radarStore ?? item.radarOrigin)?.catalogKey) {
@@ -662,7 +667,11 @@ struct BBCommunityDetail: View {
         }
         .bbMiniDownload($miniRequest) { close() }
         .onChange(of: externalAccepted) { accepted in
-            if !accepted { miniRequest = nil; target = nil; confirmRadarSave = false; savingRadar = false; close() }
+            if !accepted {
+                miniRequest = nil; target = nil; confirmRadarSave = false; savingRadar = false
+                selectedROM = nil; showROMOrigin = false
+                close()
+            }
         }
         .confirmationDialog(communityText("¿Añadir esta tienda?", "Add this store?"),
                             isPresented: $confirmRadarSave, titleVisibility: .visible) {
@@ -759,13 +768,27 @@ struct BBCommunityDetail: View {
         .accessibilityIdentifier("store.community.rom.console")
         ForEach(available.filter { console == nil || $0.id == console }) { group in
             Text(group.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            ForEach(romEntries(in: group)) { entry in appCard(entry) }
+            ForEach(item.catalog.entries(in: group)) { entry in
+                let app = item.catalog.design?.apps.first { $0.id == entry.id }
+                Button { selectedROM = entry } label: {
+                    HStack(spacing: 12) {
+                        BBCommunityAppIcon(app: app, size: 52)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: entry.name).font(.headline)
+                            Text(verbatim: entry.description).font(.subheadline)
+                                .foregroundStyle(.secondary).lineLimit(3)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                    }
+                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    .background { glass }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("store.community.rom.open." + entry.id)
+            }
         }
-    }
-
-    private func romEntries(in group: BBStoreDraft.Category) -> [BBCommunityCatalog.Entry] {
-        let ids = Set(item.catalog.entries(in: group).map(\.id))
-        return entries.filter { ids.contains($0.id) }
     }
 
     @ViewBuilder private var glass: some View {
@@ -807,35 +830,70 @@ struct BBCommunityDetail: View {
         radarVerified = await BBVerifiedDirectory.shared.isOperatorVerified(origin)
     }
 
+    private func romDetail(_ entry: BBCommunityCatalog.Entry) -> some View {
+        let design = item.catalog.design
+        let app = design?.apps.first { $0.id == entry.id }
+        let console = design?.categories.first { $0.id == app?.category }
+        let download = app.flatMap { app in console.flatMap { design?.romDownloadSource(app, console: $0) } }
+        let secondary = app?.romURL.flatMap { try? BBCommunityCatalog.link($0, feed: false) }
+        let fallback = [secondary, entry.page].compactMap { $0 }.first(where: { BBDriveROMSource($0) != nil })
+            ?? (BBRomFile.link(entry.page.absoluteString) == nil ? entry.page : (secondary ?? entry.page))
+
+        return BBInstallationPresentation(title: entry.name, author: item.catalog.author,
+                                          iconData: app?.iconJPEG, fallbackSymbol: app?.icon.rawValue ?? "gamecontroller.fill",
+                                          close: close) {
+            BBInstallationOrigin(name: item.catalog.name,
+                                 subtitle: "\(item.catalog.apps.count) ROMs",
+                                 canOpen: externalAccepted, action: {
+                if let returnToROMCatalog { returnToROMCatalog() } else { showROMOrigin = true }
+            }) { BBCommunityStoreIcon(design: design, size: 42) }
+                .accessibilityIdentifier("store.community.rom.openOrigin")
+            HStack(alignment: .top, spacing: 8) {
+                BBInstallationChip(value: console?.name ?? communityText("Sin consola", "No console"),
+                                   label: communityText("Consola", "Console"))
+                if !entry.version.isEmpty {
+                    BBInstallationChip(value: entry.version, label: communityText("Versión", "Version"))
+                }
+            }
+            Label(communityText("Archivo externo. Revisa el origen antes de descargar.",
+                                "External file. Check the source before downloading."), systemImage: "exclamationmark.shield")
+                .font(.footnote).foregroundStyle(.orange).padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
+            if let console, let download {
+                BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin,
+                                    url: download, console: console)
+            }
+            Button {
+                target = BBDriveROMSource.browserPage(for: fallback)
+            } label: {
+                Label(communityText("Abrir enlace de la ROM", "Open ROM link"), systemImage: "arrow.up.right")
+                    .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+            }.disabled(!externalAccepted || checking)
+            if failed { Text(communityText("No se pudo abrir la página.", "Could not open this page.")).font(.footnote) }
+            Text(communityText("Acerca de este juego", "About this game")).font(.headline)
+            BBExpandableDescription(value: entry.description)
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+        .accessibilityIdentifier("store.community.rom.detail." + entry.id)
+    }
+
     private func appCard(_ entry: BBCommunityCatalog.Entry) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let design = item.catalog.design, let app = design.apps.first(where: { $0.id == entry.id }) {
-                BBCommunityCard(app: app, design: design, prominent: true, expandableDescription: design.isROMStore)
-                if design.isROMStore, let group = design.categories.first(where: { $0.id == app.category }),
-                   let url = design.romDownloadSource(app, console: group) {
-                    BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin, url: url, console: group)
-                }
+                BBCommunityCard(app: app, design: design, prominent: true)
             } else {
                 Text(entry.name + " · " + entry.version).font(.headline)
-                if item.catalog.isROMStore { BBExpandableDescription(value: entry.description).font(.subheadline) }
-                else { Text(entry.description).font(.subheadline) }
+                Text(entry.description).font(.subheadline)
             }
             Button {
-                if item.catalog.isROMStore {
-                    let secondary = item.catalog.design?.apps.first(where: { $0.id == entry.id })?.romURL
-                    let fallback = secondary.flatMap { try? BBCommunityCatalog.link($0, feed: false) }
-                    if let fallback, BBDriveROMSource(fallback) != nil { target = fallback }
-                    else { target = BBRomFile.link(entry.page.absoluteString) == nil ? entry.page : (fallback ?? entry.page) }
-                } else {
-                    let row = BBCommunityListing(store: item, entry: entry)
-                    guard externalAccepted, miniImporter != nil, let page = row.downloadPage,
-                          BBPublicFetch.validWebPage(page) else { failed = true; return }
-                    miniRequest = .init(page: page, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
-                }
+                let row = BBCommunityListing(store: item, entry: entry)
+                guard externalAccepted, miniImporter != nil, let page = row.downloadPage,
+                      BBPublicFetch.validWebPage(page) else { failed = true; return }
+                miniRequest = .init(page: page, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
             } label: {
                 VStack(spacing: 3) {
-                    Text(item.catalog.isROMStore ? communityText("Abrir enlace de la ROM", "Open ROM link") :
-                                                   communityText("Ver descarga en BloomBox", "View download in BloomBox"))
+                    Text(communityText("Ver descarga en BloomBox", "View download in BloomBox"))
                         .font(.subheadline.bold())
                     if let host = entry.page.host { Text(host).font(.caption).lineLimit(1) }
                 }
@@ -849,8 +907,7 @@ struct BBCommunityDetail: View {
 
 }
 
-// The only trust anchor is shipped with BloomBox. Leave unset until the
-// operator has generated a key on their device; no fetch or display in that state.
+// Preserve the original consent and source verification for every ROM transfer.
 private struct BBRomDownloadButton: View {
     let subscription: BBSubscription
     let radarStore: BBVerifiedDirectory.Store?
