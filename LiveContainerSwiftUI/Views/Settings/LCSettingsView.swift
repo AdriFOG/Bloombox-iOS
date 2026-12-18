@@ -416,6 +416,10 @@ struct LCSettingsView: View {
                             NavigationLink { BloomBoxMinimalDockSettings() } label: {
                                 Label("Dock · Minimal", systemImage: "dock.rectangle")
                             }
+                            NavigationLink { BloomFlowSettingsView() } label: {
+                                Label("BloomFlow", systemImage: "sparkles")
+                            }
+                            .accessibilityIdentifier("bloombox.appearance.bloomflow")
                         }
                     } header: {
                         Text(BloomBoxL10n.isEnglish ? "Appearance" : "Apariencia")

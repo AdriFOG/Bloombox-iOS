@@ -102,6 +102,10 @@ struct BloomBoxMinimalView: View {
                                    startPoint: .top, endPoint: .bottom)
                         .ignoresSafeArea().allowsHitTesting(false)
                 }
+                BloomFlowMinimalBackground(
+                    drawer: drawerMotion,
+                    homeVisible: activeTab == .inicio && sharedModel.selectedTab == .apps && !creatingProfile
+                )
                 tab(.inicio) {
                     // Construct the grid from app, profile and search state outside the
                     // scroll-driven view. A scroll tick changes layout, not its data.
