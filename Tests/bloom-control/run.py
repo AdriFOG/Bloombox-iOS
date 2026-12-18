@@ -19,7 +19,7 @@ assert all(f"tile(.{x}" in dashboard for x in ("ram", "jit", "connectivity", "pr
 assert "detail(.specialApps)" in dashboard and "Button(action: openSettings)" in dashboard
 assert "LCStorageManagementView(model: storage)" in dashboard and "6 herramientas" in dashboard
 assert "LCStorageSummarySection.displayItems(for: breakdown)" in summary and "reuseSnapshot" in storage
-assert "activeTab == .modulos && sharedModel.selectedTab == .apps" in minimal
+assert "activeTab == .modulos && launcherVisualsActive" in minimal
 assert "visible && selected && !installing && scene == .active" in dashboard
 assert "foreground && !reduceMotion && !lowPower" in dashboard
 assert "if active && motion" in art and "Canvas(rendersAsynchronously: true)" in art

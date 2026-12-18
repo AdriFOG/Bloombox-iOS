@@ -9,5 +9,7 @@
 API_AVAILABLE(ios(16.0))
 @interface VirtualWindowsHostView: UIView
 @property(nonatomic) BOOL shouldForwardTapAction;
+@property(nonatomic, readonly) BOOL bloomBoxLauncherCovered;
+- (void)scheduleBloomBoxCoverageUpdate;
 - (BOOL)handleStatusBarTapAction:(UIAction *)action;
 @end

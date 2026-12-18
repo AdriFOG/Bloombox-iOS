@@ -713,6 +713,7 @@
         self.view.hidden = YES;
         self.view.transform = CGAffineTransformIdentity;
         [self.view.superview sendSubviewToBack:self.view];
+        [MultitaskDockManager.shared.windowHostingView scheduleBloomBoxCoverageUpdate];
     }];
 }
 
@@ -721,6 +722,7 @@
         self.view.alpha = 0;
     } completion:^(BOOL finished) {
         self.view.hidden = YES;
+        [MultitaskDockManager.shared.windowHostingView scheduleBloomBoxCoverageUpdate];
     }];
 }
 
@@ -728,7 +730,9 @@
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
         self.view.hidden = NO;
         self.view.alpha = 1;
-    } completion:nil];
+    } completion:^(BOOL finished) {
+        [MultitaskDockManager.shared.windowHostingView scheduleBloomBoxCoverageUpdate];
+    }];
 }
 
 - (void)maximizeWindow {
@@ -752,6 +756,7 @@
             [self.view layoutIfNeeded];
         } completion:^(BOOL finished) {
             self.isMaximized = NO;
+            [MultitaskDockManager.shared.windowHostingView scheduleBloomBoxCoverageUpdate];
             [self updateVerticalConstraints];
             [self updateImmersiveMenuVisibility];
             UIImage *maximizeImage = [UIImage systemImageNamed:@"arrow.up.left.and.arrow.down.right.circle"];
@@ -774,6 +779,7 @@
             
             [self.view layoutIfNeeded];
         } completion:^(BOOL finished) {
+            [MultitaskDockManager.shared.windowHostingView scheduleBloomBoxCoverageUpdate];
             UIImage *restoreImage = [UIImage systemImageNamed:@"arrow.down.right.and.arrow.up.left.circle"];
             UIImageConfiguration *restoreConfig = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightMedium];
             self.maximizeButton.image = [restoreImage imageWithConfiguration:restoreConfig];

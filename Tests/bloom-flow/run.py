@@ -15,6 +15,7 @@ settings = (views / "Settings/LCSettingsView.swift").read_text()
 assert home.count("BloomFlowMinimalBackground(") == 1
 assert "homeVisible: activeTab == .inicio && sharedModel.selectedTab == .apps" in home
 assert "visible: homeVisible && !installing" in view and "if visible {" in view
+assert "suspended: covered" in view and "visible: visible && !suspended" in view
 assert "minimumInterval: 1 / BloomFlowMath.framesPerSecond, paused: currentRate == 0" in view
 assert "NSProcessInfoPowerStateDidChange" in view and "accessibilityReduceMotion" in view
 assert "rendersAsynchronously: false" in view and ".drawingGroup(" not in view

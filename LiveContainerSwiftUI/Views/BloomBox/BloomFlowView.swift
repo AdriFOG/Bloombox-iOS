@@ -22,6 +22,7 @@ struct BloomFlowSettingsState: DynamicProperty {
 struct BloomFlowMinimalBackground: View {
     @ObservedObject var drawer: MinimalDrawerMotionState
     @Environment(\.minimalInstallVisible) private var installing
+    @Environment(\.minimalLauncherCovered) private var covered
     private var settings = BloomFlowSettingsState()
     let homeVisible: Bool
 
@@ -33,7 +34,7 @@ struct BloomFlowMinimalBackground: View {
     var body: some View {
         let prefs = settings.value
         return BloomFlowView(theme: prefs.homeTheme, intensity: prefs.intensity, speed: prefs.speed,
-                             visible: homeVisible && !installing, parallax: drawer.progress)
+                             visible: homeVisible && !installing, parallax: drawer.progress, suspended: covered)
             .opacity(homeVisible ? 1 : 0)
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -49,6 +50,7 @@ struct BloomFlowView: View {
     let speed: Double
     let visible: Bool
     var parallax: CGFloat = 0
+    var suspended = false
 
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -58,7 +60,7 @@ struct BloomFlowView: View {
 
     private var currentRate: Double {
         BloomFlowMath.targetRate(theme: theme, speed: speed, intensity: intensity,
-                                 visible: visible, sceneActive: scene == .active,
+                                 visible: visible && !suspended, sceneActive: scene == .active,
                                  reduceMotion: reduceMotion, lowPower: lowPower)
     }
 

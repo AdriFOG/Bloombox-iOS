@@ -658,7 +658,8 @@ class AppInfoProvider {
                     view.alpha = 1.0
                     view.transform = .identity
                     view.frame = origFrame
-                }
+                },
+                completion: { _ in self.windowHostingView.scheduleBloomBoxCoverageUpdate() }
             )
         } else {
             bringViewToFront(view, in: window)

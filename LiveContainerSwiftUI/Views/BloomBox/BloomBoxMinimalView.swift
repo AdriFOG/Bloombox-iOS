@@ -29,6 +29,11 @@ struct BloomBoxMinimalView: View {
     let androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp]
     let launchAndroid: (String) -> Void
     @State private var activeTab = Section.inicio
+    @State private var launcherCovered = false
+    private var launcherVisualsActive: Bool {
+        !launcherCovered && sharedModel.selectedTab == .apps && phase == .active
+    }
+    private var homeVisualsActive: Bool { launcherVisualsActive && activeTab == .inicio }
     @State private var visited: Set<Section> = [.inicio]
     @State private var profileCardPresented = false
     @State private var profileCardExpanded = false
@@ -67,6 +72,9 @@ struct BloomBoxMinimalView: View {
         })
     }
     @State private var communityRevision = 0
+    @State private var directoryRevision = 0
+    @State private var loadedCommunityRevision: Int?
+    @State private var loadedDirectoryRevision: Int?
     @AppStorage("BloomBox.Minimal.Dock.Height") private var dockSize = 60.0
     @AppStorage("BloomBox.Minimal.Dock.Lift") private var dockLift = 0.0
     @AppStorage("BloomBox.Minimal.Dock.Caption") private var dockCaption = ""
@@ -145,7 +153,7 @@ struct BloomBoxMinimalView: View {
                 tab(.modulos) {
                     modules(sharedModel, layout.dock + 15)
                         .environment(\.bloomControlSelected,
-                                     activeTab == .modulos && sharedModel.selectedTab == .apps)
+                                     activeTab == .modulos && launcherVisualsActive)
                 }
                 tab(.archivos) {
                     BloomBoxFilesHubView(embeddedInMinimal: true, minimalInset: layout.dock + 15)
@@ -174,7 +182,15 @@ struct BloomBoxMinimalView: View {
             }
             .animation(movement, value: plusMenu)
         }
-        .onAppear { usage = MinimalUsage.read(profileID) }
+        .environment(\.minimalLauncherCovered, launcherCovered)
+        .onAppear {
+            usage = MinimalUsage.read(profileID)
+            launcherCovered = MultitaskDockManager.shared.windowHostingView.bloomBoxLauncherCovered
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVirtualGuestCoverageChanged)) { notification in
+            guard let host = notification.object as? VirtualWindowsHostView else { return }
+            launcherCovered = host.bloomBoxLauncherCovered
+        }
         .task {
             guard !entranceFinished else { return }
             // Begin after the initial layout, without a permanent feed or timer.
@@ -218,30 +234,35 @@ struct BloomBoxMinimalView: View {
         }
         .onChange(of: plusMenu) { shown in if shown { draftExportRevision += 1 } }
         .onChange(of: externalAccepted) { accepted in
+            directoryRevision &+= 1
             if !accepted { verifiedStoreRecommendations = [] }
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
             communityRevision += 1
         }
-        .task(id: communityRevision) {
+        .task(id: homeVisualsActive ? communityRevision : nil) {
+            let revision = communityRevision
+            guard homeVisualsActive, loadedCommunityRevision != revision else { return }
             let subscriptions = await BBCommunityCache.shared.list()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, revision == communityRevision else { return }
             communityStores = subscriptions
+            loadedCommunityRevision = revision
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in
-            guard externalAccepted else { return }
-            Task { @MainActor in
-                let stores = await BBVerifiedDirectory.shared.cached()
-                if externalAccepted { verifiedStoreRecommendations = stores }
-            }
+            if externalAccepted { directoryRevision &+= 1 }
+        }
+        .task(id: homeVisualsActive && externalAccepted ? directoryRevision : nil) {
+            let revision = directoryRevision
+            guard homeVisualsActive, externalAccepted, loadedDirectoryRevision != revision else { return }
+            let stores = await BBVerifiedDirectory.shared.cached()
+            guard !Task.isCancelled, externalAccepted, revision == directoryRevision else { return }
+            verifiedStoreRecommendations = stores
+            loadedDirectoryRevision = revision
         }
         .task(id: externalAccepted) {
             guard externalAccepted else { return }
-            let cached = await BBVerifiedDirectory.shared.cached()
-            guard !Task.isCancelled else { return }
-            verifiedStoreRecommendations = cached
-            let latest = await BBVerifiedDirectory.shared.refresh()
-            if !Task.isCancelled && externalAccepted { verifiedStoreRecommendations = latest }
+            _ = await BBVerifiedDirectory.shared.refresh()
+            if !Task.isCancelled, externalAccepted { directoryRevision &+= 1 }
         }
         .sheet(isPresented: $management) { BBStoreManagement() }
         .sheet(isPresented: $showNikaido) {
@@ -258,7 +279,7 @@ struct BloomBoxMinimalView: View {
             let visible = activeTab == section
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .environment(\.minimalTabVisible, visible && sharedModel.selectedTab == .apps && phase == .active)
+                .environment(\.minimalTabVisible, visible && launcherVisualsActive)
                 .opacity(visible ? 1 : 0)
                 .offset(x: visible || reduceMotion ? 0 : (section.order < activeTab.order ? -18 : 18))
                 .allowsHitTesting(visible && !plusMenu)
@@ -1022,11 +1043,24 @@ private enum MinimalInstallKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private extension Notification.Name {
+    static let bloomBoxVirtualGuestCoverageChanged = Self("BloomBox.VirtualGuest.CoverageChanged")
+}
+
+private enum MinimalLauncherCoverageKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 private enum MinimalTabVisibilityKey: EnvironmentKey {
     static let defaultValue = true
 }
 
 extension EnvironmentValues {
+    var minimalLauncherCovered: Bool {
+        get { self[MinimalLauncherCoverageKey.self] }
+        set { self[MinimalLauncherCoverageKey.self] = newValue }
+    }
+
     var minimalTabVisible: Bool {
         get { self[MinimalTabVisibilityKey.self] }
         set { self[MinimalTabVisibilityKey.self] = newValue }
@@ -1118,6 +1152,8 @@ private struct MinimalDock: View {
     @Environment(\.minimalInstallVisible) private var installing
     @State private var visible = false
     @State private var pulseStart = Date()
+    @State private var pulseCoveredAt: Date?
+    @Environment(\.minimalLauncherCovered) private var launcherCovered
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     private var english: Bool { BloomBoxL10n.isEnglish }
@@ -1151,7 +1187,7 @@ private struct MinimalDock: View {
                 }
                 .shadow(color: .black.opacity(0.09), radius: 14, y: -5)
             }
-            if !reduceMotion && !plusMenu && !installing && visible && scene == .active {
+            if !reduceMotion && !plusMenu && !installing && !launcherCovered && visible && scene == .active {
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
                     let phase = max(0, frame.date.timeIntervalSince(pulseStart)).truncatingRemainder(dividingBy: 2.6) / 2.6
                     Circle().stroke(tint.button, lineWidth: 1.5)
@@ -1189,7 +1225,20 @@ private struct MinimalDock: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .onAppear { visible = true; pulseStart = Date() }
+        .onAppear {
+            visible = true
+            pulseStart = Date()
+            pulseCoveredAt = launcherCovered ? pulseStart : nil
+        }
+        .onChange(of: launcherCovered) { covered in
+            let now = Date()
+            if covered {
+                pulseCoveredAt = now
+            } else if let paused = pulseCoveredAt {
+                pulseStart = pulseStart.addingTimeInterval(max(0, now.timeIntervalSince(paused)))
+                pulseCoveredAt = nil
+            }
+        }
         .onDisappear { visible = false }
         .onChange(of: plusMenu) { open in if !open { pulseStart = Date() } }
     }

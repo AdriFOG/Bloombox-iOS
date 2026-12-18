@@ -26,7 +26,7 @@ for screen in (400, 600, 800):
         assert abs(panel + crop + dock - screen) < 1e-7
 
 assert 'if visited.contains(section)' in home
-assert 'minimalTabVisible, visible && sharedModel.selectedTab == .apps && phase == .active' in home
+assert 'minimalTabVisible, visible && launcherVisualsActive' in home
 assert 'minimalTabVisible ? sourceRevision : nil' in store
 assert 'minimalTabVisible ? search : nil' in store
 assert 'minimalTabVisible ? searchPreviewTaskID : nil' in store
