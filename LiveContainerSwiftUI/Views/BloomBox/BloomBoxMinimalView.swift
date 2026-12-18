@@ -104,6 +104,28 @@ struct BloomBoxMinimalView: View {
     }
     private var movement: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.23) }
 
+    init(apps: [BBMinimalGuest],
+         openInterface: @escaping () -> Void,
+         openTool: @escaping (String) -> Void,
+         storefront: @escaping (CGFloat) -> AnyView,
+         modules: @escaping (SharedModel, CGFloat) -> AnyView,
+         recommendations: @escaping ([BBCommunityListing]) -> AnyView,
+         openBloomHighlight: @escaping (String) -> AnyView,
+         androidMenu: @escaping (String) -> AnyView,
+         androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp],
+         launchAndroid: @escaping (String) -> Void) {
+        self.apps = apps
+        self.openInterface = openInterface
+        self.openTool = openTool
+        self.storefront = storefront
+        self.modules = modules
+        self.recommendations = recommendations
+        self.openBloomHighlight = openBloomHighlight
+        self.androidMenu = androidMenu
+        self.androidApps = androidApps
+        self.launchAndroid = launchAndroid
+    }
+
     var body: some View {
         GeometryReader { geo in
             // GeometryReader already measures the safe content rectangle.

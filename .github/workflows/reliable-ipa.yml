@@ -9,6 +9,7 @@ on:
       - integration/bloomsecurity-livecontainer-tools-20261209
       - backup/minimal-fixes-20261214
       - feature/bloombox-5.0-container-guard
+      - feature/bloombox-5.0
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
@@ -29,6 +30,7 @@ concurrency:
 
 jobs:
   source:
+    if: github.ref_name != 'feature/bloombox-5.0' || github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Fix BloomNotch and Minimal native compilation'
     name: Pin exact source SHA
     runs-on: ubuntu-latest
     outputs:

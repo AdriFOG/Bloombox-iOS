@@ -583,7 +583,7 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    public override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer, !compactOpen, panelAction == nil else { return false }
         let velocity = pan.velocity(in: self)
         let cross = edge == .top ? velocity.x : velocity.y
