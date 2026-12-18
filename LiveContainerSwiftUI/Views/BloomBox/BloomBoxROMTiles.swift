@@ -8,7 +8,9 @@ struct BloomBoxROMTiles {
     var icons: [String: UIImage] = [:]
     var open: (Game) -> Void = { _ in }
 
-    static func key(_ game: Game) -> String { "rom-easyrpg/" + game.id }
+    static func key(_ game: Game) -> String {
+        (game.platform == .easyRPG ? "rom-easyrpg/" : "rom-retroarch/") + game.id
+    }
 
     func matching(_ query: String) -> [Game] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)

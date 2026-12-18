@@ -38,8 +38,8 @@ struct BloomBoxRPGGameLibrarySheet: View {
                             Text(snapshot.incomplete
                                  ? text("La búsqueda quedó incompleta; no se pudo confirmar si hay juegos.",
                                         "The scan was incomplete; games may still be present.")
-                                 : text("No se encontraron juegos. Cada juego necesita RPG_RT.ldb y RPG_RT.lmt en la misma carpeta.",
-                                        "No games found. Each game needs RPG_RT.ldb and RPG_RT.lmt in the same folder."))
+                                 : text("No se encontraron ROMs compatibles. Los juegos de RPG Legacy necesitan RPG_RT.ldb y RPG_RT.lmt juntos.",
+                                        "No supported ROMs found. RPG Legacy needs both RPG_RT.ldb and RPG_RT.lmt in the same folder."))
                                 .foregroundStyle(.secondary)
                             Text(verbatim: text("Carpetas intentadas: ", "Folders attempted: ") + String(snapshot.scannedFolders))
                                 .foregroundStyle(.secondary)
@@ -49,6 +49,9 @@ struct BloomBoxRPGGameLibrarySheet: View {
                                 BloomBoxROMIcon(image: romTiles.icons[game.id] ?? icons[game.id], size: 54)
                                 VStack(alignment: .leading, spacing: 8) {
                                 Text(verbatim: game.title).font(.headline)
+                                if let platform = game.platform {
+                                    Text(verbatim: platform.rawValue).font(.caption).foregroundStyle(.secondary)
+                                }
                                 Text(verbatim: game.relativePath).font(.caption).foregroundStyle(.secondary)
                                 Button(text("Probar en RetroArch", "Test in RetroArch")) {
                                     selectedGame = game
@@ -76,7 +79,7 @@ struct BloomBoxRPGGameLibrarySheet: View {
                     }
                 }
             }
-            .navigationTitle("RPG Legacy")
+            .navigationTitle(text("Biblioteca de ROMs", "ROM Library"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

@@ -4425,7 +4425,7 @@ private struct BloomShortcutMovement: ViewModifier {
 private struct BloomBoxROMTileDrag: ViewModifier {
     let key: String
     @ViewBuilder func body(content: Content) -> some View {
-        if key.hasPrefix("rom-easyrpg/") { content }
+        if key.hasPrefix("rom-easyrpg/") || key.hasPrefix("rom-retroarch/") { content }
         else { content.onDrag { NSItemProvider(object: key as NSString) } }
     }
 }

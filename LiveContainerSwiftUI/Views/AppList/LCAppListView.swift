@@ -763,8 +763,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             throw retroArchText("Comparte ROMs una sola vez con lectura y escritura en los ajustes del contenedor de RetroArch. También puedes compartir solo la carpeta de este juego. Si cambiaste o revocaste el permiso, BloomBox respeta tu decisión.",
                                 "Share ROMs once with read and write access in the RetroArch container settings. You can also share just this game’s folder. BloomBox keeps any permission you changed or revoked.")
         } catch BloomBoxRPGLegacyLaunch.Failure.coreMissing {
-            throw retroArchText("No se encontró el EasyRPG incluido en esta copia de RetroArch.",
-                                "The EasyRPG core bundled with this copy of RetroArch wasn’t found.")
+            let platform = game.platform?.rawValue ?? "ROM"
+            throw retroArchText("Esta copia de RetroArch no trae el core para \(platform).",
+                                "This copy of RetroArch does not include the core for \(platform).")
         } catch {
             throw retroArchText("El juego ya no está en esa ruta o no se puede abrir desde GameBox. Actualiza la lista.",
                                 "The game is no longer at that path or can’t be opened from GameBox. Refresh the library.")
@@ -1130,7 +1131,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                      name: game.titleName, loadIcon: { nil }, requiresJIT: true)
         }
         let romEntries = localROMGames.map { game in
-            BloomBoxGameBoxEntry(id: BloomBoxROMTiles.key(game), bundleID: "bloombox.rpglegacy",
+            BloomBoxGameBoxEntry(id: BloomBoxROMTiles.key(game),
+                                 bundleID: game.platform == .easyRPG ? "bloombox.rpglegacy" : "bloombox.rom",
                                  name: game.title, loadIcon: { localROMIcons[game.id] ?? UIImage(systemName: "gamecontroller.fill") },
                                  requiresJIT: false)
         }

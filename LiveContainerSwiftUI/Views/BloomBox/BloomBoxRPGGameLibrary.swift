@@ -4,6 +4,40 @@ import Foundation
 enum BloomBoxRPGGameLibrary {
     static let folder = "ROMs"
 
+    enum Platform: String, Sendable {
+        case easyRPG = "RPG Legacy", nds = "NDS", snes = "SNES", nes = "NES"
+        case gba = "GBA", gb = "GB", gbc = "GBC", n64 = "N64"
+
+        var bundledCore: String {
+            switch self {
+            case .easyRPG: return "easyrpg"
+            case .nds: return "melondsds"
+            case .snes: return "bsnes"
+            case .nes: return "fceumm"
+            case .gba: return "mgba"
+            case .gb, .gbc: return "gambatte"
+            case .n64: return "mupen64plus.next"
+            }
+        }
+
+        static func fileROM(named name: String) -> Self? {
+            switch (name as NSString).pathExtension.lowercased() {
+            case "nds": return .nds
+            case "sfc", "smc": return .snes
+            case "nes": return .nes
+            case "gba": return .gba
+            case "gb": return .gb
+            case "gbc": return .gbc
+            case "n64", "z64", "v64": return .n64
+            default: return nil
+            }
+        }
+
+        static func content(named name: String) -> Self? {
+            name.lowercased() == "rpg_rt.ldb" ? .easyRPG : fileROM(named: name)
+        }
+    }
+
     struct Game: Identifiable, Equatable, Sendable {
         let relativePath: String
         let title: String
@@ -16,6 +50,9 @@ enum BloomBoxRPGGameLibrary {
         }
 
         var id: String { relativePath }
+        var platform: Platform? {
+            relativePath.split(separator: "/").last.flatMap { Platform.content(named: String($0)) }
+        }
     }
 
     enum MissingFolder: Equatable, Sendable { case roms }
@@ -118,6 +155,7 @@ enum BloomBoxRPGGameLibrary {
             var databaseCount = 0
             var mapTreeCount = 0
             var icons: [String] = []
+            var romFiles: [String] = []
             for child in entries {
                 try Task.checkCancellation()
                 guard remaining > 0 else { incomplete = true; cutOff = true; break }
@@ -131,6 +169,7 @@ enum BloomBoxRPGGameLibrary {
                     continue
                 }
                 let name = child.lastPathComponent
+                guard !name.hasPrefix("."), name.rangeOfCharacter(from: .controlCharacters) == nil else { continue }
                 let parts = current.components + [name]
                 if info.isDirectory == true {
                     children.append((child, parts))
@@ -140,6 +179,7 @@ enum BloomBoxRPGGameLibrary {
                     case "rpg_rt.lmt": mapTreeCount += 1
                     default:
                         if name.lowercased().hasSuffix(".ico") { icons.append(name) }
+                        else if Platform.fileROM(named: name) != nil { romFiles.append(name) }
                     }
                 }
             }
@@ -155,6 +195,14 @@ enum BloomBoxRPGGameLibrary {
                                   }.prefix(4))))
                 // Asset subfolders within a detected project are not separate games.
                 if !current.components.isEmpty { continue }
+            }
+            let iconsByStem = Dictionary(grouping: icons.sorted()) {
+                ($0 as NSString).deletingPathExtension.lowercased()
+            }
+            for name in romFiles {
+                let title = (name as NSString).deletingPathExtension
+                games.append(Game(relativePath: (current.components + [name]).joined(separator: "/"),
+                                  title: title, iconNames: Array((iconsByStem[title.lowercased()] ?? []).prefix(4))))
             }
             if current.components.count < maxDepth {
                 pending.append(contentsOf: children)

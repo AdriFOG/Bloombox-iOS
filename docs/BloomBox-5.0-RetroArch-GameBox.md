@@ -27,3 +27,25 @@ Esta pantalla muestra colisiones conservadoras contando todos los resultados rec
 La Nightly 1.20261216.1609 (Git `91eeb2e8f`) recibió la consulta y registró que preparó el regreso. El usuario volvió manualmente a BloomBox y GameBox seguía esperando. [El código de esa compilación](https://github.com/libretro/RetroArch/blob/91eeb2e8f/ui/drivers/ui_cocoatouch.m#L1388-L1430) registra ese mensaje antes de llamar a iOS; no verifica que la llamada llegue al host.
 
 El host ahora reconoce la respuesta directa y el formato existente `open-url` de una sola capa para su propio esquema. No ejecuta el enlace envuelto: solo admite respuestas de la biblioteca, conserva la comprobación de perfil/contenedor y caducidad, y pasa ambas formas por el mismo decodificador. La consola registra únicamente etapa y transporte, sin URL, nombres ni rutas. Una respuesta vacía válida también muestra **Respuesta recibida**. Si el host no recibe ningún enlace, este cambio no puede recuperar la biblioteca: hay que validar el retorno en iPhone.
+
+### Biblioteca local multicore
+
+GameBox y los launchers que ya muestran fichas locales ahora indexan también
+archivos descomprimidos dentro de `ROMs` (sin depender del nombre de la carpeta):
+
+| Sistema | Archivo detectado | Core integrado en RetroArch |
+| --- | --- | --- |
+| RPG Maker 2000/2003 | `RPG_RT.ldb` junto a `RPG_RT.lmt` | EasyRPG |
+| Nintendo DS | `.nds` | melonDS DS |
+| Super Nintendo | `.sfc`, `.smc` | bsnes |
+| NES | `.nes` | FCEUmm |
+| Game Boy Advance | `.gba` | mGBA |
+| Game Boy / Game Boy Color | `.gb`, `.gbc` | Gambatte |
+| Nintendo 64 | `.n64`, `.v64`, `.z64` | Mupen64Plus-Next |
+
+Se conserva el requisito de la Nightly invitada y del acceso de lectura y
+escritura ya configurado para RetroArch en ContainerGuard. Un core ausente
+muestra un error; no se descarga ni se cambia de core automáticamente. Se
+reutiliza el contenedor existente y no se migran partidas ni se activa JIT.
+Las pruebas locales validan el índice y el destino de arranque, no que los
+cores arranquen ni el rendimiento en un iPhone real.

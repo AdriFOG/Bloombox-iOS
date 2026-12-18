@@ -1,10 +1,9 @@
 import Foundation
 
-/// Builds a launch request only for the inventoried guest and its own EasyRPG
-/// framework. No user, URL, or remote catalog input ever selects a core.
+/// Builds a launch request only for the inventoried guest. The local ROM type
+/// selects from fixed bundled frameworks, never a remotely provided core path.
 enum BloomBoxRPGLegacyLaunch {
     static let testedNightly = "1.20261216.1609"
-    private static let coreParts = ["Frameworks", "easyrpg.libretro.framework", "easyrpg.libretro"]
 
     enum Failure: Error {
         case invalidProject, noWriteGrant, coreMissing, invalidRequest
@@ -23,7 +22,7 @@ enum BloomBoxRPGLegacyLaunch {
     static func request(game: BloomBoxRPGGameLibrary.Game, documents: URL, guestApp: URL,
                         grants: [String: String]) throws -> URL {
         let parts = game.relativePath.components(separatedBy: "/")
-        guard parts.last?.lowercased() == "rpg_rt.ldb",
+        guard let name = parts.last, let platform = BloomBoxRPGGameLibrary.Platform.content(named: name),
               parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") &&
                   $0.rangeOfCharacter(from: .controlCharacters) == nil }) else {
             throw Failure.invalidProject
@@ -38,6 +37,8 @@ enum BloomBoxRPGLegacyLaunch {
         guard let database = existingRegularFile(under: documents, parts: content) else {
             throw Failure.invalidProject
         }
+        let binary = platform.bundledCore + ".libretro"
+        let coreParts = ["Frameworks", binary + ".framework", binary]
         guard let core = existingRegularFile(under: guestApp, parts: coreParts) else {
             throw Failure.coreMissing
         }

@@ -187,3 +187,49 @@ for previous: [String: String] in [[:], ["ROMs": "read"], ["ROMs": "write"], ["R
 }
 precondition(BloomBoxRPGLegacyLaunch.initialRetroArchROMGrant(savedValue: "invalid-record") == nil)
 print("RetroArch ROM default preserves revocations, read-only, and narrower permissions.")
+
+// Additional consoles use the same ROMs index and verified bundled-core launch path.
+let systems: [(String, BloomBoxRPGGameLibrary.Platform, String)] = [
+    ("Homebrew.NDS", .nds, "melondsds"),
+    ("Demo.sfc", .snes, "bsnes"), ("Demo.SMC", .snes, "bsnes"),
+    ("Demo.nes", .nes, "fceumm"), ("Demo.gba", .gba, "mgba"),
+    ("Demo.GB", .gb, "gambatte"), ("Demo.gbc", .gbc, "gambatte"),
+    ("Demo.n64", .n64, "mupen64plus.next"), ("Demo.v64", .n64, "mupen64plus.next"),
+    ("Demo.Z64", .n64, "mupen64plus.next")
+]
+for (name, platform, core) in systems {
+    let parent = documents.appendingPathComponent("ROMs/Mixed & nested/" + platform.rawValue)
+    try put(parent, name)
+    let binary = core + ".libretro"
+    try put(guest.appendingPathComponent("Frameworks/" + binary + ".framework"), binary)
+}
+let mixed = documents.appendingPathComponent("ROMs/Mixed & nested")
+try put(mixed.appendingPathComponent("NDS"), "Homebrew.ico")
+try put(mixed.appendingPathComponent("NDS"), "Unrelated.ico")
+try put(mixed, "firmware.bin")
+try put(mixed, "Game.gba.sav")
+try put(mixed, "Unsupported.dsi")
+try put(mixed, "Archive.zip")
+try fm.createSymbolicLink(at: mixed.appendingPathComponent("Alias.nes"), withDestinationURL: outside.appendingPathComponent("RPG_RT.ldb"))
+
+let combined = try BloomBoxRPGGameLibrary.scan(documents: documents)
+let roms = combined.games.filter { $0.platform != .easyRPG }
+precondition(roms.count == systems.count)
+for (name, platform, core) in systems {
+    let game = roms.first { $0.relativePath == "Mixed & nested/" + platform.rawValue + "/" + name }!
+    precondition(game.platform == platform)
+    let url = try BloomBoxRPGLegacyLaunch.request(game: game, documents: documents, guestApp: guest, grants: ["ROMs": "write"])
+    let params = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
+    precondition(params[0].value == documents.appendingPathComponent("ROMs/" + game.relativePath).path)
+    let binary = core + ".libretro"
+    precondition(params[1].value == guest.appendingPathComponent("Frameworks/" + binary + ".framework/" + binary).path)
+}
+let nds = roms.first { $0.platform == .nds }!
+precondition(nds.iconNames == ["Homebrew.ico"])
+assertRejected(nds, grants: ["ROMs": "write", "ROMs/Mixed & nested/NDS": "read"], expected: .noWriteGrant)
+assertRejected(.init(relativePath: "Mixed & nested/Alias.nes", title: "Alias"),
+               grants: ["ROMs": "write"], expected: .invalidProject)
+let ndsBinary = guest.appendingPathComponent("Frameworks/melondsds.libretro.framework/melondsds.libretro")
+try fm.removeItem(at: ndsBinary)
+assertRejected(nds, grants: ["ROMs": "write"], expected: .coreMissing)
+print("RetroArch consoles: 7 new systems, exact paths/cores, sibling icon, missing cores and permission restrictions OK.")
