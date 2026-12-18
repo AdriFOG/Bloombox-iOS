@@ -999,6 +999,18 @@ struct BloomBoxGameBoxV2Screen: View {
         }
     }
 
+    @ViewBuilder private func nativeSwitchTileMenu(_ app: BloomBoxGameBoxEntry) -> some View {
+        Button(nativeString("Game options", "Opciones del juego")) {
+            nativeFooterFocus = nil
+            nativeHeaderFocus = nil
+            nativeAllSoftwareFocus = false
+            select(app)
+            nativeGameOptions = true
+        }
+        Button(nativeString("Game settings", "Ajustes del juego")) { manage(key(app)) }
+        if let rom = romTiles.game(for: key(app)) { BloomBoxROMRemovalAction(game: rom) }
+    }
+
     private func nativeSwitchTile(_ app: BloomBoxGameBoxEntry, size: CGFloat) -> some View {
         let selected = selectedApp?.id == app.id && nativeGameRowFocused && !nativeAllSoftwareFocus
         return ZStack(alignment: .topTrailing) {
@@ -1044,17 +1056,7 @@ struct BloomBoxGameBoxV2Screen: View {
             if wasSelected { requestLaunch(app, forceJIT: false) }
             else { select(app) }
         }
-        .contextMenu {
-            Button(nativeString("Game options", "Opciones del juego")) {
-                nativeFooterFocus = nil
-                nativeHeaderFocus = nil
-                nativeAllSoftwareFocus = false
-                select(app)
-                nativeGameOptions = true
-            }
-            Button(nativeString("Game settings", "Ajustes del juego")) { manage(key(app)) }
-            if let rom = romTiles.game(for: key(app)) { BloomBoxROMRemovalAction(game: rom) }
-        }
+        .contextMenu { nativeSwitchTileMenu(app) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(app.name)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -2652,6 +2654,20 @@ struct BloomBoxGameBoxV2Screen: View {
         .accessibilityIdentifier("bloombox.gamebox.free-scroll")
     }
 
+    @ViewBuilder private func appIconItemMenu(_ app: BloomBoxGameBoxEntry) -> some View {
+        if let rom = romTiles.game(for: key(app)) { BloomBoxROMRemovalAction(game: rom) }
+        if glassTheme {
+            Button(nativeString("Game options", "Opciones del juego"), systemImage: "ellipsis.circle") { openGlassGame(app) }
+        } else {
+        Button(BloomBoxL10n.isEnglish
+               ? (hiddenIDs.contains(key(app)) ? "Show in GameBox" : "Hide from GameBox")
+               : (hiddenIDs.contains(key(app)) ? "Mostrar en GameBox" : "Ocultar de GameBox"),
+               systemImage: hiddenIDs.contains(key(app)) ? "eye" : "eye.slash") {
+            setHidden(app, hidden: !hiddenIDs.contains(key(app)))
+        }
+        }
+    }
+
     private func appIconItem(_ app: BloomBoxGameBoxEntry, size: CGFloat) -> some View {
         let selected = key(app) == focusedKey
         return ZStack(alignment: .topTrailing) {
@@ -2704,19 +2720,7 @@ struct BloomBoxGameBoxV2Screen: View {
             // Select at first touch-up; do not wait for a second-tap timeout.
             handleIconTap(app)
         }
-        .contextMenu {
-            if let rom = romTiles.game(for: key(app)) { BloomBoxROMRemovalAction(game: rom) }
-            if glassTheme {
-                Button(nativeString("Game options", "Opciones del juego"), systemImage: "ellipsis.circle") { openGlassGame(app) }
-            } else {
-            Button(BloomBoxL10n.isEnglish
-                   ? (hiddenIDs.contains(key(app)) ? "Show in GameBox" : "Hide from GameBox")
-                   : (hiddenIDs.contains(key(app)) ? "Mostrar en GameBox" : "Ocultar de GameBox"),
-                   systemImage: hiddenIDs.contains(key(app)) ? "eye" : "eye.slash") {
-                setHidden(app, hidden: !hiddenIDs.contains(key(app)))
-            }
-            }
-        }
+        .contextMenu { appIconItemMenu(app) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title(app) + (favorites.contains(key(app)) ? BloomBoxGameBoxL10n.t(", favorito") : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])

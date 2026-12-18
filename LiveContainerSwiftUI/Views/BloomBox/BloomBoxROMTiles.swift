@@ -24,7 +24,7 @@ struct BloomBoxROMTiles {
 }
 
 struct BloomBoxROMRemovalAction: View {
-    let game: BloomBoxROMGameLibrary.Game
+    let game: BloomBoxROMTiles.Game
     @Environment(\.bloomBoxROMTiles) private var romTiles
 
     var body: some View {

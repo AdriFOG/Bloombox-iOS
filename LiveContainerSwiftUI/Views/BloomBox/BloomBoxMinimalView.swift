@@ -484,6 +484,20 @@ struct BloomBoxMinimalView: View {
         }
     }
 
+    private func romGridTile(_ rom: BloomBoxROMTiles.Game, hidden: Bool) -> some View {
+        Button { romTiles.open(rom) } label: {
+            VStack(spacing: 6) {
+                BloomBoxROMIcon(image: romTiles.icons[rom.id], size: 54)
+                Text(rom.title).font(.system(size: 11))
+                    .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
+            }.frame(maxWidth: .infinity).frame(height: Metrics.tileHeight)
+        }
+        .buttonStyle(Press())
+        .accessibilityLabel(rom.title)
+        .accessibilityHidden(hidden)
+        .contextMenu { BloomBoxROMRemovalAction(game: rom) }
+    }
+
     private func appsGrid(homeOnly: Bool = false) -> some View {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let visible = q.isEmpty ? apps : apps.filter { $0.displayName.localizedCaseInsensitiveContains(q) }
@@ -495,7 +509,7 @@ struct BloomBoxMinimalView: View {
         let matching = order.filter { guests[$0] != nil || games[$0] != nil || roms[$0] != nil }
         let filtered = homeOnly ? Array(matching.prefix(4)) : matching
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 14) {
-            ForEach(filtered, id: \.self) { key in
+            ForEach(filtered, id: \.self) { (key: String) in
                 if let app = guests[key] {
                 Button { app.launch() } label: {
                     VStack(spacing: 6) {
@@ -529,17 +543,7 @@ struct BloomBoxMinimalView: View {
                     }
                 }
                 } else if let rom = roms[key] {
-                    Button { romTiles.open(rom) } label: {
-                        VStack(spacing: 6) {
-                            BloomBoxROMIcon(image: romTiles.icons[rom.id], size: 54)
-                            Text(rom.title).font(.system(size: 11))
-                                .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
-                        }.frame(maxWidth: .infinity).frame(height: Metrics.tileHeight)
-                    }
-                    .buttonStyle(Press())
-                    .accessibilityLabel(rom.title)
-                    .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
-                    .contextMenu { BloomBoxROMRemovalAction(game: rom) }
+                    romGridTile(rom, hidden: !drawer && !order.prefix(4).contains(key))
                 } else if let game = games[key] {
                 Button { launchAndroid(game.key) } label: {
                     VStack(spacing: 6) {
