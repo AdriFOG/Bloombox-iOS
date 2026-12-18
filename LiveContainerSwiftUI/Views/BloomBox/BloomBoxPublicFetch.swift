@@ -7,9 +7,9 @@ import Darwin
 // Resolve once per hop, connect to the checked numeric address, and still
 // require the original DNS name for SNI and platform certificate trust.
 enum BBPublicFetch {
-    enum Failure: Error { case origin, response, size, format, busy, timeout, redirectDenied, space, truncated, connection }
+    enum Failure: Error { case origin, response, size, format, busy, timeout, redirectDenied, space, truncated, connection, drivePage }
     enum Kind {
-        case catalog, package, selection, page, rom, browserAPK
+        case catalog, package, selection, page, rom, driveROM, browserAPK
         var limit: Int { self == .catalog ? 262144 : (self == .page ? 1048576 : Int.max) }
     }
 
@@ -121,6 +121,12 @@ enum BBPublicFetch {
                   let next = try? redirect(location, from: url, count: count) else { throw Failure.redirectDenied }
             return next
         }
+        if kind == .driveROM {
+            guard count < 3, !location.contains("\\"), let original = BBDriveROMSource(url),
+                  let next = URL(string: location, relativeTo: url)?.absoluteURL,
+                  valid(next), original.permitsHop(to: next) else { throw Failure.redirectDenied }
+            return next
+        }
         if kind == .rom {
             if count == 0, let target = URL(string: location), romReleaseHop(url, target) { return target }
             guard let next = try? redirect(location, from: url, count: count),
@@ -150,16 +156,28 @@ enum BBPublicFetch {
     // Only a completed download is copied into the ROMs folder at BloomBox's document root.
     static func downloadROM(_ source: URL, console: BBStoreDraft.Category,
                             progress: @escaping @Sendable (Int, Int?) -> Void) async throws -> URL {
-        guard BBRomFile.link(source.absoluteString, console: console) == source,
+        let drive = BBDriveROMSource(source)
+        guard (drive != nil || BBRomFile.link(source.absoluteString, console: console) == source),
               BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
         else { throw Failure.origin }
-        return try await transfer(source, kind: .rom, progress: progress) { file, final, page in
-            guard !page, final == source || romReleaseHop(source, final) ||
+        return try await transferWithDisposition(drive?.download ?? source, kind: drive == nil ? .rom : .driveROM,
+                                                 progress: progress) { file, final, page, disposition in
+            guard !page, BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+            else { throw Failure.origin }
+            let filename: String
+            if let drive {
+                guard drive.permitsHop(to: final),
+                      let name = BBDriveROMSource.attachmentName(disposition),
+                      BBRomFile.permitsFilename(name, console: console) else { throw Failure.format }
+                filename = name
+            } else {
+                guard final == source || romReleaseHop(source, final) ||
                     (final.host?.lowercased() == source.host?.lowercased() &&
                      final.lastPathComponent == source.lastPathComponent &&
-                     BBRomFile.link(final.absoluteString, console: console) == final),
-                  BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
-            else { throw Failure.origin }
+                     BBRomFile.link(final.absoluteString, console: console) == final)
+                else { throw Failure.origin }
+                filename = source.lastPathComponent
+            }
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
             let start = try handle.read(upToCount: 256) ?? Data()
@@ -172,8 +190,8 @@ enum BBPublicFetch {
                   !start.starts(with: [0xfe, 0xed, 0xfa, 0xcf]) else { throw Failure.format }
             let magic: [String: [UInt8]] = ["zip": [0x50, 0x4b, 0x03, 0x04], "7z": [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c],
                                             "rar": [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07]]
-            if let required = magic[source.pathExtension.lowercased()], !start.starts(with: required) { throw Failure.format }
-            return try BloomBoxFileStore.romDocuments().saveROM(file, filename: source.lastPathComponent,
+            if let required = magic[(filename as NSString).pathExtension.lowercased()], !start.starts(with: required) { throw Failure.format }
+            return try BloomBoxFileStore.romDocuments().saveROM(file, filename: filename,
                                                            console: BBRomFile.folder(console))
         }
     }
@@ -189,6 +207,14 @@ enum BBPublicFetch {
     static func transfer<T: Sendable>(_ source: URL, kind: Kind,
         progress: @escaping @Sendable (Int, Int?) -> Void,
         inspect: @Sendable (URL, URL, Bool) async throws -> T) async throws -> T {
+        try await transferWithDisposition(source, kind: kind, progress: progress) { file, final, page, _ in
+            try await inspect(file, final, page)
+        }
+    }
+
+    private static func transferWithDisposition<T: Sendable>(_ source: URL, kind: Kind,
+        progress: @escaping @Sendable (Int, Int?) -> Void,
+        inspect: @Sendable (URL, URL, Bool, String?) async throws -> T) async throws -> T {
         try await gate.enter()
         defer { Task { await gate.leave() } }
         let fm = FileManager.default
@@ -202,7 +228,7 @@ enum BBPublicFetch {
         let directory = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: directory) }
-        let file = directory.appendingPathComponent(kind == .catalog ? "catalog.json" : (kind == .rom ? "rom.part" : "candidate.ipa"))
+        let file = directory.appendingPathComponent(kind == .catalog ? "catalog.json" : ((kind == .rom || kind == .driveROM) ? "rom.part" : "candidate.ipa"))
         guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw Failure.format }
         var url = source
         for count in 0...3 {
@@ -221,7 +247,7 @@ enum BBPublicFetch {
             if !exchange.reader.page && kind != .catalog {
                 try checkDisk(file, stored: exchange.reader.written, target: exchange.reader.written)
             }
-            return try await inspect(file, url, exchange.reader.page)
+            return try await inspect(file, url, exchange.reader.page, exchange.reader.contentDisposition)
         }
         throw Failure.origin
     }
@@ -239,6 +265,7 @@ enum BBPublicFetch {
     struct Reader {
         let kind: Kind
         var page = false
+        var contentDisposition: String?
         var expected: Int?
         var maximum: Int { page ? 1024 * 1024 : kind.limit }
         var buffer = Data()
@@ -274,20 +301,27 @@ enum BBPublicFetch {
                 for line in lines.dropFirst() {
                     guard let colon = line.firstIndex(of: ":"), line.first?.isWhitespace == false else { throw Failure.response }
                     let key = line[..<colon].lowercased()
-                    if ["location","content-length","transfer-encoding","content-encoding","content-type"].contains(key) {
+                    if ["location","content-length","transfer-encoding","content-encoding","content-type"].contains(key) ||
+                        (kind == .driveROM && key == "content-disposition") {
                         guard fields[key] == nil else { throw Failure.response }
                         fields[key] = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
                     }
                 }
                 if [301,302,303,307,308].contains(code), let target = fields["location"] { return target }
+                if kind == .driveROM, code == 403 || code == 429 { throw Failure.drivePage }
                 guard code == 200, (fields["content-encoding"] ?? "identity").lowercased() == "identity" else { throw Failure.response }
                 let mime = fields["content-type"]?.lowercased().components(separatedBy: ";").first ?? ""
+                if kind == .driveROM, ["text/html", "application/xhtml+xml"].contains(mime) { throw Failure.drivePage }
+                if kind == .driveROM {
+                    contentDisposition = fields["content-disposition"]
+                    guard BBDriveROMSource.attachmentName(contentDisposition) != nil else { throw Failure.format }
+                }
                 let allowed: [String]
                 switch kind {
                 case .catalog: allowed = ["application/json","text/plain","application/octet-stream"]
                 case .browserAPK: allowed = ["application/vnd.android.package-archive", "application/zip",
                                              "application/x-zip-compressed", "application/octet-stream", "binary/octet-stream"]
-                case .rom: allowed = ["application/octet-stream", "application/zip", "application/x-zip-compressed",
+                case .rom, .driveROM: allowed = ["application/octet-stream", "application/zip", "application/x-zip-compressed",
                                       "application/x-7z-compressed", "application/x-rar-compressed", "application/vnd.rar",
                                       "application/x-iso9660-image", "application/x-nintendo-ds-rom",
                                       "application/x-gameboy-rom", "application/x-nes-rom", "binary/octet-stream"]
@@ -394,7 +428,7 @@ enum BBPublicFetch {
                         self.task = continuation
                         guard !self.cancelled, let host = url.host else { self.finish(.failure(CancellationError())); return }
                         self.reader = Reader(kind: kind)
-                        if kind == .selection || kind == .package || kind == .rom || kind == .browserAPK { self.watchIdle(60) }
+                        if kind == .selection || kind == .package || kind == .rom || kind == .driveROM || kind == .browserAPK { self.watchIdle(60) }
                         else {
                             self.queue.asyncAfter(deadline: .now() + (kind == .catalog ? 15 : 120)) { [weak self] in
                                 self?.finish(.failure(Failure.timeout))

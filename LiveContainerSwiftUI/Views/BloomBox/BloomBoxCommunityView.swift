@@ -801,7 +801,7 @@ struct BBCommunityDetail: View {
             if let design = item.catalog.design, let app = design.apps.first(where: { $0.id == entry.id }) {
                 BBCommunityCard(app: app, design: design, prominent: true)
                 if design.isROMStore, let group = design.categories.first(where: { $0.id == app.category }),
-                   let url = design.directROM(app, console: group) {
+                   let url = design.romDownloadSource(app, console: group) {
                     BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin, url: url, console: group)
                 }
             } else {
@@ -812,7 +812,8 @@ struct BBCommunityDetail: View {
                 if item.catalog.isROMStore {
                     let secondary = item.catalog.design?.apps.first(where: { $0.id == entry.id })?.romURL
                     let fallback = secondary.flatMap { try? BBCommunityCatalog.link($0, feed: false) }
-                    target = BBRomFile.link(entry.page.absoluteString) == nil ? entry.page : (fallback ?? entry.page)
+                    if let fallback, BBDriveROMSource(fallback) != nil { target = fallback }
+                    else { target = BBRomFile.link(entry.page.absoluteString) == nil ? entry.page : (fallback ?? entry.page) }
                 } else {
                     let row = BBCommunityListing(store: item, entry: entry)
                     guard externalAccepted, miniImporter != nil, let page = row.downloadPage,
@@ -930,6 +931,12 @@ private struct BBRomDownloadButton: View {
                     failure = communityText("No se pudo confirmar el origen. Vuelve a abrir la tienda e inténtalo de nuevo.",
                                             "Could not confirm the source. Reopen the store and try again.")
                 }
+            } catch BBPublicFetch.Failure.drivePage {
+                failure = communityText("Drive no entregó el archivo directamente. Si pide confirmación, abre el enlace original; si pide acceso, revisa cómo está compartido.",
+                                        "Drive did not provide the file directly. Open the original link if it asks for confirmation, or check sharing if it asks for access.")
+            } catch BBPublicFetch.Failure.redirectDenied where BBDriveROMSource(url) != nil {
+                failure = communityText("Drive redirigió a otra página. Abre el enlace original y comprueba que cualquiera con el vínculo pueda descargar.",
+                                        "Drive redirected to another page. Open the original link and check that anyone with the link can download.")
             } catch BBPublicFetch.Failure.space {
                 failure = communityText("No hay espacio suficiente para guardar el archivo.", "Not enough space to save the file.")
             } catch {

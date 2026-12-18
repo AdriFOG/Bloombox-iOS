@@ -145,6 +145,16 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         return BBRomFile.link(file, console: console) ?? BBRomFile.link(text, console: console)
     }
 
+    func romDownloadSource(_ app: App, console: Category) -> URL? {
+        if let direct = directROM(app, console: console) { return direct }
+        guard isROMStore else { return nil }
+        for address in [app.romURL ?? "", app.pageURL] {
+            if let original = try? BBCommunityCatalog.link(address, feed: false),
+               BBDriveROMSource(original) != nil { return original }
+        }
+        return nil
+    }
+
     fileprivate func checkedApps(exporting: Bool = false) throws -> [BBCommunityCatalog.Entry] {
         guard schemaVersion == 2, Self.validID(id), Self.valid(name, Self.nameLimit) else { throw Problem.name }
         guard Self.valid(author, Self.nameLimit) else { throw Problem.author }
@@ -279,6 +289,15 @@ enum BBRomFile {
         let clean = group.name.split { !$0.isASCII || (!$0.isLetter && !$0.isNumber && $0 != "-") }
             .joined(separator: " ")
         return clean.isEmpty ? group.id.uppercased() : String(clean.prefix(60))
+    }
+
+    static func permitsFilename(_ name: String, console: BBStoreDraft.Category) -> Bool {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "drive.google.com"
+        parts.path = "/" + name
+        guard let url = parts.url, let checked = link(url.absoluteString, console: console) else { return false }
+        return checked.lastPathComponent == name
     }
 
     static func link(_ address: String, console: BBStoreDraft.Category? = nil) -> URL? {
