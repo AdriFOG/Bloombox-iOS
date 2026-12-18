@@ -76,6 +76,17 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
     var apps = [App]()
     static let filename = "bloombox-store.json"
 
+    static func validManifestFilename(_ filename: String) -> Bool {
+        filename == Self.filename ||
+            filename.range(of: #"\Abloombox-store-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\.json\z"#,
+                           options: .regularExpression) != nil
+    }
+
+    var additionalFilename: String {
+        // Stable across store renames; two stores with the same title still export separately.
+        "bloombox-store-" + id + ".json"
+    }
+
     enum Problem: Error, Equatable {
         case name, author, description, appCount, categoryCount, category(Int), resource, creatorLinks
         case appName(Int), version(Int), summary(Int), page(Int), group(Int), romDownload(Int), size
@@ -802,15 +813,21 @@ actor BBVerifiedDirectory {
         let repository: String
         let name: String
         let featured: Bool
-        var id: Int64 { repoID }
-        var catalogKey: String { String(repoID) + ":" + String(ownerID) + ":" + repository }
+        var manifestPath: String? = nil
+        var verified: Bool? = nil
+        var filename: String { manifestPath ?? BBStoreDraft.filename }
+        var id: String { String(repoID) + ":" + filename }
+        var catalogKey: String {
+            let legacy = String(repoID) + ":" + String(ownerID) + ":" + repository
+            return filename == BBStoreDraft.filename ? legacy : legacy + ":" + filename
+        }
         var repoURL: URL { URL(string: "https://github.com/" + repository)! }
         var catalogURL: URL {
-            URL(string: "https://api.github.com/repositories/\(repoID)/contents/bloombox-store.json")!
+            URL(string: "https://api.github.com/repositories/\(repoID)/contents/\(filename)")!
         }
 
         var valid: Bool {
-            guard repoID > 0, ownerID > 0, (1...120).contains(name.utf8.count),
+            guard repoID > 0, ownerID > 0, BBStoreDraft.validManifestFilename(filename), (1...120).contains(name.utf8.count),
                   name == name.trimmingCharacters(in: .whitespacesAndNewlines),
                   !name.unicodeScalars.contains(where: {
                       CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
@@ -828,23 +845,25 @@ actor BBVerifiedDirectory {
         enum Kind: String, Decodable, Sendable { case app, rom, store }
         let kind: Kind
         let repoID: Int64?
+        let manifestPath: String?
+        var filename: String { manifestPath ?? BBStoreDraft.filename }
         let entryID: String?
         let catalog: BBBuiltInStoreID?
         // Legacy payloads may omit label. V2 requires it, but never uses it as app metadata.
         let label: String?
 
         var id: String {
-            let source = catalog.map { "builtin:" + $0.rawValue } ?? repoID.map { "repo:" + String($0) } ?? "invalid"
+            let source = catalog.map { "builtin:" + $0.rawValue } ?? repoID.map { "repo:" + String($0) + (manifestPath == nil ? "" : ":" + filename) } ?? "invalid"
             return kind.rawValue + ":" + source + ":" + (entryID ?? "")
         }
 
         var valid: Bool {
             if let catalog {
-                guard repoID == nil, kind == .app, let entryID else { return false }
+                guard repoID == nil, manifestPath == nil, kind == .app, let entryID else { return false }
                 let rule = catalog == .bloomBox ? #"\A[A-Za-z0-9._-]{1,99}\z"# : #"\A[a-z0-9._-]{1,255}\z"#
                 return entryID.range(of: rule, options: .regularExpression) != nil
             }
-            guard let repoID, repoID > 0 else { return false }
+            guard let repoID, repoID > 0, BBStoreDraft.validManifestFilename(filename) else { return false }
             if kind == .store { return entryID == nil }
             guard let entryID else { return false }
             return entryID.range(of: #"\A[a-z][a-z0-9._-]{0,79}\z"#, options: .regularExpression) != nil
@@ -879,7 +898,7 @@ actor BBVerifiedDirectory {
     func homeTargets() -> [HomeTarget] {
         let stores = Dictionary(uniqueKeysWithValues: cached().map { ($0.id, $0) })
         return homePicks().compactMap { pick in
-            guard let repoID = pick.repoID, let store = stores[repoID] else { return nil }
+            guard let repoID = pick.repoID, let store = stores[String(repoID) + ":" + pick.filename] else { return nil }
             return HomeTarget(pick: pick, store: store)
         }
     }
@@ -906,13 +925,16 @@ actor BBVerifiedDirectory {
         let schemaVersion: Int
         let revision: Int64
         let stores: [Store]
+        let storesV2: [Store]?
         let blockedRepoIDs: [Int64]
         let blockedOwnerIDs: [Int64]
+        let blockedRepoIDsV2: [Int64]?
         let homePicks: [HomePick]?
         let homePicksV2: [HomePick]?
+        let homePicksV3: [HomePick]?
 
         private enum CodingKeys: String, CodingKey {
-            case schemaVersion, revision, stores, blockedRepoIDs, blockedOwnerIDs, homePicks, homePicksV2
+            case schemaVersion, revision, stores, storesV2, blockedRepoIDs, blockedRepoIDsV2, blockedOwnerIDs, homePicks, homePicksV2, homePicksV3
         }
 
         init(from decoder: Decoder) throws {
@@ -920,44 +942,61 @@ actor BBVerifiedDirectory {
             schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
             revision = try values.decode(Int64.self, forKey: .revision)
             stores = try values.decode([Store].self, forKey: .stores)
+            storesV2 = values.contains(.storesV2) ? try values.decode([Store].self, forKey: .storesV2) : nil
             blockedRepoIDs = try values.decode([Int64].self, forKey: .blockedRepoIDs)
+            blockedRepoIDsV2 = values.contains(.blockedRepoIDsV2) ? try values.decode([Int64].self, forKey: .blockedRepoIDsV2) : nil
             blockedOwnerIDs = try values.decode([Int64].self, forKey: .blockedOwnerIDs)
             homePicks = try values.decodeIfPresent([HomePick].self, forKey: .homePicks)
             homePicksV2 = values.contains(.homePicksV2) ? try values.decode([HomePick].self, forKey: .homePicksV2) : nil
+            homePicksV3 = values.contains(.homePicksV3) ? try values.decode([HomePick].self, forKey: .homePicksV3) : nil
         }
 
         func highlights(approved stores: [Store]) throws -> [HomePick] {
             let legacy = homePicks ?? []
-            let current = homePicksV2 ?? legacy
-            guard legacy.count <= 8, legacy.allSatisfy({ $0.valid && $0.catalog == nil }),
+            let current = homePicksV3 ?? homePicksV2 ?? legacy
+            guard legacy.count <= 8, legacy.allSatisfy({ $0.valid && $0.catalog == nil && $0.manifestPath == nil }),
                   Set(legacy.map(\.id)).count == legacy.count,
                   current.count <= 8, current.allSatisfy(\.valid),
                   Set(current.map(\.id)).count == current.count,
-                  homePicksV2 == nil || current.allSatisfy(\.validLabel)
+                  homePicksV3 == nil && homePicksV2 == nil || current.allSatisfy(\.validLabel)
             else { throw Invalid.directory }
             let approvedIDs = Set(stores.map(\.id))
             return current.filter { pick in
-                if let repoID = pick.repoID { return approvedIDs.contains(repoID) }
+                if let repoID = pick.repoID { return approvedIDs.contains(String(repoID) + ":" + pick.filename) }
                 return pick.catalog != nil
             }
         }
 
         func approved() throws -> [Store] {
-            let repoBlocks = Set(blockedRepoIDs)
+            let currentBlocks = blockedRepoIDsV2 ?? blockedRepoIDs
+            let repoBlocks = Set(currentBlocks)
             let ownerBlocks = Set(blockedOwnerIDs)
             guard schemaVersion == 1, revision > 0, stores.count <= 1_000,
-                  blockedRepoIDs.count <= 5_000, blockedOwnerIDs.count <= 5_000,
-                  repoBlocks.count == blockedRepoIDs.count, ownerBlocks.count == blockedOwnerIDs.count,
+                  currentBlocks.count <= 5_000, blockedRepoIDs.count <= 5_000, blockedOwnerIDs.count <= 5_000,
+                  repoBlocks.count == currentBlocks.count, ownerBlocks.count == blockedOwnerIDs.count,
                   repoBlocks.allSatisfy({ $0 > 0 }), ownerBlocks.allSatisfy({ $0 > 0 }),
-                  stores.allSatisfy(\.valid), Set(stores.map(\.id)).count == stores.count,
+                  stores.allSatisfy({ $0.valid && $0.manifestPath == nil }),
+                  Set(stores.map(\.repoID)).count == stores.count,
                   Set(stores.map { $0.repository.lowercased() }).count == stores.count
             else { throw Invalid.directory }
-            let available = stores.filter { !repoBlocks.contains($0.id) && !ownerBlocks.contains($0.ownerID) }
+            let catalogs = storesV2 ?? stores
+            let groups = Dictionary(grouping: catalogs, by: \.repoID)
+            let repoNames = Dictionary(grouping: catalogs, by: { $0.repository.lowercased() })
+            guard catalogs.count <= 1_000, catalogs.allSatisfy(\.valid),
+                  Set(catalogs.map(\.id)).count == catalogs.count,
+                  groups.values.allSatisfy({ group in
+                      group.count <= 6 && Set(group.map(\.ownerID)).count == 1 &&
+                          Set(group.map { $0.repository.lowercased() }).count == 1
+                  }),
+                  repoNames.values.allSatisfy({ Set($0.map(\.repoID)).count == 1 })
+            else { throw Invalid.directory }
+            let available = catalogs.filter { !repoBlocks.contains($0.repoID) && !ownerBlocks.contains($0.ownerID) }
             let featured = Set(available.lazy.filter(\.featured).prefix(3).map(\.id))
             return available.map { store in
                 guard store.featured && !featured.contains(store.id) else { return store }
-                return Store(repoID: store.id, ownerID: store.ownerID, repository: store.repository,
-                             name: store.name, featured: false)
+                // Retain the exact filename and operator decision when clamping recommendations.
+                return Store(repoID: store.repoID, ownerID: store.ownerID, repository: store.repository,
+                             name: store.name, featured: false, manifestPath: store.manifestPath, verified: store.verified)
             }
         }
     }
@@ -983,9 +1022,13 @@ actor BBVerifiedDirectory {
         let repository: String
         let item: BBSubscription
     }
-    private var catalogCache: [Int64: LoadedCatalog] = [:]
+    private var catalogCache: [String: LoadedCatalog] = [:]
     private var catalogRequests: [String: Task<BBSubscription, Error>] = [:]
     private var previewAttempts: [Date] = []
+
+    func isOperatorVerified(_ store: Store) -> Bool {
+        cached().contains { $0.catalogKey == store.catalogKey && $0.verified == true }
+    }
 
     private func stillApproved(_ store: Store) -> Bool {
         cached().contains {
@@ -1039,7 +1082,7 @@ actor BBVerifiedDirectory {
         let bytes = try await read(url, limit: 400 * 1024)
         try Task.checkCancellation()
         let file = try JSONDecoder().decode(GitHubCatalogFile.self, from: bytes)
-        guard file.path == "bloombox-store.json", file.type == "file", file.encoding == "base64",
+        guard file.path == store.filename, file.type == "file", file.encoding == "base64",
               (1...BBCommunityCatalog.maxBytes).contains(file.size),
               let data = Data(base64Encoded: file.content.filter { !$0.isNewline }),
               data.count == file.size else { throw Invalid.directory }
@@ -1051,7 +1094,7 @@ actor BBVerifiedDirectory {
         let endpoint = URL(string: "https://api.github.com/repos/" + store.repository)!
         let metadata = try await read(endpoint, limit: 128 * 1024)
         let identity = try JSONDecoder().decode(GitHubIdentity.self, from: metadata)
-        guard stillApproved(store), identity.id == store.id, identity.owner.id == store.ownerID,
+        guard stillApproved(store), identity.id == store.repoID, identity.owner.id == store.ownerID,
               !identity.`private`, identity.full_name.lowercased() == store.repository.lowercased()
         else { throw Invalid.directory }
         return store.repoURL

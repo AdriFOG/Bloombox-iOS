@@ -67,16 +67,16 @@ from collections import Counter
 assert Counter(re.findall(r'"(https://[^"]+)"', verified)) == Counter([
     "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json",
     "https://api.github.com/repos/",
-    r"https://api.github.com/repositories/\(repoID)/contents/bloombox-store.json",
+    r"https://api.github.com/repositories/\(repoID)/contents/\(filename)",
     "https://github.com/",
 ])
 for check in ["loadedKey()", "isValidSignature", "incoming.revision > revisionFloor",
-              "identity.id == store.id", "identity.owner.id == store.ownerID", "completionHandler(nil)"]:
+              "identity.id == store.repoID", "identity.owner.id == store.ownerID", "completionHandler(nil)"]:
     assert check in verified, check
 assert "BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys, openBloom: openBloomHighlight)" in home
 assert "if externalAccepted { BBVerifiedHomeHighlights(" not in home
 assert "current.count <= 8" in verified and "homePicksV2 ?? legacy" in verified
-assert "if let repoID = pick.repoID { return approvedIDs.contains(repoID) }" in verified
+assert 'approvedIDs.contains(String(repoID) + ":" + pick.filename)' in verified
 assert "ForEach(visible.prefix(8))" in radar_views and "catalogForHomeTarget(target)" in radar_views
 assert "BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHighlightKeys) { id in" in storefront
 assert "if externalAccepted && !addedStoreShelfItems.isEmpty" in storefront
@@ -86,7 +86,9 @@ assert "externalAllowed && accretionPreference && builtInGate.allows(.accretion)
 assert '"Apps de tus tiendas"' not in storefront and "private func romListings" not in storefront
 assert "ScrollView(.horizontal" in radar_views and "BBVerifiedDirectoryHome(stores:" not in home
 assert radar_views.count("BBVerifiedDirectoryLink(store: store)") == 1 and "BBVerifiedDirectoryLink(store: target.store)" in radar_views
-assert 'file.path == "bloombox-store.json"' in verified and "data.count == file.size" in verified
+assert 'file.path == store.filename' in verified and "data.count == file.size" in verified
+assert "group.count <= 6" in verified and "storesV2 ?? stores" in verified
+assert "$0.catalogKey == store.catalogKey && $0.verified == true" in verified
 assert "BBCommunityCatalog.maxBytes" in verified and "stillApproved(store)" in verified
 assert "BBCommunityDetail(item: item, closeSheet:" in radar_views
 assert "previewDesign?.coverJPEG" in radar_views and "BBCommunityStoreIcon(design: previewDesign" in radar_views

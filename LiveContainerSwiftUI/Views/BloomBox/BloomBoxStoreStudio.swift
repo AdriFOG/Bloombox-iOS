@@ -317,7 +317,7 @@ private struct BBStoreEditor: View {
         editor
         .sheet(item: $photo) { target in picker(target) }
         .fileExporter(isPresented: $exporting, document: file, contentType: .json,
-                      defaultFilename: BBStoreDraft.filename) { result in
+                      defaultFilename: exportFilename) { result in
             file = nil
             switch result {
             case .success: finishExport(completed: true)
@@ -637,23 +637,43 @@ private struct BBStoreEditor: View {
             .font(.caption.bold())
     }
 
+    @State private var additionalCatalog = false
+    @State private var catalogSuffix = ""
+    private var exportFilename: String {
+        guard additionalCatalog else { return BBStoreDraft.filename }
+        let suffix = catalogSuffix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return suffix.isEmpty ? record.content.additionalFilename : "bloombox-store-" + suffix + ".json"
+    }
+
     private var delivery: some View {
         Section {
+            Toggle(communityText("Tienda adicional del repositorio", "Additional store in this repository"),
+                   isOn: $additionalCatalog)
+            if additionalCatalog {
+                TextField(communityText("Sufijo opcional, p. ej. indie", "Optional suffix, e.g. indie"),
+                          text: $catalogSuffix)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
             Button { prepare(share: false) } label: {
                 Label(communityText("Guardar en Archivos", "Save to Files"), systemImage: "folder")
             }.accessibilityIdentifier("store.creator.export")
             Button { prepare(share: true) } label: {
                 Label(communityText("Compartir JSON", "Share JSON"), systemImage: "square.and.arrow.up")
             }
-        } header: { Text(BBStoreDraft.filename).textCase(nil) }
+        } header: { Text(exportFilename).textCase(nil) }
           footer: {
-            Text(communityText("Para publicar, sube bloombox-store.json a tu propio repositorio público y añade el tema bloombox-store manualmente. BloomBox no publica ni conecta tu cuenta.",
-                               "To publish, upload bloombox-store.json to your public repository and add the bloombox-store topic yourself. BloomBox does not publish or connect to your account."))
+            Text(communityText("Para publicar, sube este JSON a la raíz de tu repositorio público (hasta seis tiendas por repositorio) y añade el tema bloombox-store manualmente. BloomBox no publica ni conecta tu cuenta.",
+                               "To publish, upload this JSON to the root of your public repository (up to six stores per repository) and add the bloombox-store topic yourself. BloomBox does not publish or connect to your account."))
           }
     }
 
     private func prepare(share: Bool) {
         guard !closing, !exporting, !sharing else { return }
+        guard BBStoreDraft.validManifestFilename(exportFilename) else {
+            message = communityText("Usa hasta 40 letras sin acentos, números o guiones. Empieza y termina con una letra o un número.",
+                                    "Use up to 40 unaccented letters, digits, or hyphens. Start and end with a letter or digit.")
+            return
+        }
         do {
             let bytes = try record.content.export()
             exportSnapshot = record
@@ -661,7 +681,7 @@ private struct BBStoreEditor: View {
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                         attributes: [.posixPermissions: 0o700])
-                let url = directory.appendingPathComponent(BBStoreDraft.filename)
+                let url = directory.appendingPathComponent(exportFilename)
                 shareURL = url
                 try bytes.write(to: url, options: .atomic)
                 sharing = true

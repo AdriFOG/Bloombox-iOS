@@ -580,6 +580,7 @@ struct BBCommunityDetail: View {
     @State private var console: String?
     @State private var setInitialConsole = false
     @State private var radarSaved = false
+    @State private var radarVerified = false
     @State private var confirmRadarSave = false
     @State private var savingRadar = false
     @State private var radarSaveFailed = false
@@ -598,7 +599,7 @@ struct BBCommunityDetail: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if let design = item.catalog.design {
-                    BBCommunityBanner(design: design, large: true, close: close, closeSymbol: closeSymbol)
+                    BBCommunityBanner(design: design, large: true, close: close, closeSymbol: closeSymbol, radarVerified: radarVerified)
                     if let links = design.creatorLinks, !links.isEmpty { creatorButtons(links) }
                 } else {
                     BBCommunityRoundControl(symbol: closeSymbol, inverse: false, action: close)
@@ -607,8 +608,7 @@ struct BBCommunityDetail: View {
                         VStack(alignment: .leading) {
                             Text(item.catalog.name).font(.title.bold())
                             Text(item.catalog.author).foregroundStyle(.secondary)
-                            Text(communityText("Tienda externa sin verificar", "Unverified external store"))
-                                .font(.caption).foregroundStyle(.secondary)
+                            BBStoreVerificationBadge(verified: radarVerified).font(.caption)
                         }
                     }
                 }
@@ -645,6 +645,12 @@ struct BBCommunityDetail: View {
             if let focusedEntryID, item.catalog.isROMStore {
                 console = item.catalog.design?.apps.first(where: { $0.id == focusedEntryID })?.category
             }
+        }
+        .task(id: (radarStore ?? item.radarOrigin)?.catalogKey) {
+            await refreshRadarVerification()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in
+            Task { await refreshRadarVerification() }
         }
         .task(id: radarStore?.catalogKey) {
             guard let radarStore, externalAccepted else { return }
@@ -796,17 +802,23 @@ struct BBCommunityDetail: View {
         }
     }
 
+    @MainActor private func refreshRadarVerification() async {
+        guard let origin = radarStore ?? item.radarOrigin else { radarVerified = false; return }
+        radarVerified = await BBVerifiedDirectory.shared.isOperatorVerified(origin)
+    }
+
     private func appCard(_ entry: BBCommunityCatalog.Entry) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let design = item.catalog.design, let app = design.apps.first(where: { $0.id == entry.id }) {
-                BBCommunityCard(app: app, design: design, prominent: true)
+                BBCommunityCard(app: app, design: design, prominent: true, expandableDescription: design.isROMStore)
                 if design.isROMStore, let group = design.categories.first(where: { $0.id == app.category }),
                    let url = design.romDownloadSource(app, console: group) {
                     BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin, url: url, console: group)
                 }
             } else {
                 Text(entry.name + " · " + entry.version).font(.headline)
-                Text(entry.description).font(.subheadline)
+                if item.catalog.isROMStore { BBExpandableDescription(value: entry.description).font(.subheadline) }
+                else { Text(entry.description).font(.subheadline) }
             }
             Button {
                 if item.catalog.isROMStore {
@@ -1262,7 +1274,7 @@ private struct BBVerifiedDirectoryLink: View {
         }
         .onDisappear { checking = false }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedArtworkUpdated)) { note in
-            if note.object as? Int64 == store.id { artworkRevision += 1 }
+            if note.object as? String == store.id { artworkRevision += 1 }
         }
         .task(id: "\(externalVersion):\(artworkRevision)") {
             guard allowed else { checking = false; previewDesign = nil; selected = nil; return }
