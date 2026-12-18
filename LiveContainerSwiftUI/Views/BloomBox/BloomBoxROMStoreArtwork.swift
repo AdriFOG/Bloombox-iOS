@@ -69,9 +69,8 @@ enum BloomBoxROMStoreArtwork {
         return info.creationDate
     }
 
-    static func recordDownload(at published: URL, documents: URL, title: String, icon: Data) throws {
+    static func recordDownload(for game: BloomBoxRPGGameLibrary.Game, documents: URL, icon: Data) throws {
         guard icon.count <= 24_576, BBStoreDraft.validImage(icon, cover: false),
-              let game = try BloomBoxRPGGameLibrary.downloadedGame(at: published, documents: documents, listingTitle: title),
               let timestamp = created(for: game, documents: documents),
               let folder = downloadedIconFolder() else { return }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -111,7 +110,7 @@ enum BloomBoxROMStoreArtwork {
                 output[game.id] = photo
             } else if let pick = defaults.string(forKey: name) {
                 if let bytes = byID[pick] { output[game.id] = bytes }
-            } else if output[game.id] == nil, let match = index.uniqueMatch(for: game.title) {
+            } else if output[game.id] == nil, let match = index.uniqueMatch(for: game.title, equivalent: { $0.bytes == $1.bytes }) {
                 output[game.id] = match.bytes
             }
         }

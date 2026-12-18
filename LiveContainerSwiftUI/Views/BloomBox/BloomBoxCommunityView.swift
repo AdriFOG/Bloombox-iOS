@@ -1015,11 +1015,11 @@ private struct BBROMDownload {
 
     @MainActor static func finish(_ saved: URL, documents: URL, title: String, artwork: Data?) async -> BloomDownload.Phase {
         let game = await Task.detached(priority: .utility) {
-            if let artwork {
-                try? BloomBoxROMStoreArtwork.recordDownload(at: saved, documents: documents,
-                                                            title: title, icon: artwork)
+            let game = try? BloomBoxRPGGameLibrary.downloadedGame(at: saved, documents: documents, listingTitle: title)
+            if let game, let artwork {
+                try? BloomBoxROMStoreArtwork.recordDownload(for: game, documents: documents, icon: artwork)
             }
-            return try? BloomBoxRPGGameLibrary.downloadedGame(at: saved, documents: documents, listingTitle: title)
+            return game
         }.value
         NotificationCenter.default.post(name: .bloomBoxROMFilesChanged, object: nil)
         return .rom(saved, game)

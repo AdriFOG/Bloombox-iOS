@@ -35,7 +35,8 @@ enum BBRomFile {
 }
 extension Notification.Name { static let bloomBoxROMFilesChanged = Self("BloomBox.ROMFilesChanged") }
 enum BloomBoxROMStoreArtwork {
-    static func recordDownload(at saved: URL, documents: URL, title: String, icon: Data) throws {
+    static func recordDownload(for game: BloomBoxRPGGameLibrary.Game, documents: URL, icon: Data) throws {
+        precondition(game.relativePath == "GBA/Test/Test.gba")
         try icon.write(to: documents.appendingPathComponent("icon.fixture"))
     }
 }

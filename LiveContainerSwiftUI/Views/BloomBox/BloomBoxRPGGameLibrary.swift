@@ -79,14 +79,19 @@ enum BloomBoxRPGGameLibrary {
     /// Associate store artwork only with a game in the just-published file or
     /// directory. Never guess between multiple games using the same title.
     static func downloadedGame(at published: URL, documents: URL, listingTitle: String) throws -> Game? {
-        let docs = documents.resolvingSymlinksInPath().standardizedFileURL
+        guard published.isFileURL, documents.isFileURL else { return nil }
+        let documentAlias = documents.standardizedFileURL
+        let docs = documentAlias.resolvingSymlinksInPath().standardizedFileURL
         let roms = docs.appendingPathComponent(folder, isDirectory: true)
-        let target = published.standardizedFileURL
-        let prefix = roms.path + "/"
-        guard target.path.hasPrefix(prefix),
-              target.resolvingSymlinksInPath().standardizedFileURL.path == target.path else { return nil }
-        let parts = String(target.path.dropFirst(prefix.count)).components(separatedBy: "/")
+        let aliasROMs = documentAlias.appendingPathComponent(folder, isDirectory: true)
+        // iOS can spell the visible Documents path with or without /private.
+        // Normalize only the known Documents prefix, never a link inside ROMs.
+        let publishedPath = published.standardizedFileURL.path
+        guard let prefix = [roms.path + "/", aliasROMs.path + "/"].first(where: { publishedPath.hasPrefix($0) }) else { return nil }
+        let parts = String(publishedPath.dropFirst(prefix.count)).components(separatedBy: "/")
         guard parts.allSatisfy(validPathPart), let name = parts.last else { return nil }
+        let target = parts.reduce(roms) { $0.appendingPathComponent($1) }
+        guard target.resolvingSymlinksInPath().standardizedFileURL.path == target.path else { return nil }
         let info = try target.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
         if info.isRegularFile == true, Platform.fileROM(named: name) != nil {
             return Game(relativePath: parts.joined(separator: "/"), title: (name as NSString).deletingPathExtension)
@@ -144,14 +149,20 @@ enum BloomBoxRPGGameLibrary {
             aliases = Dictionary(grouping: values) { BloomBoxRPGGameLibrary.legacyArtworkTitleKey(title($0)) }
         }
 
-        func uniqueMatch(for title: String) -> Value? {
+        func uniqueMatch(for title: String, equivalent: ((Value, Value) -> Bool)? = nil) -> Value? {
+            func unambiguous(_ matches: [Value]) -> Value? {
+                guard let first = matches.first else { return nil }
+                if matches.count == 1 { return first }
+                guard let equivalent, matches.dropFirst().allSatisfy({ equivalent(first, $0) }) else { return nil }
+                return first
+            }
             let exactKey = BloomBoxRPGGameLibrary.artworkTitleKey(title)
             if !exactKey.isEmpty, let matches = exact[exactKey] {
-                return matches.count == 1 ? matches.first : nil
+                return unambiguous(matches)
             }
             let alias = BloomBoxRPGGameLibrary.legacyArtworkTitleKey(title)
-            guard !alias.isEmpty, let matches = aliases[alias], matches.count == 1 else { return nil }
-            return matches.first
+            guard !alias.isEmpty, let matches = aliases[alias] else { return nil }
+            return unambiguous(matches)
         }
     }
 

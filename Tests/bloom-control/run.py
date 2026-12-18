@@ -28,6 +28,9 @@ assert dashboard.count("NWPathMonitor()") == 1 and "pathUpdateHandler" in dashbo
 assert "ramPlus.validation.confirmed" in panel and "filter(\\.containerGuardEnabled)" in dashboard
 assert "result == 0 &&" in dashboard and "bloomBoxCanDebug" not in dashboard
 assert all(token not in dashboard for token in ("setRequested(", "activateJIT", "Toggle(", "Task.sleep"))
+assert 'status: jitStatus' in dashboard
+assert 'mainJITEnabled && jitProvider == JITEnablerType.BuiltIn.rawValue' in dashboard
+assert 'tile(.jit, art: .jit, active: jitActive' in dashboard
 with tempfile.TemporaryDirectory() as directory:
     file = Path(directory) / "motion.swift"
     curve = art.split("enum BloomControlMotion {", 1)[1].split("\nstruct BloomControlArtwork", 1)[0]

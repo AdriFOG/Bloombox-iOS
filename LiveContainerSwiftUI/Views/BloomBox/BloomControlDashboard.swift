@@ -36,6 +36,10 @@ struct BloomControlDashboard: View {
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var path: Connection = .checking
     @State private var jitActive = false
+    @AppStorage("BloomBoxJITMainEnabled", store: LCUtils.appGroupUserDefault)
+    private var mainJITEnabled = true
+    @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault)
+    private var jitProvider = JITEnablerType.SideJITServer.rawValue
     @State private var protection = Protection.none
     @State private var lastStorageKey: [String] = []
     @State private var storageScan: Task<Void, Never>?
@@ -69,8 +73,7 @@ struct BloomControlDashboard: View {
                 } right: {
                     tile(.jit, art: .jit, active: jitActive, title: "JIT",
                          subtitle: tr("Preparación y proveedores", "Setup and providers"),
-                         status: jitActive ? tr("Activo en BloomBox", "Active in BloomBox") :
-                            tr("No confirmado en BloomBox", "Not confirmed in BloomBox"))
+                         status: jitStatus)
                 }
                 storageTile
                 pair {
@@ -317,6 +320,14 @@ struct BloomControlDashboard: View {
         readHostJIT()
         readProtection()
     }
+    private var jitStatus: String {
+        if jitActive { return tr("Activo en BloomBox", "Active in BloomBox") }
+        if mainJITEnabled && jitProvider == JITEnablerType.BuiltIn.rawValue {
+            return tr("Permitido al abrir apps", "Allowed on app launch")
+        }
+        return tr("No confirmado en BloomBox", "Not confirmed in BloomBox")
+    }
+
     private func readHostJIT() {
         // Read only the current host's runtime flag. Pairing, provider settings
         // and historical logs are not evidence that JIT is currently active.

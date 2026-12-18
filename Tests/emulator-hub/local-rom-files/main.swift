@@ -42,6 +42,19 @@ try fm.createSymbolicLink(at: symlink, withDestinationURL: outside)
 let alias = try appGame(symlink)
 precondition(alias == nil)
 
+// A known alternate Documents prefix is allowed, but links inside ROMs are not.
+let docsAlias = docs.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+try fm.createSymbolicLink(at: docsAlias, withDestinationURL: docs)
+defer { try? fm.removeItem(at: docsAlias) }
+let alternateSpelling = try BloomBoxRPGGameLibrary.downloadedGame(
+    at: docsAlias.appendingPathComponent("ROMs/NES/Local copy.nes"), documents: docsAlias, listingTitle: "Different title"
+)
+precondition(alternateSpelling?.id == direct?.id)
+let linkedEntry = try BloomBoxRPGGameLibrary.downloadedGame(
+    at: docsAlias.appendingPathComponent("ROMs/NES/Link.nes"), documents: docsAlias, listingTitle: "Different title"
+)
+precondition(linkedEntry == nil)
+
 try BloomBoxLocalROMFiles.moveToTrash(direct!, documents: docs)
 precondition(!fm.fileExists(atPath: loose.path))
 precondition(fm.fileExists(atPath: docs.appendingPathComponent("ROMs/.Trash/Local copy.nes").path))
@@ -96,3 +109,11 @@ let rpgCollection = docs.appendingPathComponent("ROMs/RPG Legacy/Collection")
 let fromCollection = try appGame(rpgCollection, "Ib")
 precondition(fromCollection?.title == "Ib EspaÃ±ol 1.05")
 print("PASS: freshly extracted downloads use launcher project boundaries and unique title aliases.")
+
+
+let equivalentArt = BloomBoxRPGGameLibrary.ArtworkIndex(
+    [(title: "Ib", icon: 1), (title: "Ib [ENG]", icon: 1)], title: { $0.title })
+precondition(equivalentArt.uniqueMatch(for: "Ib EspaÃ±ol 1.05", equivalent: { $0.icon == $1.icon })?.icon == 1)
+let conflictingArt = BloomBoxRPGGameLibrary.ArtworkIndex(
+    [(title: "Ib", icon: 1), (title: "Ib [ENG]", icon: 2)], title: { $0.title })
+precondition(conflictingArt.uniqueMatch(for: "Ib EspaÃ±ol 1.05", equivalent: { $0.icon == $1.icon }) == nil)
