@@ -119,7 +119,7 @@ struct BloomBoxModulesPanel: View {
             case .jit: return "Setup y proveedores"
             case .desktop: return "Personalización"
             case .connectivity: return "Internet y red"
-            case .specialApps: return "SideStore, Husk y herramientas"
+            case .specialApps: return BloomBoxL10n.isEnglish ? "SideStore, Husk and RetroArch" : "SideStore, Husk y RetroArch"
             case .privacy: return "Aislamiento y permisos"
             case .experimental: return "Funciones avanzadas"
             }
@@ -171,6 +171,32 @@ struct BloomBoxModulesPanel: View {
         guard let husk = specialHusk else { return .missing }
         return husk.uiIsLocked ? .locked : .available
     }
+    private var specialRetroArchMatches: [LCAppModel] {
+        sharedModel.apps.filter { app in
+            app.bundleIdentifier.lowercased() == BloomBoxRetroArchLibrary.guestBundleID &&
+            !app.appInfo.isHidden &&
+            ((app.appInfo.urlSchemes() as? [String]) ?? []).contains(BloomBoxRetroArchLibrary.guestScheme)
+        }
+    }
+
+    private var specialRetroArchStatus: BloomBoxSpecialAppsModule.RetroArchStatus {
+        let matches = specialRetroArchMatches
+        guard !matches.isEmpty else { return .missing }
+        guard matches.count == 1, let guest = matches.first else { return .duplicate }
+        return guest.uiIsLocked || guest.appInfo.isLocked ? .locked : .available
+    }
+
+    // Use the normal guest launcher: it resolves the active profile and its
+    // container. No forced JIT, callback, automatic game launch or folder grants.
+    @MainActor private func launchSpecialRetroArch() async throws {
+        let matches = specialRetroArchMatches
+        guard matches.count == 1, let guest = matches.first,
+              !guest.uiIsLocked, !guest.appInfo.isLocked else {
+            throw CancellationError()
+        }
+        try await guest.runApp()
+    }
+
     private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps, .privacy]
     var body: some View {
         NavigationView {
@@ -353,6 +379,17 @@ struct BloomBoxModulesPanel: View {
                         return AnyView(LCAppSettingsView(model: husk))
                     }
                     return AnyView(Text("Husk no está disponible en este perfil.")
+                        .foregroundStyle(.secondary))
+                },
+                retroArchStatus: specialRetroArchStatus,
+                openRetroArch: launchSpecialRetroArch,
+                retroArchSettings: {
+                    let matches = specialRetroArchMatches
+                    if matches.count == 1, let guest = matches.first,
+                       !guest.uiIsLocked, !guest.appInfo.isLocked {
+                        return AnyView(LCAppSettingsView(model: guest))
+                    }
+                    return AnyView(Text(englishUI ? "RetroArch isn’t available here." : "RetroArch no está disponible aquí.")
                         .foregroundStyle(.secondary))
                 }
             )
@@ -722,7 +759,7 @@ struct BloomBoxModulesPanel: View {
         case .jit: return "Accede a los proveedores JIT y a su configuración existente."
         case .desktop: return "Abre los controles de escritorio: apariencia, widgets, páginas y personalización."
         case .connectivity: return "El acceso a internet se configura por aplicación desde su administración. No se cambia la conectividad de todo el iPhone."
-        case .specialApps: return "Abre las herramientas disponibles de Husk y SideStore."
+        case .specialApps: return BloomBoxL10n.isEnglish ? "Open tools for SideStore, Husk and RetroArch." : "Abre las herramientas de SideStore, Husk y RetroArch."
         case .privacy: return "Revisa las opciones de aislamiento disponibles en cada aplicación instalada. Estas funciones no modifican permisos de iOS."
         case .experimental: return "Consulta las herramientas y opciones avanzadas que ya están disponibles en BloomBox."
         case .ram: return ""

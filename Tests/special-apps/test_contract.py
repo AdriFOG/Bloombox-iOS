@@ -62,3 +62,32 @@ print("Special apps UI routing, guest protection and host-boundary checks passed
 
 assert "case .privacy:\n            privacyDetail" in HOST
 assert HOST.count("private var privacyDetail:") == 1
+
+for required in (
+    'enum RetroArchStatus',
+    'case missing, locked, duplicate, available',
+    'let openRetroArch: @MainActor () async throws -> Void',
+    'appHeading("RetroArch"',
+    'try await openRetroArch()',
+    'NavigationLink(destination: retroArchSettings())',
+    'accessibilityIdentifier("bloombox.modules.special.retroarch.open")',
+    'accessibilityIdentifier("bloombox.modules.special.retroarch.settings")',
+):
+    assert required in UI, required
+
+for required in (
+    'app.bundleIdentifier.lowercased() == BloomBoxRetroArchLibrary.guestBundleID',
+    '!app.appInfo.isHidden',
+    'contains(BloomBoxRetroArchLibrary.guestScheme)',
+    'guard matches.count == 1',
+    '!guest.uiIsLocked, !guest.appInfo.isLocked',
+    'try await guest.runApp()',
+    'openRetroArch: launchSpecialRetroArch',
+    'LCAppSettingsView(model: guest)',
+):
+    assert required in HOST, required
+
+launch = HOST.split('private func launchSpecialRetroArch()', 1)[1].split('private let visibleModules', 1)[0]
+for forbidden in ('forceJIT:', 'containerFolderName:', 'urlStr:', 'openURL(', 'hiddenApps'):
+    assert forbidden not in launch, forbidden
+print("RetroArch uses the normal guest launcher and existing settings; hidden, locked or ambiguous apps cannot launch.")
