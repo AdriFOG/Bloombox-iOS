@@ -8,13 +8,23 @@ assert 'var style = Style.classic' in swift and '["home", "recent", "quick"]' in
 assert 'updated.swapAt(old, slot)' in swift and 'result.count == 3' in swift
 assert 'LCUtils.appGroupUserDefault' in swift and 'JSONEncoder' in swift and 'JSONDecoder' in swift
 assert 'BloomNotchSettingsView()' in settings and 'bloombox.appearance.game-navigation' in settings
-assert 'BOOL enabled = !notchSelected && self.isMaximized && [self immersiveMenuEnabled];' in decorated
+assert 'BOOL enabled = !notchHasRoom && self.isMaximized && [self immersiveMenuEnabled];' in decorated
 assert 'toggleImmersiveMenu' in decorated and 'immersiveMenuButtons = @[home, resize, apps]' in decorated
 assert '[weakSelf returnToLauncher];' in decorated and '[weakSelf closeWindow];' in decorated
 assert 'weakSelf.isMaximized != maximized' in decorated and '[weakSelf maximizeWindow];' in decorated
 assert 'bringMultitaskViewToFront(uuid: id)' in swift and 'controller.appSceneVC?.isAppRunning == true' in swift
 assert 'controllableVolume(at: now)' in swift and 'setVolume(to: target, at: Date())' in swift
-assert 'pending = request?.status(snapshot, at: now) == .pending' in swift
+assert 'let status = request?.status(snapshot, at: now)' in swift
+assert 'submitted = try BloomNotchMedia.bridge()?.setVolume(to: target, at: Date())' in swift
+assert 'switch submitted?.status(snapshot, at: now)' in swift and 'case .expired?, .unsupported?:' in swift
+bridge = (root / "LiveContainerSwiftUI/Views/BloomBox/GameBoxMusicBridge.swift").read_text()
+setter = bridge.split("func setVolume(", 1)[1].split("func setEnabled", 1)[0]
+assert 'throws -> GameBoxMusicVolumeRequest?' in setter and 'return next' in setter
+assert '@objc public var hasSafeRoom' in swift and 'self.bloomNotch.hasSafeRoom' in decorated
+assert 'hasRoom != self.bloomNotchHadRoom' in decorated and '|| notchHasRoom' in decorated
+exit_body = decorated.split('- (void)appSceneVCAppDidExit:', 1)[1].split('- (void)showGuestRecoveryAt:', 1)[0]
+assert exit_body.index('[self suspendBloomNotchForRecovery];') < exit_body.index('[self hideImmersiveMenu];')
+assert 'active:(notchSelected && !self.bloomNotchSuspendedForRecovery)' in decorated
 assert 'TimelineView' not in swift and 'UIScreenEdgePanGestureRecognizer' not in swift
 assert 'UIAccessibility.isReduceMotionEnabled' in swift and 'isLowPowerModeEnabled' in swift
 assert 'MinimalMotion.notchResponse' in swift and 'MinimalElasticPress()' in swift

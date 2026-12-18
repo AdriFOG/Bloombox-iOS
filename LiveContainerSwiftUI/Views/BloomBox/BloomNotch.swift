@@ -244,6 +244,7 @@ private struct BloomNotchVolume: View {
     @State private var draft: Double = 0
     @State private var editing = false
     @State private var pending = false
+    @State private var submitted: GameBoxMusicVolumeRequest?
     @State private var error: String?
     @Environment(\.scenePhase) private var phase
     private var title: String { BloomNotchAction.media.title }
@@ -278,7 +279,16 @@ private struct BloomNotchVolume: View {
         let bridge = BloomNotchMedia.bridge()
         let snapshot = bridge?.snapshot
         let request = bridge?.volumeRequest
-        pending = request?.status(snapshot, at: now) == .pending
+        let status = request?.status(snapshot, at: now)
+        pending = status == .pending
+        switch submitted?.status(snapshot, at: now) {
+        case .confirmed?:
+            submitted = nil
+        case .expired?, .unsupported?:
+            error = BloomBoxL10n.isEnglish ? "MediaBloom didn’t confirm the volume." : "MediaBloom no confirmó el volumen."
+            submitted = nil
+        default: break
+        }
         level = snapshot?.controllableVolume(at: now)
         if !editing, let value = pending ? (request?.level ?? level) : level { draft = value }
     }
@@ -288,8 +298,9 @@ private struct BloomNotchVolume: View {
         guard !editing else { return }
         let target = draft
         error = nil
-        do { try BloomNotchMedia.bridge()?.setVolume(to: target, at: Date()) }
-        catch { self.error = BloomBoxL10n.isEnglish ? "Couldn’t change volume." : "No se pudo cambiar el volumen." }
+        do {
+            submitted = try BloomNotchMedia.bridge()?.setVolume(to: target, at: Date())
+        } catch { self.error = BloomBoxL10n.isEnglish ? "Couldn’t change volume." : "No se pudo cambiar el volumen." }
         refresh()
     }
 }
@@ -509,11 +520,18 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    private func fits(_ safe: CGRect, on edge: Edge) -> Bool {
+        !safe.isNull && (edge == .top ? (safe.width >= 144 && safe.height >= 50) :
+                                        (safe.width >= 50 && safe.height >= 144))
+    }
+
+    @objc public var hasSafeRoom: Bool { !bounds.isEmpty && fits(interior(), on: preferredEdge) }
+
     private func layoutNotch() {
         guard !bounds.isEmpty else { return }
         let safe = interior()
         safeRegion = safe
-        let fits = !safe.isNull && (edge == .top ? (safe.width >= 144 && safe.height >= 50) : (safe.width >= 50 && safe.height >= 144))
+        let fits = fits(safe, on: edge)
         let panelOpen = panelAction != nil
         let isOpen = compactOpen || panelOpen
         surface.isHidden = !fits

@@ -183,15 +183,17 @@ struct GameBoxMusicBridge {
         enabled ? read(GameBoxMusicVolumeRequest.self, from: volumeURL, limit: 2048) : nil
     }
 
-    func setVolume(to requested: Double, at now: Date) throws {
+    @discardableResult
+    func setVolume(to requested: Double, at now: Date) throws -> GameBoxMusicVolumeRequest? {
         guard requested.isFinite, let latest = snapshot, let level = latest.controllableVolume(at: now), let ticket = latest.volumeTicket,
-              volumeRequest?.status(latest, at: now) != .pending else { return }
+              volumeRequest?.status(latest, at: now) != .pending else { return nil }
         let target = (min(1, max(0, requested)) * 100).rounded() / 100
-        guard abs(target - level) >= 0.001 else { return }
+        guard abs(target - level) >= 0.001 else { return nil }
         let next = GameBoxMusicVolumeRequest(id: UUID().uuidString, issuedAt: now, ticket: ticket, level: target)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         try encoder.encode(next).write(to: volumeURL, options: .atomic)
+        return next
     }
 
     func setEnabled(_ value: Bool) throws {
