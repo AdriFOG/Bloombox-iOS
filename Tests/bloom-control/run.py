@@ -1,0 +1,35 @@
+"""Route and lifecycle checks; execute the live source's motion curves using Swift/Foundation."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+tests = Path(__file__).resolve().parent
+views = tests.parents[1] / "LiveContainerSwiftUI/Views"
+bloom = views / "BloomBox"
+dashboard = (bloom / "BloomControlDashboard.swift").read_text()
+art = (bloom / "BloomControlArtwork.swift").read_text()
+panel = (bloom / "BloomBoxModulesAndJIT.swift").read_text()
+minimal = (bloom / "BloomBoxMinimalView.swift").read_text()
+storage = (views / "Settings/DataManagement/LCStorageManagementView.swift").read_text()
+summary = (views / "Settings/DataManagement/LCStorageManagementSections.swift").read_text()
+assert "embeddedInMinimal && !classicMinimalModules && initialModule == nil" in panel
+assert "classicMinimalModules = false" in panel and "moduleRow(module)" in panel
+assert all(f"tile(.{x}" in dashboard for x in ("ram", "jit", "connectivity", "privacy"))
+assert "detail(.specialApps)" in dashboard and "Button(action: openSettings)" in dashboard
+assert "LCStorageManagementView(model: storage)" in dashboard and "6 herramientas" in dashboard
+assert "LCStorageSummarySection.displayItems(for: breakdown)" in summary and "reuseSnapshot" in storage
+assert "activeTab == .modulos && sharedModel.selectedTab == .apps" in minimal
+assert "visible && selected && !installing && scene == .active" in dashboard
+assert "foreground && !reduceMotion && !lowPower" in dashboard
+assert "if active && motion" in art and "Canvas(rendersAsynchronously: true)" in art
+assert "BloomFlowView(theme: prefs.homeTheme" in dashboard
+assert dashboard.count("NWPathMonitor()") == 1 and "pathUpdateHandler" in dashboard
+assert "ramPlus.validation.confirmed" in panel and "filter(\\.containerGuardEnabled)" in dashboard
+assert "result == 0 &&" in dashboard and "bloomBoxCanDebug" not in dashboard
+assert all(token not in dashboard for token in ("setRequested(", "activateJIT", "Toggle(", "Task.sleep"))
+with tempfile.TemporaryDirectory() as directory:
+    file = Path(directory) / "motion.swift"
+    curve = art.split("enum BloomControlMotion {", 1)[1].split("\nstruct BloomControlArtwork", 1)[0]
+    file.write_text("import Foundation\nenum BloomControlMotion {\n" + curve + "\n" + (tests / "Scenarios.swift").read_text())
+    subprocess.run([sys.argv[1] if len(sys.argv) > 1 else "swift", "-module-cache-path", directory, str(file)], check=True)

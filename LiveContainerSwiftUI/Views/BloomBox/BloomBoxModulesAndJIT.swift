@@ -206,12 +206,21 @@ struct BloomBoxModulesPanel: View {
         if !embeddedInMinimal { dismiss() }
     }
 
+    @AppStorage("BloomBox.Minimal.BloomControl.Classic", store: LiveContainerPreferencesAdapter.defaults)
+    private var classicMinimalModules = false
+    private var useBloomControl: Bool { embeddedInMinimal && !classicMinimalModules && initialModule == nil }
+
     private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps, .privacy]
     var body: some View {
         NavigationView {
             Group {
                 if let initialModule {
                     detail(for: initialModule)
+                } else if useBloomControl {
+                    BloomControlDashboard(english: englishUI, ramConfirmed: ramPlus.validation.confirmed,
+                                          detail: { AnyView(detail(for: $0)) },
+                                          openSettings: { onSelect(.settings) },
+                                          restoreClassic: { classicMinimalModules = true })
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 23) {
@@ -281,6 +290,12 @@ struct BloomBoxModulesPanel: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("bloombox.modules.livecontainer.settings")
+                    if embeddedInMinimal && classicMinimalModules {
+                        Button(englishUI ? "Use BloomControl" : "Usar BloomControl") {
+                            classicMinimalModules = false
+                        }
+                        .accessibilityIdentifier("bloombox.modules.bloomcontrol.restore")
+                    }
                     Text("Accesos directos a funciones reales. JIT y RAM+ conservan sus comprobaciones y permisos originales.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.66))

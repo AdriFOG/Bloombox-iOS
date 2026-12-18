@@ -137,6 +137,8 @@ struct BloomBoxMinimalView: View {
                 }
                 tab(.modulos) {
                     modules(sharedModel, layout.dock + 15)
+                        .environment(\.bloomControlSelected,
+                                     activeTab == .modulos && sharedModel.selectedTab == .apps)
                 }
                 tab(.archivos) {
                     BloomBoxFilesHubView(embeddedInMinimal: true, minimalInset: layout.dock + 15)

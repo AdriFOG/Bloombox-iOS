@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum LCStorageSummaryCategory {
+fileprivate enum LCStorageSummaryCategory {
     case hostBundle
     case appBundle
     case containers
@@ -10,7 +10,7 @@ private enum LCStorageSummaryCategory {
     case other
 }
 
-private struct LCStorageSummaryDisplayItem: Identifiable {
+fileprivate struct LCStorageSummaryDisplayItem: Identifiable {
     let category: LCStorageSummaryCategory
     let size: Int64
 
@@ -144,10 +144,10 @@ struct LCStorageSummarySection: View {
         }
     }
 
-    private var displayItems: [LCStorageSummaryDisplayItem] {
-        guard let breakdown else {
-            return []
-        }
+    private var displayItems: [LCStorageSummaryDisplayItem] { Self.displayItems(for: breakdown) }
+
+    fileprivate static func displayItems(for breakdown: LCStorageBreakdown?) -> [LCStorageSummaryDisplayItem] {
+        guard let breakdown else { return [] }
 
         var items: [LCStorageSummaryDisplayItem] = []
 
@@ -539,4 +539,47 @@ private func formatStorageDate(_ date: Date) -> String {
 
 private func formatStorageSize(_ size: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+}
+
+/// Compact projection of the original storage summary, using the same measured
+/// categories, colours and bar. Does not scan files or mutate the storage model.
+struct LCBloomControlStorageSummary: View {
+    let breakdown: LCStorageBreakdown
+    let motion: Bool
+    @State private var fill: CGFloat = 0
+
+    var body: some View {
+        let items = LCStorageSummarySection.displayItems(for: breakdown)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(ByteCountFormatter.string(fromByteCount: breakdown.totalSize + breakdown.hostBundleSize,
+                                           countStyle: .file))
+                .font(.title2.bold())
+                .monospacedDigit()
+            if !items.isEmpty {
+                LCStorageSummaryBarView(items: items)
+                    .scaleEffect(x: motion ? fill : 1, y: 1, anchor: .leading)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 6)], alignment: .leading, spacing: 5) {
+                    ForEach(items) { item in
+                        HStack(spacing: 4) {
+                            Circle().fill(item.color).frame(width: 6, height: 6)
+                                .accessibilityHidden(true)
+                            Text(item.title).font(.caption2).lineLimit(2)
+                        }
+                        .foregroundStyle(.secondary)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityValue(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
+                    }
+                }
+            }
+        }
+        .task(id: breakdown.scannedAt) {
+            fill = 0
+            if motion {
+                try? await Task.sleep(nanoseconds: 35_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.75)) { fill = 1 }
+            } else { fill = 1 }
+        }
+        .onChange(of: motion) { if !$0 { fill = 1 } }
+    }
 }
