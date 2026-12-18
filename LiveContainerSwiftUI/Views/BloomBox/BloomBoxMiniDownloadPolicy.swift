@@ -1,7 +1,14 @@
 import Foundation
 
 enum BBMiniDownloadKind: String, Sendable {
-    case ipa, apk
+    case ipa, tipa, apk, zip, sevenZip = "7z", rar
+
+    var isArchive: Bool { self == .zip || self == .sevenZip || self == .rar }
+
+    static func iOSDownload(_ url: URL) -> Self? {
+        guard let kind = infer(url: url), kind != .apk else { return nil }
+        return kind
+    }
 
     // MediaFire can start a file navigation with script rather than a link action.
     // This only proposes a candidate; the normal confirmation and validation still run.
@@ -24,8 +31,12 @@ enum BBMiniDownloadKind: String, Sendable {
         }
         if type == "application/vnd.android.package-archive" { candidates.append(.apk) }
         if ["application/x-itunes-ipa", "application/ipa", "application/x-ios-app"].contains(type ?? "") {
-            candidates.append(.ipa)
+            if !candidates.contains(.tipa) { candidates.append(.ipa) }
         }
+        if type == "application/x-7z-compressed" { candidates.append(.sevenZip) }
+        if ["application/x-rar-compressed", "application/vnd.rar"].contains(type ?? "") { candidates.append(.rar) }
+        // Generic ZIP MIME is also used for direct IPA/TIPA/APK downloads.
+        // It cannot by itself opt a download into unpacking.
         let kinds = candidates.compactMap { $0 }
         guard let first = kinds.first, kinds.allSatisfy({ $0 == first }) else { return nil }
         return first

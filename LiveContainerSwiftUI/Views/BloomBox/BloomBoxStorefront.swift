@@ -1273,7 +1273,7 @@ struct BBExternalDetails: View {
         guard await matchesCurrentSource(target), miniImporter != nil, BBPublicFetch.valid(target),
               item.publisherDigest != "invalid" else { failed = true; return }
         miniRequest = .init(page: target, bundle: item.bundle, digest: item.publisherDigest,
-                            directKind: BBMiniDownloadKind.infer(url: target) == .ipa ? .ipa : nil,
+                            directKind: BBMiniDownloadKind.iOSDownload(target),
                             stillAllowed: { await matchesCurrentSource(target) })
     }
 

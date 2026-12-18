@@ -7,13 +7,17 @@ final class BBMiniDownloadFile: @unchecked Sendable {
     let folder: URL
     let url: URL
 
-    init(copying source: URL, as type: BBMiniDownloadKind) throws {
+    init(copying source: URL, as type: BBMiniDownloadKind, moving: Bool = false) throws {
+        guard !type.isArchive else { throw BBPublicFetch.Failure.format }
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent("BloomBoxInstall-" + UUID().uuidString, isDirectory: true)
         let target = folder.appendingPathComponent("download." + type.rawValue)
         try fm.createDirectory(at: folder, withIntermediateDirectories: false,
                                attributes: [.posixPermissions: 0o700])
-        do { try fm.copyItem(at: source, to: target) }
+        do {
+            if moving { try fm.moveItem(at: source, to: target) }
+            else { try fm.copyItem(at: source, to: target) }
+        }
         catch { try? fm.removeItem(at: folder); throw error }
         self.folder = folder
         self.url = target
@@ -53,6 +57,16 @@ struct BBMiniDownloadSheet: View {
     let finished: @MainActor (BBMiniDownloadFile, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    private struct Selection: Sendable {
+        let apps: BBDownloadArchive.Apps
+        let final: URL
+        let profile: String
+    }
+    private enum Download: Sendable {
+        case checked(BBMiniDownloadFile)
+        case select(Selection)
+    }
+    @State private var selection: Selection?
     @State private var candidate: BBMiniDownloadCandidate?
     @State private var task: Task<Void, Never>?
     @State private var generation = UUID()
@@ -95,6 +109,14 @@ struct BBMiniDownloadSheet: View {
                     Text(t("Verificando archivo…", "Checking file…")).font(.footnote)
                 }
                 Button(t("Cancelar descarga", "Cancel download"), role: .cancel) { task?.cancel() }
+            } else if let selection {
+                Text(t("Elige la app que quieres revisar", "Choose the app to review")).font(.headline)
+                List(selection.apps.candidates) { package in
+                    Button { review(package, in: selection) } label: {
+                        Text(verbatim: package.id).font(.footnote.monospaced())
+                    }
+                }
+                Button(t("Cancelar", "Cancel"), role: .cancel) { self.selection = nil }
             } else if let failure {
                 Text(failure).font(.footnote).foregroundStyle(.secondary)
                 Button(directKind == nil ? t("Volver a la página", "Back to page") : t("Volver a la descarga", "Back to download")) { self.failure = nil }
@@ -111,7 +133,7 @@ struct BBMiniDownloadSheet: View {
             } else {
                 ProgressView()
             }
-            if !transferring && directKind == nil {
+            if !transferring && selection == nil && directKind == nil {
                 Button(t("Abrir página original en el navegador", "Open original page in browser")) {
                     guard BBPublicFetch.validWebPage(page), pageAllowed else { return }
                     openURL(page)
@@ -140,14 +162,20 @@ struct BBMiniDownloadSheet: View {
             Button(t("Cancelar", "Cancel"), role: .cancel) { candidate = nil }
         } message: { choice in
             Text((needsExternalConsent ? t("Origen sin revisar: ", "Unreviewed source: ") : t("Origen: ", "Source: ")) + (choice.url.host ?? "") +
-                 t(". BloomBox verificará el archivo antes de abrir el instalador.", ". BloomBox will check the file before opening the installer."))
+                 (choice.kind.isArchive
+                  ? t(". BloomBox extraerá las apps para que puedas revisarlas. Si falla, guardará el original en Archivos.",
+                      ". BloomBox will extract apps for review. If extraction fails, it will keep the original in Files.")
+                  : t(". BloomBox verificará el archivo antes de abrir el instalador.", ". BloomBox will check the file before opening the installer.")))
         }
         .onDisappear { task?.cancel() }
     }
 
     @MainActor private func begin(_ choice: BBMiniDownloadCandidate) {
         guard task == nil, BBPublicFetch.valid(choice.url),
-              choice.kind == .ipa || (bundle == nil && digest == nil) else { return }
+              choice.kind != .apk || (bundle == nil && digest == nil) else {
+            failure = failureMessage(BBPublicFetch.Failure.format)
+            return
+        }
         let profile = BloomBoxProfileStore.active.id
         let bundle = bundle, digest = digest
         bytes = 0
@@ -169,7 +197,11 @@ struct BBMiniDownloadSheet: View {
                 guard await stillAllowed() else { throw BBPublicFetch.Failure.origin }
                 try Task.checkCancellation()
                 guard BloomBoxProfileStore.active.id == profile else { throw BBPublicFetch.Failure.origin }
-                finished(file, profile)
+                switch file {
+                case .checked(let verified): finished(verified, profile)
+                case .select(let pending):
+                    selection = pending
+                }
             } catch is CancellationError {
                 return
             } catch {
@@ -179,12 +211,13 @@ struct BBMiniDownloadSheet: View {
     }
 
     @MainActor private func transfer(_ choice: BBMiniDownloadCandidate, bundle: String?,
-                                     digest: String?, profile: String) async throws -> BBMiniDownloadFile {
+                                     digest: String?, profile: String) async throws -> Download {
         guard BloomBoxProfileStore.active.id == profile else { throw BBPublicFetch.Failure.origin }
         let attempt = UUID()
         generation = attempt
+        let allowsAPK = bundle == nil && digest == nil
         return try await BBPublicFetch.transfer(
-            choice.url, kind: choice.kind == .ipa ? .package : .browserAPK,
+            choice.url, kind: choice.kind.isArchive ? .appArchive : (choice.kind == .apk ? .browserAPK : .package),
             progress: { written, expected in
                 Task { @MainActor in
                     guard generation == attempt else { return }
@@ -195,14 +228,73 @@ struct BBMiniDownloadSheet: View {
             }
         ) { local, final, html in
             guard !html else { throw BBPublicFetch.Failure.format }
-            switch choice.kind {
-            case .ipa:
-                _ = try BBPackageInspection.check(local, final: final, bundle: bundle, digest: digest)
-            case .apk:
-                try BloomBoxArchive.validateAPK(local)
-            }
+            guard await stillAllowed(), BloomBoxProfileStore.active.id == profile else { throw BBPublicFetch.Failure.origin }
             try Task.checkCancellation()
-            return try BBMiniDownloadFile(copying: local, as: choice.kind)
+            return try await Self.prepare(local, final: final, kind: choice.kind, allowsAPK: allowsAPK,
+                                          bundle: bundle, digest: digest, profile: profile)
+        }
+    }
+
+    nonisolated private static func prepare(_ local: URL, final: URL, kind: BBMiniDownloadKind,
+                                            allowsAPK: Bool, bundle: String?, digest: String?,
+                                            profile: String) async throws -> Download {
+        if kind.isArchive {
+            guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            else { throw BBPublicFetch.Failure.format }
+            let apps = try BBDownloadArchive.stageApps(local, kind: kind, allowsAPK: allowsAPK, documents: documents)
+            let pending = Selection(apps: apps, final: final, profile: profile)
+            if apps.candidates.count == 1, let only = apps.candidates.first {
+                return .checked(try await verify(only, in: pending, bundle: bundle, digest: digest))
+            }
+            return .select(pending)
+        }
+        return .checked(try checkedFile(local, kind: kind, final: final, bundle: bundle, digest: digest, moving: false))
+    }
+
+    nonisolated private static func checkedFile(_ local: URL, kind: BBMiniDownloadKind, final: URL,
+                                                bundle: String?, digest: String?, moving: Bool) throws -> BBMiniDownloadFile {
+        if moving {
+            guard let size = try local.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw BBPublicFetch.Failure.format }
+            do { try BBPublicFetch.checkDisk(local, stored: size, target: size) }
+            catch { throw BBDownloadArchive.Problem.space }
+        }
+        switch kind {
+        case .ipa, .tipa:
+            _ = try BBPackageInspection.check(local, final: final, bundle: bundle, digest: digest)
+        case .apk where bundle == nil && digest == nil:
+            try BloomBoxArchive.validateAPK(local)
+        default: throw BBPublicFetch.Failure.format
+        }
+        try Task.checkCancellation()
+        return try BBMiniDownloadFile(copying: local, as: kind, moving: moving)
+    }
+
+    nonisolated private static func verify(_ package: BBDownloadArchive.Package, in pending: Selection,
+                                           bundle: String?, digest: String?) async throws -> BBMiniDownloadFile {
+        try pending.apps.review(package) { url, kind in
+            try checkedFile(url, kind: kind, final: pending.final, bundle: bundle, digest: digest, moving: true)
+        }
+    }
+
+    @MainActor private func review(_ package: BBDownloadArchive.Package, in pending: Selection) {
+        guard task == nil else { return }
+        selection = nil
+        transferring = true
+        task = Task { @MainActor in
+            defer { transferring = false; task = nil }
+            do {
+                guard await stillAllowed(), BloomBoxProfileStore.active.id == pending.profile else {
+                    throw BBPublicFetch.Failure.origin
+                }
+                let file = try await Self.verify(package, in: pending, bundle: bundle, digest: digest)
+                guard await stillAllowed(), BloomBoxProfileStore.active.id == pending.profile else {
+                    throw BBPublicFetch.Failure.origin
+                }
+                try Task.checkCancellation()
+                finished(file, pending.profile)
+            } catch is CancellationError {
+                return
+            } catch { failure = failureMessage(error) }
         }
     }
 
@@ -227,6 +319,8 @@ struct BBMiniDownloadSheet: View {
                      "The connection was interrupted and the second attempt did not finish.")
         }
         switch error {
+        case let issue as BBDownloadArchive.Failure:
+            return issue.message(english: en)
         case BBPublicFetch.Failure.space:
             return t("Falta espacio para guardar y revisar este archivo.", "Not enough space to save and check the file.")
         case BBPublicFetch.Failure.redirectDenied, BBPublicFetch.Failure.origin:

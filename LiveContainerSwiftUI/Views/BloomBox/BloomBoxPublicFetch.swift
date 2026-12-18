@@ -9,7 +9,7 @@ import Darwin
 enum BBPublicFetch {
     enum Failure: Error { case origin, response, size, format, busy, timeout, redirectDenied, space, truncated, connection, drivePage }
     enum Kind {
-        case catalog, package, selection, page, rom, driveROM, browserAPK
+        case catalog, package, selection, page, rom, driveROM, browserAPK, appArchive
         var limit: Int { self == .catalog ? 262144 : (self == .page ? 1048576 : Int.max) }
     }
 
@@ -110,9 +110,10 @@ enum BBPublicFetch {
     static func destination(_ location: String, from url: URL, kind: Kind, count: Int) throws -> URL {
         if kind == .selection || kind == .package, count == 0,
            !location.contains("\\"), let target = URL(string: location), releaseHop(url, target) { return target }
-        if kind == .browserAPK {
+        if kind == .browserAPK || kind == .appArchive || (kind == .package && url.pathExtension.lowercased() == "tipa") {
             if count == 0, url.host?.lowercased() == "github.com",
-               url.pathExtension.lowercased() == "apk",
+               (kind == .appArchive ? ["zip", "7z", "rar"].contains(url.pathExtension.lowercased()) :
+                url.pathExtension.lowercased() == (kind == .browserAPK ? "apk" : "tipa")),
                url.path.split(separator: "/").count == 6,
                url.path.split(separator: "/")[2] == "releases",
                url.path.split(separator: "/")[3] == "download",
@@ -155,7 +156,8 @@ enum BBPublicFetch {
     // The supplied URL goes through the same TLS and public-address validation as reviews.
     // Only a completed download is copied into the ROMs folder at BloomBox's document root.
     static func downloadROM(_ source: URL, console: BBStoreDraft.Category,
-                            progress: @escaping @Sendable (Int, Int?) -> Void) async throws -> URL {
+                            progress: @escaping @Sendable (Int, Int?) -> Void,
+                            publishArchive: @Sendable (URL, String, String) throws -> URL) async throws -> URL {
         let drive = BBDriveROMSource(source)
         guard (drive != nil || BBRomFile.link(source.absoluteString, console: console) == source),
               BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
@@ -188,9 +190,9 @@ enum BBPublicFetch {
                   !start.starts(with: [0x7f, 0x45, 0x4c, 0x46]), !start.starts(with: [0x4d, 0x5a]),
                   !start.starts(with: [0xcf, 0xfa, 0xed, 0xfe]),
                   !start.starts(with: [0xfe, 0xed, 0xfa, 0xcf]) else { throw Failure.format }
-            let magic: [String: [UInt8]] = ["zip": [0x50, 0x4b, 0x03, 0x04], "7z": [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c],
-                                            "rar": [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07]]
-            if let required = magic[(filename as NSString).pathExtension.lowercased()], !start.starts(with: required) { throw Failure.format }
+            if ["zip", "7z", "rar"].contains((filename as NSString).pathExtension.lowercased()) {
+                return try publishArchive(file, filename, BBRomFile.folder(console))
+            }
             return try BloomBoxFileStore.romDocuments().saveROM(file, filename: filename,
                                                            console: BBRomFile.folder(console))
         }
@@ -319,6 +321,9 @@ enum BBPublicFetch {
                 let allowed: [String]
                 switch kind {
                 case .catalog: allowed = ["application/json","text/plain","application/octet-stream"]
+                case .appArchive: allowed = ["application/zip", "application/x-zip-compressed",
+                    "application/x-7z-compressed", "application/x-rar-compressed", "application/vnd.rar",
+                    "application/octet-stream", "binary/octet-stream"]
                 case .browserAPK: allowed = ["application/vnd.android.package-archive", "application/zip",
                                              "application/x-zip-compressed", "application/octet-stream", "binary/octet-stream"]
                 case .rom, .driveROM: allowed = ["application/octet-stream", "application/zip", "application/x-zip-compressed",
@@ -428,7 +433,7 @@ enum BBPublicFetch {
                         self.task = continuation
                         guard !self.cancelled, let host = url.host else { self.finish(.failure(CancellationError())); return }
                         self.reader = Reader(kind: kind)
-                        if kind == .selection || kind == .package || kind == .rom || kind == .driveROM || kind == .browserAPK { self.watchIdle(60) }
+                        if kind == .selection || kind == .package || kind == .rom || kind == .driveROM || kind == .browserAPK || kind == .appArchive { self.watchIdle(60) }
                         else {
                             self.queue.asyncAfter(deadline: .now() + (kind == .catalog ? 15 : 120)) { [weak self] in
                                 self?.finish(.failure(Failure.timeout))

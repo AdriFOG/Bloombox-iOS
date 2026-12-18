@@ -885,8 +885,8 @@ private struct BBRomDownloadButton: View {
             Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
             Text(url.absoluteString + "\n" + path + "\n" +
-                 communityText("BloomBox lo guarda como archivo. No lo verifica, instala ni abre.",
-                               "BloomBox saves it as a file. It does not verify, install or open it."))
+                 communityText("BloomBox extraerá ZIP, 7z y RAR en una carpeta nueva. No abrirá el juego.",
+                               "BloomBox will extract ZIP, 7z and RAR into a new folder. It won’t open the game."))
         }
         .sheet(isPresented: $reveal) { BloomBoxFilesView(roms: true) }
         .onDisappear { transfer?.cancel() }
@@ -923,7 +923,14 @@ private struct BBRomDownloadButton: View {
                         guard token == request, transfer != nil else { return }
                         if let total, total > 0 { progress = min(1, Double(received) / Double(total)) }
                     }
+                } publishArchive: { file, name, folder in
+                    try BBDownloadArchive.publishROM(file, filename: name, console: folder,
+                                                    store: BloomBoxFileStore.romDocuments()) {
+                        BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+                    }
                 }
+            } catch let issue as BBDownloadArchive.Failure {
+                failure = issue.message(english: BloomBoxL10n.isEnglish)
             } catch is CancellationError {
                 // An interrupted transfer does not publish a partial file.
             } catch BBPublicFetch.Failure.origin where radarStore != nil {

@@ -25,8 +25,17 @@ import Foundation
         precondition(BBMiniDownloadKind.infer(url: ipa, mime: "text/html") == nil)
         precondition(BBMiniDownloadKind.infer(url: ipa, attachment: "a.apk") == nil)
         precondition(BBMiniDownloadKind.infer(url: apk, mime: "application/x-itunes-ipa") == nil)
-        precondition(BBMiniDownloadKind.infer(url: generic, attachment: "a.zip", mime: "application/zip") == nil)
-        print("PASS: Mini browser classifies only IPA/APK without accepting HTML or conflicting metadata.")
+        precondition(BBMiniDownloadKind.infer(url: generic, attachment: "a.zip", mime: "application/zip") == .zip)
+        precondition(BBMiniDownloadKind.infer(url: generic, mime: "application/zip") == nil)
+        precondition(BBMiniDownloadKind.infer(url: ipa, mime: "application/zip") == .ipa)
+        precondition(BBMiniDownloadKind.infer(url: apk, mime: "application/zip") == .apk)
+        precondition(BBMiniDownloadKind.infer(url: ipa, attachment: "a.rar") == nil)
+        precondition(BBMiniDownloadKind.iOSDownload(apk) == nil)
+        for kind in [BBMiniDownloadKind.tipa, .zip, .sevenZip, .rar] {
+            let url = generic.appendingPathExtension(kind.rawValue)
+            precondition(BBMiniDownloadKind.iOSDownload(url) == kind)
+        }
+        print("PASS: Confirmed archives, direct IPA/TIPA/APK, ambiguous MIME and conflicting metadata.")
 
         var attempts = 0
         var retryNotices = 0

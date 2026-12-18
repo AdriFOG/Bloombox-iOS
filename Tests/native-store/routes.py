@@ -137,7 +137,13 @@ assert "requestGuestInstall" not in store + native
 mini = (b / "BloomBoxMiniDownload.swift").read_text()
 assert "else if pageAllowed, let directKind" in mini and "candidate = .init(url: page, kind: directKind)" in mini
 assert "if let total, total > 0" in mini and "ByteCountFormatter" in mini
-assert mini.count("guard await stillAllowed()") == 2 and "BBPackageInspection.check" in mini
+begin = mini.split("private func begin(_ choice:", 1)[1].split("private func transfer(", 1)[0]
+assert begin.count("guard await stillAllowed()") == 2 and "BBPackageInspection.check" in mini
+archive_review = mini.split("private func review(_ package:", 1)[1].split("private func transientFailure", 1)[0]
+assert archive_review.index("guard await stillAllowed()") < archive_review.index("try await Self.verify(")
+assert archive_review.index("try await Self.verify(") < archive_review.rindex("guard await stillAllowed()") < archive_review.index("finished(file, pending.profile)")
+assert "BBDownloadArchive.publishROM(" in community and "BBDownloadArchive.stageApps(" in mini
+assert "case .ipa, .tipa:" in mini and "case .apk where bundle == nil && digest == nil:" in mini
 assert "digest: current.sha256" in native and "latest.sha256 == current.sha256" in native
 assert "item.publisherDigest" in store and "stillAllowed: { await matchesCurrentSource(target) }" in store
 assert "await matchesCurrentSource(target)" in store
@@ -279,7 +285,8 @@ assert 'url.query == nil' in catalog and 'url.pathExtension.lowercased() == "jso
 assert 'func directROM(_ app: App, console: Category)' in catalog
 assert 'isROMStore && page.isEmpty ? file : page' in catalog
 assert 'var limit: Int? = nil' in studio and 'multiline: true' in studio
-assert 'design.directROM(app, console: group)' in community
+assert 'design.romDownloadSource(app, console: group)' in community
+assert 'if let direct = directROM(app, console: console)' in catalog and 'BBDriveROMSource(original) != nil' in catalog
 assert 'mediaFireHandoff(from: owner.page, to: url)' in mini and 'action.sourceFrame.isMainFrame' in mini
 assert '(direct || afterTap || url == owner.page || providerHandoff)' in mini
 assert 'guard isMainTarget else { decisionHandler(.cancel); return }' in mini
