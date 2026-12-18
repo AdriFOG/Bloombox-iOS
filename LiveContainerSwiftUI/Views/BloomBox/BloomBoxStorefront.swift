@@ -1257,23 +1257,28 @@ struct BBExternalDetails: View {
                        "Accretion · Unverified external source. BloomBox has not reviewed the code and takes no responsibility for its operation. Untrusted apps can put your data at risk.")
     }
 
-    @MainActor private func matchesCurrentSource(_ target: URL) async -> Bool {
-        guard await builtInGate.permitsDownload(.accretion) else { return false }
-        let snapshot = await BBStoreRepository.shared.offline()
-        return !Task.isCancelled && allowed && snapshot.rows.contains {
-            $0.id == item.id && $0.version == item.version && $0.origin == target &&
-            $0.bundle == item.bundle && $0.publisherDigest == item.publisherDigest
-        }
-    }
-
     @MainActor private func proceed(_ target: URL) async {
         guard allowed, !checking else { return }
         checking = true
         defer { checking = false }
+        // The detail may disappear before the transfer or review. Read live
+        // preferences and capture the record, not its SwiftUI state.
+        let matchesCurrentSource: @MainActor @Sendable (URL) async -> Bool = { [item, builtInGate] target in
+            guard await builtInGate.permitsDownload(.accretion) else { return false }
+            let snapshot = await BBStoreRepository.shared.offline()
+            let defaults = UserDefaults.standard
+            let enabled = defaults.object(forKey: BBStoreVisibility.accretionHomeKey) as? Bool ?? true
+            let consent = defaults.integer(forKey: BBExternalStoreConsent.key)
+            return !Task.isCancelled && builtInGate.allows(.accretion) &&
+                BBExternalStoreConsent.permits(enabled, version: consent) && snapshot.rows.contains {
+                    $0.id == item.id && $0.version == item.version && $0.origin == target &&
+                    $0.bundle == item.bundle && $0.publisherDigest == item.publisherDigest
+                }
+        }
         guard await matchesCurrentSource(target), miniImporter != nil,
               BBPublicFetch.valid(target) || (BBDriveROMSource(target) != nil && BBPublicFetch.validWebPage(target)),
               item.publisherDigest != "invalid" else { failed = true; return }
-        miniRequest = .init(page: target, bundle: item.bundle, digest: item.publisherDigest,
+        miniRequest = .init(page: target, name: item.title, bundle: item.bundle, digest: item.publisherDigest,
                             directKind: BBMiniDownloadKind.iOSDownload(target),
                             stillAllowed: { await matchesCurrentSource(target) })
     }

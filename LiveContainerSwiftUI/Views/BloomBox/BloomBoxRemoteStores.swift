@@ -1347,7 +1347,7 @@ struct BloomBoxCuratedCollection: View {
             .font(.footnote).foregroundStyle(.secondary)
     }
 
-    private func curatedTarget(_ item: BloomBoxAppListing) -> URL? {
+    private static func curatedTarget(_ item: BloomBoxAppListing) -> URL? {
         let direct = item.directDownloadURL.flatMap { BBExternalCatalog.link($0) }
         if let verified = item.verifiedGuestIPA, BBPublicFetch.valid(verified) { return verified }
         if let direct, BBPublicFetch.validWebPage(direct),
@@ -1360,16 +1360,16 @@ struct BloomBoxCuratedCollection: View {
     @MainActor private func openCuratedDownload(_ selected: BloomBoxAppListing) {
         guard builtInGate.allows(.bloomBox), miniImporter != nil,
               let current = catalog.listings.first(where: { $0.id == selected.id }),
-              let target = curatedTarget(selected), curatedTarget(current) == target,
+              let target = Self.curatedTarget(selected), Self.curatedTarget(current) == target,
               selected.sha256 == current.sha256, selected.bundleID == current.bundleID,
               selected.verifiedGuestIPA == current.verifiedGuestIPA else { return }
-        miniRequest = .init(page: target, bundle: current.bundleID, digest: current.sha256,
+        miniRequest = .init(page: target, name: current.name, bundle: current.bundleID, digest: current.sha256,
                             needsExternalConsent: false,
                             directKind: BBMiniDownloadKind.iOSDownload(target),
-                            stillAllowed: {
+                            stillAllowed: { [builtInGate, catalog] in
             guard await builtInGate.permitsDownload(.bloomBox),
                   let latest = catalog.listings.first(where: { $0.id == current.id }) else { return false }
-            return curatedTarget(latest) == target && latest.sha256 == current.sha256 &&
+            return Self.curatedTarget(latest) == target && latest.sha256 == current.sha256 &&
                 latest.bundleID == current.bundleID && latest.verifiedGuestIPA == current.verifiedGuestIPA
         })
     }
@@ -1381,7 +1381,7 @@ struct BloomBoxCuratedCollection: View {
         } else if installed(item) {
             Label(englishUI ? "Detected in BloomBox" : "Detectada en BloomBox", systemImage: "checkmark.circle")
                 .font(.footnote).foregroundStyle(.green)
-        } else if miniImporter != nil, let target = curatedTarget(item), let host = target.host {
+        } else if miniImporter != nil, let target = Self.curatedTarget(item), let host = target.host {
             Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary)
             Text(item.verifiedGuestIPA == nil
                  ? (englishUI ? "The original download will open in BloomBox. Compatibility is not verified." :
@@ -1432,7 +1432,7 @@ struct BloomBoxCuratedCollection: View {
             HStack {
                 BBStoreSave(id: "bloom:" + item.id, installationStyle: true)
                 Spacer()
-                if builtInGate.allows(.bloomBox), miniImporter != nil, curatedTarget(item) != nil {
+                if builtInGate.allows(.bloomBox), miniImporter != nil, Self.curatedTarget(item) != nil {
                     Button { openCuratedDownload(item) } label: {
                         Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right")
                             .font(.subheadline.bold()).frame(minHeight: 44)
@@ -1545,7 +1545,7 @@ struct BloomBoxCuratedCollection: View {
                     Label("Autor", systemImage: "person.crop.circle")
                 }
             }
-            if includeDownload, builtInGate.allows(.bloomBox), miniImporter != nil, curatedTarget(item) != nil {
+            if includeDownload, builtInGate.allows(.bloomBox), miniImporter != nil, Self.curatedTarget(item) != nil {
                 Button { openCuratedDownload(item) } label: {
                     Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right.square")
                 }

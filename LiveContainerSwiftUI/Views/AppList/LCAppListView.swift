@@ -753,6 +753,21 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     private func retroArchText(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
 
+    // Probe the same local game and bundled core as launch, without granting
+    // access, opening RetroArch or modifying its container.
+    @MainActor private func canPlayDownload(_ game: BloomBoxRPGGameLibrary.Game) -> Bool {
+        guard let host = retroArchGuest(), host.appInfo.version() == BloomBoxRPGLegacyLaunch.testedNightly,
+              let path = host.appInfo.bundlePath(), !path.isEmpty,
+              let bundleID = host.appInfo.bundleIdentifier(), let scope = retroArchScope(host),
+              let container = host.uiContainers.first(where: { $0.folderName == scope.container }),
+              container.containerGuardEnabled else { return false }
+        let grants = CGSharedFoldersView.retroArchInitialGrant(container: container, bundleID: bundleID)
+            ?? UserDefaults.standard.dictionary(forKey: BloomBoxRPGLegacyLaunch.grantKey(
+                bundleID: bundleID, container: scope.container)) as? [String: String] ?? [:]
+        return (try? BloomBoxRPGLegacyLaunch.request(game: game, documents: LCPath.docPath,
+                    guestApp: URL(fileURLWithPath: path, isDirectory: true), grants: grants)) != nil
+    }
+
     @MainActor
     private func testRPGLegacyLaunch(_ game: BloomBoxRPGGameLibrary.Game) async throws {
         guard !retroArchOpening, retroArchRequestData.isEmpty,
@@ -1760,6 +1775,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxROMArtworkChanged)) { _ in
             romIndexRevision &+= 1
         }
+        .overlay { BloomDownloadOverlay(profile: activeLauncherProfileID, playable: canPlayDownload) }
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))
         .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
@@ -2577,23 +2593,15 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    @MainActor private func showMiniDownloadInstaller(_ file: BBMiniDownloadFile, _ profile: String) {
-        Task { @MainActor in
-            // The existing chooser is presented from the launcher after the store sheet dismisses.
-            for _ in 0..<16 {
-                try? await Task.sleep(nanoseconds: 125_000_000)
-                guard profile == BloomBoxProfileStore.active.id, !Task.isCancelled else { return }
-                guard !installprogressVisible, receivedIPA == nil, sharedModel.multiLCStatus != 2 else { return }
-                let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                    .flatMap { $0.windows }.first { $0.isKeyWindow }
-                guard let root = window?.rootViewController, root.presentedViewController == nil else { continue }
-                receivedIPA = BloomBoxReceivedIPA(url: file.url, miniDownload: file)
-                return
-            }
-            errorInfo = BloomBoxL10n.isEnglish ? "Close the other window and try again." :
-                "Cierra la otra ventana e inténtalo de nuevo."
-            errorShow = true
-        }
+    @MainActor private func showMiniDownloadInstaller(_ file: BBMiniDownloadFile, _ profile: String) -> Bool {
+        guard profile == BloomBoxProfileStore.active.id, !installprogressVisible,
+              receivedIPA == nil, sharedModel.multiLCStatus != 2 else { return false }
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.first { $0.isKeyWindow }
+        guard let root = window?.rootViewController, root.presentedViewController == nil else { return false }
+        NotificationCenter.default.post(name: Notification.Name("BloomBox.StoreImportReady"), object: nil)
+        receivedIPA = BloomBoxReceivedIPA(url: file.url, miniDownload: file)
+        return true
     }
 
     @MainActor private func importReviewedGuest(_ file: URL, _ digest: String, _ profile: String) async throws {

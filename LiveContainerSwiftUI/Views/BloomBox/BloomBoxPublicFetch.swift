@@ -158,7 +158,8 @@ enum BBPublicFetch {
     // Only a completed download is copied into the ROMs folder at BloomBox's document root.
     static func downloadROM(_ source: URL, console: BBStoreDraft.Category,
                             progress: @escaping @Sendable (Int, Int?) -> Void,
-                            publishArchive: @Sendable (URL, String, String) throws -> URL) async throws -> URL {
+                            publishArchive: @Sendable (URL, String, String) throws -> URL,
+                            willImport: @Sendable () async -> Void = {}) async throws -> URL {
         let drive = BBDriveROMSource(source)
         guard (drive != nil || BBRomFile.link(source.absoluteString, console: console) == source),
               BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
@@ -191,6 +192,10 @@ enum BBPublicFetch {
                   !start.starts(with: [0x7f, 0x45, 0x4c, 0x46]), !start.starts(with: [0x4d, 0x5a]),
                   !start.starts(with: [0xcf, 0xfa, 0xed, 0xfe]),
                   !start.starts(with: [0xfe, 0xed, 0xfa, 0xcf]) else { throw Failure.format }
+            await willImport()
+            try Task.checkCancellation()
+            guard BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+            else { throw Failure.origin }
             if ["zip", "7z", "rar"].contains((filename as NSString).pathExtension.lowercased()) {
                 return try publishArchive(file, filename, BBRomFile.folder(console))
             }
@@ -232,18 +237,8 @@ enum BBPublicFetch {
     private static func transferWithDisposition<T: Sendable>(_ source: URL, kind: Kind,
         progress: @escaping @Sendable (Int, Int?) -> Void,
         inspect: @Sendable (URL, URL, Bool, String?) async throws -> T) async throws -> T {
-        try await gate.enter()
-        defer { Task { await gate.leave() } }
         let fm = FileManager.default
-        let base = fm.temporaryDirectory.appendingPathComponent("BBPublicReview-v1", isDirectory: true)
-        try fm.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        guard try base.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else { throw Failure.format }
-        for old in try fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)
-            where UUID(uuidString: old.lastPathComponent) != nil {
-            try fm.removeItem(at: old)
-        }
-        let directory = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let directory = try await workspace.allocate()
         defer { try? fm.removeItem(at: directory) }
         let file = directory.appendingPathComponent(kind == .catalog ? "catalog.json" : ((kind == .rom || kind == .driveROM) ? "rom.part" : "candidate.ipa"))
         guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw Failure.format }
@@ -269,15 +264,33 @@ enum BBPublicFetch {
         throw Failure.origin
     }
 
-    private actor Gate {
-        var active = false
-        func enter() throws {
-            guard !active else { throw Failure.busy }
-            active = true
+    // Serialize only allocation. Sweep remnants of a previous process once,
+    // before issuing the first directory. Each transfer removes only its own.
+    actor Workspace {
+        private var swept = false
+        private let base: URL
+
+        init(root: URL = FileManager.default.temporaryDirectory) {
+            base = root.appendingPathComponent("BBPublicReview-v1", isDirectory: true)
         }
-        func leave() { active = false }
+
+        func allocate() throws -> URL {
+            let fm = FileManager.default
+            try fm.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            guard try base.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else { throw Failure.format }
+            if !swept {
+                for old in try fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)
+                    where UUID(uuidString: old.lastPathComponent) != nil {
+                    try fm.removeItem(at: old)
+                }
+                swept = true
+            }
+            let directory = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            return directory
+        }
     }
-    private static let gate = Gate()
+    private static let workspace = Workspace()
 
     struct Reader {
         let kind: Kind

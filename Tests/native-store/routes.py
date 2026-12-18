@@ -109,7 +109,7 @@ assert 'current.source == subscription.source, current.data == subscription.data
 assert 'throw BBPublicFetch.Failure.origin' in radar_check and 'BBCommunityCache' not in radar_check
 assert 'BBCommunityCache.shared.list()' in local_check
 assert '$0.id == subscription.id && $0.data == subscription.data' in local_check
-assert 'try Task.checkCancellation()' in local_check and 'guard allowed else { return }' in local_check
+assert 'try Task.checkCancellation()' in local_check and 'guard Self.consent, BloomBoxProfileStore.active.id == job.profile else { throw BBPublicFetch.Failure.origin }' in local_check
 assert 'BBCommunityCache.shared.save' not in radar_views
 print("PASS: native Radar ROMs revalidate their signed catalog; manual stores keep the saved-subscription check")
 
@@ -139,21 +139,30 @@ assert "BBStoreImportPanel(item: item" not in store and "BBInstallSlide(domain: 
 assert "requestGuestInstall" not in store + native
 mini = (b / "BloomBoxMiniDownload.swift").read_text()
 assert "else if pageAllowed, let directKind" in mini and "candidate = .init(url: page, kind: directKind)" in mini
-assert "if let total, total > 0" in mini and "ByteCountFormatter" in mini
-begin = mini.split("private func begin(_ choice:", 1)[1].split("private func transfer(", 1)[0]
+queue = (b / "BloomDownload.swift").read_text()
+overlay = (b / "BloomDownloadOverlay.swift").read_text()
+assert "guard let total, total > 0 else { return nil }" in queue
+assert "ByteCountFormatter" in overlay and "ProgressView(value: fraction)" in overlay and "else { ProgressView() }" in overlay
+assert "BloomDownloadCenter.shared.enqueue(" in mini and "BloomDownloadCenter.shared.enqueue(" in community
+assert ".onDisappear" not in mini and "transfer?.cancel()" not in rom_button
+assert "BloomDownloadOverlay(profile: activeLauncherProfileID" in launcher
+assert "BloomBoxRPGLegacyLaunch.request(" in launcher.split("func canPlayDownload", 1)[1].split("private func testRPGLegacyLaunch", 1)[0]
+assert "Ya puedes instalar " in overlay and "Ya puedes jugar " in overlay and "Archivo listo" in overlay
+assert "UNUserNotificationCenter" not in queue + overlay
+begin = mini.split("private func begin(_ choice:", 1)[1].split("switch file {", 1)[0]
 assert begin.count("guard await stillAllowed()") == 2 and "BBPackageInspection.check" in mini
-archive_review = mini.split("private func review(_ package:", 1)[1].split("private func transientFailure", 1)[0]
+archive_review = mini.split("case .select(let pending):", 1)[1].split("private func transfer(", 1)[0]
 assert archive_review.index("guard await stillAllowed()") < archive_review.index("try await Self.verify(")
-assert archive_review.index("try await Self.verify(") < archive_review.rindex("guard await stillAllowed()") < archive_review.index("finished(file, pending.profile)")
+assert archive_review.index("try await Self.verify(") < archive_review.rindex("guard await stillAllowed()") < archive_review.index("return .app(file, stillAllowed)")
 assert "BBDownloadArchive.publishROM(" in community and "BBDownloadArchive.stageApps(" in mini
 assert "case .ipa, .tipa:" in mini and "case .apk where bundle == nil && digest == nil:" in mini
 assert "digest: current.sha256" in native and "latest.sha256 == current.sha256" in native
 assert "item.publisherDigest" in store and "stillAllowed: { await matchesCurrentSource(target) }" in store
 assert "await matchesCurrentSource(target)" in store
-assert "showMiniDownloadInstaller" in launcher and "importer.open(file, profile)" in mini
+assert "showMiniDownloadInstaller" in launcher and "importer.open(file, job.profile)" in queue and "importer.open(" not in mini
 for view in ["struct BBCommunityListingSheet", "struct BBCommunityDetail"]:
     assert ".bbMiniDownload($miniRequest)" in (b / "BloomBoxCommunityView.swift").read_text().split(view, 1)[1].split("\nstruct ", 1)[0]
-print("PASS: official, Accretion and community store downloads open the same progress sheet and preserve verification.")
+print("PASS: official, Accretion and community store downloads share the same download center and preserve verification.")
 print("PASS: external selection, cancellation, inspection and single importer route contracts")
 
 assert "maximumLength: 65536" in fetch and "file.write(contentsOf: bytes)" in fetch

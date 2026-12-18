@@ -454,7 +454,7 @@ struct BBCommunityListingSheet: View {
             guard !Task.isCancelled, externalAccepted else { return }
             guard valid, page == row.downloadPage else { failed = true; return }
             guard miniImporter != nil, BBPublicFetch.validWebPage(page) else { failed = true; return }
-            miniRequest = .init(page: page, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
+            miniRequest = .init(page: page, name: row.entry.name, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
         }
     }
 
@@ -891,7 +891,7 @@ struct BBCommunityDetail: View {
                 let row = BBCommunityListing(store: item, entry: entry)
                 guard externalAccepted, miniImporter != nil, let page = row.downloadPage,
                       BBPublicFetch.validWebPage(page) else { failed = true; return }
-                miniRequest = .init(page: page, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
+                miniRequest = .init(page: page, name: entry.name, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
             } label: {
                 VStack(spacing: 3) {
                     Text(communityText("Ver descarga en BloomBox", "View download in BloomBox"))
@@ -918,11 +918,7 @@ private struct BBRomDownloadButton: View {
     let artwork: Data?
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     @State private var confirmation = false
-    @State private var transfer: Task<Void, Never>?
-    @State private var token = UUID()
-    @State private var completed: URL?
-    @State private var failure: String?
-    @State private var progress: Double?
+    @State private var job: BloomDownload?
     @State private var reveal = false
 
     private var allowed: Bool { BBExternalStoreConsent.accepted(externalVersion) }
@@ -930,11 +926,11 @@ private struct BBRomDownloadButton: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if transfer != nil {
-                if let progress { ProgressView(value: progress) }
-                else { ProgressView() }
-                Button(communityText("Cancelar descarga", "Cancel download")) { transfer?.cancel() }
-                    .buttonStyle(.bordered)
+            if let job {
+                BloomDownloadRow(job: job, open: nil, reveal: { reveal = true }, remove: {
+                    BloomDownloadCenter.shared.remove(job)
+                    self.job = nil
+                })
             } else {
                 Button { confirmation = true } label: {
                     Label(communityText("Descargar en ROMs", "Download to ROMs"), systemImage: "arrow.down.to.line")
@@ -952,13 +948,6 @@ private struct BBRomDownloadButton: View {
                 .disabled(!allowed)
                 .accessibilityIdentifier("store.community.rom.download")
             }
-            if let completed {
-                Text(communityText("Guardado en", "Saved to") + " " + path + " · " + completed.lastPathComponent)
-                    .font(.caption)
-                Button(communityText("Ver carpeta ROMs", "Open ROMs folder")) { reveal = true }
-                    .buttonStyle(.bordered)
-            }
-            if let failure { Text(failure).font(.footnote).foregroundStyle(.secondary) }
         }
         .confirmationDialog(communityText("Descargar archivo externo", "Download external file"), isPresented: $confirmation,
                             titleVisibility: .visible) {
@@ -970,80 +959,97 @@ private struct BBRomDownloadButton: View {
                                "BloomBox will extract ZIP, 7z and RAR into a new folder. It won’t open the game."))
         }
         .sheet(isPresented: $reveal) { BloomBoxFilesView(roms: true) }
-        .onDisappear { transfer?.cancel() }
-        .onChange(of: allowed) { value in if !value { confirmation = false; transfer?.cancel() } }
+        .onChange(of: allowed) { value in
+            if !value { confirmation = false }
+        }
     }
 
     @MainActor private func start() {
-        guard allowed, transfer == nil else { return }
-        let request = UUID()
-        token = request
-        completed = nil
-        failure = nil
-        progress = nil
-        transfer = Task { @MainActor in
-            defer { transfer = nil }
-            do {
-                if let radarStore {
-                    // Radar previews are not saved subscriptions. Recheck the signed
-                    // entry and require the exact catalog the user just confirmed.
-                    let current = try await BBVerifiedDirectory.shared.catalog(radarStore, preview: false)
-                    guard current.source == subscription.source, current.data == subscription.data else {
-                        throw BBPublicFetch.Failure.origin
-                    }
-                } else {
-                    let current = await BBCommunityCache.shared.list()
-                    guard current.contains(where: { $0.id == subscription.id && $0.data == subscription.data }) else {
-                        throw BBPublicFetch.Failure.origin
-                    }
-                }
-                try Task.checkCancellation()
-                guard allowed else { return }
-                let saved = try await BBPublicFetch.downloadROM(url, console: console) { received, total in
-                    Task { @MainActor in
-                        guard token == request, transfer != nil else { return }
-                        if let total, total > 0 { progress = min(1, Double(received) / Double(total)) }
-                    }
-                } publishArchive: { file, name, folder in
-                    try BBDownloadArchive.publishROM(file, filename: name, console: folder,
-                                                    store: BloomBoxFileStore.romDocuments()) {
-                        BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
-                    }
-                }
-                if let artwork {
-                    let listingTitle = title
-                    let documents = LCPath.docPath
-                    _ = await Task.detached(priority: .utility) {
-                        // The icon is already in the reviewed catalog; no second network request.
-                        try? BloomBoxROMStoreArtwork.recordDownload(at: saved, documents: documents,
-                                                                    title: listingTitle, icon: artwork)
-                    }.value
-                }
-                completed = saved
-                NotificationCenter.default.post(name: .bloomBoxROMFilesChanged, object: nil)
-            } catch let issue as BBDownloadArchive.Failure {
-                failure = issue.message(english: BloomBoxL10n.isEnglish)
-            } catch is CancellationError {
-                // An interrupted transfer does not publish a partial file.
-            } catch BBPublicFetch.Failure.origin where radarStore != nil {
-                if !Task.isCancelled {
-                    failure = communityText("No se pudo confirmar el origen. Vuelve a abrir la tienda e inténtalo de nuevo.",
-                                            "Could not confirm the source. Reopen the store and try again.")
-                }
-            } catch BBPublicFetch.Failure.drivePage {
-                failure = communityText("Drive no entregó el archivo directamente. Si pide confirmación, abre el enlace original; si pide acceso, revisa cómo está compartido.",
-                                        "Drive did not provide the file directly. Open the original link if it asks for confirmation, or check sharing if it asks for access.")
-            } catch BBPublicFetch.Failure.redirectDenied where BBDriveROMSource(url) != nil {
-                failure = communityText("Drive redirigió a otra página. Abre el enlace original y comprueba que cualquiera con el vínculo pueda descargar.",
-                                        "Drive redirected to another page. Open the original link and check that anyone with the link can download.")
-            } catch BBPublicFetch.Failure.space {
-                failure = communityText("No hay espacio suficiente para guardar el archivo.", "Not enough space to save the file.")
-            } catch {
-                if !Task.isCancelled {
-                    failure = communityText("No se guardó la ROM. Revisa el enlace directo o abre la página original.",
-                                            "The ROM wasn’t saved. Check the direct link or open the original page.")
-                }
+        guard allowed, job == nil else { return }
+        let download = BBROMDownload(subscription: subscription, radarStore: radarStore, url: url,
+                                     console: console, title: title, artwork: artwork)
+        job = BloomDownloadCenter.shared.enqueue(name: title, profile: BloomBoxProfileStore.active.id,
+            external: true, describe: download.failureDescription, work: download.run)
+    }
+}
+
+private struct BBROMDownload {
+    let subscription: BBSubscription
+    let radarStore: BBVerifiedDirectory.Store?
+    let url: URL
+    let console: BBStoreDraft.Category
+    let title: String
+    let artwork: Data?
+
+    static var consent: Bool {
+        BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+    }
+
+    @MainActor func run(_ job: BloomDownload) async throws -> BloomDownload.Phase {
+        guard Self.consent, BloomBoxProfileStore.active.id == job.profile else { throw BBPublicFetch.Failure.origin }
+        if let radarStore {
+            // Reconfirm the exact signed preview or the saved subscription.
+            let current = try await BBVerifiedDirectory.shared.catalog(radarStore, preview: false)
+            guard current.source == subscription.source, current.data == subscription.data else {
+                throw BBPublicFetch.Failure.origin
             }
+        } else {
+            let current = await BBCommunityCache.shared.list()
+            guard current.contains(where: { $0.id == subscription.id && $0.data == subscription.data }) else {
+                throw BBPublicFetch.Failure.origin
+            }
+        }
+        try Task.checkCancellation()
+        guard Self.consent, BloomBoxProfileStore.active.id == job.profile else { throw BBPublicFetch.Failure.origin }
+        let progress = job.progress()
+        let saved = try await BBPublicFetch.downloadROM(url, console: console) { received, total in
+            progress(received, total)
+        } publishArchive: { file, name, folder in
+            try BBDownloadArchive.publishROM(file, filename: name, console: folder,
+                                            store: BloomBoxFileStore.romDocuments()) { Self.consent }
+        } willImport: {
+            await job.checking(importing: true)
+        }
+        return await Self.finish(saved, documents: LCPath.docPath, title: title, artwork: artwork)
+    }
+
+    @MainActor static func finish(_ saved: URL, documents: URL, title: String, artwork: Data?) async -> BloomDownload.Phase {
+        let game = await Task.detached(priority: .utility) {
+            if let artwork {
+                try? BloomBoxROMStoreArtwork.recordDownload(at: saved, documents: documents,
+                                                            title: title, icon: artwork)
+            }
+            return try? BloomBoxRPGGameLibrary.downloadedGame(at: saved, documents: documents, listingTitle: title)
+        }.value
+        NotificationCenter.default.post(name: .bloomBoxROMFilesChanged, object: nil)
+        return .rom(saved, game)
+    }
+
+    // Avoid retaining the catalog and all its image data in a finished row.
+    var failureDescription: (Error) -> String {
+        let preview = radarStore != nil
+        let drive = BBDriveROMSource(url) != nil
+        return { Self.failureMessage($0, preview: preview, drive: drive) }
+    }
+
+    private static func failureMessage(_ error: Error, preview: Bool, drive: Bool) -> String {
+        switch error {
+        case let issue as BBDownloadArchive.Failure:
+            return issue.message(english: BloomBoxL10n.isEnglish)
+        case BBPublicFetch.Failure.origin where preview:
+            return communityText("No se pudo confirmar el origen. Vuelve a abrir la tienda e inténtalo de nuevo.",
+                                 "Could not confirm the source. Reopen the store and try again.")
+        case BBPublicFetch.Failure.drivePage:
+            return communityText("Drive no entregó el archivo directamente. Abre el enlace original y revisa el acceso.",
+                                 "Drive did not provide the file directly. Open the original link and check access.")
+        case BBPublicFetch.Failure.redirectDenied where drive:
+            return communityText("Drive redirigió a otra página. Abre el enlace original y comprueba el acceso.",
+                                 "Drive redirected to another page. Check sharing on the original link.")
+        case BBPublicFetch.Failure.space:
+            return communityText("No hay espacio suficiente para guardar el archivo.", "Not enough space to save the file.")
+        default:
+            return communityText("No se guardó la ROM. Revisa el enlace directo o abre la página original.",
+                                 "The ROM wasn’t saved. Check the direct link or open the original page.")
         }
     }
 }
