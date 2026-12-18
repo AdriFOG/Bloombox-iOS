@@ -602,7 +602,8 @@ class AppInfoProvider {
                 animateViewAppearance(targetView, from: center, in: window)
                 (targetView._viewDelegate() as? DecoratedAppSceneViewController)?.appSceneVC.bloomBoxFocusNikaidoProfile()
                 let immersive = LCUtils.appGroupUserDefault.object(forKey: "LCImmersiveRadialMenu") as? Bool ?? true
-                if immersive, (targetView._viewDelegate() as? DecoratedAppSceneViewController)?.isMaximized == true {
+                if immersive || BloomNotchHostView.isSelected(),
+                   (targetView._viewDelegate() as? DecoratedAppSceneViewController)?.isMaximized == true {
                     hideDock()
                 }
                 return true
@@ -721,7 +722,7 @@ class AppInfoProvider {
             // not the old floating dock. Windowed guests retain their normal dock.
             let setting = LCUtils.appGroupUserDefault.object(forKey: "LCImmersiveRadialMenu") as? Bool ?? true
             let maximized = (view?._viewDelegate() as? DecoratedAppSceneViewController)?.isMaximized ?? false
-            if setting && maximized {
+            if (setting || BloomNotchHostView.isSelected()) && maximized {
                 self.hideDock()
             } else if self.apps.count == 1 {
                 self.showDock()

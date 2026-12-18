@@ -404,6 +404,15 @@ struct LCSettingsView: View {
                     }
                     .accessibilityIdentifier("bloombox.appearance.ios.preview")
                 }
+                Section {
+                    NavigationLink {
+                        BloomNotchSettingsView()
+                    } label: {
+                        Label(BloomBoxL10n.isEnglish ? "Game navigation" : "Navegación en juegos",
+                              systemImage: "rectangle.topthird.inset.filled")
+                    }
+                    .accessibilityIdentifier("bloombox.appearance.game-navigation")
+                }
                 if barMode != "gamebox" && ["ios", "minimal"].contains(barLauncher) {
                     Section {
                         NavigationLink {

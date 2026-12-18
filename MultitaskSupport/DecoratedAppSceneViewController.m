@@ -18,6 +18,7 @@
 @property(nonatomic, strong) BloomGuestRecoveryContext *recoveryContext API_AVAILABLE(ios(16.1));
 @property(nonatomic, strong) UIViewController *recoveryHost;
 @property(nonatomic, strong) UIControl *immersiveMenuBackdrop;
+@property(nonatomic, strong) BloomNotchHostView *bloomNotch;
 @property(nonatomic, strong) UIButton *immersiveMenuHandle;
 @property(nonatomic, strong) UIView *immersiveMenuCluster;
 @property(nonatomic, strong) NSArray<UIButton *> *immersiveMenuButtons;
@@ -175,8 +176,15 @@
         [mark.widthAnchor constraintEqualToConstant:38],
         [mark.heightAnchor constraintEqualToConstant:7]
     ]];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(bloomNotchPreferencesChanged:)
+                                                 name:@"BloomBox.GuestNavigationChanged" object:nil];
     [self positionImmersiveHandleAnimated:NO];
     [self updateImmersiveMenuVisibility];
+}
+
+- (void)bloomNotchPreferencesChanged:(NSNotification *)notification {
+    [self updateImmersiveMenuVisibility];
+    [self updateVerticalConstraints];
 }
 
 - (CGFloat)immersiveClamp:(CGFloat)value minimum:(CGFloat)min maximum:(CGFloat)max {
@@ -306,7 +314,19 @@
 }
 
 - (void)updateImmersiveMenuVisibility {
-    BOOL enabled = self.isMaximized && [self immersiveMenuEnabled];
+    BOOL notchSelected = [BloomNotchHostView isSelected];
+    if (notchSelected && !self.bloomNotch) {
+        __weak typeof(self) weakSelf = self;
+        self.bloomNotch = [BloomNotchHostView installIn:self identifier:self.dataUUID onHome:^{
+            [weakSelf returnToLauncher];
+        } onResize:^(BOOL maximized) {
+            if (weakSelf && weakSelf.isMaximized != maximized) [weakSelf maximizeWindow];
+        } onClose:^{
+            [weakSelf closeWindow];
+        }];
+    }
+    [self.bloomNotch updateMaximized:self.isMaximized active:notchSelected];
+    BOOL enabled = !notchSelected && self.isMaximized && [self immersiveMenuEnabled];
     if (!enabled && self.immersiveMenuBackdrop) [self hideImmersiveMenuImmediately];
     self.immersiveMenuHandle.hidden = !enabled;
     if (enabled && self.immersiveMenuHandle != nil) {
@@ -687,11 +707,13 @@
 }
 
 - (void)returnToLauncher {
+    [self.bloomNotch dismissImmediately];
     [MultitaskDockManager.shared minimizeAllWindowsExcept:nil];
     [MultitaskDockManager.shared showSessionDock];
 }
 
 - (void)closeWindow {
+    [self.bloomNotch dismissImmediately];
     if (self.recoveryHost) { [self removeRecoveredWindow]; return; }
     [self hideImmersiveMenu];
     _isAppTerminationRequested = true;
@@ -703,6 +725,7 @@
 }
 
 - (void)minimizeWindow {
+    [self.bloomNotch dismissImmediately];
     [self hideImmersiveMenu];
     if (self.view.hidden) return;
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
@@ -718,6 +741,7 @@
 }
 
 - (void)minimizeWindowPiP {
+    [self.bloomNotch dismissImmediately];
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
         self.view.alpha = 0;
     } completion:^(BOOL finished) {
@@ -736,6 +760,7 @@
 }
 
 - (void)maximizeWindow {
+    [self.bloomNotch dismissImmediately];
     [self hideImmersiveMenu];
     void (^updateSettingsBlock)(UIMutableApplicationSceneSettings *settings);
     
@@ -1007,8 +1032,8 @@
     [self.view layoutIfNeeded];
     [UIView animateWithDuration:0.3 animations:^{
         BOOL bottomWindowBar = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCMultitaskBottomWindowBar"];
-        // Immersive mode keeps the hosted app edge-to-edge; a swipe opens the radial menu.
-        BOOL hideWindowBar = self.isMaximized && [self immersiveMenuEnabled];
+        // On maximized guests, either navigation style keeps the app edge-to-edge.
+        BOOL hideWindowBar = self.isMaximized && ([self immersiveMenuEnabled] || [BloomNotchHostView isSelected]);
         CGFloat navBarHeight = hideWindowBar ? 0 : 44;
         self.navigationBar.alpha = hideWindowBar ? 0 : 1;
         self.navigationBar.hidden = hideWindowBar;
