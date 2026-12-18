@@ -456,6 +456,21 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var localROMGames: [BloomBoxRPGGameLibrary.Game] = []
     @State private var localROMIcons: [String: UIImage] = [:]
     @State private var romIndexRevision = 0
+    @AppStorage(BloomBoxProfileStore.activeKey, store: LCUtils.appGroupUserDefault)
+    private var romArtworkProfile = BloomBoxUserProfile.primaryID
+    @AppStorage(BBExternalStoreConsent.key) private var romArtworkConsent = 0
+    @AppStorage(BBStoreVisibility.homeOverridesKey) private var romStoreOverrides = Data()
+    @AppStorage(BBStoreVisibility.pausedKey) private var romPausedStores = Data()
+
+    private struct ROMIndexTrigger: Equatable {
+        let phase: ScenePhase
+        let revision: Int
+        let profile: String
+        let consent: Int
+        let overrides: Data
+        let paused: Data
+    }
+
 
     private func openLocalROM(_ game: BloomBoxRPGGameLibrary.Game) {
         Task { @MainActor in
@@ -472,9 +487,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             let games = (try? BloomBoxRPGGameLibrary.scan(documents: documents))?.games ?? []
             return (games, BloomBoxROMIconReader.thumbnails(documents: documents, games: games))
         }
-        let (games, icons) = await withTaskCancellationHandler(operation: { await worker.value },
-                                                              onCancel: { worker.cancel() })
+        let (games, localIcons) = await withTaskCancellationHandler(operation: { await worker.value },
+                                                                   onCancel: { worker.cancel() })
         guard !Task.isCancelled else { return }
+        let candidates = games.isEmpty ? [] : await BloomBoxROMStoreArtwork.candidates()
+        guard !Task.isCancelled else { return }
+        let icons = BloomBoxROMStoreArtwork.resolved(games: games, local: localIcons,
+                                                     profile: romArtworkProfile, candidates: candidates)
         localROMGames = games
         localROMIcons = icons.compactMapValues { UIImage(data: $0) }
     }
@@ -1683,7 +1702,17 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     var body: some View {
         gameBoxToolPresentation(launcherAlerts)
         .environment(\.bloomBoxROMTiles, .init(games: localROMGames, icons: localROMIcons, open: openLocalROM))
-        .task(id: "\(scenePhase)-\(romIndexRevision)") { await refreshLocalROMs() }
+        .task(id: ROMIndexTrigger(phase: scenePhase, revision: romIndexRevision,
+                                  profile: romArtworkProfile, consent: romArtworkConsent,
+                                  overrides: romStoreOverrides, paused: romPausedStores)) {
+            await refreshLocalROMs()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
+            romIndexRevision &+= 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxROMArtworkChanged)) { _ in
+            romIndexRevision &+= 1
+        }
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))
         .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }

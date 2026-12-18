@@ -34,6 +34,19 @@ enum BloomBoxRPGGameLibrary {
         let readFailure: ReadFailure?
     }
 
+    static func artworkTitleKey(_ input: String) -> String {
+        let folded = input.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                                   locale: Locale(identifier: "en_US_POSIX"))
+        let separators = CharacterSet.alphanumerics.inverted.subtracting(CharacterSet(charactersIn: "'’"))
+        var parts = folded.replacingOccurrences(of: "'", with: "")
+            .replacingOccurrences(of: "’", with: "")
+            .components(separatedBy: separators).filter { !$0.isEmpty }
+        let languages: Set<String> = ["espanol", "spanish", "english", "ingles", "japanese", "japones",
+                                      "portuguese", "portugues", "french", "frances"]
+        if parts.count > 1, let last = parts.last, languages.contains(last) { parts.removeLast() }
+        return parts.joined(separator: " ")
+    }
+
     static func scan(documents: URL, entryLimit: Int = 20_000, maxDepth: Int = 64) throws -> Snapshot {
         let fm = FileManager.default
         let flags: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]

@@ -174,3 +174,8 @@ try fm.createSymbolicLink(at: coreFile, withDestinationURL: outside.appendingPat
 assertRejected(ib, grants: grant, expected: .coreMissing)
 precondition(BloomBoxRPGLegacyLaunch.grantKey(bundleID: "abc", container: "container") == "CGFolders.v1.3.abc.container")
 print("RPG Legacy launch: distinct paths and encoding, exact write grant, blocked traversal/content/core links and scoped grant key OK.")
+
+precondition(BloomBoxRPGGameLibrary.artworkTitleKey("Boy Ichiro’s Modesty (Español)") == BloomBoxRPGGameLibrary.artworkTitleKey("Boy Ichiro's Modesty"))
+precondition(BloomBoxRPGGameLibrary.artworkTitleKey("Yume Nikki: Dream Diary") != BloomBoxRPGGameLibrary.artworkTitleKey("Yume Nikki Español"))
+precondition(BloomBoxRPGGameLibrary.artworkTitleKey("Ib Remake") != BloomBoxRPGGameLibrary.artworkTitleKey("Ib"))
+print("Store art title matching: aliases for language tags, not remakes or similarly named games.")

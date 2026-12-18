@@ -9,6 +9,8 @@ struct BloomBoxRPGGameLibrarySheet: View {
     @State private var failureCode = ""
     @State private var scanID = UUID()
     @State private var icons: [String: UIImage] = [:]
+    @State private var artworkGame: BloomBoxRPGGameLibrary.Game?
+    @Environment(\.bloomBoxROMTiles) private var romTiles
     @State private var selectedGame: BloomBoxRPGGameLibrary.Game?
     @State private var launching = false
     @State private var launchIssue = ""
@@ -44,7 +46,7 @@ struct BloomBoxRPGGameLibrarySheet: View {
                         }
                         ForEach(snapshot.games) { game in
                             HStack(spacing: 12) {
-                                BloomBoxROMIcon(image: icons[game.id], size: 54)
+                                BloomBoxROMIcon(image: romTiles.icons[game.id] ?? icons[game.id], size: 54)
                                 VStack(alignment: .leading, spacing: 8) {
                                 Text(verbatim: game.title).font(.headline)
                                 Text(verbatim: game.relativePath).font(.caption).foregroundStyle(.secondary)
@@ -53,6 +55,9 @@ struct BloomBoxRPGGameLibrarySheet: View {
                                 }
                                 .buttonStyle(.borderless)
                                 .disabled(launching)
+                                Button(text("Buscar o cambiar icono", "Find or change icon")) { artworkGame = game }
+                                    .buttonStyle(.borderless)
+                                    .font(.caption)
                                 }
                             }
                         }
@@ -81,6 +86,9 @@ struct BloomBoxRPGGameLibrarySheet: View {
                     Button { scanID = UUID() } label: { Label(text("Actualizar", "Refresh"), systemImage: "arrow.clockwise") }
                 }
             }
+        }
+        .sheet(item: $artworkGame) { game in
+            BloomBoxROMArtworkSheet(game: game)
         }
         .alert(text("Probar apertura directa", "Test direct launch"), isPresented: Binding(
             get: { selectedGame != nil }, set: { if !$0 { selectedGame = nil } }
