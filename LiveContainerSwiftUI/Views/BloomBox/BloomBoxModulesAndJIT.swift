@@ -186,8 +186,8 @@ struct BloomBoxModulesPanel: View {
         return guest.uiIsLocked || guest.appInfo.isLocked ? .locked : .available
     }
 
-    // Use the normal guest launcher: it resolves the active profile and its
-    // container. No forced JIT, callback or automatic game launch.
+    // Keep RetroArch in the same windowed session as the games it opens.
+    // No callback or automatic game launch from Modules.
     @MainActor private func launchSpecialRetroArch() async throws {
         let matches = specialRetroArchMatches
         guard matches.count == 1, let guest = matches.first,
@@ -202,7 +202,8 @@ struct BloomBoxModulesPanel: View {
                 CGSharedFoldersView.saveRetroArchInitialGrant(grant, container: container, bundleID: bundleID)
             }
         }
-        try await guest.runApp()
+        try await guest.launchRetroArchInBloomBox()
+        if !embeddedInMinimal { dismiss() }
     }
 
     private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps, .privacy]

@@ -142,6 +142,7 @@ struct BloomBoxRPGGameLibrarySheet: View {
         defer { launching = false }
         do {
             try await onTestLaunch(game)
+            dismiss()
         } catch {
             launchIssue = error.localizedDescription
         }

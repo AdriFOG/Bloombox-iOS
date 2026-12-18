@@ -752,11 +752,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             throw retroArchText("Configura el contenedor de RetroArch para este perfil y deja ContainerGuard activado.",
                                 "Set up this profile’s RetroArch container and keep ContainerGuard active.")
         }
-        guard LCSharedUtils.getContainerUsingLCScheme(withFolderName: scope.container) == nil else {
-            throw retroArchText("Cierra RetroArch antes de probar. Los permisos se aplican al iniciar.",
-                                "Close RetroArch before testing. Folder grants take effect at startup.")
-        }
-
         let initial = CGSharedFoldersView.retroArchInitialGrant(container: container, bundleID: bundleID)
         let grants = initial ?? UserDefaults.standard.dictionary(forKey: BloomBoxRPGLegacyLaunch.grantKey(
             bundleID: bundleID, container: scope.container)) as? [String: String] ?? [:]
@@ -780,8 +775,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         retroArchOpening = true
         defer { retroArchOpening = false }
-        try await host.runApp(multitask: false, containerFolderName: scope.container,
-                              urlStr: request.absoluteString, forceJIT: false)
+        try await host.launchRetroArchInBloomBox(container: scope.container, gameURL: request)
     }
 
     @MainActor
@@ -2134,14 +2128,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 }
                 // Shared apps, and private apps with LiveProcess access explicitly
                 // permitted in Developer Settings, can use the virtual-window path.
-                let defaults = LCUtils.appGroupUserDefault
-                // The Home session uses in-app windows, never a replacement host process.
-                defaults.set(MultitaskMode.virtualWindow.rawValue, forKey: "LCMultitaskMode")
-                UserDefaults.standard.set(true, forKey: "LCLaunchMultitaskMaximized")
-                defaults.set(true, forKey: "LCMaxOneAppOnStage")
-                if defaults.object(forKey: "LCMultitaskBottomWindowBar") == nil {
-                    defaults.set(true, forKey: "LCMultitaskBottomWindowBar")
-                }
+                LCAppModel.configureBloomBoxGuestSession()
                 try await app.launchFromLibrary(multitask: true, forceJIT: jitOverride)
             } else {
                 try await app.launchFromLibrary(forceJIT: jitOverride)

@@ -81,7 +81,7 @@ for required in (
     'contains(BloomBoxRetroArchLibrary.guestScheme)',
     'guard matches.count == 1',
     '!guest.uiIsLocked, !guest.appInfo.isLocked',
-    'try await guest.runApp()',
+    'try await guest.launchRetroArchInBloomBox()',
     'openRetroArch: launchSpecialRetroArch',
     'LCAppSettingsView(model: guest)',
 ):
@@ -109,3 +109,23 @@ assert game_launch.index('BloomBoxRPGLegacyLaunch.request(') < game_launch.index
 assert 'args' not in default and 'createSymbolicLink' not in default
 assert 'UserDefaults.standard.set(next, forKey: storageKey)' in folders  # Revocation keeps the empty record.
 print("RetroArch defaults are isolated to its verified launch routes and existing folder permission storage.")
+
+
+# RetroArch starts in the existing native session; it cannot hand off to another host.
+model = (ROOT / "LiveContainerSwiftUI/Models/LCAppModel.swift").read_text()
+rpg_sheet = (VIEWS / "BloomBoxRPGGameLibrarySheet.swift").read_text()
+assert "try await host.launchRetroArchInBloomBox(container: scope.container, gameURL: request)" in game_launch
+assert "host.runApp(" not in game_launch
+normal = model.split("func launchRetroArchInBloomBox(", 1)[1].split("static func configureBloomBoxGuestSession()", 1)[0]
+assert "runApp(multitask: true, containerFolderName: container," in normal
+assert "urlStr: gameURL?.absoluteString, forceJIT: false, requiresBloomBoxSession: true" in normal
+session = model.split("if requiresBloomBoxSession {", 1)[1].split("if !requiresBloomBoxSession,", 1)[0]
+assert "preferredMultitask, !wantsJIT, let currentDataFolder" in session
+assert "bringMultitaskViewToFront(uuid: currentDataFolder)" in session
+assert "bloomBoxSendURL($0, toContainer: currentDataFolder)" in session
+assert "getContainerUsingLCScheme(withFolderName: currentDataFolder) == nil" in session
+assert "UIApplication.shared.open" not in session
+assert "!requiresBloomBoxSession,\n            let fn" in model
+assert "LCAppModel.configureBloomBoxGuestSession()" in launch_list
+assert "try await onTestLaunch(game)\n            dismiss()" in rpg_sheet
+print("RetroArch games use the same in-app session as Home and deliver warm URLs only to the selected container.")
