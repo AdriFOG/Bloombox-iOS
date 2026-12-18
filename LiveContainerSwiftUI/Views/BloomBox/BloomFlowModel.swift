@@ -80,7 +80,7 @@ enum BloomFlowMath {
         let speed = unit(speed)
         guard theme != .original, visible, sceneActive, !reduceMotion, !lowPower,
               speed > 0, unit(intensity) > 0 else { return 0 }
-        return 0.20 + 1.2 * speed
+        return 0.35 + 2.4 * speed
     }
 
     static func raster(for size: CGSize) -> CGSize {

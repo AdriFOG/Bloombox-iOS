@@ -87,6 +87,11 @@ struct BloomBoxMinimalView: View {
     private var english: Bool { BloomBoxL10n.isEnglish }
     private var isDark: Bool { colorScheme == .dark }
     private var tint: Palette { Palette(dark: isDark) }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var flowAppearance = BloomFlowSettingsState()
+    private var usesFlowGlass: Bool {
+        !reduceTransparency && activeTab == .inicio && flowAppearance.value.homeTheme != .original
+    }
     private var movement: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.23) }
 
     var body: some View {
@@ -423,7 +428,7 @@ struct BloomBoxMinimalView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(tint.card, in: RoundedRectangle(cornerRadius: 26))
+            .background(tint.card.opacity(usesFlowGlass ? 0.57 : 1), in: RoundedRectangle(cornerRadius: 26))
             .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(tint.line, lineWidth: 1))
         }
         .foregroundColor(tint.ink)
@@ -433,7 +438,7 @@ struct BloomBoxMinimalView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .frame(height: height)
         .background(RoundedEdge(radius: 38, corners: [.bottomLeft, .bottomRight])
-            .fill(tint.panel).ignoresSafeArea(edges: .top))
+            .fill(tint.panel.opacity(usesFlowGlass ? 0.54 : 1)).ignoresSafeArea(edges: .top))
         .overlay(alignment: .bottom) {
             Button {
                 guard !draggingDrawer,
@@ -765,7 +770,8 @@ struct BloomBoxMinimalView: View {
                     setMenu: setMenu, install: { openTool("install") },
                     create: { creatingStore = true },
                     edit: lastExportedStore.map { draft in { editingStore = draft } },
-                    manage: { management = true }, entranceFinished: entranceFinished) { section in
+                    manage: { management = true }, entranceFinished: entranceFinished,
+                    translucent: usesFlowGlass) { section in
             setMenu(false)
             setDrawer(false)
             guard activeTab != section else { return }
@@ -1080,6 +1086,7 @@ private struct MinimalDock: View {
     var edit: (() -> Void)? = nil
     let manage: () -> Void
     var entranceFinished = true
+    var translucent = false
     let select: (Section) -> Void
     @Environment(\.scenePhase) private var scene
     @Environment(\.minimalInstallVisible) private var installing
@@ -1105,11 +1112,16 @@ private struct MinimalDock: View {
                 .frame(height: layout.size)
                 .padding(.bottom, layout.lift)
                 .frame(height: layout.dock)
-                .background(RoundedEdge(radius: 28, corners: [.topLeft, .topRight])
-                    .fill(tint.surface).ignoresSafeArea(edges: .bottom))
-                .overlay(alignment: .top) {
-                    Circle().fill(tint.surface)
-                        .frame(width: layout.size + 36, height: layout.size + 36).offset(y: -15).allowsHitTesting(false)
+                .background {
+                    RoundedEdge(radius: 28, corners: [.topLeft, .topRight])
+                        .fill(tint.surface).ignoresSafeArea(edges: .bottom)
+                        .overlay(alignment: .top) {
+                            Circle().fill(tint.surface)
+                                .frame(width: layout.size + 36, height: layout.size + 36).offset(y: -15)
+                        }
+                        .compositingGroup()
+                        .opacity(translucent ? 0.70 : 1)
+                        .allowsHitTesting(false)
                 }
                 .shadow(color: .black.opacity(0.09), radius: 14, y: -5)
             }

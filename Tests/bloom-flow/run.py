@@ -17,8 +17,11 @@ assert "homeVisible: activeTab == .inicio && sharedModel.selectedTab == .apps" i
 assert "visible: homeVisible && !installing" in view and "if visible {" in view
 assert "minimumInterval: 1 / BloomFlowMath.framesPerSecond, paused: currentRate == 0" in view
 assert "NSProcessInfoPowerStateDidChange" in view and "accessibilityReduceMotion" in view
-assert ".drawingGroup(opaque: true, colorMode: .linear)" in view
-assert view.index(".frame(width: raster.width, height: raster.height)") < view.index(".drawingGroup(") < view.index(".scaleEffect(x: size.width")
+assert "rendersAsynchronously: false" in view and ".drawingGroup(" not in view
+assert "clock.setRate(currentRate, at:" in view.split(".onAppear {", 1)[1].split(".onChange", 1)[0]
+assert "accessibilityReduceTransparency" in home and "translucent: usesFlowGlass" in home
+assert ".opacity(translucent ? 0.70 : 1)" in home and "tint.panel.opacity(usesFlowGlass" in home
+assert view.index(".frame(width: raster.width, height: raster.height)") < view.index(".scaleEffect(x: size.width")
 assert "accessibilityHidden(true)" in view and ".allowsHitTesting(false)" in view
 assert "BloomFlowSettingsView()" in settings.split('if barLauncher == "minimal" {', 1)[1].split("} header:", 1)[0]
 for name in ("BloomBoxMinimalMotion.swift", "BloomBoxLauncherRoot.swift", "BloomBoxGameBoxV2Screen.swift",

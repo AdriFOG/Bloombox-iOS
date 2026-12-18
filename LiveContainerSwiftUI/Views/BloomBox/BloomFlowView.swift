@@ -53,13 +53,12 @@ struct BloomFlowView: View {
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
-    @State private var appeared = false
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var clock = BloomFlowClock()
 
     private var currentRate: Double {
         BloomFlowMath.targetRate(theme: theme, speed: speed, intensity: intensity,
-                                 visible: visible && appeared, sceneActive: scene == .active,
+                                 visible: visible, sceneActive: scene == .active,
                                  reduceMotion: reduceMotion, lowPower: lowPower)
     }
 
@@ -90,13 +89,14 @@ struct BloomFlowView: View {
         }
         .onAppear {
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-            appeared = true
+            clock.setRate(currentRate, at: ProcessInfo.processInfo.systemUptime)
+        }
+        .onChange(of: currentRate) { next in
+            clock.setRate(next, at: ProcessInfo.processInfo.systemUptime)
         }
         .onDisappear {
             clock.setRate(0, at: ProcessInfo.processInfo.systemUptime)
-            appeared = false
         }
-        .onChange(of: currentRate) { next in clock.setRate(next, at: ProcessInfo.processInfo.systemUptime) }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name.NSProcessInfoPowerStateDidChange)) { _ in
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
@@ -118,13 +118,12 @@ private struct BloomFlowRaster: View {
     var body: some View {
         let raster = BloomFlowMath.raster(for: size)
         if raster.width > 0 && raster.height > 0 {
-            Canvas(opaque: true, colorMode: .linear, rendersAsynchronously: true) { context, surface in
+            // Draw directly at the reduced layout size. Avoid a second offscreen
+            // drawing group around the time-dependent Canvas.
+            Canvas(opaque: true, colorMode: .linear, rendersAsynchronously: false) { context, surface in
                 render(context, size: surface)
             }
             .frame(width: raster.width, height: raster.height)
-            // Composite at reduced logical resolution before upscaling, rather
-            // than applying blur filters to full-screen textures each frame.
-            .drawingGroup(opaque: true, colorMode: .linear)
             .scaleEffect(x: size.width / raster.width, y: size.height / raster.height)
             .frame(width: size.width, height: size.height)
         }
