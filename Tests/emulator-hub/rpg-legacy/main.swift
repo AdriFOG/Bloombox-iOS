@@ -23,11 +23,11 @@ precondition(empty.games.isEmpty && !empty.incomplete && empty.missingFolder == 
 precondition(empty.scannedFolders == 0)
 precondition(!fm.fileExists(atPath: module.path), "Scanning must not create folders")
 try fm.createDirectory(at: module.deletingLastPathComponent(), withIntermediateDirectories: true)
-let missingModule = try BloomBoxRPGGameLibrary.scan(documents: documents)
-precondition(missingModule.missingFolder == .rpgLegacy && missingModule.scannedFolders == 0)
+let emptyROMs = try BloomBoxRPGGameLibrary.scan(documents: documents)
+precondition(emptyROMs.missingFolder == nil && emptyROMs.scannedFolders == 1)
 try fm.createDirectory(at: module, withIntermediateDirectories: true)
 let emptyModule = try BloomBoxRPGGameLibrary.scan(documents: documents)
-precondition(emptyModule.missingFolder == nil && emptyModule.scannedFolders == 1 && emptyModule.games.isEmpty)
+precondition(emptyModule.missingFolder == nil && emptyModule.scannedFolders == 2 && emptyModule.games.isEmpty)
 try project("Ib")
 try project("Yume Nikki Español")
 try put(module.appendingPathComponent("Yume Nikki Español"), "RPG_RT.ldb.bak")
@@ -52,7 +52,7 @@ precondition(Set(snapshot.games.map(\.relativePath)) == [
 precondition(Set(snapshot.games.map(\.id)).count == 3)
 let bounded = try BloomBoxRPGGameLibrary.scan(documents: documents, entryLimit: 1)
 precondition(bounded.incomplete && bounded.games.isEmpty)
-let shallow = try BloomBoxRPGGameLibrary.scan(documents: documents, maxDepth: 1)
+let shallow = try BloomBoxRPGGameLibrary.scan(documents: documents, maxDepth: 2)
 precondition(shallow.incomplete && !shallow.games.contains { $0.title == "Café" })
 let linkedDocuments = fixture.appendingPathComponent("OtherDocuments", isDirectory: true)
 try fm.createDirectory(at: linkedDocuments, withIntermediateDirectories: true)
@@ -77,7 +77,7 @@ for title in expectedTitles {
 try put(browserModule.appendingPathComponent("vkpipeline", isDirectory: true), "cache.bin")
 let browserScan = try BloomBoxRPGGameLibrary.scan(documents: browserDocuments)
 precondition(Set(browserScan.games.map(\.title)) == Set(expectedTitles))
-precondition(browserScan.scannedFolders == 4 && !browserScan.incomplete && browserScan.readFailure == nil)
+precondition(browserScan.scannedFolders == 5 && !browserScan.incomplete && browserScan.readFailure == nil)
 print("RPG Legacy: both iPhone fixture titles listed; Vulkan cache ignored.")
 
 // Reproduce an actual enumeration failure without touching user data.
@@ -95,8 +95,8 @@ func checkReadFailure() throws {
     }
     let denied = try BloomBoxRPGGameLibrary.scan(documents: deniedDocuments)
     precondition(denied.games.isEmpty && denied.incomplete && denied.missingFolder == nil)
-    precondition(denied.scannedFolders == 2, "The count includes the failed enumeration attempt")
-    precondition(denied.readFailure?.relativeFolder == "RPG Legacy/Test Game")
+    precondition(denied.scannedFolders == 3, "The count includes the failed enumeration attempt")
+    precondition(denied.readFailure?.relativeFolder == "ROMs/RPG Legacy/Test Game")
     precondition(denied.readFailure?.domain.isEmpty == false)
     precondition(denied.readFailure?.code != 0)
     try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: deniedGame.path)
@@ -134,7 +134,29 @@ func assertRejected(_ game: BloomBoxRPGGameLibrary.Game, grants: [String: String
         preconditionFailure("Wrong error type")
     }
 }
+let anotherGame = documents.appendingPathComponent("ROMs/Mis juegos/RPG/Elsewhere", isDirectory: true)
+try put(anotherGame, "RPG_RT.ldb")
+try put(anotherGame, "RPG_RT.lmt")
+try put(documents.appendingPathComponent("ROMs"), "RPG_RT.ldb")
+try put(documents.appendingPathComponent("ROMs"), "RPG_RT.lmt")
+let broad = try BloomBoxRPGGameLibrary.scan(documents: documents)
+precondition(broad.games.count == snapshot.games.count + 2)
+precondition(broad.games.contains { $0.relativePath == "Mis juegos/RPG/Elsewhere/RPG_RT.ldb" })
+precondition(broad.games.contains { $0.relativePath == "RPG_RT.ldb" })
+for game in broad.games {
+    let result = try BloomBoxRPGLegacyLaunch.request(game: game, documents: documents, guestApp: guest, grants: ["ROMs": "write"])
+    let params = URLComponents(url: result, resolvingAgainstBaseURL: false)?.queryItems
+    precondition(params?.first { $0.name == "path" }?.value == documents.appendingPathComponent("ROMs/" + game.relativePath).path)
+}
 let ib = snapshot.games.first { $0.title == "Ib" }!
+assertRejected(ib, grants: ["ROMs": "read"], expected: .noWriteGrant)
+assertRejected(ib, grants: ["ROMs": "write", "ROMs/RPG Legacy/Ib": "read"], expected: .noWriteGrant)
+assertRejected(ib, grants: ["Documents": "write"], expected: .noWriteGrant)
+assertRejected(.init(relativePath: "RPG Legacy/External/RPG_RT.ldb", title: "Alias"),
+               grants: ["ROMs": "write"], expected: .invalidProject)
+assertRejected(.init(relativePath: "../Outside/RPG_RT.ldb", title: "Traversal"),
+               grants: ["ROMs": "write"], expected: .invalidProject)
+print("ROMs root grant: direct and nested paths, read-only and outside-ROMs rejection OK.")
 assertRejected(ib, grants: ["ROMs/RPG Legacy/Ib": "read"], expected: .noWriteGrant)
 assertRejected(ib, grants: ["ROMs/RPG Legacy": "write"], expected: .noWriteGrant)
 assertRejected(.init(relativePath: "RPG Legacy/../Other/RPG_RT.ldb", title: "Traversal"),

@@ -2,7 +2,7 @@ import Foundation
 
 /// Local index only. Never changes ROMs, resolves guest paths or opens a game.
 enum BloomBoxRPGGameLibrary {
-    static let folder = "RPG Legacy"
+    static let folder = "ROMs"
 
     struct Game: Identifiable, Equatable, Sendable {
         let relativePath: String
@@ -10,7 +10,7 @@ enum BloomBoxRPGGameLibrary {
         var id: String { relativePath }
     }
 
-    enum MissingFolder: Equatable, Sendable { case roms, rpgLegacy }
+    enum MissingFolder: Equatable, Sendable { case roms }
 
     struct ReadFailure: Sendable {
         let relativeFolder: String
@@ -26,25 +26,22 @@ enum BloomBoxRPGGameLibrary {
         let readFailure: ReadFailure?
     }
 
-    static func scan(documents: URL, entryLimit: Int = 20_000, maxDepth: Int = 6) throws -> Snapshot {
+    static func scan(documents: URL, entryLimit: Int = 20_000, maxDepth: Int = 64) throws -> Snapshot {
         let fm = FileManager.default
         let flags: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
         let root = documents.resolvingSymlinksInPath().standardizedFileURL
-        let roms = root.appendingPathComponent("ROMs", isDirectory: true)
-        let module = roms.appendingPathComponent(folder, isDirectory: true)
+        let module = root.appendingPathComponent(folder, isDirectory: true)
         func flagsFor(_ url: URL) throws -> URLResourceValues {
             try url.resourceValues(forKeys: flags)
         }
-        for (dir, missing) in [(roms, MissingFolder.roms), (module, .rpgLegacy)] {
-            do {
-                let info = try flagsFor(dir)
-                guard info.isDirectory == true, info.isSymbolicLink == false,
-                      dir.resolvingSymlinksInPath().standardizedFileURL.path == dir.path else {
-                    throw CocoaError(.fileReadNoPermission)
-                }
-            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-                return Snapshot(games: [], incomplete: false, missingFolder: missing, scannedFolders: 0, readFailure: nil)
+        do {
+            let info = try flagsFor(module)
+            guard info.isDirectory == true, info.isSymbolicLink == false,
+                  module.resolvingSymlinksInPath().standardizedFileURL.path == module.path else {
+                throw CocoaError(.fileReadNoPermission)
             }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return Snapshot(games: [], incomplete: false, missingFolder: .roms, scannedFolders: 0, readFailure: nil)
         }
 
         var incomplete = false
@@ -62,7 +59,10 @@ enum BloomBoxRPGGameLibrary {
         var remaining = entryLimit
         var games: [Game] = []
         var pending: [(url: URL, components: [String])] = [(module, [])]
-        while let current = pending.popLast() {
+        var cursor = 0
+        while cursor < pending.count {
+            let current = pending[cursor]
+            cursor += 1
             try Task.checkCancellation()
             guard remaining > 0 else { incomplete = true; break }
             let currentPath = current.url.standardizedFileURL.path
@@ -123,10 +123,12 @@ enum BloomBoxRPGGameLibrary {
 
             if cutOff { break }
             if let database, databaseCount == 1, mapTreeCount == 1 {
-                games.append(Game(relativePath: ([folder] + current.components + [database]).joined(separator: "/"),
-                                  title: current.components.last ?? folder))
+                games.append(Game(relativePath: (current.components + [database]).joined(separator: "/"),
+                                  title: current.components.last ?? "RPG Legacy"))
                 // Asset subfolders within a detected project are not separate games.
-            } else if current.components.count < maxDepth {
+                if !current.components.isEmpty { continue }
+            }
+            if current.components.count < maxDepth {
                 pending.append(contentsOf: children)
             } else if !children.isEmpty {
                 incomplete = true

@@ -17,19 +17,18 @@ struct BloomBoxRPGGameLibrarySheet: View {
         NavigationStack {
             List {
                 Section {
-                    Label("ROMs / RPG Legacy", systemImage: "folder")
+                    Label("ROMs", systemImage: "folder")
                     Text(text("BloomBox detecta juegos descomprimidos sin copiar archivos ni cambiar partidas. La apertura directa es experimental.",
                               "BloomBox finds extracted games without copying files or changing saves. Direct launch is experimental."))
                         .foregroundStyle(.secondary)
                 }
                 Section(text("Juegos detectados", "Detected games")) {
                     if failed {
-                        Text(text("No se pudo leer la carpeta RPG Legacy.", "Could not read the RPG Legacy folder."))
+                        Text(text("No se pudo leer la carpeta ROMs.", "Could not read the ROMs folder."))
                         Text(verbatim: failureCode).font(.caption).foregroundStyle(.secondary)
                     } else if let snapshot {
-                        if let missing = snapshot.missingFolder {
-                            let folder = missing == .roms ? "ROMs" : "ROMs / RPG Legacy"
-                            Text(verbatim: text("BloomBox no ve la carpeta ", "BloomBox can't see the folder ") + folder + ".")
+                        if snapshot.missingFolder != nil {
+                            Text(text("BloomBox no ve la carpeta ROMs.", "BloomBox can't see the ROMs folder."))
                                 .foregroundStyle(.secondary)
                         } else if snapshot.games.isEmpty {
                             Text(snapshot.incomplete
@@ -49,7 +48,7 @@ struct BloomBoxRPGGameLibrarySheet: View {
                                     selectedGame = game
                                 }
                                 .buttonStyle(.borderless)
-                                .disabled(launching || game.relativePath.components(separatedBy: "/").count < 3)
+                                .disabled(launching)
                             }
                         }
                         if let issue = snapshot.readFailure {

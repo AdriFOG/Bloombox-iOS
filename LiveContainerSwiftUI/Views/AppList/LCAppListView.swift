@@ -714,8 +714,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             request = try BloomBoxRPGLegacyLaunch.request(game: game, documents: LCPath.docPath,
                        guestApp: URL(fileURLWithPath: bundlePath, isDirectory: true), grants: grants)
         } catch BloomBoxRPGLegacyLaunch.Failure.noWriteGrant {
-            throw retroArchText("Comparte solo la carpeta de este juego con lectura y escritura en los ajustes de su contenedor de RetroArch. BloomBox no cambia el permiso por ti.",
-                                "Share this game’s folder with read and write access in its RetroArch container settings. BloomBox doesn’t change it for you.")
+            throw retroArchText("Comparte ROMs una sola vez con lectura y escritura en los ajustes del contenedor de RetroArch. También puedes compartir solo la carpeta de este juego. BloomBox no cambia el permiso por ti.",
+                                "Share ROMs once with read and write access in the RetroArch container settings. You can also share just this game’s folder. BloomBox doesn’t change permissions for you.")
         } catch BloomBoxRPGLegacyLaunch.Failure.coreMissing {
             throw retroArchText("No se encontró el EasyRPG incluido en esta copia de RetroArch.",
                                 "The EasyRPG core bundled with this copy of RetroArch wasn’t found.")

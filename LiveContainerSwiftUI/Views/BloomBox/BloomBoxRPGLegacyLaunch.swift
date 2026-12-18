@@ -17,17 +17,17 @@ enum BloomBoxRPGLegacyLaunch {
     static func request(game: BloomBoxRPGGameLibrary.Game, documents: URL, guestApp: URL,
                         grants: [String: String]) throws -> URL {
         let parts = game.relativePath.components(separatedBy: "/")
-        guard parts.count >= 3, parts.first == BloomBoxRPGGameLibrary.folder,
-              parts.last?.lowercased() == "rpg_rt.ldb",
+        guard parts.last?.lowercased() == "rpg_rt.ldb",
               parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") &&
                   $0.rangeOfCharacter(from: .controlCharacters) == nil }) else {
             throw Failure.invalidProject
         }
-        let content = ["ROMs"] + parts
+        let content = [BloomBoxRPGGameLibrary.folder] + parts
         let project = content.dropLast().joined(separator: "/")
-        // Require the selected game's own grant. A broader writable grant is
-        // deliberately not accepted for this experiment.
-        guard grants[project] == "write" else { throw Failure.noWriteGrant }
+        // Use the existing per-game grant, or the already-authorized ROMs root.
+        // Never create grants or allow an explicit read-only project to inherit write.
+        let effectiveGrant = grants[project] ?? grants[BloomBoxRPGGameLibrary.folder]
+        guard effectiveGrant == "write" else { throw Failure.noWriteGrant }
 
         guard let database = existingRegularFile(under: documents, parts: content) else {
             throw Failure.invalidProject
