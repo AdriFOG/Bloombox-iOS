@@ -4,6 +4,11 @@ import Foundation
 func close(_ left: CGFloat, _ right: CGFloat) -> Bool { abs(left - right) < 0.0001 }
 assert(close(CGFloat(MinimalMotion.iconStagger) * 1000, 65))
 for range: CGFloat in [62, 137, 310, 680] {
+    assert(MinimalMotion.flickDestination(range: range, translation: 20, predicted: 115) == true)
+    assert(MinimalMotion.flickDestination(range: range, translation: -20, predicted: -115) == false)
+    assert(MinimalMotion.flickDestination(range: range, translation: 6, predicted: 115) == nil)
+    assert(MinimalMotion.flickDestination(range: range, translation: 20, predicted: 26) == nil)
+    assert(MinimalMotion.flickDestination(range: range, translation: 20, predicted: -115) == nil)
     assert(MinimalMotion.resistedTravel(0, range: range) == 0)
     assert(MinimalMotion.resistedTravel(range, range: range) == range)
     assert(MinimalMotion.resistedTravel(-0.01, range: range) > -0.01)

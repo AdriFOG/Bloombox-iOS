@@ -124,7 +124,9 @@ assert "MinimalDrawerSurface(progress: state.progress" in motion
 assert "closed + MinimalMotion.boundedTravel(progressInMotion * range, range: range)" in home
 assert ".updating($draggingDrawer)" in home and "drawerMotion.progress = target" in home
 assert "drag.start * drag.range" in home and "value.predictedEndTranslation.height" in home
-assert "reduceMotion ? nil : MinimalMotion.settleSpring" in home
+assert "reduceMotion ? nil : settle" in home
+assert "flick ? MinimalMotion.flickSpring : MinimalMotion.settleSpring" in home
+assert "open: drawer && !drawerFlickSettling" in home
 assert "MinimalMotion.unit(progress)) * 180" in home
 assert "var animatableData: CGFloat" in motion and "iconStagger = 0.065" in motion
 assert "MinimalMotion.resistedTravel" in home and "MinimalDrawerHandleStyle" in home

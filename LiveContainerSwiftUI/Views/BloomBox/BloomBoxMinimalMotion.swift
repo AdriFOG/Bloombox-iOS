@@ -5,6 +5,7 @@ enum MinimalMotion {
     static let iconStagger = 0.065
     static let entrance = Animation.easeOut(duration: 0.27)
     static let settleSpring = Animation.spring(response: 0.40, dampingFraction: 0.77, blendDuration: 0)
+    static let flickSpring = Animation.spring(response: 0.23, dampingFraction: 0.88, blendDuration: 0)
     static let pressDown = Animation.easeOut(duration: 0.10)
     static let pressUp = Animation.spring(response: 0.33, dampingFraction: 0.56, blendDuration: 0)
 
@@ -26,6 +27,17 @@ enum MinimalMotion {
     private static func rubber(_ excess: CGFloat, limit: CGFloat) -> CGFloat {
         let pull = excess * 0.32
         return limit * pull / (limit + pull)
+    }
+
+    // A short intentional flick should not have to travel a quarter of a tall drawer.
+    // Require actual vertical travel and momentum in the same direction.
+    static func flickDestination(range: CGFloat, translation: CGFloat, predicted: CGFloat) -> Bool? {
+        guard range > 1, translation.isFinite, predicted.isFinite,
+              abs(translation) >= min(18, max(12, range * 0.025)) else { return nil }
+        let projectedTravel = predicted - translation
+        guard abs(projectedTravel) >= min(84, max(48, range * 0.14)),
+              (projectedTravel > 0) == (translation > 0) else { return nil }
+        return projectedTravel > 0
     }
 
     static func shouldOpen(wasOpen: Bool, start: CGFloat, range: CGFloat,

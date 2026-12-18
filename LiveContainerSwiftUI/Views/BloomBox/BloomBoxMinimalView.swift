@@ -71,6 +71,7 @@ struct BloomBoxMinimalView: View {
     @AppStorage("BloomBox.Minimal.Dock.Lift") private var dockLift = 0.0
     @AppStorage("BloomBox.Minimal.Dock.Caption") private var dockCaption = ""
     @State private var drawer = false
+    @State private var drawerFlickSettling = false
     @State private var plusMenu = false
     @State private var search = ""
     @GestureState private var draggingDrawer = false
@@ -424,7 +425,8 @@ struct BloomBoxMinimalView: View {
                     .scaleEffect(iconScale, anchor: .top)
                     .contentShape(Rectangle())
                     .environment(\.minimalDrawerMotion,
-                                 MinimalDrawerTileMotion(progress: progress, gridHeight: gridHeight, open: drawer))
+                                 MinimalDrawerTileMotion(progress: progress, gridHeight: gridHeight,
+                                                         open: drawer && !drawerFlickSettling))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -681,18 +683,24 @@ struct BloomBoxMinimalView: View {
                 guard let drag = drawerDrag else { return }
                 drawerDrag = nil
                 lastDrawerDragEnd = ProcessInfo.processInfo.systemUptime
-                let open = MinimalMotion.shouldOpen(wasOpen: drawer, start: drag.start, range: drag.range,
-                                                    translation: value.translation.height,
-                                                    predicted: value.predictedEndTranslation.height)
-                setDrawer(open)
+                let travel = value.translation.height
+                let predicted = value.predictedEndTranslation.height
+                let flick = MinimalMotion.flickDestination(range: drag.range, translation: travel, predicted: predicted)
+                let open = flick ?? MinimalMotion.shouldOpen(wasOpen: drawer, start: drag.start, range: drag.range,
+                                                             translation: travel, predicted: predicted)
+                setDrawer(open, flick: flick != nil)
             }
     }
 
-    private func setDrawer(_ open: Bool) {
+    private func setDrawer(_ open: Bool, flick: Bool = false) {
         drawerCleanup?.cancel()
         let target: CGFloat = open ? 1 : 0
         let willMove = drawerMotion.progress != target || drawer != open
-        withAnimation(reduceMotion ? nil : MinimalMotion.settleSpring) {
+        let settle = flick ? MinimalMotion.flickSpring : MinimalMotion.settleSpring
+        withAnimation(reduceMotion ? nil : settle) {
+            // During a flick the icons follow the actual drawer, without a second
+            // delayed animation once the destination is committed.
+            drawerFlickSettling = flick && open && !reduceMotion
             drawerMotion.progress = target
             drawer = open
         }
@@ -704,7 +712,7 @@ struct BloomBoxMinimalView: View {
         }
         // Keep the same grid contents during the close, then reset its filter.
         drawerCleanup = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 520_000_000)
+            try? await Task.sleep(nanoseconds: flick ? 340_000_000 : 520_000_000)
             guard !Task.isCancelled, !drawer, drawerDrag == nil else { return }
             search = ""
             usage = MinimalUsage.read(profileID)
