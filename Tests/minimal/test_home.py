@@ -13,7 +13,9 @@ assert 'currentLauncherPreference == "minimal"' in launcher
 assert 'BloomBoxMinimalView(apps: apps,' in (ui / 'BloomBoxHomeScreen.swift').read_text()
 assert 'minimalTools: currentLauncherPreference == "minimal" ? openGameBoxTool : nil' in launcher
 header = home.split('private func headerPanel')[1].split('private func topButton')[0]
-assert header.count('topButton(') == 3
+assert header.count('topButton(') == 4
+assert 'topButton("gamecontroller"' in header and 'showNikaido = true' in header
+assert 'BloomBoxNikaidoControllerView(gameID: "gamebox", gameName: "BloomBox")' in home
 card = home.split('private struct MinimalProfileCard: View')[1].split('private struct MinimalProfileRowReveal')[0]
 assert 'MinimalProfileAnchorKey.self' in header
 assert 'profileCardSelection ?? BloomBoxProfileStore.active' in home

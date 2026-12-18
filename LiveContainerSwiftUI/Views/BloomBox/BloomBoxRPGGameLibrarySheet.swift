@@ -110,6 +110,7 @@ struct BloomBoxRPGGameLibrarySheet: View {
         } message: {
             Text(launchIssue)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxROMFilesChanged)) { _ in scanID = UUID() }
         .task(id: scanID) {
             snapshot = nil
             failed = false

@@ -7,6 +7,11 @@ struct BloomBoxROMTiles {
     var games: [Game] = []
     var icons: [String: UIImage] = [:]
     var open: (Game) -> Void = { _ in }
+    var requestRemoval: (Game) -> Void = { _ in }
+
+    func game(for key: String) -> Game? {
+        games.first { Self.key($0) == key }
+    }
 
     static func key(_ game: Game) -> String {
         (game.platform == .easyRPG ? "rom-easyrpg/" : "rom-retroarch/") + game.id
@@ -15,6 +20,17 @@ struct BloomBoxROMTiles {
     func matching(_ query: String) -> [Game] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return query.isEmpty ? games : games.filter { $0.title.localizedCaseInsensitiveContains(query) }
+    }
+}
+
+struct BloomBoxROMRemovalAction: View {
+    let game: BloomBoxROMGameLibrary.Game
+    @Environment(\.bloomBoxROMTiles) private var romTiles
+
+    var body: some View {
+        Button(role: .destructive) { romTiles.requestRemoval(game) } label: {
+            Label(communityText("Mover a papelera", "Move to Trash"), systemImage: "trash")
+        }
     }
 }
 

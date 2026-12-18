@@ -862,7 +862,8 @@ struct BBCommunityDetail: View {
                 .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
             if let console, let download {
                 BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin,
-                                    url: download, console: console)
+                                    url: download, console: console, title: entry.name,
+                                    artwork: app?.iconJPEG ?? design?.iconJPEG)
             }
             Button {
                 target = BBDriveROMSource.browserPage(for: fallback)
@@ -913,6 +914,8 @@ private struct BBRomDownloadButton: View {
     let radarStore: BBVerifiedDirectory.Store?
     let url: URL
     let console: BBStoreDraft.Category
+    let title: String
+    let artwork: Data?
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     @State private var confirmation = false
     @State private var transfer: Task<Void, Never>?
@@ -996,7 +999,7 @@ private struct BBRomDownloadButton: View {
                 }
                 try Task.checkCancellation()
                 guard allowed else { return }
-                completed = try await BBPublicFetch.downloadROM(url, console: console) { received, total in
+                let saved = try await BBPublicFetch.downloadROM(url, console: console) { received, total in
                     Task { @MainActor in
                         guard token == request, transfer != nil else { return }
                         if let total, total > 0 { progress = min(1, Double(received) / Double(total)) }
@@ -1007,6 +1010,17 @@ private struct BBRomDownloadButton: View {
                         BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
                     }
                 }
+                if let artwork {
+                    let listingTitle = title
+                    let documents = LCPath.docPath
+                    _ = await Task.detached(priority: .utility) {
+                        // The icon is already in the reviewed catalog; no second network request.
+                        try? BloomBoxROMStoreArtwork.recordDownload(at: saved, documents: documents,
+                                                                    title: listingTitle, icon: artwork)
+                    }.value
+                }
+                completed = saved
+                NotificationCenter.default.post(name: .bloomBoxROMFilesChanged, object: nil)
             } catch let issue as BBDownloadArchive.Failure {
                 failure = issue.message(english: BloomBoxL10n.isEnglish)
             } catch is CancellationError {

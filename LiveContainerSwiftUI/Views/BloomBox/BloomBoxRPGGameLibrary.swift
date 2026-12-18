@@ -71,6 +71,35 @@ enum BloomBoxRPGGameLibrary {
         let readFailure: ReadFailure?
     }
 
+    static func validPathPart(_ value: String) -> Bool {
+        !value.isEmpty && !value.hasPrefix(".") && !value.contains("/") && !value.contains("\\") &&
+            value.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+
+    /// Associate store artwork only with a game in the just-published file or
+    /// directory. Never guess between multiple games using the same title.
+    static func downloadedGame(at published: URL, documents: URL, listingTitle: String) throws -> Game? {
+        let docs = documents.resolvingSymlinksInPath().standardizedFileURL
+        let roms = docs.appendingPathComponent(folder, isDirectory: true)
+        let target = published.standardizedFileURL
+        let prefix = roms.path + "/"
+        guard target.path.hasPrefix(prefix),
+              target.resolvingSymlinksInPath().standardizedFileURL.path == target.path else { return nil }
+        let parts = String(target.path.dropFirst(prefix.count)).components(separatedBy: "/")
+        guard parts.allSatisfy(validPathPart), let name = parts.last else { return nil }
+        let info = try target.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+        if info.isRegularFile == true, Platform.fileROM(named: name) != nil {
+            return Game(relativePath: parts.joined(separator: "/"), title: (name as NSString).deletingPathExtension)
+        }
+        guard info.isDirectory == true else { return nil }
+        let result = try scan(documents: docs, entryLimit: 8_000, within: parts, descendIntoProjects: true)
+        guard !result.incomplete else { return nil }
+        if result.games.count == 1 { return result.games.first }
+        let title = artworkTitleKey(listingTitle)
+        let exact = result.games.filter { artworkTitleKey($0.title) == title }
+        return !title.isEmpty && exact.count == 1 ? exact.first : nil
+    }
+
     static func artworkTitleKey(_ input: String) -> String {
         let folded = input.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
                                    locale: Locale(identifier: "en_US_POSIX"))
@@ -84,7 +113,8 @@ enum BloomBoxRPGGameLibrary {
         return parts.joined(separator: " ")
     }
 
-    static func scan(documents: URL, entryLimit: Int = 20_000, maxDepth: Int = 64) throws -> Snapshot {
+    static func scan(documents: URL, entryLimit: Int = 20_000, maxDepth: Int = 64,
+                     within relativeDirectory: [String] = [], descendIntoProjects: Bool = false) throws -> Snapshot {
         let fm = FileManager.default
         let flags: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
         let root = documents.resolvingSymlinksInPath().standardizedFileURL
@@ -116,7 +146,9 @@ enum BloomBoxRPGGameLibrary {
         }
         var remaining = entryLimit
         var games: [Game] = []
-        var pending: [(url: URL, components: [String])] = [(module, [])]
+        guard relativeDirectory.allSatisfy(validPathPart) else { throw CocoaError(.fileReadNoPermission) }
+        let scopedRoot = relativeDirectory.reduce(module) { $0.appendingPathComponent($1, isDirectory: true) }
+        var pending: [(url: URL, components: [String])] = [(scopedRoot, relativeDirectory)]
         var cursor = 0
         while cursor < pending.count {
             let current = pending[cursor]
@@ -194,7 +226,7 @@ enum BloomBoxRPGGameLibrary {
                                       return lhs == rhs ? $0 < $1 : lhs < rhs
                                   }.prefix(4))))
                 // Asset subfolders within a detected project are not separate games.
-                if !current.components.isEmpty { continue }
+                if !descendIntoProjects && !current.components.isEmpty { continue }
             }
             let iconsByStem = Dictionary(grouping: icons.sorted()) {
                 ($0 as NSString).deletingPathExtension.lowercased()
@@ -204,7 +236,7 @@ enum BloomBoxRPGGameLibrary {
                 games.append(Game(relativePath: (current.components + [name]).joined(separator: "/"),
                                   title: title, iconNames: Array((iconsByStem[title.lowercased()] ?? []).prefix(4))))
             }
-            if current.components.count < maxDepth {
+            if current.components.count - relativeDirectory.count < maxDepth {
                 pending.append(contentsOf: children)
             } else if !children.isEmpty {
                 incomplete = true

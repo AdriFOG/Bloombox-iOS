@@ -99,7 +99,7 @@ assert '.task(id: checking)' in radar_views and 'guard !Task.isCancelled, allowe
 assert 'let requestKey = store.catalogKey' in verified and 'let approvedKeys = Set(' in verified
 assert 'BBCommunityDetail(item: item, closeSheet: { selected = nil }, radarStore: store)' in radar_views
 assert 'BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin,' in manual_community
-assert 'url: download, console: console)' in manual_community
+assert 'url: download, console: console, title: entry.name' in manual_community
 rom_button = manual_community.split('private struct BBRomDownloadButton:', 1)[1]
 assert '.confirmationDialog(' in rom_button and 'action: start' in rom_button
 before_download = rom_button.split('@MainActor private func start()', 1)[1].split('BBPublicFetch.downloadROM(', 1)[0]
@@ -455,3 +455,13 @@ for public_guide in ("BloomBox-4.2.6-Release-Notes.md", "BloomBox-Community-Stor
     guide = (root / "docs" / public_guide).read_text().lower()
     assert "radar" not in guide and "store admin" not in guide
 print("PASS: public verification badge and storefront docs use BloomBox branding.")
+
+assert "artwork: app?.iconJPEG ?? design?.iconJPEG" in rom_detail
+assert "BloomBoxROMStoreArtwork.recordDownload(at: saved" in community
+assert "post(name: .bloomBoxROMFilesChanged" in community
+assert "publisher(for: .bloomBoxROMFilesChanged)" in launcher
+assert "BloomBoxROMStoreArtwork.downloadedIcons" in launcher and "local.merging(installed)" in launcher
+assert "BloomBoxLocalROMFiles.moveToTrash" in launcher
+for screen in ("BloomBoxHomeScreen.swift", "BloomBoxMinimalView.swift", "BloomBoxGameBoxV2Screen.swift"):
+    assert "BloomBoxROMRemovalAction(game: rom)" in (b / screen).read_text()
+print("PASS: downloaded ROM artwork, immediate library refresh and launcher removal routes.")

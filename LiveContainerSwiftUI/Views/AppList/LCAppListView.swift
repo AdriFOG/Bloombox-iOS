@@ -455,6 +455,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var retroArchOpening = false
     @State private var localROMGames: [BloomBoxRPGGameLibrary.Game] = []
     @State private var localROMIcons: [String: UIImage] = [:]
+    @State private var pendingROMRemoval: BloomBoxRPGGameLibrary.Game?
     @State private var romIndexRevision = 0
     @AppStorage(BloomBoxProfileStore.activeKey, store: LCUtils.appGroupUserDefault)
     private var romArtworkProfile = BloomBoxUserProfile.primaryID
@@ -485,7 +486,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         let documents = LCPath.docPath
         let worker = Task.detached(priority: .utility) {
             let games = (try? BloomBoxRPGGameLibrary.scan(documents: documents))?.games ?? []
-            return (games, BloomBoxROMIconReader.thumbnails(documents: documents, games: games))
+            let local = BloomBoxROMIconReader.thumbnails(documents: documents, games: games)
+            let installed = BloomBoxROMStoreArtwork.downloadedIcons(games: games, documents: documents)
+            return (games, local.merging(installed) { _, storeIcon in storeIcon })
         }
         let (games, localIcons) = await withTaskCancellationHandler(operation: { await worker.value },
                                                                    onCancel: { worker.cancel() })
@@ -497,6 +500,26 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         localROMGames = games
         localROMIcons = icons.compactMapValues { UIImage(data: $0) }
     }
+    @MainActor private func moveROMToTrash(_ game: BloomBoxRPGGameLibrary.Game) {
+        guard localROMGames.contains(where: { $0.id == game.id }),
+              !retroArchOpening,
+              !(sharedModel.apps + sharedModel.hiddenApps).contains(where: {
+                  $0.bundleIdentifier.lowercased() == BloomBoxRetroArchLibrary.guestBundleID && $0.isAppRunning
+              }) else {
+            errorInfo = retroArchText("Cierra RetroArch antes de mover el juego.", "Close RetroArch before moving the game.")
+            errorShow = true
+            return
+        }
+        do {
+            try BloomBoxLocalROMFiles.moveToTrash(game, documents: LCPath.docPath)
+            NotificationCenter.default.post(name: .bloomBoxROMFilesChanged, object: nil)
+        } catch {
+            errorInfo = retroArchText("No se pudo mover este juego. Revisa su ubicación en Archivos → ROMs.",
+                                      "Couldn’t move this game. Check its location in Files → ROMs.")
+            errorShow = true
+        }
+    }
+
     @State private var retroArchStatus: String?
     @State private var retroArchReview: RetroArchReview?
     private struct RetroArchReview {
@@ -1705,15 +1728,33 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
     }
 
-    var body: some View {
+    private var launcherWithROMRemoval: some View {
         gameBoxToolPresentation(launcherAlerts)
-        .environment(\.bloomBoxROMTiles, .init(games: localROMGames, icons: localROMIcons, open: openLocalROM))
+        .alert(retroArchText("¿Mover este juego a papelera?", "Move this game to Trash?"),
+               isPresented: Binding(get: { pendingROMRemoval != nil }, set: { if !$0 { pendingROMRemoval = nil } }),
+               presenting: pendingROMRemoval) { game in
+            Button(retroArchText("Mover a papelera", "Move to Trash"), role: .destructive) { moveROMToTrash(game) }
+            Button(retroArchText("Cancelar", "Cancel"), role: .cancel) {}
+        } message: { game in
+            Text(game.title + "\n" + retroArchText(
+                "Puedes recuperarlo en Archivos → ROMs → Papelera. Si es un proyecto RPG Maker, se mueve toda su carpeta.",
+                "You can recover it in Files → ROMs → Trash. For RPG Maker, the whole project folder moves."))
+        }
+    }
+
+    var body: some View {
+        launcherWithROMRemoval
+        .environment(\.bloomBoxROMTiles, .init(games: localROMGames, icons: localROMIcons, open: openLocalROM,
+                                               requestRemoval: { pendingROMRemoval = $0 }))
         .task(id: ROMIndexTrigger(phase: scenePhase, revision: romIndexRevision,
                                   profile: romArtworkProfile, consent: romArtworkConsent,
                                   overrides: romStoreOverrides, paused: romPausedStores)) {
             await refreshLocalROMs()
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
+            romIndexRevision &+= 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxROMFilesChanged)) { _ in
             romIndexRevision &+= 1
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxROMArtworkChanged)) { _ in

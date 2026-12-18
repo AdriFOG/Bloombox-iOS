@@ -4,6 +4,7 @@ import UIKit
 
 extension Notification.Name {
     static let bloomBoxROMArtworkChanged = Self("BloomBox.ROMArtworkChanged")
+    static let bloomBoxROMFilesChanged = Self("BloomBox.ROMFilesChanged")
 }
 
 /// Artwork comes from the local validated catalogs or the Photos picker.
@@ -41,6 +42,61 @@ enum BloomBoxROMStoreArtwork {
     private static func key(_ game: BloomBoxRPGGameLibrary.Game, profile: String) -> String {
         let digest = SHA256.hash(data: Data((profile + "\u{0}" + game.id).utf8))
         return "BloomBox.ROMArtwork.v1." + digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private struct DownloadedIcon: Codable {
+        let fileCreated: Date
+        let image: Data
+    }
+
+    private static func downloadedIconFolder() -> URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("BloomBoxDownloadedROMIcons", isDirectory: true)
+    }
+
+    private static func downloadedIconURL(for game: BloomBoxRPGGameLibrary.Game, in folder: URL) -> URL {
+        let digest = SHA256.hash(data: Data(game.relativePath.utf8))
+        return folder.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined() + ".plist")
+    }
+
+    private static func created(for game: BloomBoxRPGGameLibrary.Game, documents: URL) -> Date? {
+        let parts = game.relativePath.components(separatedBy: "/")
+        guard parts.allSatisfy(BloomBoxRPGGameLibrary.validPathPart),
+              let target = try? BloomBoxHuskPathPolicy.scopedURL(in: documents.resolvingSymlinksInPath().standardizedFileURL,
+                  components: [BloomBoxRPGGameLibrary.folder] + parts, isDirectory: false),
+              let info = try? target.resourceValues(forKeys: [.creationDateKey, .isRegularFileKey]),
+              info.isRegularFile == true else { return nil }
+        return info.creationDate
+    }
+
+    static func recordDownload(at published: URL, documents: URL, title: String, icon: Data) throws {
+        guard icon.count <= 24_576, BBStoreDraft.validImage(icon, cover: false),
+              let game = try BloomBoxRPGGameLibrary.downloadedGame(at: published, documents: documents, listingTitle: title),
+              let timestamp = created(for: game, documents: documents),
+              let folder = downloadedIconFolder() else { return }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let receipt = DownloadedIcon(fileCreated: timestamp, image: icon)
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        try encoder.encode(receipt).write(to: downloadedIconURL(for: game, in: folder), options: .atomic)
+    }
+
+    static func downloadedIcons(games: [BloomBoxRPGGameLibrary.Game], documents: URL) -> [String: Data] {
+        guard let folder = downloadedIconFolder(), FileManager.default.fileExists(atPath: folder.path) else { return [:] }
+        var result: [String: Data] = [:]
+        for game in games {
+            if Task.isCancelled { break }
+            let url = downloadedIconURL(for: game, in: folder)
+            guard let info = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
+                  info.isRegularFile == true, info.isSymbolicLink != true,
+                  let size = info.fileSize, (1...32_768).contains(size),
+                  let data = try? Data(contentsOf: url),
+                  let receipt = try? PropertyListDecoder().decode(DownloadedIcon.self, from: data),
+                  receipt.image.count <= 24_576, !receipt.image.isEmpty,
+                  created(for: game, documents: documents) == receipt.fileCreated else { continue }
+            result[game.id] = receipt.image
+        }
+        return result
     }
 
     static func resolved(games: [BloomBoxRPGGameLibrary.Game], local: [String: Data], profile: String,

@@ -37,6 +37,7 @@ struct BloomBoxMinimalView: View {
     @State private var profileCardTask: Task<Void, Never>?
     @State private var creatingProfile = false
     @State private var management = false
+    @State private var showNikaido = false
     @State private var creatingStore = false
     @State private var editingStore: BBStoredDraft?
     @State private var lastExportedStore: BBStoredDraft?
@@ -209,6 +210,11 @@ struct BloomBoxMinimalView: View {
             if !Task.isCancelled && externalAccepted { verifiedStoreRecommendations = latest }
         }
         .sheet(isPresented: $management) { BBStoreManagement() }
+        .sheet(isPresented: $showNikaido) {
+            if #available(iOS 16.0, *) {
+                BloomBoxNikaidoControllerView(gameID: "gamebox", gameName: "BloomBox")
+            }
+        }
         .navigationBarHidden(true)
         .accessibilityIdentifier("bloombox.minimal")
     }
@@ -359,6 +365,12 @@ struct BloomBoxMinimalView: View {
                 topButton("arrow.down.to.line", label: english ? "Updates" : "Actualizaciones") {
                     BloomBoxUpdater.shared.panelReleaseTag = nil
                     BloomBoxUpdater.shared.showPanel = true
+                }
+                if #available(iOS 16.0, *) {
+                    topButton("gamecontroller", label: english ? "Nikaido controller settings" : "Ajustes de control Nikaido") {
+                        showNikaido = true
+                    }
+                    .accessibilityIdentifier("minimal.controller")
                 }
             }
             .frame(height: 44)
@@ -527,6 +539,7 @@ struct BloomBoxMinimalView: View {
                     .buttonStyle(Press())
                     .accessibilityLabel(rom.title)
                     .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
+                    .contextMenu { BloomBoxROMRemovalAction(game: rom) }
                 } else if let game = games[key] {
                 Button { launchAndroid(game.key) } label: {
                     VStack(spacing: 6) {

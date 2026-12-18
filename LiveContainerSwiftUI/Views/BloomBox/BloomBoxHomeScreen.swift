@@ -1734,7 +1734,8 @@ struct BloomBoxHomeScreen: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if let game = huskGames.first(where: { $0.key == key }) { huskMenu(game) }
+            if let rom = romTiles.game(for: key) { BloomBoxROMRemovalAction(game: rom) }
+            else if let game = huskGames.first(where: { $0.key == key }) { huskMenu(game) }
             else if let app = appMap[key] {
                 appMenu(key, app: app)
             }

@@ -85,6 +85,7 @@ struct BloomBoxGameBoxV2Screen: View {
     let openInstall: () -> Void
     let openTools: (String) -> Void
     @Environment(\.bloomBoxTourCollect) private var tourCollect
+    @Environment(\.bloomBoxROMTiles) private var romTiles
 
     @StateObject private var artwork = BloomBoxArtworkLibrary()
     @StateObject private var playniteSwitch = BloomBoxPlayniteSwitchThemeStore()
@@ -1052,6 +1053,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 nativeGameOptions = true
             }
             Button(nativeString("Game settings", "Ajustes del juego")) { manage(key(app)) }
+            if let rom = romTiles.game(for: key(app)) { BloomBoxROMRemovalAction(game: rom) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(app.name)
@@ -2703,6 +2705,7 @@ struct BloomBoxGameBoxV2Screen: View {
             handleIconTap(app)
         }
         .contextMenu {
+            if let rom = romTiles.game(for: key(app)) { BloomBoxROMRemovalAction(game: rom) }
             if glassTheme {
                 Button(nativeString("Game options", "Opciones del juego"), systemImage: "ellipsis.circle") { openGlassGame(app) }
             } else {
