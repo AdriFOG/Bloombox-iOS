@@ -466,8 +466,11 @@ for public_guide in ("BloomBox-4.2.6-Release-Notes.md", "BloomBox-Community-Stor
 print("PASS: public verification badge and storefront docs use BloomBox branding.")
 
 assert "artwork: app?.iconJPEG ?? design?.iconJPEG" in rom_detail
-assert "BloomBoxROMStoreArtwork.recordDownload(at: saved" in community
-assert "post(name: .bloomBoxROMFilesChanged" in community
+rom_finish = community.split("static func finish(_ saved:", 1)[1].split("var failureDescription:", 1)[0]
+assert "downloadedGame(at: saved, documents: documents, listingTitle: title)" in rom_finish
+assert "BloomBoxROMStoreArtwork.recordDownload(for: game, documents: documents, icon: artwork)" in rom_finish
+assert rom_finish.index("downloadedGame(at: saved") < rom_finish.index("recordDownload(for: game")
+assert rom_finish.index("recordDownload(for: game") < rom_finish.index("post(name: .bloomBoxROMFilesChanged")
 assert "publisher(for: .bloomBoxROMFilesChanged)" in launcher
 assert "BloomBoxROMStoreArtwork.downloadedIcons" in launcher and "local.merging(installed)" in launcher
 assert "BloomBoxLocalROMFiles.moveToTrash" in launcher
