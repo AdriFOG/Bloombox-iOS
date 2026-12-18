@@ -732,7 +732,7 @@ struct BBCommunityDetail: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(savingRadar || radarSaved || !externalAccepted)
-            .accessibilityIdentifier("store.radar.save")
+            .accessibilityIdentifier("store.community.save")
             if radarSaveFailed {
                 Text(communityText("No se guardó la tienda. Revisa tu conexión o vuelve a abrir el catálogo si cambió.",
                                    "The store was not saved. Check your connection or reopen the catalog if it changed."))
@@ -1182,7 +1182,7 @@ struct BBVerifiedHomeHighlights: View {
                             }.frame(minHeight: 100)
                         }
                     }
-                }.accessibilityIdentifier("minimal.radar.highlights")
+                }.accessibilityIdentifier("minimal.community.highlights")
             }
         }
         .task(id: "\(revision):\(externalVersion):\(hiddenCatalogs.sorted().joined(separator: "|"))") { await reload() }

@@ -136,7 +136,7 @@ struct BBExpandableDescription: View {
 struct BBStoreVerificationBadge: View {
     let verified: Bool
     var body: some View {
-        Label(verified ? communityText("Verificada por Radar", "Verified by Radar") :
+        Label(verified ? communityText("Verificado por BloomBox", "Verified by BloomBox") :
                           communityText("Sin verificar", "Unverified"),
               systemImage: verified ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
             .foregroundStyle(verified ? Color.green : Color.red)

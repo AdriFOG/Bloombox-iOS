@@ -445,3 +445,13 @@ assert ".buttonStyle(.plain)" in rom_cta and ".borderedProminent" not in rom_cta
 assert ".disabled(!allowed)" in rom_cta and 'store.community.rom.download' in rom_cta
 assert 'Button(communityText("Descargar", "Download"), action: start)' in rom_download
 print("PASS: ROM CTA applies explicit contrast, preserving confirmation and consent.")
+
+badge = (b / "BloomBoxStoreArtwork.swift").read_text().split("struct BBStoreVerificationBadge:", 1)[1].split("struct BBCommunityBanner:", 1)[0]
+assert 'communityText("Verificado por BloomBox", "Verified by BloomBox")' in badge
+assert 'communityText("Sin verificar", "Unverified")' in badge
+assert "verified ? Color.green : Color.red" in badge
+assert "radar" not in badge.lower()
+for public_guide in ("BloomBox-4.2.6-Release-Notes.md", "BloomBox-Community-Stores.md", "COMMUNITY-DIRECTORY.md"):
+    guide = (root / "docs" / public_guide).read_text().lower()
+    assert "radar" not in guide and "store admin" not in guide
+print("PASS: public verification badge and storefront docs use BloomBox branding.")

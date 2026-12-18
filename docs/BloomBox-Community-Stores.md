@@ -6,7 +6,7 @@
 
 Crea y comparte catálogos de apps o ROMs. BloomBox genera el JSON; cada creador aloja y publica su propio catálogo.
 
-> Algunos nombres de botones y la integración del Radar corresponden a la versión de prueba. Esta guía no anuncia una nueva versión ni cambia los requisitos del instalador.
+> Algunos nombres de botones corresponden a la versión de prueba. Esta guía no anuncia una nueva versión ni cambia los requisitos del instalador.
 
 ### Crea tu tienda
 
@@ -36,11 +36,11 @@ Crea y comparte catálogos de apps o ROMs. BloomBox genera el JSON; cada creador
 1. En **Tiendas → + Tienda → Añadir tienda externa**, acepta el aviso si aún no lo has hecho. Pega el enlace HTTPS al JSON o importa el archivo desde Archivos. Confirma el catálogo y sus dominios antes de guardarlo.
 2. Activa el catálogo en **Administrar tienda** para que aparezca en Inicio y Tiendas. Apagarlo solo lo oculta. En la versión de prueba, **Quitar tienda** elimina la copia local del catálogo, no lo que ya instalaste o descargaste.
 
-### Haz que el Radar pueda encontrarla
+### Haz que BloomBox pueda encontrar tu tienda
 
-1. En GitHub, abre **About / Acerca de → ⚙ → Topics / Temas** y añade `bloombox-store`. La etiqueta ayuda al Radar a encontrar el repo; no aprueba ni añade la tienda automáticamente.
-2. Un moderador revisa el catálogo en Store Admin. Las tiendas permitidas se publican mediante una lista firmada. Una vez configurada la clave pública en BloomBox, actualizar esa lista no requiere recompilar la app.
-3. Puedes importar un catálogo directo sin esperar al Radar. Estar listado no certifica que sus archivos sean seguros, compatibles o estén libres de errores.
+1. En GitHub, abre **About / Acerca de → ⚙ → Topics / Temas** y añade `bloombox-store`. La etiqueta facilita que BloomBox encuentre el repositorio; no aprueba ni añade la tienda automáticamente.
+2. BloomBox muestra las tiendas aprobadas a partir de un directorio firmado. Las actualizaciones de ese directorio no requieren reinstalar la app.
+3. Puedes importar un catálogo directo sin esperar a que se incluya en el directorio. Estar listado no certifica que sus archivos sean seguros, compatibles o estén libres de errores.
 
 ### Distribuye solo contenido autorizado
 
@@ -52,7 +52,7 @@ Crea y comparte catálogos de apps o ROMs. BloomBox genera el JSON; cada creador
 
 Create and share app or ROM catalogs. BloomBox generates the JSON; creators host and publish their own catalogs.
 
-> Some button names and Radar integration refer to the test build. This guide does not announce a new release or change the installer requirements.
+> Some button names refer to the test build. This guide does not announce a new release or change the installer requirements.
 
 ### Create your store
 
@@ -82,11 +82,11 @@ Create and share app or ROM catalogs. BloomBox generates the JSON; creators host
 1. In **Stores → + Store → Add external store**, accept the notice if you haven't already. Paste the HTTPS JSON link or import the file from Files. Confirm the catalog and its domains before saving.
 2. Enable the catalog in **Manage stores** to show it in Home and Stores. Switching it off only hides it. In the test build, **Remove store** removes the local catalog without deleting installed apps or downloads.
 
-### Help Radar discover your store
+### Help BloomBox discover your store
 
-1. In GitHub, open **About → ⚙ → Topics** and add `bloombox-store`. The topic helps Radar discover your repository; it does not automatically approve or add your store.
-2. A moderator reviews the catalog in Store Admin. Approved stores are published in a signed list. Once the public key is configured in BloomBox, updating that list does not require rebuilding the app.
-3. You can import a direct catalog without waiting for Radar. A listing is not a guarantee of file safety, compatibility or quality.
+1. In GitHub, open **About → ⚙ → Topics** and add `bloombox-store`. The topic helps BloomBox discover your repository; it does not automatically approve or add your store.
+2. BloomBox shows approved stores from a signed directory. Updating the directory does not require reinstalling the app.
+3. You can import a direct catalog without waiting for it to be listed. A listing is not a guarantee of file safety, compatibility or quality.
 
 ### Only distribute authorized content
 

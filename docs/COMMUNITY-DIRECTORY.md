@@ -1,14 +1,10 @@
 # Community Stores Directory v1
 
-Store Admin is the operator. BloomBox iOS is a read-only client. Community catalogs are hosted by their creators, not by these projects. Being listed is not an app-security audit, an installation permission, or a subscription.
+BloomBox iOS reads and verifies a signed directory of community catalogs. Each catalog is hosted by its creator. Being listed is not an app-security audit, an installation permission, or a subscription.
 
-## Publication
+## Directory updates
 
-1. In Store Admin, review the repo in Radar. Approve, deny (dismiss locally), or block its repository or owner. In Approved, set the order and choose which stores are featured.
-2. Export the signed file from your device. Keep its filename: `community-stores.signed.json`. Export includes only public listing metadata, repository/owner IDs, order, and block IDs. It does not include decision reasons, audit history, credentials, or the private key.
-3. Using your authorized GitHub session, commit that exact file to `catalog/community-stores.signed.json` on `AdriFOG/Bloombox-Remote-Systems` (`main`). Do not edit the JSON after export (export again instead). No GitHub credential is needed or embedded in either app for this workflow.
-4. BloomBox uses the pinned operator **public** key, not a key delivered next to the file. A production build must get that key from a reviewed code/config change before accepting any feed. Generate the private key on the trusted operator device and do not copy it to the repo, CI, or chat. If the key must change, update the app's pin; do not accept a replacement key from a feed.
-5. Subsequent publications only change the catalog file. If an operator restores an older local registry or moves devices, the next export must carry a revision higher than the last published revision.
+The public directory contains listing metadata, repository and owner IDs, order, and block IDs. It does not contain review history, credentials, or signing secrets. Directory updates do not require reinstalling BloomBox.
 
 Fixed endpoint: `https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json`.
 
