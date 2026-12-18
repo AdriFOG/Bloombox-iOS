@@ -436,3 +436,12 @@ assert "BBExpandableDescription(value: entry.description)" in rom_detail
 assert "BBRomDownloadButton" in rom_detail and "BBDriveROMSource.browserPage(for: fallback)" in rom_detail
 assert "return [highlighted]" not in radar_detail and "setInitialConsole" not in radar_detail
 print("PASS: tapping a ROM opens only that game; the origin card separately opens its catalog.")
+
+rom_download = community.split("private struct BBRomDownloadButton: View", 1)[1]
+rom_cta = rom_download.split("Button { confirmation = true } label:", 1)[1].split("if let completed", 1)[0]
+assert ".foregroundStyle(Color.black)" in rom_cta
+assert ".background(Color.white, in: Capsule())" in rom_cta
+assert ".buttonStyle(.plain)" in rom_cta and ".borderedProminent" not in rom_cta
+assert ".disabled(!allowed)" in rom_cta and 'store.community.rom.download' in rom_cta
+assert 'Button(communityText("Descargar", "Download"), action: start)' in rom_download
+print("PASS: ROM CTA applies explicit contrast, preserving confirmation and consent.")

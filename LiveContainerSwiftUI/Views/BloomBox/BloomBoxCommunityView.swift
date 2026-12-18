@@ -935,10 +935,19 @@ private struct BBRomDownloadButton: View {
             } else {
                 Button { confirmation = true } label: {
                     Label(communityText("Descargar en ROMs", "Download to ROMs"), systemImage: "arrow.down.to.line")
-                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44)
-                }.buttonStyle(.borderedProminent)
-                    .disabled(!allowed)
-                    .accessibilityIdentifier("store.community.rom.download")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(Color.black)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        // The dark installation sheet tints its child controls white.
+                        .background(Color.white, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .opacity(allowed ? 1 : 0.45)
+                .disabled(!allowed)
+                .accessibilityIdentifier("store.community.rom.download")
             }
             if let completed {
                 Text(communityText("Guardado en", "Saved to") + " " + path + " · " + completed.lastPathComponent)
