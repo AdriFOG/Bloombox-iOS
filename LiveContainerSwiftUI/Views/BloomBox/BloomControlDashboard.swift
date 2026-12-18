@@ -41,6 +41,17 @@ struct BloomControlDashboard: View {
     @State private var storageScan: Task<Void, Never>?
     private var flow = BloomFlowSettingsState()
 
+    init(english: Bool, ramConfirmed: Bool,
+         detail: @escaping (BloomBoxModulesPanel.Module) -> AnyView,
+         openSettings: @escaping () -> Void,
+         restoreClassic: @escaping () -> Void) {
+        self.english = english
+        self.ramConfirmed = ramConfirmed
+        self.detail = detail
+        self.openSettings = openSettings
+        self.restoreClassic = restoreClassic
+    }
+
     private var foreground: Bool { visible && selected && !installing && scene == .active }
     private var motion: Bool { foreground && !reduceMotion && !lowPower }
     private var ink: Color { scheme == .dark ? .white : Color(red: 0.10, green: 0.08, blue: 0.17) }

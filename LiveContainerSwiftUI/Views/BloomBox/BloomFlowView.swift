@@ -25,6 +25,11 @@ struct BloomFlowMinimalBackground: View {
     private var settings = BloomFlowSettingsState()
     let homeVisible: Bool
 
+    init(drawer: MinimalDrawerMotionState, homeVisible: Bool) {
+        _drawer = ObservedObject(wrappedValue: drawer)
+        self.homeVisible = homeVisible
+    }
+
     var body: some View {
         let prefs = settings.value
         return BloomFlowView(theme: prefs.homeTheme, intensity: prefs.intensity, speed: prefs.speed,
