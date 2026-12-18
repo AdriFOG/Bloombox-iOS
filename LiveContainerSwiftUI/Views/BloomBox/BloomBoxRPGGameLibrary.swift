@@ -92,12 +92,12 @@ enum BloomBoxRPGGameLibrary {
             return Game(relativePath: parts.joined(separator: "/"), title: (name as NSString).deletingPathExtension)
         }
         guard info.isDirectory == true else { return nil }
-        let result = try scan(documents: docs, entryLimit: 8_000, within: parts, descendIntoProjects: true)
+        // Use the same project boundary as the launcher. An asset directory
+        // inside an RPG Maker project must not compete for the receipt.
+        let result = try scan(documents: docs, entryLimit: 8_000, within: parts)
         guard !result.incomplete else { return nil }
         if result.games.count == 1 { return result.games.first }
-        let title = artworkTitleKey(listingTitle)
-        let exact = result.games.filter { artworkTitleKey($0.title) == title }
-        return !title.isEmpty && exact.count == 1 ? exact.first : nil
+        return ArtworkIndex(result.games, title: { $0.title }).uniqueMatch(for: listingTitle)
     }
 
     static func artworkTitleKey(_ input: String) -> String {
