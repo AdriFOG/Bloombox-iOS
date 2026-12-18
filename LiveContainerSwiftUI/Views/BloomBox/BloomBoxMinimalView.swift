@@ -13,6 +13,7 @@ struct BBMinimalGuest {
 
 struct BloomBoxMinimalView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.bloomBoxROMTiles) private var romTiles
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let apps: [BBMinimalGuest]
     let openInterface: () -> Void
@@ -477,8 +478,9 @@ struct BloomBoxMinimalView: View {
         let android = q.isEmpty ? androidApps : androidApps.filter { $0.title.localizedCaseInsensitiveContains(q) }
         let guests = Dictionary(visible.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let games = Dictionary(android.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        let order = usage.ordered(apps.map(\.key) + androidApps.map(\.key))
-        let matching = order.filter { guests[$0] != nil || games[$0] != nil }
+        let roms = Dictionary(uniqueKeysWithValues: romTiles.matching(q).map { (BloomBoxROMTiles.key($0), $0) })
+        let order = usage.ordered(apps.map(\.key) + androidApps.map(\.key) + romTiles.games.map(BloomBoxROMTiles.key))
+        let matching = order.filter { guests[$0] != nil || games[$0] != nil || roms[$0] != nil }
         let filtered = homeOnly ? Array(matching.prefix(4)) : matching
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 14) {
             ForEach(filtered, id: \.self) { key in
@@ -514,6 +516,17 @@ struct BloomBoxMinimalView: View {
                         }
                     }
                 }
+                } else if let rom = roms[key] {
+                    Button { romTiles.open(rom) } label: {
+                        VStack(spacing: 6) {
+                            BloomBoxROMIcon(image: romTiles.icons[rom.id], size: 54)
+                            Text(rom.title).font(.system(size: 11))
+                                .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
+                        }.frame(maxWidth: .infinity).frame(height: Metrics.tileHeight)
+                    }
+                    .buttonStyle(Press())
+                    .accessibilityLabel(rom.title)
+                    .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
                 } else if let game = games[key] {
                 Button { launchAndroid(game.key) } label: {
                     VStack(spacing: 6) {
@@ -543,7 +556,7 @@ struct BloomBoxMinimalView: View {
             }
         }
         .overlay {
-            if visible.isEmpty && android.isEmpty {
+            if visible.isEmpty && android.isEmpty && roms.isEmpty {
                 Text("Sin resultados").font(.system(size: 14)).foregroundColor(tint.secondary)
                     .frame(maxWidth: .infinity)
             }

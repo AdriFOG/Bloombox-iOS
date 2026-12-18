@@ -453,6 +453,31 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var showRPGLegacyLibrary = false
     @State private var showRetroArchLibrary = false
     @State private var retroArchOpening = false
+    @State private var localROMGames: [BloomBoxRPGGameLibrary.Game] = []
+    @State private var localROMIcons: [String: UIImage] = [:]
+    @State private var romIndexRevision = 0
+
+    private func openLocalROM(_ game: BloomBoxRPGGameLibrary.Game) {
+        Task { @MainActor in
+            do { try await testRPGLegacyLaunch(game) }
+            catch { errorInfo = error.localizedDescription; errorShow = true }
+        }
+    }
+
+    @MainActor
+    private func refreshLocalROMs() async {
+        guard scenePhase == .active else { return }
+        let documents = LCPath.docPath
+        let worker = Task.detached(priority: .utility) {
+            let games = (try? BloomBoxRPGGameLibrary.scan(documents: documents))?.games ?? []
+            return (games, BloomBoxROMIconReader.thumbnails(documents: documents, games: games))
+        }
+        let (games, icons) = await withTaskCancellationHandler(operation: { await worker.value },
+                                                              onCancel: { worker.cancel() })
+        guard !Task.isCancelled else { return }
+        localROMGames = games
+        localROMIcons = icons.compactMapValues { UIImage(data: $0) }
+    }
     @State private var retroArchStatus: String?
     @State private var retroArchReview: RetroArchReview?
     private struct RetroArchReview {
@@ -688,7 +713,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     @MainActor
     private func testRPGLegacyLaunch(_ game: BloomBoxRPGGameLibrary.Game) async throws {
-        guard liveBoardMode == "gamebox", !retroArchOpening, retroArchRequestData.isEmpty,
+        guard !retroArchOpening, retroArchRequestData.isEmpty,
               let host = retroArchGuest(),
               host.appInfo.version() == BloomBoxRPGLegacyLaunch.testedNightly,
               let bundlePath = host.appInfo.bundlePath(), !bundlePath.isEmpty,
@@ -1081,9 +1106,18 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 BloomBoxGameBoxEntry(id: game.id, bundleID: game.source.bundleID,
                                      name: game.titleName, loadIcon: { nil }, requiresJIT: true)
         }
+        let romEntries = localROMGames.map { game in
+            BloomBoxGameBoxEntry(id: BloomBoxROMTiles.key(game), bundleID: "bloombox.rpglegacy",
+                                 name: game.title, loadIcon: { localROMIcons[game.id] ?? UIImage(systemName: "gamecontroller.fill") },
+                                 requiresJIT: false)
+        }
         return BloomBoxGameBoxV2Screen(
-            entries: guestEntries + apkEntries + meloEntries,
+            entries: guestEntries + apkEntries + meloEntries + romEntries,
             launch: { key in
+                if let game = localROMGames.first(where: { BloomBoxROMTiles.key($0) == key }) {
+                    openLocalROM(game)
+                    return
+                }
                 if let game = emulatorGames.first(where: { $0.id == key }) {
                     Task { await launchMeloGame(game, forceJIT: false) }
                     return
@@ -1097,6 +1131,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { await launchFromLiveBoard(app) }
             },
             launchWithJIT: { key in
+                if let game = localROMGames.first(where: { BloomBoxROMTiles.key($0) == key }) {
+                    openLocalROM(game)
+                    return
+                }
                 if let game = emulatorGames.first(where: { $0.id == key }) {
                     Task { await launchMeloGame(game, forceJIT: true) }
                     return
@@ -1110,6 +1148,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { await launchFromLiveBoard(app, forceJIT: true) }
             },
             manage: { key in
+                if localROMGames.contains(where: { BloomBoxROMTiles.key($0) == key }) {
+                    openGameBoxTool("rpg-legacy")
+                    return
+                }
                 if let game = emulatorGames.first(where: { $0.id == key }) {
                     meloLibraryProvider = game.source
                     showMeloLibrary = true
@@ -1178,7 +1220,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             .sheet(isPresented: $showMeloLibrary, onDismiss: { pendingMeloReview = nil }) {
                 meloLibrarySheet
             }
-            .sheet(isPresented: $showRPGLegacyLibrary) {
+            .sheet(isPresented: $showRPGLegacyLibrary, onDismiss: { romIndexRevision &+= 1 }) {
                 BloomBoxRPGGameLibrarySheet(onTestLaunch: testRPGLegacyLaunch)
             }
             .sheet(isPresented: $showRetroArchLibrary, onDismiss: {
@@ -1640,6 +1682,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     var body: some View {
         gameBoxToolPresentation(launcherAlerts)
+        .environment(\.bloomBoxROMTiles, .init(games: localROMGames, icons: localROMIcons, open: openLocalROM))
+        .task(id: "\(scenePhase)-\(romIndexRevision)") { await refreshLocalROMs() }
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))
         .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }

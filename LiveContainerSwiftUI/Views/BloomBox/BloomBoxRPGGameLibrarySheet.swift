@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct BloomBoxRPGGameLibrarySheet: View {
     let onTestLaunch: @MainActor (BloomBoxRPGGameLibrary.Game) async throws -> Void
@@ -7,6 +8,7 @@ struct BloomBoxRPGGameLibrarySheet: View {
     @State private var failed = false
     @State private var failureCode = ""
     @State private var scanID = UUID()
+    @State private var icons: [String: UIImage] = [:]
     @State private var selectedGame: BloomBoxRPGGameLibrary.Game?
     @State private var launching = false
     @State private var launchIssue = ""
@@ -41,7 +43,9 @@ struct BloomBoxRPGGameLibrarySheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(snapshot.games) { game in
-                            VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 12) {
+                                BloomBoxROMIcon(image: icons[game.id], size: 54)
+                                VStack(alignment: .leading, spacing: 8) {
                                 Text(verbatim: game.title).font(.headline)
                                 Text(verbatim: game.relativePath).font(.caption).foregroundStyle(.secondary)
                                 Button(text("Probar en RetroArch", "Test in RetroArch")) {
@@ -49,6 +53,7 @@ struct BloomBoxRPGGameLibrarySheet: View {
                                 }
                                 .buttonStyle(.borderless)
                                 .disabled(launching)
+                                }
                             }
                         }
                         if let issue = snapshot.readFailure {
@@ -101,12 +106,14 @@ struct BloomBoxRPGGameLibrarySheet: View {
             let worker = Task.detached(priority: .utility) {
                 guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
                 else { throw CocoaError(.fileReadNoSuchFile) }
-                return try BloomBoxRPGGameLibrary.scan(documents: documents)
+                let result = try BloomBoxRPGGameLibrary.scan(documents: documents)
+                return (result, BloomBoxROMIconReader.thumbnails(documents: documents, games: result.games))
             }
             do {
-                let result = try await withTaskCancellationHandler(operation: { try await worker.value },
+                let (result, thumbnails) = try await withTaskCancellationHandler(operation: { try await worker.value },
                                                                    onCancel: { worker.cancel() })
                 try Task.checkCancellation()
+                icons = thumbnails.compactMapValues { UIImage(data: $0) }
                 snapshot = result
             } catch is CancellationError {
                 return

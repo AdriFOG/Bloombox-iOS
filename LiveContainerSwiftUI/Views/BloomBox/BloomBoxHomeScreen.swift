@@ -39,6 +39,7 @@ struct BloomBoxHomeScreen: View {
     @AppStorage(BloomBoxLaunchPreferences.shortcutYKey, store: LiveContainerPreferencesAdapter.defaults)
     private var gameBoxShortcutY = 0.20
     @EnvironmentObject private var sharedModel: SharedModel
+    @Environment(\.bloomBoxROMTiles) private var romTiles
     @ObservedObject private var appCustomization = LiveBoardAppCustomization.shared
     @State private var appearanceApp: LiveBoardAppearanceSelection?
     private struct DockShortcutSelection: Identifiable {
@@ -1498,11 +1499,15 @@ struct BloomBoxHomeScreen: View {
                 bundleID: appsByKey[key]?.bundleIdentifier ?? "",
                 isBuiltIn: builtIns.contains(key)
             )
+        } + romTiles.games.map { game in
+            BloomBoxAppLibraryPolicy.Entry(key: BloomBoxROMTiles.key(game), name: game.title,
+                                          bundleID: "bloombox.rpglegacy", isBuiltIn: false)
         }
     }
 
     private var librarySections: [LibrarySection] {
-        let assigned = BloomBoxHomeAppPolicy.assignedCategories(from: categories)
+        var assigned = BloomBoxHomeAppPolicy.assignedCategories(from: categories)
+        for game in romTiles.games { assigned[BloomBoxROMTiles.key(game)] = "Juegos" }
         return BloomBoxAppLibraryPolicy.sections(
             entries: libraryEntries(),
             favorites: favoriteKeys,
@@ -1734,7 +1739,7 @@ struct BloomBoxHomeScreen: View {
                 appMenu(key, app: app)
             }
         }
-        .onDrag { NSItemProvider(object: key as NSString) }
+        .modifier(BloomBoxROMTileDrag(key: key))
         .bloomBoxTourAnchor(key)
         .accessibilityLabel(BloomBoxL10n.isEnglish ? "Open \(BloomBoxL10n.t(title(key)))" : "Abrir \(title(key))")
     }
@@ -2058,7 +2063,9 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func launchLibraryKey(_ key: String) {
-        if key == Self.sideStoreKey { openSideStore() }
+        if let rom = romTiles.games.first(where: { BloomBoxROMTiles.key($0) == key }) {
+            romTiles.open(rom)
+        } else if key == Self.sideStoreKey { openSideStore() }
         else if key == Self.installKey { openInstall() }
         else if key == Self.tweakStoreKey { storeFocusedApp = nil; tweakStorePresented = true }
         else if key == Self.appStoreKey { appStorePresented = true }
@@ -2268,6 +2275,8 @@ struct BloomBoxHomeScreen: View {
                 .font(.system(size: size * 0.5))
                 .frame(width: size, height: size)
                 .background(Color.cyan, in: RoundedRectangle(cornerRadius: size * 0.23))
+        } else if let rom = romTiles.games.first(where: { BloomBoxROMTiles.key($0) == key }) {
+            BloomBoxROMIcon(image: romTiles.icons[rom.id], size: size)
         } else if let game = huskGames.first(where: { $0.key == key }) {
             if let image = BloomMemory.shared.android(game.directory.appendingPathComponent("icon.png")) {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: size, height: size)
@@ -4230,6 +4239,7 @@ struct BloomBoxHomeScreen: View {
         if placedWidgetsMigrated { moveIconsOutOfWidgetArea() }
     }
     private func title(_ key: String, appsByKey: [String: LCAppModel]? = nil) -> String {
+        if let rom = romTiles.games.first(where: { BloomBoxROMTiles.key($0) == key }) { return rom.title }
         if key == Self.sideStoreKey { return "SideStore" }
         if let game = huskGames.first(where: { $0.key == key }) { return game.title }
         if key == Self.installKey { return "Instalar app" }
@@ -4408,5 +4418,14 @@ private struct BloomShortcutMovement: ViewModifier {
             .simultaneousGesture(DragGesture(minimumDistance: 8)
                 .updating($translation) { value, state, _ in state = value.translation }
                 .onEnded { commit($0.translation) })
+    }
+}
+
+
+private struct BloomBoxROMTileDrag: ViewModifier {
+    let key: String
+    @ViewBuilder func body(content: Content) -> some View {
+        if key.hasPrefix("rom-easyrpg/") { content }
+        else { content.onDrag { NSItemProvider(object: key as NSString) } }
     }
 }

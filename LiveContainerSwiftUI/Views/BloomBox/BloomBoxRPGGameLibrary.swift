@@ -7,6 +7,14 @@ enum BloomBoxRPGGameLibrary {
     struct Game: Identifiable, Equatable, Sendable {
         let relativePath: String
         let title: String
+        let iconNames: [String]
+
+        init(relativePath: String, title: String, iconNames: [String] = []) {
+            self.relativePath = relativePath
+            self.title = title
+            self.iconNames = iconNames
+        }
+
         var id: String { relativePath }
     }
 
@@ -96,6 +104,7 @@ enum BloomBoxRPGGameLibrary {
             var database: String?
             var databaseCount = 0
             var mapTreeCount = 0
+            var icons: [String] = []
             for child in entries {
                 try Task.checkCancellation()
                 guard remaining > 0 else { incomplete = true; cutOff = true; break }
@@ -116,7 +125,8 @@ enum BloomBoxRPGGameLibrary {
                     switch name.lowercased() {
                     case "rpg_rt.ldb": database = name; databaseCount += 1
                     case "rpg_rt.lmt": mapTreeCount += 1
-                    default: break
+                    default:
+                        if name.lowercased().hasSuffix(".ico") { icons.append(name) }
                     }
                 }
             }
@@ -124,7 +134,12 @@ enum BloomBoxRPGGameLibrary {
             if cutOff { break }
             if let database, databaseCount == 1, mapTreeCount == 1 {
                 games.append(Game(relativePath: (current.components + [database]).joined(separator: "/"),
-                                  title: current.components.last ?? "RPG Legacy"))
+                                  title: current.components.last ?? "RPG Legacy",
+                                  iconNames: Array(icons.sorted {
+                                      let rank = ["rpg_rt.ico": 0, "icon.ico": 1]
+                                      let lhs = rank[$0.lowercased()] ?? 2, rhs = rank[$1.lowercased()] ?? 2
+                                      return lhs == rhs ? $0 < $1 : lhs < rhs
+                                  }.prefix(4))))
                 // Asset subfolders within a detected project are not separate games.
                 if !current.components.isEmpty { continue }
             }
