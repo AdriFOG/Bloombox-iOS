@@ -101,7 +101,7 @@ enum BloomBoxROMStoreArtwork {
 
     static func resolved(games: [BloomBoxRPGGameLibrary.Game], local: [String: Data], profile: String,
                          candidates: [Candidate]) -> [String: Data] {
-        let index = Dictionary(grouping: candidates) { BloomBoxRPGGameLibrary.artworkTitleKey($0.title) }
+        let index = BloomBoxRPGGameLibrary.ArtworkIndex(candidates, title: { $0.title })
         let byID = Dictionary(candidates.map { ($0.id, $0.bytes) }, uniquingKeysWith: { first, _ in first })
         let defaults = UserDefaults.standard
         var output = local
@@ -111,11 +111,8 @@ enum BloomBoxROMStoreArtwork {
                 output[game.id] = photo
             } else if let pick = defaults.string(forKey: name) {
                 if let bytes = byID[pick] { output[game.id] = bytes }
-            } else if output[game.id] == nil {
-                let title = BloomBoxRPGGameLibrary.artworkTitleKey(game.title)
-                if !title.isEmpty, let exact = index[title], exact.count == 1 {
-                    output[game.id] = exact[0].bytes
-                }
+            } else if output[game.id] == nil, let match = index.uniqueMatch(for: game.title) {
+                output[game.id] = match.bytes
             }
         }
         return output
@@ -141,8 +138,12 @@ struct BloomBoxROMArtworkSheet: View {
 
     private var results: [BloomBoxROMStoreArtwork.Candidate] {
         let key = BloomBoxRPGGameLibrary.artworkTitleKey(query)
+        let alias = BloomBoxRPGGameLibrary.legacyArtworkTitleKey(query)
         guard !key.isEmpty else { return [] }
-        return Array(rows.filter { BloomBoxRPGGameLibrary.artworkTitleKey($0.title).contains(key) }.prefix(30))
+        return Array(rows.filter { candidate in
+            BloomBoxRPGGameLibrary.artworkTitleKey(candidate.title).contains(key)
+                || (!alias.isEmpty && BloomBoxRPGGameLibrary.legacyArtworkTitleKey(candidate.title).contains(alias))
+        }.prefix(30))
     }
 
     var body: some View {
@@ -189,7 +190,7 @@ struct BloomBoxROMArtworkSheet: View {
             }
         }
         .task {
-            query = BloomBoxRPGGameLibrary.artworkTitleKey(game.title)
+            query = game.title
             rows = await BloomBoxROMStoreArtwork.candidates()
             loading = false
         }

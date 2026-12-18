@@ -113,6 +113,48 @@ enum BloomBoxRPGGameLibrary {
         return parts.joined(separator: " ")
     }
 
+    /// A second pass for older, manually imported ROMs. Never use a partial title:
+    /// the complete normalized name must still identify one catalog entry.
+    static func legacyArtworkTitleKey(_ input: String) -> String {
+        var title = input
+            .replacingOccurrences(of: "Ã±", with: "ñ", options: .caseInsensitive)
+            .replacingOccurrences(of: "â€™", with: "’")
+        let version = #"(?:[\s_\-]+[\[(]?(?:v(?:er(?:sion)?)?\.?\s*)?\d{1,3}(?:\.\d{1,4}){1,3}[\])]?)$"#
+        let language = #"(?i)(?:[\s_\-]+|[\[(])(?:español|espanol|spanish|esp|english|ingles|inglés|eng|japanese|japones|japonés|jpn|portuguese|portugues|português|por|french|frances|francés|fra)[\])]?$"#
+        for _ in 0..<4 {
+            let previous = title
+            title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            title = title.replacingOccurrences(of: version, with: "", options: .regularExpression)
+            title = title.replacingOccurrences(of: language, with: "", options: .regularExpression)
+            if title == previous { break }
+        }
+        title = title.replacingOccurrences(of: #"(?i)['’]s(?=$|[^\p{L}\p{N}])"#,
+                                           with: "", options: .regularExpression)
+        return artworkTitleKey(title)
+    }
+
+    /// Prefer an unambiguous full-title match. The normalized legacy alias is
+    /// only a fallback and must also identify exactly one catalog entry.
+    struct ArtworkIndex<Value> {
+        private let exact: [String: [Value]]
+        private let aliases: [String: [Value]]
+
+        init(_ values: [Value], title: (Value) -> String) {
+            exact = Dictionary(grouping: values) { BloomBoxRPGGameLibrary.artworkTitleKey(title($0)) }
+            aliases = Dictionary(grouping: values) { BloomBoxRPGGameLibrary.legacyArtworkTitleKey(title($0)) }
+        }
+
+        func uniqueMatch(for title: String) -> Value? {
+            let exactKey = BloomBoxRPGGameLibrary.artworkTitleKey(title)
+            if !exactKey.isEmpty, let matches = exact[exactKey] {
+                return matches.count == 1 ? matches.first : nil
+            }
+            let alias = BloomBoxRPGGameLibrary.legacyArtworkTitleKey(title)
+            guard !alias.isEmpty, let matches = aliases[alias], matches.count == 1 else { return nil }
+            return matches.first
+        }
+    }
+
     static func scan(documents: URL, entryLimit: Int = 20_000, maxDepth: Int = 64,
                      within relativeDirectory: [String] = [], descendIntoProjects: Bool = false) throws -> Snapshot {
         let fm = FileManager.default
