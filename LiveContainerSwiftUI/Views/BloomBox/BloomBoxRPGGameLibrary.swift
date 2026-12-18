@@ -65,19 +65,30 @@ enum BloomBoxRPGGameLibrary {
         while let current = pending.popLast() {
             try Task.checkCancellation()
             guard remaining > 0 else { incomplete = true; break }
-            guard current.url.resolvingSymlinksInPath().standardizedFileURL.path == current.url.path,
-                  try flagsFor(current.url).isSymbolicLink == false else { incomplete = true; continue }
+            let currentPath = current.url.standardizedFileURL.path
+            do {
+                let info = try flagsFor(current.url)
+                guard info.isDirectory == true, info.isSymbolicLink != true,
+                      current.url.resolvingSymlinksInPath().standardizedFileURL.path == currentPath,
+                      currentPath == module.path || currentPath.hasPrefix(module.path + "/") else {
+                    incomplete = true
+                    continue
+                }
+            } catch {
+                recordReadFailure(error, in: current.components)
+                continue
+            }
 
-            // Count enumeration attempts, including an enumerator that cannot be created.
+            // Match the ROM browser's one-level listing. GameBox explicitly
+            // queues child folders and keeps its own depth and processing budget.
             scannedFolders += 1
-            // Enumerate a single level lazily so large folders cannot bypass the scan budget.
-            guard let entries = fm.enumerator(at: current.url, includingPropertiesForKeys: Array(flags),
-                                               options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants],
-                                               errorHandler: { _, error in
-                                                   recordReadFailure(error, in: current.components)
-                                                   return true
-                                               }) else {
-                recordReadFailure(CocoaError(.fileReadUnknown), in: current.components)
+            let entries: [URL]
+            do {
+                entries = try fm.contentsOfDirectory(at: current.url,
+                                                     includingPropertiesForKeys: Array(flags),
+                                                     options: .skipsHiddenFiles)
+            } catch {
+                recordReadFailure(error, in: current.components)
                 continue
             }
             var cutOff = false
@@ -85,14 +96,18 @@ enum BloomBoxRPGGameLibrary {
             var database: String?
             var databaseCount = 0
             var mapTreeCount = 0
-            while let child = entries.nextObject() as? URL {
+            for child in entries {
                 try Task.checkCancellation()
                 guard remaining > 0 else { incomplete = true; cutOff = true; break }
                 remaining -= 1
                 let info: URLResourceValues
                 do { info = try flagsFor(child) }
                 catch { recordReadFailure(error, in: current.components); continue }
-                guard info.isSymbolicLink == false else { continue }
+                guard info.isSymbolicLink != true else { continue }
+                if info.isSymbolicLink == nil,
+                   child.resolvingSymlinksInPath().standardizedFileURL.path != child.standardizedFileURL.path {
+                    continue
+                }
                 let name = child.lastPathComponent
                 let parts = current.components + [name]
                 if info.isDirectory == true {

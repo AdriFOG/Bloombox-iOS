@@ -65,6 +65,21 @@ do {
 }
 print("RPG Legacy: empty/missing, nested games, duplicate filenames, uppercase, invalid projects, symlinks and scan limits OK.")
 
+// Mirror the layout seen in the iPhone ROM browser. The cache is not a game.
+let browserDocuments = fixture.appendingPathComponent("OnDevice/Documents", isDirectory: true)
+let browserModule = browserDocuments.appendingPathComponent("ROMs/RPG Legacy", isDirectory: true)
+let expectedTitles = ["Yume Nikki Español", "boy ichiro's modesty (español)"]
+for title in expectedTitles {
+    let folder = browserModule.appendingPathComponent(title, isDirectory: true)
+    try put(folder, "RPG_RT.ldb")
+    try put(folder, "RPG_RT.lmt")
+}
+try put(browserModule.appendingPathComponent("vkpipeline", isDirectory: true), "cache.bin")
+let browserScan = try BloomBoxRPGGameLibrary.scan(documents: browserDocuments)
+precondition(Set(browserScan.games.map(\.title)) == Set(expectedTitles))
+precondition(browserScan.scannedFolders == 4 && !browserScan.incomplete && browserScan.readFailure == nil)
+print("RPG Legacy: both iPhone fixture titles listed; Vulkan cache ignored.")
+
 // Reproduce an actual enumeration failure without touching user data.
 func checkReadFailure() throws {
     let deniedDocuments = fixture.appendingPathComponent("ReadFailure/Documents", isDirectory: true)
