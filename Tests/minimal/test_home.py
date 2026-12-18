@@ -116,20 +116,23 @@ assert "openHuskGame(game, mode:" in host and "BloomBoxHuskLibraryChanged" in ho
 assert "TranslationLayer" not in home and "importAPK" not in home
 print("PASS: Minimal uses the live Home Android inventory, search, orientation and launch route")
 
-# GestureState only tracks cancellation. Resetting it must not change height.
-assert "@State private var drawerProgress" in home
-assert "closed + drawerProgress * (layout.expanded - closed)" in home
-assert ".updating($drag)" not in home and "drawerProgress = target" in home
-assert ".easeOut(duration: duration)" in home
-for start, target in [(0, 1), (1, 0)]:
-    for fraction in [0.26, 0.5, 0.9, 1.0]:
-        release = start + (target - start) * fraction
-        for closed in [166, 216]:
-            samples = [closed + (release + (target - release) * (1 - (1 - frame / 30) ** 3)) * (696 - closed)
-                       for frame in range(31)]
-            assert samples == sorted(samples, reverse=start > target)
-            assert samples[0] == closed + release * (696 - closed)
-print("PASS: monotonic drawer settlement model in both directions")
+# GestureState only tracks cancellation; drawer and feed share presentation progress.
+motion = (ui / "BloomBoxMinimalMotion.swift").read_text()
+assert "@State private var drawerMotion = MinimalDrawerMotionState()" in home
+assert "MinimalDrawerDriver(state: drawerMotion)" in home
+assert "MinimalDrawerSurface(progress: state.progress" in motion
+assert "closed + MinimalMotion.boundedTravel(progressInMotion * range, range: range)" in home
+assert ".updating($draggingDrawer)" in home and "drawerMotion.progress = target" in home
+assert "drag.start * drag.range" in home and "value.predictedEndTranslation.height" in home
+assert "reduceMotion ? nil : MinimalMotion.settleSpring" in home
+assert "MinimalMotion.unit(progress)) * 180" in home
+assert "var animatableData: CGFloat" in motion and "iconStagger = 0.065" in motion
+assert "MinimalMotion.resistedTravel" in home and "MinimalDrawerHandleStyle" in home
+assert "selected ? -4 : 0" in home
+assert news.count(".modifier(MinimalOptionalPress(systemTint: true))") == 2
+assert home.count(r".environment(\.minimalMotionControls, true)") == 2
+assert "ScenePhase" not in motion and "TimelineView" not in motion
+print("PASS: Minimal drawer presentation, spring, gesture prediction, stagger and scoped controls")
 
 bar = (ui / "BloomBoxTopBar.swift").read_text()
 settings = (views / "Settings/LCSettingsView.swift").read_text()

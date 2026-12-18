@@ -73,8 +73,12 @@ struct BloomBoxMinimalView: View {
     @State private var drawer = false
     @State private var plusMenu = false
     @State private var search = ""
-    @State private var drawerProgress: CGFloat = 0
     @GestureState private var draggingDrawer = false
+    @State private var drawerDrag: MinimalDrawerDrag?
+    @State private var drawerMotion = MinimalDrawerMotionState()
+    @State private var drawerCleanup: Task<Void, Never>?
+    @State private var lastDrawerDragEnd = -Double.infinity
+    @State private var entranceFinished = false
 
     @AppStorage(BloomBoxProfileStore.activeKey, store: LiveContainerPreferencesAdapter.defaults)
     private var profileID = BloomBoxUserProfile.primaryID
@@ -104,20 +108,23 @@ struct BloomBoxMinimalView: View {
                     let grid = drawerGrid
                     MinimalHomeScrollDriver { compact, progress in
                         let closed = layout.closed - (layout.closed - layout.small) * compact
-                        let height = closed + drawerProgress * (layout.expanded - closed)
-                        ZStack(alignment: .top) {
-                            news(layout: layout, panelHeight: height) { distance in
-                                trackFeed(distance, progress: progress)
+                        let range = layout.expanded - closed
+                        MinimalDrawerDriver(state: drawerMotion) { progressInMotion in
+                            let height = closed + MinimalMotion.boundedTravel(progressInMotion * range, range: range)
+                            return ZStack(alignment: .top) {
+                                news(layout: layout, panelHeight: height) { distance in
+                                    trackFeed(distance, progress: progress)
+                                }
+                                .allowsHitTesting(!drawer && !plusMenu)
+                                .accessibilityHidden(drawer || plusMenu)
+                                if drawer {
+                                    Color.black.opacity(0.28).ignoresSafeArea()
+                                        .onTapGesture { setDrawer(false) }
+                                        .zIndex(1)
+                                }
+                                headerPanel(layout: layout, height: height, closed: closed,
+                                            compact: compact, progress: progressInMotion, grid: grid).zIndex(2)
                             }
-                            .allowsHitTesting(!drawer && !plusMenu)
-                            .accessibilityHidden(drawer || plusMenu)
-                            if drawer {
-                                Color.black.opacity(0.28).ignoresSafeArea()
-                                    .onTapGesture { setDrawer(false) }
-                                    .zIndex(1)
-                            }
-                            headerPanel(layout: layout, height: height, closed: closed,
-                                        compact: compact, grid: grid).zIndex(2)
                         }
                     }
                 }
@@ -146,13 +153,25 @@ struct BloomBoxMinimalView: View {
             .onChange(of: draggingDrawer) { active in
                 // A cancelled gesture does not call onEnded. Only settle if
                 // the gesture ended without committing an endpoint.
-                if !active && drawerProgress != (drawer ? 1 : 0) {
+                if !active && drawerDrag != nil {
+                    drawerDrag = nil
+                    lastDrawerDragEnd = ProcessInfo.processInfo.systemUptime
                     setDrawer(drawer)
                 }
             }
             .animation(movement, value: plusMenu)
         }
         .onAppear { usage = MinimalUsage.read(profileID) }
+        .task {
+            guard !entranceFinished else { return }
+            // Begin after the initial layout, without a permanent feed or timer.
+            if !reduceMotion { try? await Task.sleep(nanoseconds: 24_000_000) }
+            guard !Task.isCancelled else { return }
+            entranceFinished = true
+        }
+        .onChange(of: reduceMotion) { enabled in
+            if enabled { entranceFinished = true }
+        }
         .onChange(of: profileID) { next in
             search = ""
             usage = MinimalUsage.read(next)
@@ -160,10 +179,12 @@ struct BloomBoxMinimalView: View {
         .onChange(of: phase) { state in
             if state == .active && !drawer && !draggingDrawer { usage = MinimalUsage.read(profileID) }
         }
-        .onChange(of: drawer) { open in
-            if !open { usage = MinimalUsage.read(profileID) }
-        }
         .onDisappear {
+            drawerCleanup?.cancel()
+            if !drawer { search = "" }
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { entranceFinished = true }
             profileCardTask?.cancel()
             profileCardRevision = UUID()
             profileCardPresented = false
@@ -334,13 +355,15 @@ struct BloomBoxMinimalView: View {
                 )
                 .simultaneousGesture(dragDrawer(layout: layout, closed: anchor.closed),
                                      including: profileCardPresented ? .none : .all)
+                .opacity(entranceFinished || reduceMotion ? 1 : 0)
+                .animation(MinimalMotion.entrance, value: entranceFinished)
                 .offset(x: frame.minX, y: frame.minY)
             }
         }
     }
 
     private func headerPanel<Grid: View>(layout: Metrics, height: CGFloat, closed: CGFloat,
-                                         compact: CGFloat, grid: Grid) -> some View {
+                                         compact: CGFloat, progress: CGFloat, grid: Grid) -> some View {
         let travel = min(140, max(1, layout.expanded - closed))
         let reveal = min(1, max(0, (height - closed) / travel))
         let contraction = compact * (1 - reveal)
@@ -376,10 +399,12 @@ struct BloomBoxMinimalView: View {
             .frame(height: 44)
             .contentShape(Rectangle())
             .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
+            .modifier(MinimalEntrance(entered: entranceFinished, delay: 0))
 
             VStack(alignment: .leading, spacing: 0) {
                 drawerHeading(reveal: reveal, contraction: contraction, height: slot)
                     .frame(height: slot, alignment: .top)
+                    .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.05))
                 // The unscaled viewport always fits a complete first row.
                 // Transform that row as a unit, including labels and tap targets.
                 grid
@@ -387,6 +412,8 @@ struct BloomBoxMinimalView: View {
                     .frame(height: gridHeight, alignment: .top)
                     .scaleEffect(iconScale, anchor: .top)
                     .contentShape(Rectangle())
+                    .environment(\.minimalDrawerMotion,
+                                 MinimalDrawerTileMotion(progress: progress, gridHeight: gridHeight, open: drawer))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -396,23 +423,26 @@ struct BloomBoxMinimalView: View {
         .foregroundColor(tint.ink)
         .padding(.horizontal, 16)
         .padding(.top, 4)
-        .padding(.bottom, 13)
+        .padding(.bottom, 13 + min(0, height - closed))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .frame(height: height)
         .background(RoundedEdge(radius: 38, corners: [.bottomLeft, .bottomRight])
             .fill(tint.panel).ignoresSafeArea(edges: .top))
         .overlay(alignment: .bottom) {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(tint.secondary)
-                .rotationEffect(.degrees(drawer ? 180 : 0))
-                .frame(width: 68, height: 30)
-                .background(tint.panel, in: RoundedEdge(radius: 16, corners: [.bottomLeft, .bottomRight]))
-                .contentShape(Rectangle())
-                .onTapGesture { setDrawer(!drawer) }
-                .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
-                .offset(y: Metrics.headerHandleOverhang)
-                .accessibilityLabel(drawer ? "Cerrar cajón" : "Abrir cajón")
+            Button {
+                guard !draggingDrawer,
+                      ProcessInfo.processInfo.systemUptime - lastDrawerDragEnd > 0.15 else { return }
+                setDrawer(!drawer)
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(tint.secondary)
+                    .rotationEffect(.degrees(Double(MinimalMotion.unit(progress)) * 180))
+            }
+            .buttonStyle(MinimalDrawerHandleStyle(tint: tint.panel, dragging: draggingDrawer))
+            .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
+            .offset(y: Metrics.headerHandleOverhang)
+            .accessibilityLabel(drawer ? "Cerrar cajón" : "Abrir cajón")
         }
         .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
     }
@@ -455,7 +485,7 @@ struct BloomBoxMinimalView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(Press())
+        .buttonStyle(MinimalElasticPress(highlight: true))
         .accessibilityLabel(label)
     }
 
@@ -469,7 +499,11 @@ struct BloomBoxMinimalView: View {
                 }
             }
             .onChange(of: drawer) { open in
-                if !open { proxy.scrollTo("minimal.apps.origin", anchor: .top) }
+                if !open {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
+                        proxy.scrollTo("minimal.apps.origin", anchor: .top)
+                    }
+                }
             }
         }
         // Keep the full lazy grid mounted while dragging. Reset a scrolled
@@ -492,7 +526,7 @@ struct BloomBoxMinimalView: View {
                     .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
             }.frame(maxWidth: .infinity).frame(height: Metrics.tileHeight)
         }
-        .buttonStyle(Press())
+        .buttonStyle(MinimalElasticPress())
         .accessibilityLabel(rom.title)
         .accessibilityHidden(hidden)
         .contextMenu { BloomBoxROMRemovalAction(game: rom) }
@@ -508,68 +542,74 @@ struct BloomBoxMinimalView: View {
         let order = usage.ordered(apps.map(\.key) + androidApps.map(\.key) + romTiles.games.map(BloomBoxROMTiles.key))
         let matching = order.filter { guests[$0] != nil || games[$0] != nil || roms[$0] != nil }
         let filtered = homeOnly ? Array(matching.prefix(4)) : matching
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 14) {
-            ForEach(filtered, id: \.self) { (key: String) in
-                if let app = guests[key] {
-                Button { app.launch() } label: {
-                    VStack(spacing: 6) {
-                        app.icon(isDark)
-                            .frame(width: 54, height: 54)
-                            .clipShape(RoundedRectangle(cornerRadius: 17))
-                            .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
-                        Text(app.displayName).font(.system(size: 11))
-                            .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: Metrics.tileHeight)
-                }
-                .buttonStyle(Press())
-                .accessibilityLabel(app.displayName)
-                .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
-                .contextMenu {
-                    Button { app.manage() } label: {
-                        Label(english ? "App settings" : "Ajustes de la app", systemImage: "gear")
-                    }
-                    positions(key, order: order)
-                    if let shortcut = app.shortcut {
-                        Button { shortcut() } label: {
-                            Label(english ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: Metrics.gridRowSpacing) {
+            ForEach(Array(filtered.enumerated()), id: \.element) { item in
+                let (index, key) = item
+                Group {
+                    if let app = guests[key] {
+                        Button { app.launch() } label: {
+                            VStack(spacing: 6) {
+                                app.icon(isDark)
+                                    .frame(width: 54, height: 54)
+                                    .clipShape(RoundedRectangle(cornerRadius: 17))
+                                    .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
+                                Text(app.displayName).font(.system(size: 11))
+                                    .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Metrics.tileHeight)
                         }
-                    }
-                    if let uninstall = app.uninstall {
-                        Button(role: .destructive) { uninstall() } label: {
-                            Label(english ? "Uninstall" : "Desinstalar", systemImage: "trash")
-                        }
-                    }
-                }
-                } else if let rom = roms[key] {
-                    romGridTile(rom, hidden: !drawer && !order.prefix(4).contains(key))
-                } else if let game = games[key] {
-                Button { launchAndroid(game.key) } label: {
-                    VStack(spacing: 6) {
-                        Group {
-                            if let icon = game.icon {
-                                Image(uiImage: icon).resizable().scaledToFill()
-                            } else {
-                                Image(systemName: "gamecontroller.fill").foregroundColor(tint.ink)
+                        .buttonStyle(MinimalElasticPress())
+                        .accessibilityLabel(app.displayName)
+                        .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
+                        .contextMenu {
+                            Button { app.manage() } label: {
+                                Label(english ? "App settings" : "Ajustes de la app", systemImage: "gear")
+                            }
+                            positions(key, order: order)
+                            if let shortcut = app.shortcut {
+                                Button { shortcut() } label: {
+                                    Label(english ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
+                                }
+                            }
+                            if let uninstall = app.uninstall {
+                                Button(role: .destructive) { uninstall() } label: {
+                                    Label(english ? "Uninstall" : "Desinstalar", systemImage: "trash")
+                                }
                             }
                         }
-                        .frame(width: 54, height: 54)
-                        .clipShape(RoundedRectangle(cornerRadius: 17))
-                        Text(game.title).font(.system(size: 11))
-                            .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
+                    } else if let rom = roms[key] {
+                        romGridTile(rom, hidden: !drawer && !order.prefix(4).contains(key))
+                    } else if let game = games[key] {
+                        Button { launchAndroid(game.key) } label: {
+                            VStack(spacing: 6) {
+                                Group {
+                                    if let icon = game.icon {
+                                        Image(uiImage: icon).resizable().scaledToFill()
+                                    } else {
+                                        Image(systemName: "gamecontroller.fill").foregroundColor(tint.ink)
+                                    }
+                                }
+                                .frame(width: 54, height: 54)
+                                .clipShape(RoundedRectangle(cornerRadius: 17))
+                                Text(game.title).font(.system(size: 11))
+                                    .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Metrics.tileHeight)
+                        }
+                        .buttonStyle(MinimalElasticPress())
+                        .accessibilityIdentifier("minimal.android." + game.key)
+                        .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
+                        .contextMenu {
+                            positions(key, order: order)
+                            androidMenu(key)
+                        }
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: Metrics.tileHeight)
                 }
-                .buttonStyle(Press())
-                .accessibilityIdentifier("minimal.android." + game.key)
-                .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
-                .contextMenu {
-                    positions(key, order: order)
-                    androidMenu(key)
-                }
-                }
+                .modifier(MinimalDrawerTileReveal(index: index, entered: entranceFinished,
+                                                   tileHeight: Metrics.tileHeight, rowSpacing: Metrics.gridRowSpacing,
+                                                   topInset: Metrics.gridOriginHeight))
             }
         }
         .overlay {
@@ -609,29 +649,55 @@ struct BloomBoxMinimalView: View {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($draggingDrawer) { _, active, _ in active = true }
             .onChanged { value in
-                let range = max(1, layout.expanded - closed)
-                let progress = (drawer ? CGFloat(1) : 0) + value.translation.height / range
+                let range = layout.expanded - closed
+                guard range > 1 else { return }
+                if drawerDrag == nil {
+                    // The parent grip and profile use the same state. Lock the axis
+                    // and take the baseline from the current presentation on re-grab.
+                    guard abs(value.translation.height) > abs(value.translation.width) else { return }
+                    drawerCleanup?.cancel()
+                    drawerDrag = MinimalDrawerDrag(start: drawerMotion.presentedProgress, range: range)
+                }
+                guard let drag = drawerDrag else { return }
+                let raw = (drag.start * drag.range) + value.translation.height
+                let travel = reduceMotion ? min(drag.range, max(0, raw)) :
+                    MinimalMotion.resistedTravel(raw, range: drag.range)
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    drawerProgress = min(1, max(0, progress))
-                }
+                withTransaction(transaction) { drawerMotion.progress = travel / drag.range }
             }
             .onEnded { value in
-                let range = max(1, layout.expanded - closed)
-                let fraction = (drawer ? CGFloat(1) : 0) + value.translation.height / range
-                setDrawer(drawer ? fraction > 0.75 : fraction > 0.25)
+                guard let drag = drawerDrag else { return }
+                drawerDrag = nil
+                lastDrawerDragEnd = ProcessInfo.processInfo.systemUptime
+                let open = MinimalMotion.shouldOpen(wasOpen: drawer, start: drag.start, range: drag.range,
+                                                    translation: value.translation.height,
+                                                    predicted: value.predictedEndTranslation.height)
+                setDrawer(open)
             }
     }
 
     private func setDrawer(_ open: Bool) {
+        drawerCleanup?.cancel()
         let target: CGFloat = open ? 1 : 0
-        let duration = 0.1 + 0.16 * Double(abs(target - drawerProgress))
-        withAnimation(reduceMotion ? nil : .easeOut(duration: duration)) {
-            drawerProgress = target
+        let willMove = drawerMotion.progress != target || drawer != open
+        withAnimation(reduceMotion ? nil : MinimalMotion.settleSpring) {
+            drawerMotion.progress = target
             drawer = open
         }
-        if !open { search = "" }
+        guard !open else { return }
+        if reduceMotion || !willMove {
+            search = ""
+            if willMove { usage = MinimalUsage.read(profileID) }
+            return
+        }
+        // Keep the same grid contents during the close, then reset its filter.
+        drawerCleanup = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 520_000_000)
+            guard !Task.isCancelled, !drawer, drawerDrag == nil else { return }
+            search = ""
+            usage = MinimalUsage.read(profileID)
+        }
     }
 
     private func setMenu(_ open: Bool) {
@@ -653,7 +719,8 @@ struct BloomBoxMinimalView: View {
     }
 
     private func trackFeed(_ distance: CGFloat, progress: Binding<CGFloat>) {
-        guard !drawer, !draggingDrawer, drawerProgress == 0, !plusMenu else { return }
+        guard !drawer, !draggingDrawer, drawerMotion.progress == 0, !plusMenu,
+              abs(drawerMotion.presentedProgress) < 0.001 else { return }
         let compact = min(1, max(0, distance / 56))
         guard compact != progress.wrappedValue else { return }
         var transaction = Transaction(animation: nil)
@@ -665,8 +732,12 @@ struct BloomBoxMinimalView: View {
         MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset) {
             VStack(alignment: .leading, spacing: 20) {
                 BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys, openBloom: openBloomHighlight)
+                    .environment(\.minimalMotionControls, true)
+                    .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.19))
                 BloomBoxGameBoxNewsView()
+                    .environment(\.minimalMotionControls, true)
                 recommendations(communityPicks)
+                    .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.24))
             }
             .padding(.horizontal, 16)
             .padding(.top, Metrics.headerHandleOverhang + 12)
@@ -688,7 +759,7 @@ struct BloomBoxMinimalView: View {
                     setMenu: setMenu, install: { openTool("install") },
                     create: { creatingStore = true },
                     edit: lastExportedStore.map { draft in { editingStore = draft } },
-                    manage: { management = true }) { section in
+                    manage: { management = true }, entranceFinished: entranceFinished) { section in
             setMenu(false)
             setDrawer(false)
             guard activeTab != section else { return }
@@ -839,7 +910,7 @@ private struct MinimalProfileCard: View {
             .frame(height: expanded ? 58 : 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MinimalElasticPress())
         .accessibilityIdentifier("minimal.profile.switch")
         .accessibilityValue(expanded ? (english ? "Expanded" : "Abierto") : "")
     }
@@ -1002,6 +1073,7 @@ private struct MinimalDock: View {
     let create: () -> Void
     var edit: (() -> Void)? = nil
     let manage: () -> Void
+    var entranceFinished = true
     let select: (Section) -> Void
     @Environment(\.scenePhase) private var scene
     @Environment(\.minimalInstallVisible) private var installing
@@ -1118,20 +1190,26 @@ private struct MinimalDock: View {
     }
 
     private func navigation(_ section: Section) -> some View {
-        Button {
+        let selected = section == activeTab
+        return Button {
             select(section)
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: section.symbol).font(.system(size: layout.size * 0.367, weight: .light))
                 Text(section.title)
-                    .font(.system(size: 10.5, weight: section == activeTab ? .semibold : .regular))
+                    .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundColor(section == activeTab ? tint.ink : tint.secondary)
+            .foregroundColor(selected ? tint.ink : tint.secondary)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.19), value: selected)
+            .offset(y: selected ? -4 : 0)
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.63), value: selected)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(Press())
+        .buttonStyle(MinimalElasticPress())
+        .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.10 + 0.04 * Double(section.order)))
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("minimal.tab." + section.rawValue)
     }
 }
@@ -1172,6 +1250,7 @@ private struct Metrics {
     static let headerHandleOverhang: CGFloat = 22
     static let tileHeight: CGFloat = 76
     static let gridOriginHeight: CGFloat = 1
+    static let gridRowSpacing: CGFloat = 14
     static let firstRowHeight = gridOriginHeight + tileHeight
     // Top inset, profile row, spacing, card insets, bottom inset.
     static let fixedHeaderHeight: CGFloat = 4 + 44 + 8 + 20 + 13
@@ -1194,7 +1273,7 @@ private struct Palette {
     var buttonInk: Color { dark ? .black : .white }
 }
 
-private struct RoundedEdge: Shape {
+struct RoundedEdge: Shape {
     let radius: CGFloat
     let corners: UIRectCorner
     func path(in rect: CGRect) -> Path {
@@ -1203,13 +1282,6 @@ private struct RoundedEdge: Shape {
     }
 }
 
-private struct Press: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
-    }
-}
 private struct MinimalBoundsKey: PreferenceKey {
     static var defaultValue: CGRect? { nil }
     static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {

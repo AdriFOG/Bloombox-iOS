@@ -1202,6 +1202,7 @@ struct BBVerifiedHomeHighlights: View {
                             }.frame(minHeight: 100)
                         }
                     }
+                    .modifier(MinimalHighlightEdges())
                 }.accessibilityIdentifier("minimal.community.highlights")
             }
         }
@@ -1239,7 +1240,7 @@ struct BBVerifiedHomeHighlights: View {
             if let row {
                 Button { selected = card } label: {
                     BBCommunityListingLabel(row: row, sourceOverride: target.store.name)
-                }.buttonStyle(.plain)
+                }.modifier(MinimalOptionalPress())
             } else {
                 BBVerifiedDirectoryLink(store: target.store)
                     .padding(10)
@@ -1250,13 +1251,13 @@ struct BBVerifiedHomeHighlights: View {
                 BBRecommendationLabel(title: listing.name, source: "BloomBox Store",
                                       summary: listing.localizedDescription(english: BloomBoxL10n.isEnglish),
                                       icon: BBStoreArtwork(url: listing.catalogIcon, size: 48))
-            }.buttonStyle(.plain)
+            }.modifier(MinimalOptionalPress())
         case .accretion(let row):
             Button { selected = card } label: {
                 BBRecommendationLabel(title: row.title,
                                       source: communityText("Accretion · Externa sin revisar", "Accretion · External, unreviewed"),
                                       summary: row.summary, icon: BBStoreArtwork(url: row.icon, size: 48))
-            }.buttonStyle(.plain)
+            }.modifier(MinimalOptionalPress())
         }
     }
 
@@ -1351,7 +1352,7 @@ private struct BBVerifiedDirectoryLink: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .modifier(MinimalOptionalPress())
         .disabled(checking || !allowed)
         .accessibilityHint(communityText("Abre el catálogo en BloomBox", "Opens the catalog in BloomBox"))
         .task(id: checking) {

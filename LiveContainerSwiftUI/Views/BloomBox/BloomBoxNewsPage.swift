@@ -509,12 +509,14 @@ private struct BloomBoxRemoteNewsSection: View {
                     } label: {
                         Image(systemName: "chevron.left")
                     }
+                    .modifier(MinimalOptionalPress(systemTint: true))
                     .accessibilityLabel(english ? "Previous news" : "Noticia anterior")
                     Button {
                         currentPostIndex = (currentPostIndex + 1) % posts.count
                     } label: {
                         Image(systemName: "chevron.right")
                     }
+                    .modifier(MinimalOptionalPress(systemTint: true))
                     .accessibilityLabel(english ? "Next news" : "Siguiente noticia")
                 }
                 Button { Task { await refresh() } } label: {
