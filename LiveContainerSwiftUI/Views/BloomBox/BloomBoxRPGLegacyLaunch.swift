@@ -14,6 +14,12 @@ enum BloomBoxRPGLegacyLaunch {
         "CGFolders.v1.\(bundleID.utf16.count).\(bundleID).\(container)"
     }
 
+    /// Even an empty saved dictionary is intentional: it may be a revocation.
+    static func initialRetroArchROMGrant(savedValue: Any?) -> [String: String]? {
+        guard savedValue == nil else { return nil }
+        return [BloomBoxRPGGameLibrary.folder: "write"]
+    }
+
     static func request(game: BloomBoxRPGGameLibrary.Game, documents: URL, guestApp: URL,
                         grants: [String: String]) throws -> URL {
         let parts = game.relativePath.components(separatedBy: "/")
@@ -24,8 +30,8 @@ enum BloomBoxRPGLegacyLaunch {
         }
         let content = [BloomBoxRPGGameLibrary.folder] + parts
         let project = content.dropLast().joined(separator: "/")
-        // Use the existing per-game grant, or the already-authorized ROMs root.
-        // Never create grants or allow an explicit read-only project to inherit write.
+        // Use the supplied per-game permission or ROMs default. A specific
+        // read-only permission never inherits write. This function does not persist grants.
         let effectiveGrant = grants[project] ?? grants[BloomBoxRPGGameLibrary.folder]
         guard effectiveGrant == "write" else { throw Failure.noWriteGrant }
 

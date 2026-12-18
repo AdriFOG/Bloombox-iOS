@@ -187,12 +187,20 @@ struct BloomBoxModulesPanel: View {
     }
 
     // Use the normal guest launcher: it resolves the active profile and its
-    // container. No forced JIT, callback, automatic game launch or folder grants.
+    // container. No forced JIT, callback or automatic game launch.
     @MainActor private func launchSpecialRetroArch() async throws {
         let matches = specialRetroArchMatches
         guard matches.count == 1, let guest = matches.first,
               !guest.uiIsLocked, !guest.appInfo.isLocked else {
             throw CancellationError()
+        }
+        if !guest.isAppRunning, let bundleID = guest.appInfo.bundleIdentifier() {
+            guest.ensurePrimaryContainer()
+            if let name = try BloomBoxProfileContainerAdapter.containerForLaunch(app: guest, explicitlyRequested: nil),
+               let container = guest.uiContainers.first(where: { $0.folderName == name }),
+               let grant = CGSharedFoldersView.retroArchInitialGrant(container: container, bundleID: bundleID) {
+                CGSharedFoldersView.saveRetroArchInitialGrant(grant, container: container, bundleID: bundleID)
+            }
         }
         try await guest.runApp()
     }

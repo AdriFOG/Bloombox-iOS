@@ -179,3 +179,11 @@ precondition(BloomBoxRPGGameLibrary.artworkTitleKey("Boy Ichiro’s Modesty (Esp
 precondition(BloomBoxRPGGameLibrary.artworkTitleKey("Yume Nikki: Dream Diary") != BloomBoxRPGGameLibrary.artworkTitleKey("Yume Nikki Español"))
 precondition(BloomBoxRPGGameLibrary.artworkTitleKey("Ib Remake") != BloomBoxRPGGameLibrary.artworkTitleKey("Ib"))
 print("Store art title matching: aliases for language tags, not remakes or similarly named games.")
+
+// Defaults only apply to an untouched permission record.
+precondition(BloomBoxRPGLegacyLaunch.initialRetroArchROMGrant(savedValue: nil) == ["ROMs": "write"])
+for previous: [String: String] in [[:], ["ROMs": "read"], ["ROMs": "write"], ["ROMs/RPG Legacy/Ib": "write"], ["BIOS": "read"]] {
+    precondition(BloomBoxRPGLegacyLaunch.initialRetroArchROMGrant(savedValue: previous) == nil)
+}
+precondition(BloomBoxRPGLegacyLaunch.initialRetroArchROMGrant(savedValue: "invalid-record") == nil)
+print("RetroArch ROM default preserves revocations, read-only, and narrower permissions.")

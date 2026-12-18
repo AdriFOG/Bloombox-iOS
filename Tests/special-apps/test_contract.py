@@ -91,3 +91,21 @@ launch = HOST.split('private func launchSpecialRetroArch()', 1)[1].split('privat
 for forbidden in ('forceJIT:', 'containerFolderName:', 'urlStr:', 'openURL(', 'hiddenApps'):
     assert forbidden not in launch, forbidden
 print("RetroArch uses the normal guest launcher and existing settings; hidden, locked or ambiguous apps cannot launch.")
+
+folders = (VIEWS.parent / 'AppList/AppSettings/CGSharedFoldersView.swift').read_text()
+launch_list = (VIEWS.parent / 'AppList/LCAppListView.swift').read_text()
+default = folders.split('static func retroArchInitialGrant(', 1)[1].split('var body:', 1)[0]
+for required in (
+    'bundleID.lowercased() == BloomBoxRetroArchLibrary.guestBundleID',
+    'container.appIdentifier?.caseInsensitiveCompare(bundleID) == .orderedSame',
+    'container.containerGuardEnabled, container.storageBookMark == nil',
+    'getContainerUsingLCScheme(withFolderName: container.folderName) == nil',
+    'object(forKey: key)', 'CGFolderBrowser.valid(root)', 'current == grant',
+):
+    assert required in default, required
+assert 'CGSharedFoldersView.saveRetroArchInitialGrant' in launch
+game_launch = launch_list.split('private func testRPGLegacyLaunch(', 1)[1].split('private func openRetroArchGuest(', 1)[0]
+assert game_launch.index('BloomBoxRPGLegacyLaunch.request(') < game_launch.index('CGSharedFoldersView.saveRetroArchInitialGrant')
+assert 'args' not in default and 'createSymbolicLink' not in default
+assert 'UserDefaults.standard.set(next, forKey: storageKey)' in folders  # Revocation keeps the empty record.
+print("RetroArch defaults are isolated to its verified launch routes and existing folder permission storage.")

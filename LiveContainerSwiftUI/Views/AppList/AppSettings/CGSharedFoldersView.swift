@@ -9,10 +9,48 @@ struct CGSharedFoldersView: View {
     @State private var problem: String?
     private var en: Bool { BloomBoxL10n.isEnglish }
     private var storageKey: String {
-        "CGFolders.v1.\(bundleID.utf16.count).\(bundleID).\(container.folderName)"
+        BloomBoxRPGLegacyLaunch.grantKey(bundleID: bundleID, container: container.folderName)
     }
     private func alias(_ path: String) -> String {
         "BloomBox " + path.replacingOccurrences(of: "/", with: " - ")
+    }
+
+    /// Uses the existing user-managed permission record; does not change
+    /// ContainerGuard or iOS restrictions. Only explicit RetroArch launch routes call it.
+    @MainActor static func retroArchInitialGrant(container: LCContainer, bundleID: String) -> [String: String]? {
+        guard bundleID.lowercased() == BloomBoxRetroArchLibrary.guestBundleID,
+              container.appIdentifier?.caseInsensitiveCompare(bundleID) == .orderedSame,
+              container.containerGuardEnabled, container.storageBookMark == nil,
+              LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) == nil else { return nil }
+
+        let key = BloomBoxRPGLegacyLaunch.grantKey(bundleID: bundleID, container: container.folderName)
+        guard let initial = BloomBoxRPGLegacyLaunch.initialRetroArchROMGrant(
+            savedValue: UserDefaults.standard.object(forKey: key)
+        ) else { return nil }
+
+        let root = BloomBoxRPGGameLibrary.folder
+        let fm = FileManager.default
+        let folder = LCPath.docPath.appendingPathComponent(root, isDirectory: true)
+        let shortcut = container.containerURL.appendingPathComponent("Documents/BloomBox " + root)
+        if let link = try? fm.destinationOfSymbolicLink(atPath: shortcut.path) {
+            guard link.hasPrefix("/"),
+                  URL(fileURLWithPath: link).standardizedFileURL.resolvingSymlinksInPath().path ==
+                    folder.standardizedFileURL.resolvingSymlinksInPath().path else { return nil }
+        } else if fm.fileExists(atPath: shortcut.path) {
+            return nil
+        }
+        if !fm.fileExists(atPath: folder.path) {
+            guard (try? fm.destinationOfSymbolicLink(atPath: folder.path)) == nil,
+                  (try? fm.createDirectory(at: folder, withIntermediateDirectories: false)) != nil else { return nil }
+        }
+        guard CGFolderBrowser.valid(root) else { return nil }
+        return initial
+    }
+
+    @MainActor static func saveRetroArchInitialGrant(_ grant: [String: String], container: LCContainer, bundleID: String) {
+        guard let current = retroArchInitialGrant(container: container, bundleID: bundleID), current == grant else { return }
+        let key = BloomBoxRPGLegacyLaunch.grantKey(bundleID: bundleID, container: container.folderName)
+        UserDefaults.standard.set(current, forKey: key)
     }
 
     var body: some View {

@@ -180,6 +180,10 @@ struct BloomBoxSpecialAppsModule: View {
                 }
                 .disabled(openingRetroArch)
                 .accessibilityIdentifier("bloombox.modules.special.retroarch.settings")
+                retroArchHelp(retroText(
+                    "Si aún no configuraste las carpetas de este contenedor, al iniciar se comparte ROMs con lectura y escritura. RetroArch puede editar y borrar archivos de esa carpeta. Puedes cambiarlo en Carpetas compartidas.",
+                    "If this container’s folders aren’t configured yet, launching shares ROMs with read and write access. RetroArch can edit and delete files there. You can change this under Shared Folders."
+                ))
             case .missing:
                 retroArchHelp(retroText("Instala RetroArch como app invitada para abrirlo desde aquí.",
                                         "Install RetroArch as a guest app to open it here."))

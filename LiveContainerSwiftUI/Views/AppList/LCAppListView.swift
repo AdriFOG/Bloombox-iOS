@@ -740,6 +740,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             throw retroArchText("Necesitas una sola copia de la Nightly 1.20261216.1609 instalada como invitada; cierra cualquier consulta de RetroArch.",
                                 "Install exactly one copy of Nightly 1.20261216.1609 as a guest and close any running RetroArch query.")
         }
+        guard !host.isAppRunning else {
+            throw retroArchText("Cierra RetroArch antes de probar. Los permisos se aplican al iniciar.",
+                                "Close RetroArch before testing. Folder grants take effect at startup.")
+        }
+        host.ensurePrimaryContainer()
+        _ = try BloomBoxProfileContainerAdapter.containerForLaunch(app: host, explicitlyRequested: nil)
         guard let scope = retroArchScope(host),
               let container = host.uiContainers.first(where: { $0.folderName == scope.container }),
               container.containerGuardEnabled else {
@@ -751,15 +757,16 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                 "Close RetroArch before testing. Folder grants take effect at startup.")
         }
 
-        let grants = UserDefaults.standard.dictionary(forKey: BloomBoxRPGLegacyLaunch.grantKey(
+        let initial = CGSharedFoldersView.retroArchInitialGrant(container: container, bundleID: bundleID)
+        let grants = initial ?? UserDefaults.standard.dictionary(forKey: BloomBoxRPGLegacyLaunch.grantKey(
             bundleID: bundleID, container: scope.container)) as? [String: String] ?? [:]
         let request: URL
         do {
             request = try BloomBoxRPGLegacyLaunch.request(game: game, documents: LCPath.docPath,
                        guestApp: URL(fileURLWithPath: bundlePath, isDirectory: true), grants: grants)
         } catch BloomBoxRPGLegacyLaunch.Failure.noWriteGrant {
-            throw retroArchText("Comparte ROMs una sola vez con lectura y escritura en los ajustes del contenedor de RetroArch. También puedes compartir solo la carpeta de este juego. BloomBox no cambia el permiso por ti.",
-                                "Share ROMs once with read and write access in the RetroArch container settings. You can also share just this game’s folder. BloomBox doesn’t change permissions for you.")
+            throw retroArchText("Comparte ROMs una sola vez con lectura y escritura en los ajustes del contenedor de RetroArch. También puedes compartir solo la carpeta de este juego. Si cambiaste o revocaste el permiso, BloomBox respeta tu decisión.",
+                                "Share ROMs once with read and write access in the RetroArch container settings. You can also share just this game’s folder. BloomBox keeps any permission you changed or revoked.")
         } catch BloomBoxRPGLegacyLaunch.Failure.coreMissing {
             throw retroArchText("No se encontró el EasyRPG incluido en esta copia de RetroArch.",
                                 "The EasyRPG core bundled with this copy of RetroArch wasn’t found.")
@@ -768,6 +775,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                 "The game is no longer at that path or can’t be opened from GameBox. Refresh the library.")
         }
 
+        if let initial {
+            CGSharedFoldersView.saveRetroArchInitialGrant(initial, container: container, bundleID: bundleID)
+        }
         retroArchOpening = true
         defer { retroArchOpening = false }
         try await host.runApp(multitask: false, containerFolderName: scope.container,
