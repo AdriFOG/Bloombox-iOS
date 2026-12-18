@@ -21,7 +21,8 @@ assert "NSProcessInfoPowerStateDidChange" in view and "accessibilityReduceMotion
 assert "rendersAsynchronously: false" in view and ".drawingGroup(" not in view
 assert "clock.setRate(currentRate, at:" in view.split(".onAppear {", 1)[1].split(".onChange", 1)[0]
 assert "accessibilityReduceTransparency" in home and "translucent: usesFlowGlass" in home
-assert ".opacity(translucent ? 0.70 : 1)" in home and "tint.panel.opacity(usesFlowGlass" in home
+assert ".opacity(translucent ? 0.82 : 1)" in home and "tint.panel.opacity(usesFlowGlass" in home
+assert "MinimalDrawerHandleStyle(tint: tint.panel.opacity(usesFlowGlass ? 0.85 : 1)" in home
 assert view.index(".frame(width: raster.width, height: raster.height)") < view.index(".scaleEffect(x: size.width")
 assert "accessibilityHidden(true)" in view and ".allowsHitTesting(false)" in view
 assert "BloomFlowSettingsView()" in settings.split('if barLauncher == "minimal" {', 1)[1].split("} header:", 1)[0]

@@ -27,6 +27,8 @@ assert exit_body.index('[self suspendBloomNotchForRecovery];') < exit_body.index
 assert 'active:(notchSelected && !self.bloomNotchSuspendedForRecovery)' in decorated
 assert 'TimelineView' not in swift and 'UIScreenEdgePanGestureRecognizer' not in swift
 assert 'UIAccessibility.isReduceMotionEnabled' in swift and 'isLowPowerModeEnabled' in swift
+assert 'UIAccessibility.isReduceTransparencyEnabled ? 1 : 0.90' in swift
+assert 'reduceTransparencyStatusDidChangeNotification' in swift
 assert 'MinimalMotion.notchResponse' in swift and 'MinimalElasticPress()' in swift
 assert 'safeRegion.contains(point)' in swift and 'window.safeAreaLayoutGuide.layoutFrame' in swift
 assert 'trigger.addGestureRecognizer(pan)' in swift and 'width: 44, height: 44' in swift

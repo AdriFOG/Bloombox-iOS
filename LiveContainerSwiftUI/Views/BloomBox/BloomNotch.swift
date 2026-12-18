@@ -427,7 +427,10 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         super.init(frame: .zero)
         isHidden = true
         backgroundColor = .clear
-        surface.backgroundColor = .black
+        applySurfaceTint()
+        NotificationCenter.default.addObserver(self, selector: #selector(transparencyChanged(_:)),
+                                               name: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+                                               object: nil)
         surface.layer.cornerCurve = .continuous
         surface.clipsToBounds = true
         dismissTarget.isAccessibilityElement = false
@@ -446,6 +449,12 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
     }
 
     public required init?(coder: NSCoder) { return nil }
+
+    private func applySurfaceTint() {
+        surface.backgroundColor = UIColor.black.withAlphaComponent(UIAccessibility.isReduceTransparencyEnabled ? 1 : 0.90)
+    }
+
+    @objc private func transparencyChanged(_ notification: Notification) { applySurfaceTint() }
 
     @objc(updateMaximized:active:)
     public func update(maximized: Bool, active: Bool) {

@@ -475,7 +475,8 @@ struct BloomBoxMinimalView: View {
                     .foregroundColor(tint.secondary)
                     .rotationEffect(.degrees(Double(MinimalMotion.unit(progress)) * 180))
             }
-            .buttonStyle(MinimalDrawerHandleStyle(tint: tint.panel, dragging: draggingDrawer))
+            .buttonStyle(MinimalDrawerHandleStyle(tint: tint.panel.opacity(usesFlowGlass ? 0.85 : 1),
+                                                  dragging: draggingDrawer))
             .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
             .offset(y: Metrics.headerHandleOverhang)
             .accessibilityLabel(drawer ? "Cerrar cajón" : "Abrir cajón")
@@ -1182,7 +1183,7 @@ private struct MinimalDock: View {
                                 .frame(width: layout.size + 36, height: layout.size + 36).offset(y: -15)
                         }
                         .compositingGroup()
-                        .opacity(translucent ? 0.70 : 1)
+                        .opacity(translucent ? 0.82 : 1)
                         .allowsHitTesting(false)
                 }
                 .shadow(color: .black.opacity(0.09), radius: 14, y: -5)
