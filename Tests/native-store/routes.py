@@ -292,7 +292,7 @@ assert 'if let direct = directROM(app, console: console)' in catalog and 'BBDriv
 assert 'mediaFireHandoff(from: owner.page, to: url)' in mini and 'action.sourceFrame.isMainFrame' in mini
 assert '(direct || afterTap || url == owner.page || providerHandoff)' in mini
 assert 'guard isMainTarget else { decisionHandler(.cancel); return }' in mini
-assert 'BBPublicFetch.valid(choice.url)' in mini and 'BBPackageInspection.check' in mini
+assert 'BBPublicFetch.valid(downloadURL)' in mini and 'BBPackageInspection.check' in mini
 print("PASS: page and ROM file errors identify their own field without weakening URL validation.")
 
 management = store.split("struct BBStoreManagement: View", 1)[1].split("private struct BBStoreHomeSwitchStyle:", 1)[0]
@@ -414,3 +414,13 @@ assert "openURL(url)" in community
 assert "BBPublicFetch.validWebPage(url)" in mini
 assert "url.fragment == nil" in fetch and "origin.fragment = nil" in fetch
 print("PASS: listing URLs are preserved; page and native file checks remain separate")
+
+assert "func resolveDriveURL(_ url: URL) -> URL" in index
+assert "if BBDriveROMSource(url) != nil { propose(" in mini
+assert "BBPublicFetch.downloadDriveApp(choice.url" in mini and "BBDriveROMSource.browserPage(for:)" in mini
+assert "transferWithDisposition(resolveDriveURL(original), kind: .driveApp" in fetch
+assert "transferWithDisposition(resolveDriveURL(source), kind: drive == nil ? .rom : .driveROM" in fetch
+assert "if kind.isDrive, [\"text/html\"" in fetch
+assert ".onChange(of: value) { if downloadLink { recognizeDrive($0) } }" in studio
+assert "BBDriveROMSource(direct) != nil" in native and "BBDriveROMSource(target) != nil" in store
+print("PASS: Drive entries use the restricted native transfer, retain the original and validate app downloads.")

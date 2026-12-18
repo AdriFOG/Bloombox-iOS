@@ -770,6 +770,13 @@ private struct BBStoreField: View {
     var limit: Int? = nil
     var multiline = false
     var url = false
+    var downloadLink = false
+    @State private var directDrive: URL?
+
+    private func recognizeDrive(_ text: String) {
+        let original = BBExternalCatalog.link(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        directDrive = original.flatMap { BBDriveROMSource($0) == nil ? nil : resolveDriveURL($0) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -781,11 +788,18 @@ private struct BBStoreField: View {
             } else {
                 TextField(title, text: $value)
             }
+            if downloadLink && directDrive != nil {
+                Text(communityText("BloomBox intentará descargar este archivo de Drive sin abrir la página.",
+                                   "BloomBox will try to download this Drive file without opening its page."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if let limit {
                 Text(communityText("\(value.count)/\(limit) caracteres", "\(value.count)/\(limit) characters"))
                     .font(.caption).foregroundStyle(value.count > limit ? Color.red : Color.secondary)
             }
         }
+        .onAppear { if downloadLink { recognizeDrive(value) } }
+        .onChange(of: value) { if downloadLink { recognizeDrive($0) } }
     }
 }
 
@@ -832,11 +846,11 @@ private struct BBStoreAppFields: View {
                          communityText("Descripción de la app", "App description"), value: $app.description, limit: BBStoreDraft.descriptionLimit, multiline: true)
             BBStoreField(title: roms ? communityText("Enlace HTTPS a la página o ROM", "HTTPS page or ROM link") :
                          communityText("Enlace de descarga HTTPS", "HTTPS download link"), value: $app.pageURL,
-                         url: true)
+                         url: true, downloadLink: true)
             if roms {
                 BBStoreField(title: communityText("Segundo enlace HTTPS (opcional)", "Second HTTPS link (optional)"),
                              value: Binding(get: { app.romURL ?? "" }, set: { app.romURL = $0.isEmpty ? nil : $0 }),
-                             url: true)
+                             url: true, downloadLink: true)
                 Text(communityText("Un enlace basta: pega la página de descarga o el archivo de la ROM. Puedes añadir otro enlace si quieres.",
                                    "One link is enough: paste the download page or the ROM file URL. A second link is optional."))
                     .font(.footnote).foregroundStyle(.secondary)

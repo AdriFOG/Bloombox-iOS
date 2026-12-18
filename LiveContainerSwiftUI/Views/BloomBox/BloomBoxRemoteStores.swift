@@ -1350,7 +1350,8 @@ struct BloomBoxCuratedCollection: View {
     private func curatedTarget(_ item: BloomBoxAppListing) -> URL? {
         let direct = item.directDownloadURL.flatMap { BBExternalCatalog.link($0) }
         if let verified = item.verifiedGuestIPA, BBPublicFetch.valid(verified) { return verified }
-        if let direct, BBPublicFetch.valid(direct), BBMiniDownloadKind.iOSDownload(direct) != nil {
+        if let direct, BBPublicFetch.validWebPage(direct),
+           BBDriveROMSource(direct) != nil || (BBPublicFetch.valid(direct) && BBMiniDownloadKind.iOSDownload(direct) != nil) {
             return direct
         }
         return item.releasesURL.flatMap { BBPublicFetch.valid($0) ? $0 : nil }

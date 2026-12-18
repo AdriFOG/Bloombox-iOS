@@ -84,10 +84,12 @@ enum BBDownloadArchive {
     private static let fm = FileManager.default
 
     static func stageApps(_ file: URL, kind: BBMiniDownloadKind, allowsAPK: Bool,
-                          documents: URL, limits: Limits = Limits()) throws -> Apps {
+                          documents: URL, limits: Limits = Limits(), filename: String? = nil) throws -> Apps {
         guard kind.isArchive else { throw Problem.unsafe }
         let folder = fm.temporaryDirectory.appendingPathComponent("BBAppArchive-" + UUID().uuidString, isDirectory: true)
-        let name = "Download." + kind.rawValue
+        let name = filename ?? "Download." + kind.rawValue
+        guard validComponent(name), !name.hasPrefix("."),
+              (name as NSString).pathExtension.lowercased() == kind.rawValue else { throw Problem.unsafe }
         let original = folder.appendingPathComponent(name)
         var moved = false
         var created = false

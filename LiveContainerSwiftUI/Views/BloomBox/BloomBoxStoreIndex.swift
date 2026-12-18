@@ -311,8 +311,15 @@ enum BBStoreFavorites {
     }
 }
 
-/// Public Drive file shares only. Never use cookies, account URLs, or invent a
-/// confirmation parameter for a scan-warning page.
+/// Converts recognized HTTPS file links only. The original remains available
+/// for sharing, browser fallback and user-facing attribution.
+func resolveDriveURL(_ url: URL) -> URL {
+    guard url.host?.lowercased() != "drive.usercontent.google.com",
+          let share = BBDriveROMSource(url) else { return url }
+    return share.download
+}
+
+/// Public files only; no cookies, credentials or account-page handoffs.
 struct BBDriveROMSource: Equatable, Sendable {
     let id: String
     let resourceKey: String?
@@ -330,9 +337,11 @@ struct BBDriveROMSource: Equatable, Sendable {
         let fileID: String?
         switch (host, parts.percentEncodedPath) {
         case ("drive.google.com", "/uc"), ("drive.google.com", "/open"),
+             ("docs.google.com", "/uc"), ("docs.google.com", "/open"),
              ("drive.usercontent.google.com", "/download"):
             fileID = ids.first?.value
-        case ("drive.google.com", _) where ids.isEmpty && (path.count == 4 || path.count == 5) &&
+        case (let host, _) where ["drive.google.com", "docs.google.com"].contains(host) &&
+                ids.isEmpty && (path.count == 4 || path.count == 5) &&
                 path[1] == "file" && path[2] == "d" &&
                 (path.count == 4 || path[4].isEmpty || ["view", "preview"].contains(path[4])):
             fileID = String(path[3])
@@ -352,12 +361,24 @@ struct BBDriveROMSource: Equatable, Sendable {
     var download: URL {
         var parts = URLComponents()
         parts.scheme = "https"
-        parts.host = "drive.google.com"
-        parts.path = "/uc"
-        parts.queryItems = [.init(name: "export", value: "download"), .init(name: "id", value: id)]
+        parts.host = "drive.usercontent.google.com"
+        parts.path = "/download"
+        parts.queryItems = [.init(name: "id", value: id), .init(name: "export", value: "download"),
+                            .init(name: "confirm", value: "t")]
         if let resourceKey { parts.queryItems?.append(.init(name: "resourcekey", value: resourceKey)) }
         // Scheme, host, path and all query values are already constrained above.
         return parts.url!
+    }
+
+    static func browserPage(for original: URL) -> URL {
+        guard original.host?.lowercased() == "drive.usercontent.google.com",
+              let share = Self(original) else { return original }
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "drive.google.com"
+        parts.path = "/file/d/\(share.id)/view"
+        if let key = share.resourceKey { parts.queryItems = [.init(name: "resourcekey", value: key)] }
+        return parts.url ?? original
     }
 
     func permitsHop(to url: URL) -> Bool {

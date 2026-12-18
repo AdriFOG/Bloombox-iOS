@@ -1270,7 +1270,8 @@ struct BBExternalDetails: View {
         guard allowed, !checking else { return }
         checking = true
         defer { checking = false }
-        guard await matchesCurrentSource(target), miniImporter != nil, BBPublicFetch.valid(target),
+        guard await matchesCurrentSource(target), miniImporter != nil,
+              BBPublicFetch.valid(target) || (BBDriveROMSource(target) != nil && BBPublicFetch.validWebPage(target)),
               item.publisherDigest != "invalid" else { failed = true; return }
         miniRequest = .init(page: target, bundle: item.bundle, digest: item.publisherDigest,
                             directKind: BBMiniDownloadKind.iOSDownload(target),
