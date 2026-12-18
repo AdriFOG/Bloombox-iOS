@@ -853,7 +853,15 @@ actor BBVerifiedDirectory {
         let label: String?
 
         var id: String {
-            let source = catalog.map { "builtin:" + $0.rawValue } ?? repoID.map { "repo:" + String($0) + (manifestPath == nil ? "" : ":" + filename) } ?? "invalid"
+            let source: String
+            if let catalog {
+                source = "builtin:\(catalog.rawValue)"
+            } else if let repoID {
+                let suffix = manifestPath == nil ? "" : ":\(filename)"
+                source = "repo:\(repoID)\(suffix)"
+            } else {
+                source = "invalid"
+            }
             return kind.rawValue + ":" + source + ":" + (entryID ?? "")
         }
 
