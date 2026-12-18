@@ -78,6 +78,7 @@ struct BloomBoxMinimalView: View {
     @State private var drawerDrag: MinimalDrawerDrag?
     @State private var drawerMotion = MinimalDrawerMotionState()
     @State private var drawerCleanup: Task<Void, Never>?
+    @State private var drawerResetRevision = 0
     @State private var lastDrawerDragEnd = -Double.infinity
     @State private var entranceFinished = false
 
@@ -122,7 +123,7 @@ struct BloomBoxMinimalView: View {
                         MinimalDrawerDriver(state: drawerMotion) { progressInMotion in
                             let height = closed + MinimalMotion.boundedTravel(progressInMotion * range, range: range)
                             return ZStack(alignment: .top) {
-                                news(layout: layout, panelHeight: height) { distance in
+                                news(layout: layout, panelHeight: height, closedHeight: closed) { distance in
                                     trackFeed(distance, progress: progress)
                                 }
                                 .allowsHitTesting(!drawer && !plusMenu)
@@ -257,6 +258,7 @@ struct BloomBoxMinimalView: View {
             let visible = activeTab == section
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .environment(\.minimalTabVisible, visible && sharedModel.selectedTab == .apps && phase == .active)
                 .opacity(visible ? 1 : 0)
                 .offset(x: visible || reduceMotion ? 0 : (section.order < activeTab.order ? -18 : 18))
                 .allowsHitTesting(visible && !plusMenu)
@@ -511,12 +513,10 @@ struct BloomBoxMinimalView: View {
                     fullGrid.padding(.bottom, 26)
                 }
             }
-            .onChange(of: drawer) { open in
-                if !open {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
-                        proxy.scrollTo("minimal.apps.origin", anchor: .top)
-                    }
-                }
+            .onChange(of: drawerResetRevision) { _ in
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { proxy.scrollTo("minimal.apps.origin", anchor: .top) }
             }
         }
         // Keep the full lazy grid mounted while dragging. Reset a scrolled
@@ -693,7 +693,9 @@ struct BloomBoxMinimalView: View {
     }
 
     private func setDrawer(_ open: Bool, flick: Bool = false) {
+        let pendingClose = drawerCleanup != nil
         drawerCleanup?.cancel()
+        drawerCleanup = nil
         let target: CGFloat = open ? 1 : 0
         let willMove = drawerMotion.progress != target || drawer != open
         let settle = flick ? MinimalMotion.flickSpring : MinimalMotion.settleSpring
@@ -706,6 +708,7 @@ struct BloomBoxMinimalView: View {
         }
         guard !open else { return }
         if reduceMotion || !willMove {
+            if willMove || pendingClose { drawerResetRevision &+= 1 }
             search = ""
             if willMove { usage = MinimalUsage.read(profileID) }
             return
@@ -714,6 +717,8 @@ struct BloomBoxMinimalView: View {
         drawerCleanup = Task { @MainActor in
             try? await Task.sleep(nanoseconds: flick ? 340_000_000 : 520_000_000)
             guard !Task.isCancelled, !drawer, drawerDrag == nil else { return }
+            drawerCleanup = nil
+            drawerResetRevision &+= 1
             search = ""
             usage = MinimalUsage.read(profileID)
         }
@@ -724,12 +729,15 @@ struct BloomBoxMinimalView: View {
         if open { setDrawer(false) }
     }
 
-    private func news(layout: Metrics, panelHeight: CGFloat,
+    private func news(layout: Metrics, panelHeight: CGFloat, closedHeight: CGFloat,
                       onOffset: @escaping (CGFloat) -> Void) -> some View {
         // Keep both clearances inside the feed, so there is no second seam
         // below the header handle or above the Dock.
         let viewport = max(0, layout.height - panelHeight - layout.dock)
-        return trackedFeed(onOffset: onOffset)
+        // Change only the crop and position during drawer motion. Keep the
+        // underlying scroll view's proposal stable, including at full opening.
+        let stableHeight = max(0, layout.height - closedHeight - layout.dock)
+        return trackedFeed(stableHeight: stableHeight, onOffset: onOffset)
             .frame(height: viewport)
             .clipped()
             .contentShape(Rectangle())
@@ -747,8 +755,9 @@ struct BloomBoxMinimalView: View {
         withTransaction(transaction) { progress.wrappedValue = compact }
     }
 
-    private func trackedFeed(onOffset: @escaping (CGFloat) -> Void) -> some View {
-        MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset) {
+    private func trackedFeed(stableHeight: CGFloat, onOffset: @escaping (CGFloat) -> Void) -> some View {
+        MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true,
+                              onOffset: onOffset, stableScrollHeight: stableHeight) {
             VStack(alignment: .leading, spacing: 20) {
                 BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys, openBloom: openBloomHighlight)
                     .environment(\.minimalMotionControls, true)
@@ -1013,7 +1022,16 @@ private enum MinimalInstallKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private enum MinimalTabVisibilityKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 extension EnvironmentValues {
+    var minimalTabVisible: Bool {
+        get { self[MinimalTabVisibilityKey.self] }
+        set { self[MinimalTabVisibilityKey.self] = newValue }
+    }
+
     var minimalInstallVisible: Bool {
         get { self[MinimalInstallKey.self] }
         set { self[MinimalInstallKey.self] = newValue }
@@ -1319,12 +1337,15 @@ private struct MinimalScrollViewport<Contents: View>: View {
     let space: String
     let enabled: Bool
     var onOffset: ((CGFloat) -> Void)? = nil
+    var stableScrollHeight: CGFloat? = nil
     @ViewBuilder let contents: () -> Contents
     @State private var bounds = CGRect.zero
 
     var body: some View {
         GeometryReader { viewport in
             scroll
+                .frame(height: stableScrollHeight ?? viewport.size.height)
+                .frame(height: viewport.size.height, alignment: .top)
                 .mask {
                     let fade = MinimalFade(content: bounds, height: viewport.size.height, enabled: enabled)
                     LinearGradient(stops: [

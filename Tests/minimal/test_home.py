@@ -159,7 +159,8 @@ assert "BBGuestShortcut.target(url)" in launcher and 'url.host == "bb-guest"' in
 assert "signSuccess && signError == nil" in launcher and "shortcutOffer = pendingShortcut" in launcher
 
 assert 'MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer)' in home
-assert 'MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset)' in home
+assert 'MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true,' in home
+assert 'onOffset: onOffset, stableScrollHeight: stableHeight' in home
 assert ".mask {" in home and "MinimalBoundsKey" in home
 
 assert home.count("MinimalDock(layout:") == 2

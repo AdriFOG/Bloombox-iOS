@@ -1167,6 +1167,11 @@ struct BBVerifiedHomeHighlights: View {
     private var externalAllowed: Bool { BBExternalStoreConsent.accepted(externalVersion) }
     private var bloomEnabled: Bool { bloomPreference && builtInGate.allows(.bloomBox) }
     private var accretionEnabled: Bool { externalAllowed && accretionPreference && builtInGate.allows(.accretion) }
+    @Environment(\.minimalTabVisible) private var minimalTabVisible
+    @State private var loadedHighlightKey: String?
+    private var highlightKey: String {
+        "\(revision):\(externalVersion):\(hiddenCatalogs.sorted().joined(separator: "|"))"
+    }
     private var needsBloom: Bool { bloomEnabled && picks.contains { $0.catalog == .bloomBox } }
     private var needsAccretion: Bool { accretionEnabled && picks.contains { $0.catalog == .accretion } }
 
@@ -1206,7 +1211,13 @@ struct BBVerifiedHomeHighlights: View {
                 }.accessibilityIdentifier("minimal.community.highlights")
             }
         }
-        .task(id: "\(revision):\(externalVersion):\(hiddenCatalogs.sorted().joined(separator: "|"))") { await reload() }
+        .task(id: minimalTabVisible ? highlightKey : nil) {
+            let key = highlightKey
+            guard minimalTabVisible, loadedHighlightKey != key else { return }
+            await reload()
+            guard !Task.isCancelled, key == highlightKey else { return }
+            loadedHighlightKey = key
+        }
         .task {
             await builtInGate.refresh()
             // The signed directory itself is a first-party fetch. Its community

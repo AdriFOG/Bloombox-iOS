@@ -370,6 +370,9 @@ private struct BBStoreFront: View {
     @State private var highlights: [BBStoreRecord] = []
     @State private var indexRevision = 0
     @State private var sourceRevision = 0
+    @State private var builtSourceRevision: Int?
+    @State private var appliedSearch: Search?
+    @Environment(\.minimalTabVisible) private var minimalTabVisible
     @State private var refreshID = 0
     @State private var loading = true
     @State private var searching = true
@@ -605,8 +608,15 @@ private struct BBStoreFront: View {
                 if let selected = communitySelection, !ids.contains(selected.store.id) { communitySelection = nil }
             }
             .onReceive(catalog.$listings) { _ in sourceRevision += 1 }
-            .task(id: sourceRevision) { await rebuild() }
-            .task(id: search) { await runSearch(search) }
+            .task(id: minimalTabVisible ? sourceRevision : nil) {
+                guard minimalTabVisible, builtSourceRevision != sourceRevision else { return }
+                await rebuild()
+            }
+            .task(id: minimalTabVisible ? search : nil) {
+                let request = search
+                guard minimalTabVisible, appliedSearch != request else { return }
+                await runSearch(request)
+            }
     }
 
     private func openStoreAction() {
@@ -708,6 +718,7 @@ private struct BBStoreFront: View {
     }
 
     @MainActor private func rebuild() async {
+        let revision = sourceRevision
         let english = BloomBoxL10n.isEnglish
         let local = (bloomEnabled ? catalog.listings : []).map { row in
             BBStoreRecord(id: "bloom:" + row.id, bundle: row.bundleID ?? "", title: row.name,
@@ -719,8 +730,9 @@ private struct BBStoreFront: View {
         let updated = await Task.detached(priority: .userInitiated) {
             BBStoreIndex(curated: local, external: additional)
         }.value
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, minimalTabVisible, revision == sourceRevision else { return }
         index = updated
+        builtSourceRevision = revision
         highlights = Array(local.filter(\.featured).prefix(8))
         if highlights.isEmpty { highlights = Array(local.prefix(6)) }
         indexRevision += 1
@@ -735,7 +747,8 @@ private struct BBStoreFront: View {
             current.results(request.text, filter: request.filter,
                             favorites: BBStoreFavorites.read(request.favorites), reverse: request.reverse)
         }.value
-        guard !Task.isCancelled, request == search else { return }
+        guard !Task.isCancelled, minimalTabVisible, request == search else { return }
+        appliedSearch = request
         results = found
         limit = 48
         searching = false
@@ -768,7 +781,8 @@ private struct BBStoreFront: View {
             .onChange(of: hasSearchText) { searching in
                 if !searching { previewSearchLimit = 6 }
             }
-            .task(id: searchPreviewTaskID) {
+            .task(id: minimalTabVisible ? searchPreviewTaskID : nil) {
+                guard minimalTabVisible else { return }
                 await loadSearchPreviews()
             }
             .sheet(item: $previewSearchSelection) { hit in
