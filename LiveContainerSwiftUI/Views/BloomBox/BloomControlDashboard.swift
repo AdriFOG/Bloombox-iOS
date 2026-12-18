@@ -67,11 +67,11 @@ struct BloomControlDashboard: View {
             VStack(alignment: .leading, spacing: 13) {
                 header
                 pair {
-                    tile(.ram, art: .ram, active: ramConfirmed, title: "RAM+",
+                    tile(.ram, art: .ram, active: ramConfirmed, artworkActive: true, title: "RAM+",
                          subtitle: tr("Memoria ampliada", "Expanded memory"),
                          status: ramConfirmed ? tr("Confirmada", "Confirmed") : tr("Sin confirmar", "Unconfirmed"))
                 } right: {
-                    tile(.jit, art: .jit, active: jitActive, title: "JIT",
+                    tile(.jit, art: .jit, active: mainJITEnabled, title: "JIT",
                          subtitle: tr("Preparación y proveedores", "Setup and providers"),
                          status: jitStatus)
                 }
@@ -165,11 +165,11 @@ struct BloomControlDashboard: View {
     }
 
     private func tile(_ module: BloomBoxModulesPanel.Module, art: BloomControlArt, active: Bool,
-                      title: String, subtitle: String, status: String) -> some View {
+                      artworkActive: Bool? = nil, title: String, subtitle: String, status: String) -> some View {
         let accent = active ? color(for: art) : secondary
         return NavigationLink(destination: detail(module)) {
             VStack(alignment: .leading, spacing: 5) {
-                BloomControlArtwork(kind: art, tint: accent, active: active, motion: motion)
+                BloomControlArtwork(kind: art, tint: accent, active: artworkActive ?? active, motion: motion)
                     .frame(height: (art == .ram || art == .jit) ? 77 : 52)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(title).font(.headline.weight(.semibold))
@@ -321,8 +321,11 @@ struct BloomControlDashboard: View {
         readProtection()
     }
     private var jitStatus: String {
+        guard mainJITEnabled else {
+            return tr("Desactivado para próximos lanzamientos", "Off for future launches")
+        }
         if jitActive { return tr("Activo en BloomBox", "Active in BloomBox") }
-        if mainJITEnabled && jitProvider == JITEnablerType.BuiltIn.rawValue {
+        if jitProvider == JITEnablerType.BuiltIn.rawValue {
             return tr("Permitido al abrir apps", "Allowed on app launch")
         }
         return tr("No confirmado en BloomBox", "Not confirmed in BloomBox")

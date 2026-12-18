@@ -29,8 +29,12 @@ assert "ramPlus.validation.confirmed" in panel and "filter(\\.containerGuardEnab
 assert "result == 0 &&" in dashboard and "bloomBoxCanDebug" not in dashboard
 assert all(token not in dashboard for token in ("setRequested(", "activateJIT", "Toggle(", "Task.sleep"))
 assert 'status: jitStatus' in dashboard
-assert 'mainJITEnabled && jitProvider == JITEnablerType.BuiltIn.rawValue' in dashboard
-assert 'tile(.jit, art: .jit, active: jitActive' in dashboard
+assert 'guard mainJITEnabled else' in dashboard
+assert 'jitProvider == JITEnablerType.BuiltIn.rawValue' in dashboard
+assert 'tile(.jit, art: .jit, active: mainJITEnabled' in dashboard
+assert 'tile(.ram, art: .ram, active: ramConfirmed, artworkActive: true' in dashboard
+assert 'active: artworkActive ?? active, motion: motion' in dashboard
+assert 'status: ramConfirmed ?' in dashboard
 with tempfile.TemporaryDirectory() as directory:
     file = Path(directory) / "motion.swift"
     curve = art.split("enum BloomControlMotion {", 1)[1].split("\nstruct BloomControlArtwork", 1)[0]
