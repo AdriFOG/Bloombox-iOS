@@ -1,4 +1,26 @@
 import SwiftUI
+import Foundation
+
+/// Configuration for CherryBloom only. The launcher can read these settings
+/// when rendering the theme without changing Nova or other iPhone appearances.
+struct BloomBoxCherryBloomPreferences: Codable, Equatable {
+    static let storageKey = "BloomBoxCherryBloomPreferencesV1"
+    static let greetingLimit = 35
+
+    var showsPlayer = false
+    var showsGreeting = true
+    var greeting = "Ohayou !!"
+    var showsWeather = true
+    var showsDate = true
+
+    static func profiles(in data: Data) -> [String: BloomBoxCherryBloomPreferences] {
+        (try? JSONDecoder().decode([String: BloomBoxCherryBloomPreferences].self, from: data)) ?? [:]
+    }
+
+    static func forProfile(_ profileID: String, defaults: UserDefaults) -> Self {
+        profiles(in: defaults.data(forKey: storageKey) ?? Data())[profileID] ?? .init()
+    }
+}
 
 /// An inert illustration, never a second running launcher. All controls use the
 /// same per-profile preferences as Home; opening this page doesn't change them.
@@ -9,6 +31,30 @@ struct BloomBoxIPhoneAppearanceView: View {
     private var profileID = BloomBoxUserProfile.primaryID
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingDrawer = false
+
+    @AppStorage(BloomBoxCherryBloomPreferences.storageKey, store: LCUtils.appGroupUserDefault)
+    private var cherryBloomData = Data()
+
+    private var cherryBloom: BloomBoxCherryBloomPreferences {
+        BloomBoxCherryBloomPreferences.profiles(in: cherryBloomData)[profileID] ?? .init()
+    }
+
+    private func cherryBloomBinding<Value>(
+        _ path: WritableKeyPath<BloomBoxCherryBloomPreferences, Value>,
+        normalize: @escaping (Value) -> Value = { $0 }
+    ) -> Binding<Value> {
+        Binding {
+            cherryBloom[keyPath: path]
+        } set: { value in
+            var profiles = BloomBoxCherryBloomPreferences.profiles(in: cherryBloomData)
+            var updated = profiles[profileID] ?? .init()
+            updated[keyPath: path] = normalize(value)
+            profiles[profileID] = updated
+            if let encoded = try? JSONEncoder().encode(profiles) {
+                cherryBloomData = encoded
+            }
+        }
+    }
 
     private var en: Bool { BloomBoxL10n.isEnglish }
     private var style: BloomBoxLaunchPreferences.HomeAppearance {
@@ -80,6 +126,7 @@ struct BloomBoxIPhoneAppearanceView: View {
                     }
                 }
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                cherryBloomOptions
             }
             .padding(16)
             .frame(maxWidth: 620)
@@ -89,6 +136,48 @@ struct BloomBoxIPhoneAppearanceView: View {
         .navigationTitle(en ? "iPhone appearance" : "Apariencia del iPhone")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: profileID) { _ in showingDrawer = false }
+    }
+
+    private var cherryBloomOptions: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("CherryBloom", systemImage: "sparkles")
+                .font(.headline)
+            Text(en ? "Saved for this profile. These options are used only by the CherryBloom theme."
+                 : "Se guardan en este perfil. Estos ajustes son solo para el tema CherryBloom.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(en ? "MediaBloom player" : "Reproductor de MediaBloom",
+                       isOn: cherryBloomBinding(\.showsPlayer))
+                    .accessibilityIdentifier("bloombox.appearance.cherrybloom.player")
+                Text(en ? "Replaces Search without removing search from the app drawer."
+                     : "Sustituye a Buscar. La búsqueda sigue en el cajón de apps.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Divider()
+            Toggle(en ? "Greeting widget" : "Widget de bienvenida",
+                   isOn: cherryBloomBinding(\.showsGreeting))
+                .accessibilityIdentifier("bloombox.appearance.cherrybloom.greeting")
+            if cherryBloom.showsGreeting {
+                TextField(en ? "Welcome message" : "Mensaje de bienvenida",
+                          text: cherryBloomBinding(\.greeting) {
+                              String($0.prefix(BloomBoxCherryBloomPreferences.greetingLimit))
+                          })
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("bloombox.appearance.cherrybloom.message")
+            }
+            Divider()
+            Toggle(en ? "Weather widget" : "Widget de clima",
+                   isOn: cherryBloomBinding(\.showsWeather))
+                .accessibilityIdentifier("bloombox.appearance.cherrybloom.weather")
+            Divider()
+            Toggle(en ? "Show date" : "Mostrar fecha",
+                   isOn: cherryBloomBinding(\.showsDate))
+                .accessibilityIdentifier("bloombox.appearance.cherrybloom.date")
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     private var previewCard: some View {
