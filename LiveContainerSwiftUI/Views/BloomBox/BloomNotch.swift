@@ -370,8 +370,50 @@ private struct BloomNotchPanel: View {
 
 /// An overlay owned by the existing virtual window controller, not a new
 /// window. When closed its only hit target is one 44pt safe-area button.
+/// Samples the actual touch from the start, instead of rejecting a UIKit
+/// pan at shouldBegin before it has a reliable direction or translation.
+private final class BloomNotchTouchStrip: UIView {
+    var onBegin: (() -> Void)?
+    var onMove: ((CGPoint) -> Void)?
+    var onEnd: ((CGPoint?) -> Void)?
+    private var trackedTouch: UITouch?
+    private var origin = CGPoint.zero
+
+    func resetTracking() { trackedTouch = nil }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard trackedTouch == nil, let touch = touches.first else { return }
+        trackedTouch = touch
+        origin = touch.location(in: superview)
+        onBegin?()
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = trackedTouch, touches.contains(touch) else { return }
+        onMove?(offset(for: touch))
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = trackedTouch, touches.contains(touch) else { return }
+        let offset = offset(for: touch)
+        resetTracking()
+        onEnd?(offset)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = trackedTouch, touches.contains(touch) else { return }
+        resetTracking()
+        onEnd?(nil)
+    }
+
+    private func offset(for touch: UITouch) -> CGPoint {
+        let location = touch.location(in: superview)
+        return CGPoint(x: location.x - origin.x, y: location.y - origin.y)
+    }
+}
+
 @objc(BloomNotchHostView)
-public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
+public final class BloomNotchHostView: UIView {
     private enum Edge { case top, left, right }
     private weak var owner: UIViewController?
     private let identifier: String
@@ -392,13 +434,7 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
 
     private let surface = UIView()
     private let trigger = UIButton(type: .custom)
-    private let revealTargetView = UIView()
-    private lazy var revealPan: UIPanGestureRecognizer = {
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(panTrigger(_:)))
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = self
-        return pan
-    }()
+    private let revealTargetView = BloomNotchTouchStrip()
     private let dismissTarget = UIControl()
     private var animateMotion: Bool {
         !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -449,7 +485,12 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         // It is transparent, does not toggle on tap, and never enters the system edge.
         revealTargetView.isAccessibilityElement = false
         revealTargetView.accessibilityElementsHidden = true
-        revealTargetView.addGestureRecognizer(revealPan)
+        revealTargetView.onBegin = { [weak self] in
+            self?.animator?.stopAnimation(true)
+            self?.animator = nil
+        }
+        revealTargetView.onMove = { [weak self] offset in self?.trackReveal(offset) }
+        revealTargetView.onEnd = { [weak self] offset in self?.finishReveal(offset) }
         addSubview(revealTargetView)
         trigger.accessibilityLabel = BloomBoxL10n.isEnglish ? "Show BloomNotch" : "Mostrar BloomNotch"
         trigger.accessibilityHint = BloomBoxL10n.isEnglish ? "Swipe inward or activate" : "Desliza hacia dentro o activa"
@@ -490,6 +531,7 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         panelAction = nil
         compactOpen = false
         progress = 0
+        revealTargetView.resetTracking()
         removePanel()
         for button in compactButtons { button.removeFromSuperview() }
         compactButtons.removeAll()
@@ -534,8 +576,8 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func revealTarget(in safe: CGRect) -> CGRect {
-        if edge == .top { return place(width: 132, height: 40, in: safe) }
-        return place(width: 40, height: 132, in: safe)
+        if edge == .top { return place(width: 164, height: 52, in: safe) }
+        return place(width: 52, height: 144, in: safe)
     }
 
     // Decorative only. Buttons and the pan's starting point stay in the safe area.
@@ -622,38 +664,26 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        gestureRecognizer === revealPan && active && !isHidden && !compactOpen &&
-            panelAction == nil && !revealTargetView.isHidden &&
-            revealTargetView.frame.contains(touch.location(in: self))
+    private func trackReveal(_ offset: CGPoint) {
+        guard active, !compactOpen, panelAction == nil, animateMotion else { return }
+        let travel = inward(offset)
+        let cross = edge == .top ? offset.x : offset.y
+        progress = BloomNotchGesture.admits(inward: travel, cross: cross)
+            ? BloomNotchGesture.progress(inward: travel, threshold: prefs.travel) : 0
+        layoutNotch()
     }
 
-    public override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === revealPan, active, !compactOpen, panelAction == nil else { return false }
-        let translation = revealPan.translation(in: self)
-        let vector = hypot(translation.x, translation.y) > 1 ? translation : revealPan.velocity(in: self)
-        let cross = edge == .top ? vector.x : vector.y
-        return BloomNotchGesture.admits(inward: inward(vector), cross: cross)
-    }
-
-    @objc private func panTrigger(_ pan: UIPanGestureRecognizer) {
-        let offset = inward(pan.translation(in: self))
-        switch pan.state {
-        case .began:
-            animator?.stopAnimation(true)
-            animator = nil
-            fallthrough
-        case .changed:
-            if animateMotion {
-                progress = BloomNotchGesture.progress(inward: offset, threshold: prefs.travel)
-                layoutNotch()
+    private func finishReveal(_ offset: CGPoint?) {
+        guard active, !compactOpen, panelAction == nil else { return }
+        if let offset {
+            let travel = inward(offset)
+            let cross = edge == .top ? offset.x : offset.y
+            if travel >= prefs.travel && BloomNotchGesture.admits(inward: travel, cross: cross) {
+                showCompact()
+                return
             }
-        case .ended:
-            if offset >= prefs.travel { showCompact() }
-            else { collapse(animated: true) }
-        case .cancelled, .failed: collapse(animated: true)
-        default: break
         }
+        collapse(animated: true)
     }
 
     @objc private func tapTrigger() { showCompact() }

@@ -31,14 +31,18 @@ assert 'UIAccessibility.isReduceTransparencyEnabled ? 1 : 0.90' in swift
 assert 'reduceTransparencyStatusDidChangeNotification' in swift
 assert 'MinimalMotion.notchResponse' in swift and 'MinimalElasticPress()' in swift
 assert 'safeRegion.contains(point)' in swift and 'window.safeAreaLayoutGuide.layoutFrame' in swift
-assert 'revealTargetView.addGestureRecognizer(revealPan)' in swift
-assert 'revealTargetView.frame.contains(touch.location(in: self))' in swift
-assert 'width: 132, height: 40' in swift and 'width: 44, height: 44' in swift
+assert 'private final class BloomNotchTouchStrip: UIView' in swift
+assert 'gestureRecognizerShouldBegin' not in swift
+assert 'revealTargetView.frame.contains(point)' in swift
+assert 'origin = touch.location(in: superview)' in swift
+assert 'onEnd?(nil)' in swift
+assert 'width: 164, height: 52' in swift and 'width: 44, height: 44' in swift
 assert 'UIAccessibility.isVoiceOverRunning' in swift and 'nativeSafe.minY - 14' in swift
 assert 'body.minY - attachment' in swift and 'y: attachment, width: slot' in swift
 assert 'surface.alpha = isOpen ? 1 : min(1, progress * 4)' in swift
 assert 'private func removePanel()' in swift and 'host.removeFromParent()' in swift
-assert 'offset >= prefs.travel' in swift and 'case .cancelled, .failed: collapse(animated: true)' in swift
+assert 'travel >= prefs.travel && BloomNotchGesture.admits' in swift
+assert 'revealTargetView.resetTracking()' in swift
 assert 'UIImpactFeedbackGenerator(style: .light)' in swift
 assert 'orientation == .landscapeRight ? .right : .left' in swift
 
@@ -55,3 +59,16 @@ for rect in [(12, 64, 366, 718), (63, 12, 724, 351), (48, 12, 715, 314), (12, 50
             a,b,c,d = layout(edge, rect, size)
             assert a >= x and b >= y and a+c <= x+w and b+d <= y+h
 print("PASS: safe-area geometry, direction gates, real controls, persisted slots and classic fallback")
+
+# Starting exactly below the system safe top is valid. Status-bar touches,
+# far-side game controls and outward or mostly sideways motions cannot reveal.
+safe_x, safe_y, safe_w, safe_h = (10, 62, 370, 720)
+rx, ry, rw, rh = layout("top", (safe_x, safe_y, safe_w, safe_h), (164, 52))
+def hits(x, y):
+    return rx <= x < rx + rw and ry <= y < ry + rh
+assert hits(195, 62) and hits(195, 100)
+assert not hits(195, 61) and not hits(15, 79) and not hits(195, 114)
+def should_open(inward, cross, travel=22):
+    return inward >= travel and inward > abs(cross) * 1.25
+assert should_open(30, 4) and not should_open(18, 1)
+assert not should_open(-30, 1) and not should_open(28, 30)
