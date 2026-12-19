@@ -29,3 +29,13 @@ assert r"else if path == \.novaDock || path == \.novaSearchBar { showingDrawer =
 assert ".allowsHitTesting(false)" in preview
 assert "sample icons" in preview
 print("PASS: iPhone appearance preview is connected to profile-backed controls and cannot launch apps.")
+
+# CherryBloom controls are not wired to the launcher in 5.0. Keep stored
+# preference compatibility for existing profiles/themes without exposing UI.
+assert 'struct BloomBoxCherryBloomPreferences: Codable, Equatable' in preview
+assert 'static let storageKey = "BloomBoxCherryBloomPreferencesV1"' in preview
+for key in ("showsPlayer", "showsGreeting", "greeting", "showsWeather", "showsDate"):
+    assert f"var {key} =" in preview, key
+assert "cherryBloomOptions" not in preview
+assert "bloombox.appearance.cherrybloom." not in preview
+print("PASS: unfinished CherryBloom controls are hidden without removing saved preferences.")
