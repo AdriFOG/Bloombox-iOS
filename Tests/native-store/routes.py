@@ -184,7 +184,8 @@ print("PASS: curated details share store metrics and keep publisher integrity ch
 # Both community entry points carry the selected app, never just its parent store.
 assert "recommendations(communityPicks)" in home and "private var communityRecommendations" not in home
 shelf = native.split("struct BloomBoxMinimalRecommendations:", 1)[1]
-assert "ForEach(mixedAppPicks)" in shelf and "community.prefix(6).map(AppPick.community)" in shelf
+assert "let picks = mixedAppPicks" in shelf and "ForEach(picks) { pick in" in shelf
+assert "community.prefix(6).map(AppPick.community)" in shelf and "case .community(let row):" in shelf
 assert "_ = community" not in shelf and "selectedCommunity = row" in shelf
 assert "BBCommunityListingSheet(row: row)" in shelf
 assert "communitySelection = row" in storefront and "BBCommunityListingLabel(row: row)" in storefront

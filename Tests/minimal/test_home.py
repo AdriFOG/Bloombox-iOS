@@ -18,8 +18,17 @@ assert 'topButton("gamecontroller"' in header and 'showNikaido = true' in header
 assert 'BloomBoxNikaidoControllerView(gameID: "gamebox", gameName: "BloomBox")' in home
 card = home.split('private struct MinimalProfileCard: View')[1].split('private struct MinimalProfileRowReveal')[0]
 assert 'MinimalProfileAnchorKey.self' in header
-assert 'profileCardSelection ?? BloomBoxProfileStore.active' in home
-assert card.count('BloomBoxProfileAvatar(profile: profile, size: 40)') == 1
+assert 'let profiles = activeTab == .inicio ? BloomBoxProfileStore.profiles : []' in home
+assert 'profileCardSelection ?? profiles.first { $0.id == profileID } ?? profiles.first ?? .initial' in home
+assert card.count('MinimalProfileAvatar(profile: profile, size: 40, revision: revision)') == 1
+assert 'MinimalProfileAvatar(profile: item, size: 44, revision: revision)' in card
+avatar = home.split('private struct MinimalProfileAvatar: View')[1].split('private struct MinimalProfileCard: View')[0]
+loader = home.split('private actor MinimalArtwork {')[1].split('private struct MinimalAndroidIcon')[0]
+assert 'BloomBoxProfileStore.photo(' in loader and 'preparingThumbnail(' in loader
+assert 'BloomMemory.shared.android(url)' in loader and 'if let icon = game.icon' not in home
+assert 'await MinimalArtwork.shared.android(url)' in home and 'BloomBoxHuskLibraryChanged' in home
+assert 'await MinimalArtwork.shared.avatar(' in avatar and 'BloomBoxProfileStore.photo(' not in avatar
+assert '.task(id: key)' in avatar and '!Task.isCancelled' in avatar and 'minimal-avatar/' in avatar
 assert 'Text(profile.name)' in card and 'profilePicker' not in home
 assert 'BloomBoxAddProfileFlow' in home and 'case .accounts:' in home
 assert 'if case let .activate(profile) = exit' in home and '100_000_000' in home
@@ -56,7 +65,7 @@ assert 'geometry.contentOffset.y + geometry.contentInsets.top' in viewport_code
 assert 'geometry.frame(in: .named(space))' in viewport_code
 assert 'height: viewport.size.height' in viewport_code
 assert 'min(1, max(0, distance / 56))' in feed
-track = feed.split('private func trackFeed')[1].split('private func trackedFeed')[0]
+track = feed.split('private func trackFeed')[1].split('private var feedContent')[0]
 assert 'withAnimation' not in track and 'transaction.disablesAnimations = true' in track
 assert 'FeedPosition' not in home
 assert 'let visible = q.isEmpty ? apps : apps.filter' in home
@@ -125,8 +134,12 @@ assert "closed + MinimalMotion.boundedTravel(progressInMotion * range, range: ra
 assert ".updating($draggingDrawer)" in home and "drawerMotion.progress = target" in home
 assert "drag.start * drag.range" in home and "value.predictedEndTranslation.height" in home
 assert "reduceMotion ? nil : settle" in home
-assert "flick ? MinimalMotion.flickSpring : MinimalMotion.settleSpring" in home
-assert "open: drawer && !drawerFlickSettling" in home
+assert "velocity = value.velocity.height" in home and "velocity: velocity" in home
+assert "MinimalMotion.flickSpring(initialVelocity: $0) } ?? MinimalMotion.settleSpring" in home
+assert ".interpolatingSpring(" in motion and "initialVelocity: initialVelocity" in motion
+assert "open: drawer && !drawerFollowsGesture && drawerDrag == nil" in home
+assert "drawerFollowsGesture = fromGesture && open" in home
+assert "start: drawerMotion.presentedProgress" in home and "fromGesture: true, flickVelocity:" in home
 assert "MinimalMotion.unit(progress)) * 180" in home
 assert "var animatableData: CGFloat" in motion and "iconStagger = 0.065" in motion
 assert "MinimalMotion.resistedTravel" in home and "MinimalDrawerHandleStyle" in home

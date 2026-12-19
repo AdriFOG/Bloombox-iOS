@@ -17,24 +17,22 @@ struct BloomFlowSettingsState: DynamicProperty {
     }
 }
 
-/// Observation of the drawer stays in this layer. Layout, buttons and feed
-/// never receive timeline ticks or a new animation dependency.
 struct BloomFlowMinimalBackground: View {
-    @ObservedObject var drawer: MinimalDrawerMotionState
+    let drawer: MinimalDrawerMotionState
     @Environment(\.minimalInstallVisible) private var installing
     @Environment(\.minimalLauncherCovered) private var covered
     private var settings = BloomFlowSettingsState()
     let homeVisible: Bool
 
     init(drawer: MinimalDrawerMotionState, homeVisible: Bool) {
-        _drawer = ObservedObject(wrappedValue: drawer)
+        self.drawer = drawer
         self.homeVisible = homeVisible
     }
 
     var body: some View {
         let prefs = settings.value
         return BloomFlowView(theme: prefs.homeTheme, intensity: prefs.intensity, speed: prefs.speed,
-                             visible: homeVisible && !installing, parallax: drawer.progress, suspended: covered)
+                             visible: homeVisible && !installing, drawer: drawer, suspended: covered)
             .opacity(homeVisible ? 1 : 0)
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -49,7 +47,7 @@ struct BloomFlowView: View {
     let intensity: Double
     let speed: Double
     let visible: Bool
-    var parallax: CGFloat = 0
+    var drawer: MinimalDrawerMotionState? = nil
     var suspended = false
 
     @Environment(\.scenePhase) private var scene
@@ -67,7 +65,7 @@ struct BloomFlowView: View {
     var body: some View {
         GeometryReader { geometry in
             if visible {
-                TimelineView(.animation(minimumInterval: 1 / BloomFlowMath.framesPerSecond, paused: currentRate == 0)) { _ in
+                let artwork = TimelineView(.animation(minimumInterval: 1 / BloomFlowMath.framesPerSecond, paused: currentRate == 0)) { _ in
                     let elapsed = clock.phase(at: ProcessInfo.processInfo.systemUptime)
                     ZStack {
                         if let palette = theme.palette, intensity > 0 {
@@ -83,8 +81,13 @@ struct BloomFlowView: View {
                 // Parallax uses the drawer's existing drag and spring transaction;
                 // it only moves the composited layer, never its artwork or controls.
                 .scaleEffect(!reduceMotion && !lowPower ? 1.045 : 1)
-                .offset(x: shift * min(5, geometry.size.width * 0.014),
-                        y: shift * min(10, geometry.size.height * 0.015))
+                Group {
+                    if let drawer, currentRate > 0 {
+                        artwork.modifier(BloomFlowParallax(drawer: drawer, size: geometry.size))
+                    } else {
+                        artwork
+                    }
+                }
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .clipped()
             }
@@ -103,10 +106,17 @@ struct BloomFlowView: View {
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
     }
+}
 
-    private var shift: CGFloat {
-        guard !reduceMotion, !lowPower, BloomFlowMath.unit(speed) > 0 else { return 0 }
-        return CGFloat(BloomFlowMath.unit(Double(parallax)))
+/// Drag samples only invalidate this transform, not the timeline or its Canvas.
+private struct BloomFlowParallax: ViewModifier {
+    @ObservedObject var drawer: MinimalDrawerMotionState
+    let size: CGSize
+
+    func body(content: Content) -> some View {
+        let shift = CGFloat(BloomFlowMath.unit(Double(drawer.progress)))
+        content.offset(x: shift * min(5, size.width * 0.014),
+                       y: shift * min(10, size.height * 0.015))
     }
 }
 

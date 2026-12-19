@@ -1628,25 +1628,36 @@ struct BloomBoxMinimalRecommendations: View {
     }
     @State private var external: [BBStoreRecord] = []
     @State private var selectedExternal: BBStoreRecord?
+    @Environment(\.minimalTabVisible) private var minimalTabVisible
+    private struct SuggestionRequest: Equatable {
+        let excluded: Set<String>
+        let revision: Int
+    }
+    @State private var storeRevision = 0
+    @State private var appliedRequest: SuggestionRequest?
     @State private var requestedRefresh = false
     private var curatedBundles: Set<String> {
         Set(catalog.listings.compactMap { $0.bundleID?.lowercased() })
     }
 
-    @MainActor private func discover() async {
-        guard showExternal else { external = []; selectedExternal = nil; return }
-        let excluded = curatedBundles
+    @MainActor private func discover(_ request: SuggestionRequest) async {
+        guard request != appliedRequest else { return }
+        let excluded = request.excluded
         for online in [false, true] {
-            if online && requestedRefresh { return }
+            guard !Task.isCancelled, minimalTabVisible, showExternal else { return }
+            if online && requestedRefresh { break }
             let sample = await BBStoreRepository.shared.suggestions(
                 excluding: excluded, retaining: external.map(\.id), online: online)
-            guard !Task.isCancelled, showExternal, excluded == curatedBundles else { return }
+            guard !Task.isCancelled, minimalTabVisible, showExternal,
+                  request.revision == storeRevision, excluded == curatedBundles else { return }
             if online { requestedRefresh = true }
+            appliedRequest = nil // A cached sample may replace the old one before cancellation.
             external = sample
             if let selectedExternal, !sample.contains(where: { $0.id == selectedExternal.id }) {
                 self.selectedExternal = nil
             }
         }
+        appliedRequest = request
     }
 
     @State private var appIDs: [String] = []
@@ -1671,11 +1682,16 @@ struct BloomBoxMinimalRecommendations: View {
     }
 
     var body: some View {
+        // Coalesce catalog updates while Home is hidden. Returning to an
+        // unchanged tab must not request another sample.
+        let request = minimalTabVisible && showExternal
+            ? SuggestionRequest(excluded: curatedBundles, revision: storeRevision) : nil
+        let picks = mixedAppPicks
         VStack(alignment: .leading, spacing: 14) {
             if bloomEnabled || showExternal || !community.isEmpty {
                 Text(english ? "Recommended apps" : "Apps recomendadas").font(.headline)
             }
-            if bloomEnabled && mixedAppPicks.isEmpty {
+            if bloomEnabled && picks.isEmpty {
                 if catalog.refreshing {
                     ProgressView()
                 } else {
@@ -1686,7 +1702,7 @@ struct BloomBoxMinimalRecommendations: View {
                     }
                 }
             }
-            ForEach(mixedAppPicks) { pick in
+            ForEach(picks) { pick in
                 switch pick {
                 case .bloom(let app):
                     Button { selectedApp = app } label: {
@@ -1718,13 +1734,21 @@ struct BloomBoxMinimalRecommendations: View {
         }
         .task(id: bloomEnabled) { if bloomEnabled { await catalog.refreshIfNeeded() } }
         .task { await ports.refresh() }
-        .task(id: curatedBundles) { await discover() }
-        .onChange(of: showExternal) { _ in Task { await discover() } }
+        .task(id: request) {
+            if let request { await discover(request) }
+        }
+        .onChange(of: showExternal) { enabled in
+            if !enabled {
+                appliedRequest = nil
+                external = []
+                selectedExternal = nil
+            }
+        }
         .onChange(of: bloomEnabled) { on in if !on { selectedApp = nil } }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxStoreSnapshotChanged"))) { _ in
             Task { @MainActor in
                 requestedRefresh = true
-                await discover()
+                storeRevision &+= 1
             }
         }
         .onChange(of: community.map(\.id)) { ids in
