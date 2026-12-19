@@ -1,9 +1,5 @@
 import SwiftUI
 
-private func downloadText(_ es: String, _ en: String) -> String {
-    BloomBoxL10n.isEnglish ? en : es
-}
-
 @MainActor
 struct BloomDownloadRow: View {
     @ObservedObject var job: BloomDownload
@@ -83,9 +79,11 @@ struct BloomDownloadRow: View {
 struct BloomDownloadOverlay: View {
     let profile: String
     let playable: @MainActor (BloomBoxRPGGameLibrary.Game) -> Bool
+    let openROM: @MainActor (BloomBoxRPGGameLibrary.Game) -> Void
     @ObservedObject private var center = BloomDownloadCenter.shared
     @Environment(\.bbMiniImport) private var importer
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(BBExternalStoreConsent.key) private var consent = 0
     @State private var expanded = false
     @State private var reveal = false
@@ -114,49 +112,40 @@ struct BloomDownloadOverlay: View {
     }
 
     private var panel: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text("BloomDownload").font(.headline)
-                Spacer()
-                Button { expanded = false } label: { Image(systemName: "chevron.down").padding(8) }
-                    .accessibilityLabel(downloadText("Cerrar", "Close"))
-            }
-            ScrollView {
-                LazyVStack(spacing: 14) {
-                    ForEach(jobs) { job in
-                        Divider()
-                        BloomDownloadRow(job: job, open: { open(job) }, reveal: { reveal = true },
-                                         remove: { center.remove(job) })
-                        .disabled(center.opening == job.id)
-                    }
-                }
-            }
+        GeometryReader { geometry in
+            BloomDownloadSheet(jobs: jobs, opening: center.opening,
+                               dismiss: { expanded = false }, review: open,
+                               reveal: { reveal = true }, playable: playable,
+                               openROM: { game in
+                                   guard playable(game) else { return }
+                                   expanded = false
+                                   openROM(game)
+                               }, remove: center.remove)
+                .frame(height: min(610, max(0, geometry.size.height - 18)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
-        .padding(18)
-        .frame(maxWidth: 380, maxHeight: 420)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .shadow(color: .black.opacity(0.16), radius: 18, y: 6)
     }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            if !jobs.isEmpty {
-                if expanded {
-                    Color.black.opacity(0.16).ignoresSafeArea().onTapGesture { expanded = false }
-                    panel.padding(14)
-                } else {
-                    Button { expanded = true } label: {
-                        Image(systemName: "arrow.down.circle.fill").font(.title2)
-                            .frame(width: 52, height: 52).background(.regularMaterial, in: Circle())
-                            .overlay(alignment: .topTrailing) {
-                                Text(String(jobs.count)).font(.caption2.bold()).foregroundStyle(.white)
-                                    .padding(5).background(Color.blue, in: Circle())
-                            }
-                            .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
-                    }
-                    .accessibilityLabel(downloadText("Descargas", "Downloads"))
-                    .padding(.trailing, 16).padding(.bottom, 94)
+            if expanded {
+                Color.black.opacity(0.32).ignoresSafeArea()
+                    .onTapGesture { expanded = false }
+                    .accessibilityHidden(true)
+                    .transition(reduceMotion ? .identity : .opacity)
+                panel.transition(reduceMotion ? .identity : .move(edge: .bottom))
+            } else if !jobs.isEmpty {
+                Button { expanded = true } label: {
+                    Image(systemName: "arrow.down.circle.fill").font(.title2)
+                        .frame(width: 52, height: 52).background(.regularMaterial, in: Circle())
+                        .overlay(alignment: .topTrailing) {
+                            Text(String(jobs.count)).font(.caption2.bold()).foregroundStyle(.white)
+                                .padding(5).background(Color.blue, in: Circle())
+                        }
+                        .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
                 }
+                .accessibilityLabel(downloadText("Descargas", "Downloads"))
+                .padding(.trailing, 16).padding(.bottom, 94)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -173,10 +162,9 @@ struct BloomDownloadOverlay: View {
                 }.buttonStyle(.plain).padding(.horizontal).padding(.top, 6)
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: expanded)
-        .animation(.easeInOut(duration: 0.22), value: visible)
+        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86), value: expanded)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: visible)
         .sheet(isPresented: $reveal) { BloomBoxFilesView(roms: true) }
-        .onChange(of: jobs.isEmpty) { if $0 { expanded = false } }
         .onChange(of: profile) { _ in expanded = false }
         .onChange(of: consent) { if !BBExternalStoreConsent.accepted($0) { center.revokeExternalConsent() } }
         .task(id: scenePhase == .active ? notice?.id : nil) {

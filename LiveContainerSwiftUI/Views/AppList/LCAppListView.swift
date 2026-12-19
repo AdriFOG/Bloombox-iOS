@@ -1775,7 +1775,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxROMArtworkChanged)) { _ in
             romIndexRevision &+= 1
         }
-        .overlay { BloomDownloadOverlay(profile: activeLauncherProfileID, playable: canPlayDownload) }
+        .overlay { BloomDownloadOverlay(profile: activeLauncherProfileID, playable: canPlayDownload, openROM: openLocalROM) }
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))
         .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }

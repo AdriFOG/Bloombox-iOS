@@ -1294,6 +1294,7 @@ struct BBExternalDetails: View {
               item.publisherDigest != "invalid" else { failed = true; return }
         miniRequest = .init(page: target, name: item.title, bundle: item.bundle, digest: item.publisherDigest,
                             directKind: BBMiniDownloadKind.iOSDownload(target),
+                            artwork: item.icon.map { .storeURL($0) },
                             stillAllowed: { await matchesCurrentSource(target) })
     }
 

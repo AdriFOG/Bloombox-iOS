@@ -26,6 +26,7 @@ final class BloomDownload: ObservableObject, Identifiable {
     let name: String
     let profile: String
     let external: Bool
+    let artwork: BloomDownloadArtwork?
     @Published fileprivate(set) var phase: Phase = .queued
     private(set) var bytes = 0
     private(set) var total: Int?
@@ -34,11 +35,13 @@ final class BloomDownload: ObservableObject, Identifiable {
     fileprivate var work: Work?
     fileprivate let describe: (Error) -> String
 
-    init(name: String, profile: String, external: Bool, describe: @escaping (Error) -> String,
+    init(name: String, profile: String, external: Bool, artwork: BloomDownloadArtwork? = nil,
+         describe: @escaping (Error) -> String,
          work: @escaping Work) {
         self.name = name
         self.profile = profile
         self.external = external
+        self.artwork = artwork
         self.describe = describe
         self.work = work
     }
@@ -83,9 +86,10 @@ final class BloomDownloadCenter: ObservableObject {
     @Published private(set) var opening: UUID?
 
     @discardableResult
-    func enqueue(name: String, profile: String, external: Bool, describe: @escaping (Error) -> String,
+    func enqueue(name: String, profile: String, external: Bool, artwork: BloomDownloadArtwork? = nil,
+                 describe: @escaping (Error) -> String,
                  work: @escaping BloomDownload.Work) -> BloomDownload {
-        let job = BloomDownload(name: name, profile: profile, external: external, describe: describe, work: work)
+        let job = BloomDownload(name: name, profile: profile, external: external, artwork: artwork, describe: describe, work: work)
         jobs.append(job)
         pump()
         return job

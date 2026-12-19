@@ -150,7 +150,7 @@ struct BBMiniDownloadSheet: View {
         }
         let download = BBAppDownload(choice: choice, request: request, profile: BloomBoxProfileStore.active.id)
         BloomDownloadCenter.shared.enqueue(name: request.name, profile: download.profile,
-            external: needsExternalConsent, describe: download.failureMessage, work: download.run)
+            external: needsExternalConsent, artwork: request.artwork, describe: download.failureMessage, work: download.run)
         started()
     }
 }
@@ -448,6 +448,7 @@ struct BBMiniDownloadRequest: Identifiable, Sendable {
     var digest: String? = nil
     var needsExternalConsent = true
     var directKind: BBMiniDownloadKind? = nil
+    var artwork: BloomDownloadArtwork? = nil
     var stillAllowed: @MainActor @Sendable () async -> Bool = { true }
     let id = UUID()
 }

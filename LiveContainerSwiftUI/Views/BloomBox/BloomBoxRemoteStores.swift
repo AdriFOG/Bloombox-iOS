@@ -1366,6 +1366,7 @@ struct BloomBoxCuratedCollection: View {
         miniRequest = .init(page: target, name: current.name, bundle: current.bundleID, digest: current.sha256,
                             needsExternalConsent: false,
                             directKind: BBMiniDownloadKind.iOSDownload(target),
+                            artwork: current.catalogIcon.map { .storeURL($0) },
                             stillAllowed: { [builtInGate, catalog] in
             guard await builtInGate.permitsDownload(.bloomBox),
                   let latest = catalog.listings.first(where: { $0.id == current.id }) else { return false }

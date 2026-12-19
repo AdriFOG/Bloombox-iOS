@@ -454,7 +454,9 @@ struct BBCommunityListingSheet: View {
             guard !Task.isCancelled, externalAccepted else { return }
             guard valid, page == row.downloadPage else { failed = true; return }
             guard miniImporter != nil, BBPublicFetch.validWebPage(page) else { failed = true; return }
-            miniRequest = .init(page: page, name: row.entry.name, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
+            miniRequest = .init(page: page, name: row.entry.name,
+                                directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil,
+                                artwork: row.designApp?.iconJPEG.map { .storeImage($0) })
         }
     }
 
@@ -891,7 +893,9 @@ struct BBCommunityDetail: View {
                 let row = BBCommunityListing(store: item, entry: entry)
                 guard externalAccepted, miniImporter != nil, let page = row.downloadPage,
                       BBPublicFetch.validWebPage(page) else { failed = true; return }
-                miniRequest = .init(page: page, name: entry.name, directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil)
+                miniRequest = .init(page: page, name: entry.name,
+                                    directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil,
+                                    artwork: row.designApp?.iconJPEG.map { .storeImage($0) })
             } label: {
                 VStack(spacing: 3) {
                     Text(communityText("Ver descarga en BloomBox", "View download in BloomBox"))
@@ -969,7 +973,8 @@ private struct BBRomDownloadButton: View {
         let download = BBROMDownload(subscription: subscription, radarStore: radarStore, url: url,
                                      console: console, title: title, artwork: artwork)
         job = BloomDownloadCenter.shared.enqueue(name: title, profile: BloomBoxProfileStore.active.id,
-            external: true, describe: download.failureDescription, work: download.run)
+            external: true, artwork: artwork.map { .storeImage($0) },
+            describe: download.failureDescription, work: download.run)
     }
 }
 
