@@ -39,7 +39,7 @@ jobs:
           APP="$RUNNER_TEMP/Lab/Build/Products/Release-iphoneos/BloomSideLab.app"
           test -x "$APP/BloomSideLab"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = "dev.bloombox.BloomSideLab"
-          xcrun lipo -verify_arch arm64 "$APP/BloomSideLab"
+          xcrun lipo "$APP/BloomSideLab" -verify_arch arm64
           mkdir -p "$RUNNER_TEMP/LabIPA/Payload" "$GITHUB_WORKSPACE/out"
           ditto "$APP" "$RUNNER_TEMP/LabIPA/Payload/BloomSideLab.app"
           (cd "$RUNNER_TEMP/LabIPA"; /usr/bin/zip -qry "$GITHUB_WORKSPACE/out/BloomSideLab.ipa" Payload)
