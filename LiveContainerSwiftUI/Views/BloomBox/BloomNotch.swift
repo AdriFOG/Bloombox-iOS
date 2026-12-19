@@ -413,13 +413,8 @@ private final class BloomNotchButton: UIButton {
         didSet { alpha = isEnabled ? 1 : 0.35 }
     }
 
-    // Only a fresh press on this button can start tracking. VoiceOver uses
-    // UIButton's normal activation path, independent of the reveal strip.
-    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        guard isEnabled, touch.phase == .began, touch.view === self else { return false }
-        return super.beginTracking(touch, with: event)
-    }
-
+    // Keep UIKit’s default button tracking. The separate reveal strip owns
+    // the opening swipe from beginning to end, so its release cannot press a button.
     override var isHighlighted: Bool {
         didSet {
             guard oldValue != isHighlighted, let imageView else { return }

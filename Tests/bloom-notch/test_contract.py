@@ -75,7 +75,11 @@ assert not should_open(-30, 1) and not should_open(28, 30)
 
 # A release belongs to the strip. Only a subsequent press can select a live slot.
 button = swift.split("class BloomNotchButton:", 1)[1].split("class BloomNotchTouchStrip:", 1)[0]
-assert 'touch.phase == .began, touch.view === self' in button and 'accessibilityLabel = item.title' in button
+assert 'override func beginTracking' not in button and 'accessibilityLabel = item.title' in button
+assert 'for: .touchUpInside' in swift.split('private func showCompact()', 1)[1].split('@objc private func compactAction', 1)[0]
+strip = swift.split('class BloomNotchTouchStrip:', 1)[1].split('@objc(BloomNotchHostView)', 1)[0]
+assert 'touches.contains(touch)' in strip and 'onEnd?(offset)' in strip
+assert 'revealTargetView.isHidden = isOpen || !fits || UIAccessibility.isVoiceOverRunning' in swift
 assert 'imageView.transform' in button and 'imageView.alpha = pressed' in button
 assert 'alpha = isEnabled ? 1 : 0.35' in button and 'button.isEnabled = isAvailable(action)' in swift
 release = swift.split('private func finishReveal(', 1)[1].split('@objc private func tapTrigger', 1)[0]
