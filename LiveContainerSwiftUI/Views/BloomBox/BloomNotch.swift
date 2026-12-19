@@ -506,8 +506,13 @@ public final class BloomNotchHostView: UIView {
         !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
+    // Keep saved preferences intact while the 5.0 candidate uses Classic.
+    static let isAvailableInRelease = false
+
     @objc(isSelected)
-    public static func isSelected() -> Bool { BloomNotchPreferences.load().style == .notch }
+    public static func isSelected() -> Bool {
+        isAvailableInRelease && BloomNotchPreferences.load().style == .notch
+    }
 
     @objc(installIn:identifier:onHome:onResize:onClose:)
     public static func install(in owner: UIViewController, identifier: String,

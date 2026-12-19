@@ -7,7 +7,12 @@ settings = (root / "LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift").r
 assert 'var style = Style.classic' in swift and '["home", "recent", "quick"]' in swift
 assert 'updated.swapAt(old, slot)' in swift and 'result.count == 3' in swift
 assert 'LCUtils.appGroupUserDefault' in swift and 'JSONEncoder' in swift and 'JSONDecoder' in swift
-assert 'BloomNotchSettingsView()' in settings and 'bloombox.appearance.game-navigation' in settings
+release_route = settings.split("if BloomNotchHostView.isAvailableInRelease {", 1)[1].split('if barMode != "gamebox"', 1)[0]
+assert 'BloomNotchSettingsView()' in release_route and 'bloombox.appearance.game-navigation' in release_route
+assert settings.count('BloomNotchSettingsView()') == 1
+assert 'static let isAvailableInRelease = false' in swift
+assert 'isAvailableInRelease && BloomNotchPreferences.load().style == .notch' in swift
+assert '[self.bloomNotch updateMaximized:self.isMaximized active:(notchSelected && !self.bloomNotchSuspendedForRecovery)]' in decorated
 assert 'BOOL enabled = !notchHasRoom && self.isMaximized && [self immersiveMenuEnabled];' in decorated
 assert 'toggleImmersiveMenu' in decorated and 'immersiveMenuButtons = @[home, resize, apps]' in decorated
 assert '[weakSelf returnToLauncher];' in decorated and '[weakSelf closeWindow];' in decorated
