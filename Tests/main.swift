@@ -1,0 +1,15 @@
+import Foundation
+
+var gate = SideSwipeGate()
+assert(gate.finish(inward: 12, cross: 0, now: 0) == .ignored)
+assert(gate.finish(inward: -60, cross: 0, now: 0) == .ignored)
+assert(gate.finish(inward: 60, cross: 55, now: 0) == .ignored)
+assert(gate.finish(inward: 60, cross: 6, now: 0) == .armed)
+assert(gate.finish(inward: 4, cross: 0, now: 0.1) == .ignored)
+assert(gate.finish(inward: 60, cross: 6, now: 0.4) == .opened)
+assert(gate.deadline == nil)
+assert(gate.finish(inward: 60, cross: 6, now: 2) == .armed)
+assert(gate.finish(inward: 60, cross: 6, now: 4) == .armed)
+gate.reset()
+assert(gate.finish(inward: 60, cross: 6, now: 4.2) == .armed)
+print("PASS: two separate swipes, expiry, direction and reset")

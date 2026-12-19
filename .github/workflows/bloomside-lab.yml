@@ -1,0 +1,52 @@
+name: BloomSide Lab standalone IPA
+on:
+  push:
+    branches:
+      - test/bloomside-lab-20261219
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'BloomSideLab.xcodeproj/**'
+      - '.github/workflows/bloomside-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lab:
+    name: Test, build and package BloomSide Lab
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.2'
+      - name: Test double swipe state machine
+        run: |
+          set -euo pipefail
+          xcrun swiftc Sources/SideSwipeGate.swift Tests/main.swift -o "$RUNNER_TEMP/side-gate-tests"
+          "$RUNNER_TEMP/side-gate-tests"
+      - name: Build for iPhone
+        run: |
+          set -euo pipefail
+          xcodebuild -project BloomSideLab.xcodeproj -scheme BloomSideLab -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Lab" CODE_SIGNING_ALLOWED=NO build
+      - name: Verify test IPA
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/Lab/Build/Products/Release-iphoneos/BloomSideLab.app"
+          test -x "$APP/BloomSideLab"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = "dev.bloombox.BloomSideLab"
+          xcrun lipo -verify_arch arm64 "$APP/BloomSideLab"
+          mkdir -p "$RUNNER_TEMP/LabIPA/Payload" "$GITHUB_WORKSPACE/out"
+          ditto "$APP" "$RUNNER_TEMP/LabIPA/Payload/BloomSideLab.app"
+          (cd "$RUNNER_TEMP/LabIPA"; /usr/bin/zip -qry "$GITHUB_WORKSPACE/out/BloomSideLab.ipa" Payload)
+          unzip -tq out/BloomSideLab.ipa
+          printf 'BloomSideLab.ipa: OK\n'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BloomSideLab-unsigned-IPA
+          path: out/BloomSideLab.ipa
+          if-no-files-found: error
