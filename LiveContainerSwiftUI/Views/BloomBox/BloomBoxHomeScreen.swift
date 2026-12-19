@@ -2615,6 +2615,8 @@ struct BloomBoxHomeScreen: View {
         }
         settings["BloomBoxWidgetMissingAppFallbacks"] = widgetFallbacksJSON
         settings["BloomBoxLivingWidgetSettings"] = livingWidgetSettingsJSON
+        try BloomBoxThemePackage.addHomeAppearance(to: &settings, style: iosHomeAppearance,
+                                                   profileID: themeActiveID, defaults: defaults)
         let payload: [String: Any] = ["format": "bbtheme", "version": 2,
                                       "mediaBase64": media,
                                       "exportedAt": ISO8601DateFormatter().string(from: Date()),
@@ -2653,7 +2655,7 @@ struct BloomBoxHomeScreen: View {
         let newLayout = try BloomBoxThemePackage.apply(
             data, defaults: LiveContainerPreferencesAdapter.defaults,
             currentLayout: layout, appKeys: appKeys, favorites: favoriteKeys,
-            wallpaperURL: wallpaperURL)
+            wallpaperURL: wallpaperURL, profileID: themeActiveID)
         layout = newLayout
         savedLayout = newLayout.encoded
         syncImportedThemePreferences()
