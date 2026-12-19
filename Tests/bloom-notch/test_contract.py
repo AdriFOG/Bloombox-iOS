@@ -31,7 +31,12 @@ assert 'UIAccessibility.isReduceTransparencyEnabled ? 1 : 0.90' in swift
 assert 'reduceTransparencyStatusDidChangeNotification' in swift
 assert 'MinimalMotion.notchResponse' in swift and 'MinimalElasticPress()' in swift
 assert 'safeRegion.contains(point)' in swift and 'window.safeAreaLayoutGuide.layoutFrame' in swift
-assert 'trigger.addGestureRecognizer(pan)' in swift and 'width: 44, height: 44' in swift
+assert 'revealTargetView.addGestureRecognizer(revealPan)' in swift
+assert 'revealTargetView.frame.contains(touch.location(in: self))' in swift
+assert 'width: 132, height: 40' in swift and 'width: 44, height: 44' in swift
+assert 'UIAccessibility.isVoiceOverRunning' in swift and 'nativeSafe.minY - 14' in swift
+assert 'body.minY - attachment' in swift and 'y: attachment, width: slot' in swift
+assert 'surface.alpha = isOpen ? 1 : min(1, progress * 4)' in swift
 assert 'private func removePanel()' in swift and 'host.removeFromParent()' in swift
 assert 'offset >= prefs.travel' in swift and 'case .cancelled, .failed: collapse(animated: true)' in swift
 assert 'UIImpactFeedbackGenerator(style: .light)' in swift

@@ -5,7 +5,7 @@ Clásico sigue siendo el valor inicial y se puede restaurar en cualquier momento
 BloomNotch usa las ventanas virtuales de BloomBox; no cambia el modo de ventana
 nativa ni instala una segunda ventana. En horizontal la muesca cambia de lado;
 en vertical queda centrada, al interior del área segura. No toca Dynamic Island
-ni se reserva el borde del sistema. Si el área segura es insuficiente, vuelve
+ni se reserva el borde del sistema. Desliza hacia dentro desde la franja centrada justo debajo de la isla (o desde el lateral seguro en horizontal); no hace falta tocar una barra. La extensión negra es decorativa y en VoiceOver se conserva el botón accesible. Si el área segura es insuficiente, vuelve
 a Clásico o a la barra de la ventana. Los juegos siguen recibiendo toques fuera
 del tirador cuando el menú está cerrado.
 

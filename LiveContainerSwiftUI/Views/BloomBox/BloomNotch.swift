@@ -392,6 +392,13 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
 
     private let surface = UIView()
     private let trigger = UIButton(type: .custom)
+    private let revealTargetView = UIView()
+    private lazy var revealPan: UIPanGestureRecognizer = {
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(panTrigger(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = self
+        return pan
+    }()
     private let dismissTarget = UIControl()
     private var animateMotion: Bool {
         !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -438,14 +445,19 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         dismissTarget.addTarget(self, action: #selector(tapOutside), for: .touchUpInside)
         addSubview(dismissTarget)
         addSubview(surface)
+        // A host-owned strip gets the swipe even over a remote guest surface.
+        // It is transparent, does not toggle on tap, and never enters the system edge.
+        revealTargetView.isAccessibilityElement = false
+        revealTargetView.accessibilityElementsHidden = true
+        revealTargetView.addGestureRecognizer(revealPan)
+        addSubview(revealTargetView)
         trigger.accessibilityLabel = BloomBoxL10n.isEnglish ? "Show BloomNotch" : "Mostrar BloomNotch"
         trigger.accessibilityHint = BloomBoxL10n.isEnglish ? "Swipe inward or activate" : "Desliza hacia dentro o activa"
         trigger.addTarget(self, action: #selector(tapTrigger), for: .touchUpInside)
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(panTrigger(_:)))
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = self
-        trigger.addGestureRecognizer(pan)
         addSubview(trigger)
+        NotificationCenter.default.addObserver(self, selector: #selector(voiceOverChanged(_:)),
+                                               name: UIAccessibility.voiceOverStatusDidChangeNotification,
+                                               object: nil)
     }
 
     public required init?(coder: NSCoder) { return nil }
@@ -455,6 +467,7 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func transparencyChanged(_ notification: Notification) { applySurfaceTint() }
+    @objc private func voiceOverChanged(_ notification: Notification) { setNeedsLayout() }
 
     @objc(updateMaximized:active:)
     public func update(maximized: Bool, active: Bool) {
@@ -520,6 +533,23 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         return local.intersection(systemSafe.insetBy(dx: 4, dy: 4))
     }
 
+    private func revealTarget(in safe: CGRect) -> CGRect {
+        if edge == .top { return place(width: 132, height: 40, in: safe) }
+        return place(width: 40, height: 132, in: safe)
+    }
+
+    // Decorative only. Buttons and the pan's starting point stay in the safe area.
+    private func islandBridge(for safe: CGRect) -> CGFloat {
+        guard maximized, edge == .top, let window,
+              window.traitCollection.userInterfaceIdiom == .phone,
+              window.safeAreaInsets.top >= 57 else { return 0 }
+        let nativeSafe = convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
+        let anchorY = nativeSafe.minY - 14
+        guard anchorY >= bounds.minY, safe.minY - anchorY <= 28,
+              abs(nativeSafe.midX - safe.midX) <= 4 else { return 0 }
+        return max(0, safe.minY - anchorY)
+    }
+
     private func place(width: CGFloat, height: CGFloat, in safe: CGRect) -> CGRect {
         let w = min(width, safe.width), h = min(height, safe.height)
         switch edge {
@@ -543,24 +573,32 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         let fits = fits(safe, on: edge)
         let panelOpen = panelAction != nil
         let isOpen = compactOpen || panelOpen
+        // Keep the surface laid out at rest so cancelling can animate it back.
         surface.isHidden = !fits
-        trigger.isHidden = isOpen || !fits
+        surface.alpha = isOpen ? 1 : min(1, progress * 4)
+        trigger.isHidden = isOpen || !fits || !UIAccessibility.isVoiceOverRunning
         dismissTarget.isHidden = !isOpen || !fits
         dismissTarget.frame = fits ? safe : .zero
+        revealTargetView.isHidden = isOpen || !fits || UIAccessibility.isVoiceOverRunning
+        revealTargetView.frame = fits ? revealTarget(in: safe) : .zero
         trigger.frame = fits ? place(width: 44, height: 44, in: safe) : .zero
 
         let p = progress
-        let w: CGFloat = panelOpen ? (edge == .top ? 318 : 280) : (edge == .top ? 52 + 98 * p : 8 + 42 * p)
-        let h: CGFloat = panelOpen ? (edge == .top ? 254 : 290) : (edge == .top ? 8 + 42 * p : 52 + 98 * p)
-        surface.frame = fits ? place(width: w, height: h, in: safe) : .zero
-        surface.layer.cornerRadius = min(panelOpen ? 24 : 24 * p + 4 * (1 - p),
+        let attachment = fits ? islandBridge(for: safe) : 0
+        let seedWidth: CGFloat = attachment > 0 ? 114 : 52
+        let w: CGFloat = panelOpen ? (edge == .top ? 318 : 280) : (edge == .top ? seedWidth + (150 - seedWidth) * p : 6 + 44 * p)
+        let h: CGFloat = panelOpen ? (edge == .top ? 254 : 290) : (edge == .top ? 6 + 44 * p : 52 + 98 * p)
+        let body = fits ? place(width: w, height: h, in: safe) : .zero
+        surface.frame = CGRect(x: body.minX, y: body.minY - attachment,
+                               width: body.width, height: body.height + attachment)
+        surface.layer.cornerRadius = min(panelOpen ? 24 : 14 + 10 * p,
                                          min(surface.bounds.width, surface.bounds.height) / 2)
-        host?.view.frame = surface.bounds
+        host?.view.frame = CGRect(x: 0, y: attachment, width: body.width, height: body.height)
         if !compactButtons.isEmpty {
             for (i, button) in compactButtons.enumerated() {
                 if edge == .top {
                     let slot = surface.bounds.width / 3
-                    button.frame = CGRect(x: CGFloat(i) * slot, y: 0, width: slot, height: surface.bounds.height)
+                    button.frame = CGRect(x: CGFloat(i) * slot, y: attachment, width: slot, height: body.height)
                 } else {
                     let slot = surface.bounds.height / 3
                     button.frame = CGRect(x: 0, y: CGFloat(i) * slot, width: surface.bounds.width, height: slot)
@@ -572,7 +610,8 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
     public override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         guard active, !isHidden, safeRegion.contains(point) else { return false }
         if panelAction != nil || compactOpen { return true }
-        return !trigger.isHidden && trigger.frame.contains(point)
+        return (!trigger.isHidden && trigger.frame.contains(point)) ||
+            (!revealTargetView.isHidden && revealTargetView.frame.contains(point))
     }
 
     private func inward(_ point: CGPoint) -> CGFloat {
@@ -583,11 +622,18 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        gestureRecognizer === revealPan && active && !isHidden && !compactOpen &&
+            panelAction == nil && !revealTargetView.isHidden &&
+            revealTargetView.frame.contains(touch.location(in: self))
+    }
+
     public override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = gestureRecognizer as? UIPanGestureRecognizer, !compactOpen, panelAction == nil else { return false }
-        let velocity = pan.velocity(in: self)
-        let cross = edge == .top ? velocity.x : velocity.y
-        return BloomNotchGesture.admits(inward: inward(velocity), cross: cross)
+        guard gestureRecognizer === revealPan, active, !compactOpen, panelAction == nil else { return false }
+        let translation = revealPan.translation(in: self)
+        let vector = hypot(translation.x, translation.y) > 1 ? translation : revealPan.velocity(in: self)
+        let cross = edge == .top ? vector.x : vector.y
+        return BloomNotchGesture.admits(inward: inward(vector), cross: cross)
     }
 
     @objc private func panTrigger(_ pan: UIPanGestureRecognizer) {
@@ -596,6 +642,7 @@ public final class BloomNotchHostView: UIView, UIGestureRecognizerDelegate {
         case .began:
             animator?.stopAnimation(true)
             animator = nil
+            fallthrough
         case .changed:
             if animateMotion {
                 progress = BloomNotchGesture.progress(inward: offset, threshold: prefs.travel)
