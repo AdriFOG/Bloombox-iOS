@@ -6,6 +6,8 @@ enum BloomNotchAction: String, CaseIterable, Identifiable {
     case home, recent, quick, media, window, full, close
 
     var id: String { rawValue }
+    // Use an outline to match the other notch glyphs, including the preview.
+    var notchSymbol: String { self == .home ? "house" : symbol }
     var symbol: String {
         switch self {
         case .home: return "house.fill"
@@ -93,6 +95,8 @@ enum BloomNotchGesture {
 private extension MinimalMotion {
     static let notchResponse: Double = 0.33
     static let notchDamping: Double = 0.78
+    static let notchPress: TimeInterval = 0.09
+    static let notchRelease: TimeInterval = 0.20
 }
 
 struct BloomNotchSettingsView: View {
@@ -205,7 +209,10 @@ struct BloomNotchSettingsView: View {
     }
 
     private func previewIcons(_ icons: [BloomNotchAction]) -> some View {
-        ForEach(icons) { Image(systemName: $0.symbol).font(.system(size: 14, weight: .semibold)) }
+        ForEach(icons) {
+            Image(systemName: choices.style == .notch ? $0.notchSymbol : $0.symbol)
+                .font(.system(size: 14, weight: .semibold))
+        }
     }
 }
 
@@ -305,7 +312,14 @@ private struct BloomNotchVolume: View {
     }
 }
 
+private struct BloomNotchOpacityPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.62 : 1)
+    }
+}
+
 private struct BloomNotchPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let action: BloomNotchAction
     let available: (BloomNotchAction) -> Bool
     let recent: [BloomNotchRecent]
@@ -314,6 +328,14 @@ private struct BloomNotchPanel: View {
     let dismiss: () -> Void
 
     var body: some View {
+        if reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled {
+            panel.buttonStyle(BloomNotchOpacityPress())
+        } else {
+            panel.buttonStyle(MinimalElasticPress())
+        }
+    }
+
+    private var panel: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(action.title).font(.subheadline.weight(.semibold))
@@ -322,7 +344,6 @@ private struct BloomNotchPanel: View {
                     Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(MinimalElasticPress())
                 .accessibilityLabel(BloomBoxL10n.isEnglish ? "Close menu" : "Cerrar menú")
             }
             ScrollView {
@@ -341,8 +362,8 @@ private struct BloomNotchPanel: View {
                                     Text(app.status).font(.caption).foregroundStyle(.secondary)
                                 }.frame(minHeight: 44).contentShape(Rectangle())
                             }
-                            .buttonStyle(MinimalElasticPress())
                             .disabled(!app.running)
+                            .opacity(app.running ? 1 : 0.36)
                         }
                     } else {
                         BloomNotchVolume()
@@ -353,7 +374,6 @@ private struct BloomNotchPanel: View {
                                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                         .contentShape(Rectangle())
                                 }
-                                .buttonStyle(MinimalElasticPress())
                                 .disabled(!available(tool))
                                 .opacity(available(tool) ? 1 : 0.36)
                             }
@@ -368,8 +388,59 @@ private struct BloomNotchPanel: View {
     }
 }
 
-/// An overlay owned by the existing virtual window controller, not a new
-/// window. When closed its only hit target is one 44pt safe-area button.
+private final class BloomNotchButton: UIButton {
+    let item: BloomNotchAction
+
+    init(_ item: BloomNotchAction) {
+        self.item = item
+        super.init(frame: .zero)
+        let style = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold, scale: .medium)
+        let icon = UIImage(systemName: item.notchSymbol, withConfiguration: style)
+        setImage(icon, for: .normal)
+        setImage(icon, for: .highlighted)
+        setImage(icon, for: .disabled)
+        tintColor = .white
+        contentHorizontalAlignment = .center
+        contentVerticalAlignment = .center
+        isExclusiveTouch = true
+        isAccessibilityElement = true
+        accessibilityLabel = item.title
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override var isEnabled: Bool {
+        didSet { alpha = isEnabled ? 1 : 0.35 }
+    }
+
+    // Only a fresh press on this button can start tracking. VoiceOver uses
+    // UIButton's normal activation path, independent of the reveal strip.
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        guard isEnabled, touch.phase == .began, touch.view === self else { return false }
+        return super.beginTracking(touch, with: event)
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            guard oldValue != isHighlighted, let imageView else { return }
+            let pressed = isEnabled && isHighlighted
+            if UIAccessibility.isReduceMotionEnabled || ProcessInfo.processInfo.isLowPowerModeEnabled {
+                imageView.layer.removeAllAnimations()
+                imageView.transform = .identity
+                imageView.alpha = pressed ? 0.62 : 1
+                return
+            }
+            // Animate only the glyph. The hit rectangle never shrinks.
+            imageView.alpha = 1
+            UIView.animate(withDuration: pressed ? MinimalMotion.notchPress : MinimalMotion.notchRelease,
+                           delay: 0, usingSpringWithDamping: pressed ? 1 : CGFloat(MinimalMotion.notchDamping),
+                           initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                imageView.transform = pressed ? CGAffineTransform(scaleX: 0.92, y: 0.92) : .identity
+            }
+        }
+    }
+}
+
 /// Samples the actual touch from the start, instead of rejecting a UIKit
 /// pan at shouldBegin before it has a reliable direction or translation.
 private final class BloomNotchTouchStrip: UIView {
@@ -430,7 +501,7 @@ public final class BloomNotchHostView: UIView {
     private var panelAction: BloomNotchAction?
     private var host: UIHostingController<BloomNotchPanel>?
     private var animator: UIViewPropertyAnimator?
-    private var compactButtons: [UIButton] = []
+    private var compactButtons: [BloomNotchButton] = []
 
     private let surface = UIView()
     private let trigger = UIButton(type: .custom)
@@ -551,7 +622,7 @@ public final class BloomNotchHostView: UIView {
     public override func layoutSubviews() {
         super.layoutSubviews()
         let next = preferredEdge
-        if next != edge {
+        if next != edge || (compactOpen && fitsPanel(interior()) != fitsPanel(safeRegion)) {
             edge = next
             dismissImmediately()
         }
@@ -608,6 +679,11 @@ public final class BloomNotchHostView: UIView {
 
     @objc public var hasSafeRoom: Bool { !bounds.isEmpty && fits(interior(), on: preferredEdge) }
 
+    private func fitsPanel(_ safe: CGRect) -> Bool {
+        // Room for the strip, header, first scrollable row and bottom padding.
+        edge == .top ? safe.height >= 50 + 44 + 44 + 9 : safe.width >= 50 + 144
+    }
+
     private func layoutNotch() {
         guard !bounds.isEmpty else { return }
         let safe = interior()
@@ -635,22 +711,31 @@ public final class BloomNotchHostView: UIView {
                                width: body.width, height: body.height + attachment)
         surface.layer.cornerRadius = min(panelOpen ? 24 : 14 + 10 * p,
                                          min(surface.bounds.width, surface.bounds.height) / 2)
-        host?.view.frame = CGRect(x: 0, y: attachment, width: body.width, height: body.height)
-        if !compactButtons.isEmpty {
-            for (i, button) in compactButtons.enumerated() {
-                if edge == .top {
-                    let slot = surface.bounds.width / 3
-                    button.frame = CGRect(x: CGFloat(i) * slot, y: attachment, width: slot, height: body.height)
-                } else {
-                    let slot = surface.bounds.height / 3
-                    button.frame = CGRect(x: 0, y: CGFloat(i) * slot, width: surface.bounds.width, height: slot)
-                }
+        guard fits, !compactButtons.isEmpty else { return }
+        // Reserve the original 150 × 50 row (or side column) even when expanded.
+        // fits() guarantees at least 144 / 3 × 50 pt per target, below the bridge.
+        let usable = CGRect(x: 0, y: attachment, width: body.width, height: body.height)
+        let side: CGRectEdge = edge == .top ? .minYEdge : (edge == .left ? .minXEdge : .maxXEdge)
+        let (strip, panel) = usable.divided(atDistance: 50, from: side)
+        host?.view.frame = panel
+        let bar = place(width: edge == .top ? 150 : 50, height: edge == .top ? 50 : 150, in: strip)
+        for (i, button) in compactButtons.enumerated() {
+            let frame: CGRect
+            if edge == .top {
+                let slot = bar.width / 3
+                frame = CGRect(x: bar.minX + CGFloat(i) * slot, y: attachment, width: slot, height: bar.height)
+            } else {
+                let slot = bar.height / 3
+                frame = CGRect(x: bar.minX, y: bar.minY + CGFloat(i) * slot, width: bar.width, height: slot)
             }
+            // New buttons must not spring from a zero-size target at the corner.
+            if button.bounds.isEmpty { UIView.performWithoutAnimation { button.frame = frame } }
+            else { button.frame = frame }
         }
     }
 
     public override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        guard active, !isHidden, safeRegion.contains(point) else { return false }
+        guard active, !isHidden, !surface.isHidden, safeRegion.contains(point) else { return false }
         if panelAction != nil || compactOpen { return true }
         return (!trigger.isHidden && trigger.frame.contains(point)) ||
             (!revealTargetView.isHidden && revealTargetView.frame.contains(point))
@@ -706,15 +791,9 @@ public final class BloomNotchHostView: UIView {
         guard active, !compactOpen else { return }
         progress = 1
         compactOpen = true
-        let volume = BloomNotchMedia.level != nil
-        for (index, action) in prefs.actions.enumerated() {
-            let button = UIButton(type: .custom)
-            button.tag = index
-            button.setImage(UIImage(systemName: action.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)), for: .normal)
-            button.tintColor = .white
-            button.accessibilityLabel = action.title
-            button.isEnabled = action == .media ? volume : isAvailable(action)
-            button.alpha = button.isEnabled ? 1 : 0.35
+        for action in prefs.actions {
+            let button = BloomNotchButton(action)
+            button.isEnabled = isAvailable(action)
             button.addTarget(self, action: #selector(compactAction(_:)), for: .touchUpInside)
             surface.addSubview(button)
             compactButtons.append(button)
@@ -724,14 +803,16 @@ public final class BloomNotchHostView: UIView {
         UIAccessibility.post(notification: .layoutChanged, argument: compactButtons.first)
     }
 
-    @objc private func compactAction(_ sender: UIButton) {
-        let actions = prefs.actions
-        if actions.indices.contains(sender.tag) { choose(actions[sender.tag]) }
+    @objc private func compactAction(_ sender: BloomNotchButton) {
+        // A dismissed or replaced button must never replay Home on a later opening.
+        guard active, compactOpen, sender.isEnabled, sender.superview === surface else { return }
+        choose(sender.item)
     }
 
     private func isAvailable(_ action: BloomNotchAction) -> Bool {
         switch action {
-        case .media: return BloomNotchMedia.level != nil
+        case .recent, .quick: return fitsPanel(safeRegion)
+        case .media: return fitsPanel(safeRegion) && BloomNotchMedia.level != nil
         case .window: return maximized
         case .full: return !maximized
         default: return true
@@ -739,7 +820,11 @@ public final class BloomNotchHostView: UIView {
     }
 
     private func choose(_ action: BloomNotchAction) {
-        guard isAvailable(action) else { return }
+        guard active, compactOpen else { return }
+        guard isAvailable(action) else {
+            compactButtons.first { $0.item == action }?.isEnabled = false
+            return
+        }
         switch action {
         case .recent, .quick, .media: expand(action)
         case .home: dismissImmediately(); onHome()
@@ -764,28 +849,34 @@ public final class BloomNotchHostView: UIView {
     }
 
     private func expand(_ action: BloomNotchAction) {
-        guard let owner else { return }
-        compactOpen = false
-        compactButtons.forEach { $0.removeFromSuperview() }
-        compactButtons.removeAll()
+        guard let owner, panelAction != action else { return }
         removePanel()
-        panelAction = action
         let content = BloomNotchPanel(action: action,
             available: { [weak self] in self?.isAvailable($0) == true },
             recent: action == .recent ? recentWindows() : [],
-            choose: { [weak self] in self?.choose($0) },
+            choose: { [weak self] tool in
+                guard self?.panelAction == .quick else { return }
+                self?.choose(tool)
+            },
             openRecent: { [weak self] id in
-                self?.dismissImmediately()
+                guard let self, self.panelAction == .recent,
+                      self.recentWindows().contains(where: { $0.id == id && $0.running }) else { return }
+                self.dismissImmediately()
                 _ = MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: id)
-            }, dismiss: { [weak self] in self?.collapse(animated: true) }
+            }, dismiss: { [weak self] in
+                guard self?.panelAction == action else { return }
+                self?.collapse(animated: true)
+            }
         )
         let controller = UIHostingController(rootView: content)
         controller.view.backgroundColor = .clear
+        controller.view.clipsToBounds = true
         owner.addChild(controller)
-        controller.view.frame = surface.bounds
-        surface.addSubview(controller.view)
+        surface.insertSubview(controller.view, at: 0)
         controller.didMove(toParent: owner)
         host = controller
+        layoutNotch() // Start the panel at the inner edge of the existing buttons.
+        panelAction = action
         animateLayout()
         UIAccessibility.post(notification: .layoutChanged, argument: controller.view)
     }

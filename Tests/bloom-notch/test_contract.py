@@ -72,3 +72,34 @@ def should_open(inward, cross, travel=22):
     return inward >= travel and inward > abs(cross) * 1.25
 assert should_open(30, 4) and not should_open(18, 1)
 assert not should_open(-30, 1) and not should_open(28, 30)
+
+# A release belongs to the strip. Only a subsequent press can select a live slot.
+button = swift.split("class BloomNotchButton:", 1)[1].split("class BloomNotchTouchStrip:", 1)[0]
+assert 'touch.phase == .began, touch.view === self' in button and 'accessibilityLabel = item.title' in button
+assert 'imageView.transform' in button and 'imageView.alpha = pressed' in button
+assert 'alpha = isEnabled ? 1 : 0.35' in button and 'button.isEnabled = isAvailable(action)' in swift
+release = swift.split('private func finishReveal(', 1)[1].split('@objc private func tapTrigger', 1)[0]
+assert 'showCompact()' in release and 'choose(' not in release and 'onHome()' not in release
+assert 'sender.isEnabled, sender.superview === surface' in swift and 'choose(sender.item)' in swift
+assert swift.count('onHome()') == 1 and 'case .home: dismissImmediately(); onHome()' in swift
+assert 'for action in prefs.actions' in swift and 'private func tapOutside() { collapse(animated: true) }' in swift
+expand = swift.split('private func expand(', 1)[1].split('private func removePanel()', 1)[0]
+assert 'surface.insertSubview(controller.view, at: 0)' in expand and 'compactButtons.removeAll' not in expand
+assert 'panelAction != action' in expand and 'UIWindow(' not in swift
+assert 'usable.divided(atDistance: 50, from: side)' in swift and 'host?.view.frame = panel' in swift
+
+# The button centers stay fixed in screen coordinates as the same surface expands.
+for edge, safe in [('top', (12, 63, 369, 752)), ('top', (10, 50, 144, 147)),
+                   ('left', (63, 8, 726, 353)), ('right', (63, 8, 726, 353)),
+                   ('left', (10, 8, 194, 144)), ('right', (10, 8, 194, 144))]:
+    top = edge == 'top'
+    compact = (150, 50) if top else (50, 150)
+    x, y, w, h = layout(edge, safe, (318, 254) if top else (280, 290))
+    bar = layout(edge, (x, y, w, h), compact)
+    assert bar == layout(edge, safe, compact)
+    bx, by, bw, bh = bar
+    assert (bw / 3 if top else bh / 3) >= 44 and (bh if top else bw) >= 44
+    if top: assert y + h - (by + bh) >= 44 + 44 + 9
+    elif edge == 'left': assert x + w - (bx + bw) >= 144
+    else: assert bx - x >= 144
+print('PASS: separate reveal and tap, single Home route, fixed targets and clear panel on all three edges')
