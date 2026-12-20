@@ -439,6 +439,106 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var gameBoxModules = false
     @State private var gameBoxStore = false
     @State private var gameBoxJIT = false
+    @AppStorage("BloomBoxMeloNXCatalogV1", store: LCUtils.appGroupUserDefault)
+    private var meloCatalogData = Data()
+    @AppStorage("BloomBoxMeloCafeCatalogV1", store: LCUtils.appGroupUserDefault)
+    private var cafeCatalogData = Data()
+    @State private var meloLibraryProvider: BloomBoxMeloNXLibrary.Provider = .nx
+    @AppStorage(BloomBoxMeloNXLibrary.requestKey, store: LCUtils.appGroupUserDefault)
+    private var meloRequestData = Data()
+    @State private var showMeloLibrary = false
+    @State private var pendingMeloReview: BloomBoxMeloNXLibrary.Snapshot?
+    @AppStorage(BloomBoxRetroArchLibrary.requestKey, store: LCUtils.appGroupUserDefault)
+    private var retroArchRequestData = Data()
+    @State private var showRPGLegacyLibrary = false
+    @State private var showRetroArchLibrary = false
+    @State private var retroArchOpening = false
+    @State private var guestRefresh = GuestRefresh()
+    @State private var localROMGames: [BloomBoxRPGGameLibrary.Game] = []
+    @State private var localROMIcons: [String: UIImage] = [:]
+    @State private var pendingROMRemoval: BloomBoxRPGGameLibrary.Game?
+    @State private var romIndexRevision = 0
+    @AppStorage(BloomBoxProfileStore.activeKey, store: LCUtils.appGroupUserDefault)
+    private var romArtworkProfile = BloomBoxUserProfile.primaryID
+    @AppStorage(BBExternalStoreConsent.key) private var romArtworkConsent = 0
+    @AppStorage(BBStoreVisibility.homeOverridesKey) private var romStoreOverrides = Data()
+    @AppStorage(BBStoreVisibility.pausedKey) private var romPausedStores = Data()
+
+    private struct ROMIndexTrigger: Equatable {
+        let phase: ScenePhase
+        let revision: Int
+        let profile: String
+        let consent: Int
+        let overrides: Data
+        let paused: Data
+    }
+
+
+    private func openLocalROM(_ game: BloomBoxRPGGameLibrary.Game) {
+        Task { @MainActor in
+            do { try await testRPGLegacyLaunch(game) }
+            catch { errorInfo = error.localizedDescription; errorShow = true }
+        }
+    }
+
+    @MainActor
+    private func refreshLocalROMs() async {
+        guard scenePhase == .active else { return }
+        let documents = LCPath.docPath
+        let profile = romArtworkProfile
+        let worker = Task.detached(priority: .utility) { () -> ([BloomBoxRPGGameLibrary.Game], [String: UIImage]) in
+            let games = (try? BloomBoxRPGGameLibrary.scan(documents: documents))?.games ?? []
+            let local = BloomBoxROMIconReader.thumbnails(documents: documents, games: games)
+            let installed = BloomBoxROMStoreArtwork.downloadedIcons(games: games, documents: documents)
+            guard !Task.isCancelled else { return ([], [:]) }
+            let candidates = games.isEmpty ? [] : await BloomBoxROMStoreArtwork.candidates()
+            guard !Task.isCancelled else { return ([], [:]) }
+            let localIcons = local.merging(installed) { _, storeIcon in storeIcon }
+            let icons = BloomBoxROMStoreArtwork.resolved(games: games, local: localIcons,
+                                                         profile: profile, candidates: candidates)
+            var shared: [Data: UIImage] = [:]
+            var images: [String: UIImage] = [:]
+            for (key, bytes) in icons {
+                if Task.isCancelled { return ([], [:]) }
+                guard let image = shared[bytes] ?? UIImage(data: bytes) else { continue }
+                shared[bytes] = image
+                images[key] = image
+            }
+            return (games, images)
+        }
+        let (games, images) = await withTaskCancellationHandler(operation: { await worker.value },
+                                                               onCancel: { worker.cancel() })
+        guard !Task.isCancelled, profile == romArtworkProfile else { return }
+        localROMGames = games
+        localROMIcons = images
+    }
+    @MainActor private func moveROMToTrash(_ game: BloomBoxRPGGameLibrary.Game) {
+        guard localROMGames.contains(where: { $0.id == game.id }),
+              !retroArchOpening,
+              !(sharedModel.apps + sharedModel.hiddenApps).contains(where: {
+                  $0.bundleIdentifier.lowercased() == BloomBoxRetroArchLibrary.guestBundleID && $0.isAppRunning
+              }) else {
+            errorInfo = retroArchText("Cierra RetroArch antes de mover el juego.", "Close RetroArch before moving the game.")
+            errorShow = true
+            return
+        }
+        do {
+            try BloomBoxLocalROMFiles.moveToTrash(game, documents: LCPath.docPath)
+            NotificationCenter.default.post(name: .bloomBoxROMFilesChanged, object: nil)
+        } catch {
+            errorInfo = retroArchText("No se pudo mover este juego. Revisa su ubicación en Archivos → ROMs.",
+                                      "Couldn’t move this game. Check its location in Files → ROMs.")
+            errorShow = true
+        }
+    }
+
+    @State private var retroArchStatus: String?
+    @State private var retroArchReview: RetroArchReview?
+    private struct RetroArchReview {
+        let scope: BloomBoxRetroArchLibrary.Scope
+        let report: BloomBoxRetroArchLibrary.Report
+        var confirmed = false
+    }
     @State private var pendingGameBoxModule: BloomBoxModulesPanel.Destination?
     private var builtInSideStore: LCAppModel? { LiveBoardBundledApps.sideStore }
     @State var didAppear = false
@@ -452,7 +552,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     // ipa installing stuff
     @State var installprogressVisible = false
     @State var installProgressPercentage : Float = 0.0
-    @State var installObserver : NSKeyValueObservation?
     @State private var installationCelebrationVisible = false
     @State private var installationCelebrationFinished = false
     @State private var pendingShortcut: BBGuestShortcut?
@@ -511,7 +610,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     @State private var isViewAppeared = false
     
-    @ObservedObject var searchContext: SearchContext = SearchContext()
+    @StateObject private var searchContext = SearchContext()
     var sortedApps: [LCAppModel] {
         return sharedAppSortManager.sortedApps
     }
@@ -644,6 +743,461 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         return LiveContainerHomeAdapter.installedAndroidApps(host: host, profileID: activeLauncherProfileID)
     }
 
+    // MARK: RetroArch guest library diagnostics
+
+    private var visibleRetroArchGuests: [LCAppModel] {
+        sharedModel.apps.filter { app in
+            app.bundleIdentifier.lowercased() == BloomBoxRetroArchLibrary.guestBundleID &&
+                !app.appInfo.isLocked && !app.appInfo.isHidden &&
+                ((app.appInfo.urlSchemes() as? [String]) ?? []).contains(BloomBoxRetroArchLibrary.guestScheme)
+        }
+    }
+
+    private func retroArchGuest() -> LCAppModel? {
+        let eligible = visibleRetroArchGuests
+        return eligible.count == 1 ? eligible.first : nil
+    }
+
+    // Find the current primary container, even if a saved default points to
+    // the previous install. Never adopt a folder from a different guest.
+    private func primaryROMRetroArchContainer(_ host: LCAppModel, bundleID: String) -> String? {
+        let owned = host.uiContainers.filter { $0.appIdentifier == bundleID }
+        for name in [host.uiDefaultDataFolder, host.appInfo.dataUUID].compactMap({ $0 }) {
+            if owned.contains(where: { $0.folderName == name }) { return name }
+        }
+        return owned.count == 1 ? owned.first?.folderName : nil
+    }
+
+    private func currentROMRetroArchContainer(_ host: LCAppModel, bundleID: String) -> String? {
+        if activeLauncherProfileID == BloomBoxUserProfile.primaryID {
+            return primaryROMRetroArchContainer(host, bundleID: bundleID)
+        }
+        return retroArchScope(host)?.container
+    }
+
+    private func retroArchScope(_ host: LCAppModel) -> BloomBoxRetroArchLibrary.Scope? {
+        guard let scope = meloScope(for: host) else { return nil }
+        return .init(profileID: scope.profileID, guestKey: scope.guestKey, container: scope.container,
+                     installedAt: host.appInfo.installationDate, version: host.appInfo.version() ?? "")
+    }
+
+    private func retroArchText(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+
+    // Probe the same local game and bundled core as launch, without granting
+    // access, opening RetroArch or modifying its container.
+    @MainActor private func canPlayDownload(_ game: BloomBoxRPGGameLibrary.Game) -> Bool {
+        let hosts = visibleRetroArchGuests
+        guard hosts.count == 1, let host = hosts.first,
+              let path = host.appInfo.bundlePath(), !path.isEmpty,
+              let bundleID = host.appInfo.bundleIdentifier(),
+              let folder = currentROMRetroArchContainer(host, bundleID: bundleID),
+              let container = host.uiContainers.first(where: { $0.folderName == folder && $0.appIdentifier == bundleID }),
+              container.containerGuardEnabled else { return false }
+        let grants = CGSharedFoldersView.retroArchInitialGrant(container: container, bundleID: bundleID)
+            ?? UserDefaults.standard.dictionary(forKey: BloomBoxRPGLegacyLaunch.grantKey(
+                bundleID: bundleID, container: folder)) as? [String: String] ?? [:]
+        return (try? BloomBoxRPGLegacyLaunch.request(game: game, documents: LCPath.docPath,
+                    guestApp: URL(fileURLWithPath: path, isDirectory: true), grants: grants)) != nil
+    }
+
+    @MainActor
+    private func testRPGLegacyLaunch(_ game: BloomBoxRPGGameLibrary.Game) async throws {
+        guard !retroArchOpening else {
+            throw retroArchText("RetroArch ya está iniciando.", "RetroArch is already starting.")
+        }
+        if !retroArchRequestData.isEmpty {
+            if let pending = try? JSONDecoder().decode(BloomBoxRetroArchLibrary.Pending.self, from: retroArchRequestData),
+               visibleRetroArchGuests.contains(where: { retroArchScope($0) == pending.scope }) {
+                throw retroArchText("Cierra la consulta del catálogo de RetroArch antes de jugar.",
+                                    "Close the RetroArch library query before playing.")
+            }
+            // A pending query from an uninstalled guest belongs to that old
+            // install only; clearing it does not touch the new guest or saves.
+            retroArchRequestData = Data()
+        }
+        let hosts = visibleRetroArchGuests
+        guard hosts.count <= 1 else {
+            throw retroArchText("Hay dos o más copias compatibles de RetroArch. Deja visible solo la que quieres usar.",
+                                "More than one compatible RetroArch is installed. Leave only the copy you want to use visible.")
+        }
+        guard let host = hosts.first else {
+            throw retroArchText("Instala RetroArch para iOS como app invitada y déjala visible y desbloqueada.",
+                                "Install RetroArch for iOS as a visible, unlocked guest app.")
+        }
+        guard let bundlePath = host.appInfo.bundlePath(), !bundlePath.isEmpty,
+              let bundleID = host.appInfo.bundleIdentifier() else {
+            throw retroArchText("No se pudo leer esta instalación de RetroArch.",
+                                "This RetroArch installation could not be read.")
+        }
+        guard !host.isAppRunning else {
+            throw retroArchText("Cierra RetroArch antes de probar. Los permisos se aplican al iniciar.",
+                                "Close RetroArch before testing. Folder grants take effect at startup.")
+        }
+        host.ensurePrimaryContainer()
+        let resolvedFolder: String?
+        if activeLauncherProfileID == BloomBoxUserProfile.primaryID {
+            resolvedFolder = primaryROMRetroArchContainer(host, bundleID: bundleID)
+        } else {
+            resolvedFolder = try BloomBoxProfileContainerAdapter.containerForLaunch(app: host, explicitlyRequested: nil)
+        }
+        guard let folder = resolvedFolder,
+              let container = host.uiContainers.first(where: { $0.folderName == folder && $0.appIdentifier == bundleID }),
+              container.containerGuardEnabled else {
+            throw retroArchText("Configura el contenedor de RetroArch para este perfil y deja ContainerGuard activado.",
+                                "Set up this profile’s RetroArch container and keep ContainerGuard active.")
+        }
+        let initial = CGSharedFoldersView.retroArchInitialGrant(container: container, bundleID: bundleID)
+        let grants = initial ?? UserDefaults.standard.dictionary(forKey: BloomBoxRPGLegacyLaunch.grantKey(
+            bundleID: bundleID, container: folder)) as? [String: String] ?? [:]
+        let request: URL
+        do {
+            request = try BloomBoxRPGLegacyLaunch.request(game: game, documents: LCPath.docPath,
+                       guestApp: URL(fileURLWithPath: bundlePath, isDirectory: true), grants: grants)
+        } catch BloomBoxRPGLegacyLaunch.Failure.noWriteGrant {
+            throw retroArchText("Comparte ROMs una sola vez con lectura y escritura en los ajustes del contenedor de RetroArch. También puedes compartir solo la carpeta de este juego. Si cambiaste o revocaste el permiso, BloomBox respeta tu decisión.",
+                                "Share ROMs once with read and write access in the RetroArch container settings. You can also share just this game’s folder. BloomBox keeps any permission you changed or revoked.")
+        } catch BloomBoxRPGLegacyLaunch.Failure.coreMissing {
+            let platform = game.platform?.rawValue ?? "ROM"
+            throw retroArchText("Esta copia de RetroArch no trae el core para \(platform).",
+                                "This copy of RetroArch does not include the core for \(platform).")
+        } catch {
+            throw retroArchText("El juego ya no está en esa ruta o no se puede abrir desde GameBox. Actualiza la lista.",
+                                "The game is no longer at that path or can’t be opened from GameBox. Refresh the library.")
+        }
+
+        if let initial {
+            CGSharedFoldersView.saveRetroArchInitialGrant(initial, container: container, bundleID: bundleID)
+        }
+        retroArchOpening = true
+        defer { retroArchOpening = false }
+        try await host.launchRetroArchInBloomBox(container: folder, gameURL: request)
+    }
+
+    @MainActor
+    private func openRetroArchGuest(requestLibrary: Bool) async {
+        guard liveBoardMode == "gamebox", !retroArchOpening, retroArchRequestData.isEmpty,
+              let host = retroArchGuest() else { return }
+        retroArchOpening = true
+        defer { retroArchOpening = false }
+        retroArchReview = nil
+        retroArchStatus = nil
+        let requestedProfile = activeLauncherProfileID
+        do {
+            host.ensurePrimaryContainer()
+            _ = try BloomBoxProfileContainerAdapter.containerForLaunch(app: host, explicitlyRequested: nil)
+            guard let scope = retroArchScope(host), scope.profileID == requestedProfile else {
+                throw retroArchText("No se encontró el contenedor de RetroArch de este perfil.",
+                                    "RetroArch’s container for this profile could not be resolved.")
+            }
+
+            var request: URL?
+            if requestLibrary {
+                guard let scheme = LCUtils.appUrlScheme(),
+                      let target = BloomBoxRetroArchLibrary.libraryRequest(callbackScheme: scheme) else {
+                    throw retroArchText("Esta instalación no admite la respuesta de RetroArch.",
+                                        "This installation cannot receive a RetroArch reply.")
+                }
+                let pending = BloomBoxRetroArchLibrary.Pending(scope: scope,
+                                                              callbackScheme: scheme, startedAt: Date())
+                retroArchRequestData = try JSONEncoder().encode(pending)
+                request = target
+            }
+
+            showRetroArchLibrary = false
+            // Keep the normal launch machinery. This experiment does not
+            // opt into JIT or deliver file paths or game launch commands.
+            try await host.runApp(containerFolderName: scope.container,
+                                  urlStr: request?.absoluteString, forceJIT: false)
+        } catch {
+            retroArchRequestData = Data()
+            errorInfo = error.localizedDescription
+            errorShow = true
+        }
+    }
+
+    private func receiveRetroArchLibrary(_ delivery: BloomBoxRetroArchLibrary.Delivery) {
+        guard liveBoardMode == "gamebox",
+              let pending = try? JSONDecoder().decode(BloomBoxRetroArchLibrary.Pending.self, from: retroArchRequestData),
+              let host = retroArchGuest(), let scope = retroArchScope(host),
+              let scheme = LCUtils.appUrlScheme(),
+              pending.accepts(scope: scope, scheme: scheme, now: Date()) else {
+            BloomBoxRetroArchLibrary.trace("inactive-request-or-guest-changed", transport: delivery.transport)
+            return
+        }
+        retroArchRequestData = Data()
+        guard let report = BloomBoxRetroArchLibrary.decode(delivery.url, appScheme: scheme) else {
+            BloomBoxRetroArchLibrary.trace("invalid-reply", transport: delivery.transport)
+            retroArchStatus = retroArchText(
+                "La respuesta no es válida o supera el límite. No se importaron juegos.",
+                "The reply is invalid or exceeds the size limit. No games were imported.")
+            showRetroArchLibrary = true
+            return
+        }
+        // This URL is not authenticated. Never launch or persist its data.
+        // Show names only after an additional confirmation in GameBox.
+        retroArchReview = .init(scope: scope, report: report)
+        BloomBoxRetroArchLibrary.trace("reply-accepted", transport: delivery.transport)
+        retroArchStatus = retroArchText("Respuesta recibida de RetroArch.", "Reply received from RetroArch.")
+        showRetroArchLibrary = true
+    }
+
+    private func expireRetroArchRequest() {
+        guard !retroArchRequestData.isEmpty else { return }
+        guard let pending = try? JSONDecoder().decode(BloomBoxRetroArchLibrary.Pending.self, from: retroArchRequestData),
+              let host = retroArchGuest(), let scope = retroArchScope(host),
+              let scheme = LCUtils.appUrlScheme(), liveBoardMode == "gamebox",
+              pending.accepts(scope: scope, scheme: scheme, now: Date()) else {
+            retroArchRequestData = Data()
+            retroArchStatus = retroArchText(
+                "La consulta acabó sin una respuesta aceptada. Puedes abrir RetroArch y elegir un juego manualmente.",
+                "The request ended without an accepted reply. You can open RetroArch and choose a game manually.")
+            return
+        }
+    }
+
+    private func clearRetroArchDiagnostic() {
+        retroArchRequestData = Data()
+        retroArchReview = nil
+        retroArchStatus = nil
+        showRetroArchLibrary = false
+    }
+
+    private var retroArchLibrarySheet: some View {
+        let hasGuest = retroArchGuest() != nil
+        let waitingForReply = !retroArchRequestData.isEmpty
+        return NavigationStack {
+            List {
+                Section {
+                    Text(retroArchText(
+                        "Diagnóstico experimental. No importa juegos ni cambia partidas. El arranque directo está desactivado: RetroArch busca por nombre de archivo y no garantiza que sea único.",
+                        "Experimental diagnostics. No games are imported and saves are unchanged. Direct launch is disabled: RetroArch searches by filename and cannot guarantee a unique match."))
+                    if let retroArchStatus { Text(retroArchStatus).foregroundStyle(.secondary) }
+                    if !hasGuest {
+                        Text(retroArchText(
+                            "Necesitas una sola copia visible y desbloqueada de RetroArch para iOS instalada como invitada en BloomBox.",
+                            "Install one visible, unlocked copy of RetroArch for iOS as a BloomBox guest."))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let review = retroArchReview {
+                    retroArchReviewSection(review)
+                }
+                Section {
+                    Button(retroArchText("Consultar biblioteca de este perfil", "Check this profile’s library")) {
+                        Task { await openRetroArchGuest(requestLibrary: true) }
+                    }
+                    .disabled(!hasGuest || waitingForReply || retroArchOpening)
+                    .accessibilityIdentifier("bloombox.retroarch.request")
+                    if waitingForReply {
+                        Text(retroArchText("Esperando respuesta de RetroArch…", "Waiting for RetroArch’s reply…"))
+                        Button(retroArchText("Cancelar consulta", "Cancel request"), role: .cancel) {
+                            retroArchRequestData = Data()
+                        }
+                    }
+                    Button(retroArchText("Abrir RetroArch", "Open RetroArch")) {
+                        Task { await openRetroArchGuest(requestLibrary: false) }
+                    }
+                    .disabled(!hasGuest || waitingForReply || retroArchOpening)
+                    .accessibilityIdentifier("bloombox.retroarch.open-guest")
+                }
+            }
+            .navigationTitle(retroArchText("RetroArch · Diagnóstico", "RetroArch · Diagnostics"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(retroArchText("Listo", "Done")) { showRetroArchLibrary = false }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func retroArchReviewSection(_ review: RetroArchReview) -> some View {
+        if !review.confirmed {
+            Section {
+                Text(retroArchText(
+                    "Llegó una respuesta con \(review.report.rows.count) entradas. BloomBox no puede verificar quién la envió. Puedes revisar la lista sin guardarla.",
+                    "A reply contains \(review.report.rows.count) entries. BloomBox cannot verify who sent it. You can review the list without saving it."))
+                Button(retroArchText("Ver diagnóstico", "Review diagnostics")) {
+                    guard let host = retroArchGuest(), retroArchScope(host) == review.scope else {
+                        retroArchReview = nil
+                        return
+                    }
+                    retroArchReview?.confirmed = true
+                }
+                .accessibilityIdentifier("bloombox.retroarch.confirm-review")
+                Button(retroArchText("Descartar", "Discard"), role: .cancel) { retroArchReview = nil }
+            }
+        } else {
+            Section(retroArchText("Posibles juegos EasyRPG", "Possible EasyRPG games")) {
+                Text(retroArchText(
+                    "\(review.report.rows.count) entradas recibidas; \(review.report.repeatedRowCount) comparten nombre de archivo. No es una comprobación de toda la biblioteca.",
+                    "\(review.report.rows.count) entries received; \(review.report.repeatedRowCount) share filenames. This does not establish that the library is complete."))
+                    .foregroundStyle(.secondary)
+                let candidates = review.report.rows.filter { $0.entry.possibleEasyRPG }
+                if candidates.isEmpty {
+                    Text(retroArchText("No se detectaron entradas de EasyRPG en la respuesta.",
+                                        "No EasyRPG entries were identified in the reply."))
+                }
+                ForEach(candidates) { row in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: row.entry.titleName)
+                        Text(verbatim: [row.entry.filename, row.entry.system].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary)
+                        if row.observedMatches > 1 {
+                            Label(retroArchText("Nombre repetido", "Duplicate filename"), systemImage: "exclamationmark.triangle")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func meloHost(_ provider: BloomBoxMeloNXLibrary.Provider) -> LCAppModel? {
+        sharedModel.apps.first { app in
+            app.bundleIdentifier.lowercased() == provider.bundleID && !app.appInfo.isLocked &&
+            ((app.appInfo.urlSchemes() as? [String]) ?? []).contains(provider.rawValue)
+        }
+    }
+
+    private func meloScope(for app: LCAppModel) -> BloomBoxMeloNXLibrary.Scope? {
+        guard let path = app.appInfo.relativeBundlePath, !path.isEmpty else { return nil }
+        let key = (app.uiIsShared ? "shared/" : "private/") + path + "/" + app.bundleIdentifier
+        let profile = activeLauncherProfileID
+        let container: String?
+        if profile == BloomBoxUserProfile.primaryID {
+            container = app.uiDefaultDataFolder ?? app.appInfo.dataUUID ?? app.uiContainers.first?.folderName
+        } else {
+            container = BloomBoxProfileStore.mapping(for: profile, appKey: key)
+        }
+        guard let container, app.uiContainers.contains(where: { $0.folderName == container }) else { return nil }
+        return .init(profileID: profile, guestKey: key, container: container)
+    }
+
+    private func meloData(_ provider: BloomBoxMeloNXLibrary.Provider) -> Data {
+        provider == .nx ? meloCatalogData : cafeCatalogData
+    }
+
+    private func meloGames(_ provider: BloomBoxMeloNXLibrary.Provider) -> [BloomBoxMeloNXLibrary.Game] {
+        guard let host = meloHost(provider), let scope = meloScope(for: host),
+              let cached = BloomBoxMeloNXLibrary.snapshots(meloData(provider))[activeLauncherProfileID],
+              cached.scope == scope else { return [] }
+        return cached.games.filter { $0.source == provider }
+    }
+
+    @MainActor
+    private func requestMeloLibrary(_ provider: BloomBoxMeloNXLibrary.Provider) async {
+        do {
+            guard let host = meloHost(provider), let scheme = LCUtils.appUrlScheme(),
+                  let request = BloomBoxMeloNXLibrary.catalogRequest(callbackScheme: scheme, provider: provider) else {
+                throw "Necesitas una copia compatible de \(provider.name) instalada en BloomBox."
+            }
+            host.ensurePrimaryContainer()
+            _ = try BloomBoxProfileContainerAdapter.containerForLaunch(app: host, explicitlyRequested: nil)
+            guard let scope = meloScope(for: host) else {
+                throw "No se encontró el contenedor de \(provider.name) de este perfil."
+            }
+            meloRequestData = try JSONEncoder().encode(BloomBoxMeloNXLibrary.Pending(scope: scope, startedAt: Date(), provider: provider))
+            try await host.runApp(containerFolderName: scope.container, urlStr: request.absoluteString)
+        } catch {
+            meloRequestData = Data()
+            errorInfo = error.localizedDescription
+            errorShow = true
+        }
+    }
+
+    private func receiveMeloLibrary(_ url: URL) {
+        guard let pending = try? JSONDecoder().decode(BloomBoxMeloNXLibrary.Pending.self, from: meloRequestData),
+              pending.source == BloomBoxMeloNXLibrary.callbackProvider(url),
+              pending.isCurrent(profileID: activeLauncherProfileID, now: Date()),
+              let host = meloHost(pending.source), meloScope(for: host) == pending.scope,
+              let scheme = LCUtils.appUrlScheme() else { return }
+        meloRequestData = Data()
+        guard let games = BloomBoxMeloNXLibrary.decodeCatalog(url, appScheme: scheme, provider: pending.source), !games.isEmpty else {
+            errorInfo = BloomBoxL10n.isEnglish
+                ? "No compatible games were returned. Your saved list was kept."
+                : "\(pending.source.name) no devolvió juegos compatibles. Se conservó tu lista guardada."
+            errorShow = true
+            return
+        }
+        // A custom URL isn't proof of sender identity. Show the data for review
+        // and never launch games or overwrite a list just from a callback.
+        meloLibraryProvider = pending.source
+        pendingMeloReview = .init(scope: pending.scope, games: games)
+        showMeloLibrary = true
+    }
+
+    @MainActor
+    private func launchMeloGame(_ game: BloomBoxMeloNXLibrary.Game, forceJIT: Bool) async {
+        guard let app = meloHost(game.source), let scope = meloScope(for: app), meloGames(game.source).contains(game),
+              let target = BloomBoxMeloNXLibrary.gameLink(game) else { return }
+        do {
+            try await app.runApp(containerFolderName: scope.container, urlStr: target.absoluteString,
+                                 forceJIT: forceJIT ? true : nil)
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
+        }
+    }
+
+    private var meloLibrarySheet: some View {
+        let en = BloomBoxL10n.isEnglish
+        let provider = meloLibraryProvider
+        let cached = meloGames(provider)
+        return NavigationStack {
+            List {
+                if let reviewed = pendingMeloReview {
+                    Section {
+                        Button(en ? "Add to GameBox" : "Añadir a GameBox") {
+                            guard let host = meloHost(provider), meloScope(for: host) == reviewed.scope,
+                                  reviewed.games.allSatisfy({ $0.source == provider }),
+                                  let updated = BloomBoxMeloNXLibrary.saving(reviewed, into: meloData(provider)) else { return }
+                            if provider == .nx { meloCatalogData = updated }
+                            else { cafeCatalogData = updated }
+                            pendingMeloReview = nil
+                            showMeloLibrary = false
+                        }
+                        .accessibilityIdentifier("bloombox.melonx.confirm-library")
+                        ForEach(reviewed.games) { game in Text(game.titleName) }
+                    } header: {
+                        Text(en ? "Review games returned by \(provider.name)" : "Revisa los juegos recibidos de \(provider.name)")
+                    }
+                } else {
+                    Section {
+                        Button(en ? "Connect \(provider.name) library" : "Conectar biblioteca de \(provider.name)") {
+                            showMeloLibrary = false
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 400_000_000)
+                                await requestMeloLibrary(provider)
+                            }
+                        }
+                        .disabled(meloHost(provider) == nil)
+                        .accessibilityIdentifier("bloombox.melonx.connect")
+                    } footer: {
+                        Text(meloHost(provider) == nil
+                             ? (en ? "Install a compatible \(provider.name) inside BloomBox first."
+                                   : "Instala primero una versión compatible de \(provider.name) dentro de BloomBox.")
+                             : (en ? "\(provider.name) sends the games for this profile. No ROMs or saves are copied."
+                                   : "\(provider.name) devuelve los juegos de este perfil. No se copian ROMs ni partidas."))
+                    }
+                    if !cached.isEmpty {
+                        Section(en ? "In GameBox" : "En GameBox") {
+                            ForEach(cached) { game in Text(game.titleName) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(en ? "\(provider.name) library" : "Biblioteca de \(provider.name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(en ? "Done" : "Listo") { showMeloLibrary = false }
+                }
+            }
+        }
+    }
+
     // GameBox only owns presentation. Every action reuses the live host launch,
     // preflight, compatibility, guest orientation and app-management paths.
     @available(iOS 16.0, *)
@@ -652,8 +1206,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         let androidGames = gameBoxInstalledAPKs
         // Adapt host guest models to a portable, display-only BloomBox contract.
         // No LiveContainer/SideStore runtime types leak into GameBox source.
-        return BloomBoxGameBoxV2Screen(
-            entries: guests.map { app in
+        let guestEntries = guests.map { app in
                 BloomBoxGameBoxEntry(
                     id: liveBoardAppKey(app),
                     bundleID: app.bundleIdentifier,
@@ -661,11 +1214,33 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     loadIcon: { [dark = darkModeIcon] in LiveBoardIconStore.image(app, dark: dark) },
                     requiresJIT: app.appInfo.isJITNeeded,
                     sharedMediaFolder: app.appInfo.isShared && !app.appInfo.isLocked ? app.appInfo.relativeBundlePath : nil)
-            } + androidGames.map { game in
+        }
+        let apkEntries = androidGames.map { game in
                 BloomBoxGameBoxEntry(id: game.key, bundleID: "com.husk.app",
                                      name: game.title, loadIcon: { game.icon }, requiresJIT: true)
-            },
+        }
+        let emulatorGames = BloomBoxMeloNXLibrary.Provider.allCases.flatMap { meloGames($0) }
+        let meloEntries = emulatorGames.map { game in
+                BloomBoxGameBoxEntry(id: game.id, bundleID: game.source.bundleID,
+                                     name: game.titleName, loadIcon: { nil }, requiresJIT: true)
+        }
+        let romEntries = localROMGames.map { game in
+            BloomBoxGameBoxEntry(id: BloomBoxROMTiles.key(game),
+                                 bundleID: game.platform == .easyRPG ? "bloombox.rpglegacy" : "bloombox.rom",
+                                 name: game.title, loadIcon: { localROMIcons[game.id] ?? UIImage(systemName: "gamecontroller.fill") },
+                                 requiresJIT: false)
+        }
+        return BloomBoxGameBoxV2Screen(
+            entries: guestEntries + apkEntries + meloEntries + romEntries,
             launch: { key in
+                if let game = localROMGames.first(where: { BloomBoxROMTiles.key($0) == key }) {
+                    openLocalROM(game)
+                    return
+                }
+                if let game = emulatorGames.first(where: { $0.id == key }) {
+                    Task { await launchMeloGame(game, forceJIT: false) }
+                    return
+                }
                 if androidGames.contains(where: { $0.key == key }) {
                     LCUtils.appGroupUserDefault.set(key, forKey: "BloomBoxPendingHuskLaunchKey")
                     liveBoardMode = "ios"
@@ -675,6 +1250,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { await launchFromLiveBoard(app) }
             },
             launchWithJIT: { key in
+                if let game = localROMGames.first(where: { BloomBoxROMTiles.key($0) == key }) {
+                    openLocalROM(game)
+                    return
+                }
+                if let game = emulatorGames.first(where: { $0.id == key }) {
+                    Task { await launchMeloGame(game, forceJIT: true) }
+                    return
+                }
                 if androidGames.contains(where: { $0.key == key }) {
                     LCUtils.appGroupUserDefault.set(key, forKey: "BloomBoxPendingHuskLaunchKey")
                     liveBoardMode = "ios"
@@ -684,6 +1267,15 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { await launchFromLiveBoard(app, forceJIT: true) }
             },
             manage: { key in
+                if localROMGames.contains(where: { BloomBoxROMTiles.key($0) == key }) {
+                    openGameBoxTool("rpg-legacy")
+                    return
+                }
+                if let game = emulatorGames.first(where: { $0.id == key }) {
+                    meloLibraryProvider = game.source
+                    showMeloLibrary = true
+                    return
+                }
                 if androidGames.contains(where: { $0.key == key }) {
                     liveBoardMode = "ios"
                     return
@@ -708,6 +1300,17 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         case "sources": sharedModel.selectedTab = .sources
         case "modules": gameBoxModules = true
         case "jit": gameBoxJIT = true
+        case "rpg-legacy":
+            guard liveBoardMode == "gamebox" else { return }
+            showRPGLegacyLibrary = true
+        case "retroarch":
+            guard liveBoardMode == "gamebox" else { return }
+            expireRetroArchRequest()
+            showRetroArchLibrary = true
+        case "melonx", "melocafe":
+            guard let provider = BloomBoxMeloNXLibrary.Provider(rawValue: destination) else { return }
+            meloLibraryProvider = provider
+            showMeloLibrary = true
         case "settings": sharedModel.selectedTab = .settings
         default: break
         }
@@ -733,6 +1336,17 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     private func gameBoxToolPresentation<Content: View>(_ content: Content) -> some View {
         content
+            .sheet(isPresented: $showMeloLibrary, onDismiss: { pendingMeloReview = nil }) {
+                meloLibrarySheet
+            }
+            .sheet(isPresented: $showRPGLegacyLibrary, onDismiss: { romIndexRevision &+= 1 }) {
+                BloomBoxRPGGameLibrarySheet(onTestLaunch: testRPGLegacyLaunch)
+            }
+            .sheet(isPresented: $showRetroArchLibrary, onDismiss: {
+                if !showRetroArchLibrary { retroArchReview = nil }
+            }) {
+                retroArchLibrarySheet
+            }
             .sheet(isPresented: $gameBoxStore) {
                 BloomBoxAppStore(apps: launcherApps, openSources: {
                     gameBoxStore = false
@@ -1185,8 +1799,43 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
     }
 
-    var body: some View {
+    private var launcherWithROMRemoval: some View {
         gameBoxToolPresentation(launcherAlerts)
+        .alert(retroArchText("¿Mover este juego a papelera?", "Move this game to Trash?"),
+               isPresented: Binding(get: { pendingROMRemoval != nil }, set: { if !$0 { pendingROMRemoval = nil } }),
+               presenting: pendingROMRemoval) { game in
+            Button(retroArchText("Mover a papelera", "Move to Trash"), role: .destructive) { moveROMToTrash(game) }
+            Button(retroArchText("Cancelar", "Cancel"), role: .cancel) {}
+        } message: { game in
+            Text(game.title + "\n" + retroArchText(
+                "Puedes recuperarlo en Archivos → ROMs → Papelera. Si es un proyecto RPG Maker, se mueve toda su carpeta.",
+                "You can recover it in Files → ROMs → Trash. For RPG Maker, the whole project folder moves."))
+        }
+    }
+
+    var body: some View {
+        launcherWithROMRemoval
+        .environment(\.bloomBoxROMTiles, .init(games: localROMGames, icons: localROMIcons, open: openLocalROM,
+                                               requestRemoval: { pendingROMRemoval = $0 }))
+        .task(id: ROMIndexTrigger(phase: scenePhase, revision: romIndexRevision,
+                                  profile: romArtworkProfile, consent: romArtworkConsent,
+                                  overrides: romStoreOverrides, paused: romPausedStores)) {
+            await refreshLocalROMs()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
+            romIndexRevision &+= 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxROMFilesChanged)) { _ in
+            romIndexRevision &+= 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxROMArtworkChanged)) { _ in
+            romIndexRevision &+= 1
+        }
+        .overlay {
+            BloomDownloadOverlay(profile: activeLauncherProfileID, playable: canPlayDownload,
+                                 openROM: openLocalROM,
+                                 shouldOfferRetroArch: { visibleRetroArchGuests.isEmpty })
+        }
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))
         .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
@@ -1218,6 +1867,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
             refreshInstalledGuestsFromDisk()
         }
+        .onDisappear { guestRefresh.cancel() }
         // An embedded guest may finish installing after Home's original
         // startup scan, so refresh as soon as the host becomes active.
         .onChange(of: scenePhase) { phase in
@@ -1240,12 +1890,38 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 self.pendingShortcut = nil
                 if pendingShortcut.resolve(sharedModel.apps) != nil { shortcutOffer = pendingShortcut }
             }
+            if scenePhase == .active { expireRetroArchRequest() }
             guard scenePhase == .active, !manageLibrary, liveBoardMode == "ios" else { return }
             refreshInstalledGuestsFromDisk()
         }
         .task {
             // Always nonblocking; launches use the previously validated cache.
             await remoteGameProfiles.refreshIfNeeded()
+        }
+        .task(id: retroArchRequestData) {
+            let data = retroArchRequestData
+            guard !data.isEmpty,
+                  let pending = try? JSONDecoder().decode(BloomBoxRetroArchLibrary.Pending.self, from: data)
+            else { return }
+            let remaining = max(0, BloomBoxRetroArchLibrary.requestLifetime - Date().timeIntervalSince(pending.startedAt))
+            guard remaining <= BloomBoxRetroArchLibrary.requestLifetime else {
+                expireRetroArchRequest()
+                return
+            }
+            do {
+                try await Task.sleep(nanoseconds: UInt64((remaining + 0.05) * 1_000_000_000))
+                guard !Task.isCancelled, retroArchRequestData == data else { return }
+                expireRetroArchRequest()
+            } catch {}
+        }
+        .onChange(of: liveBoardMode) { mode in
+            if mode != "gamebox" { clearRetroArchDiagnostic() }
+        }
+        .onChange(of: activeLauncherProfileID) { _ in
+            clearRetroArchDiagnostic()
+            meloRequestData = Data()
+            if pendingMeloReview != nil { showMeloLibrary = false }
+            pendingMeloReview = nil
         }
         .onChange(of: sharedModel.deepLink) { link in
             guard sharedModel.selectedTab == .apps, let link else { return }
@@ -1572,14 +2248,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 }
                 // Shared apps, and private apps with LiveProcess access explicitly
                 // permitted in Developer Settings, can use the virtual-window path.
-                let defaults = LCUtils.appGroupUserDefault
-                // The Home session uses in-app windows, never a replacement host process.
-                defaults.set(MultitaskMode.virtualWindow.rawValue, forKey: "LCMultitaskMode")
-                UserDefaults.standard.set(true, forKey: "LCLaunchMultitaskMaximized")
-                defaults.set(true, forKey: "LCMaxOneAppOnStage")
-                if defaults.object(forKey: "LCMultitaskBottomWindowBar") == nil {
-                    defaults.set(true, forKey: "LCMultitaskBottomWindowBar")
-                }
+                LCAppModel.configureBloomBoxGuestSession()
                 try await app.launchFromLibrary(multitask: true, forceJIT: jitOverride)
             } else {
                 try await app.launchFromLibrary(forceJIT: jitOverride)
@@ -1629,44 +2298,75 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     // already mounted, leaving the in-memory registry stale until a restart.
     // Reconcile only missing folders: never rebuild an existing LCAppModel or
     // overwrite its running state, profile settings, data, or icon placement.
+    private final class GuestRefresh {
+        var job: Task<Void, Never>?
+        var pending = false
+        func cancel() {
+            job?.cancel()
+            job = nil
+            pending = false
+        }
+    }
+
+    private nonisolated static func scanGuestFolders(_ roots: [(URL, Bool)]) async -> [(URL, Bool)] {
+        let fm = FileManager.default
+        let interval = BloomPerformance.begin("MinimalGuestScan")
+        defer { BloomPerformance.end("MinimalGuestScan", interval) }
+        var result: [(URL, Bool)] = []
+        for (root, shared) in roots {
+            guard !Task.isCancelled else { return [] }
+            guard let entries = try? fm.contentsOfDirectory(at: root,
+                includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
+            for entry in entries where entry.pathExtension.lowercased() == "app" {
+                result.append((entry, shared))
+            }
+        }
+        return result
+    }
+
+    // Keep the 1.5 s fallback and lifecycle events, but never overlap scans.
     @MainActor private func refreshInstalledGuestsFromDisk() {
         guard !installprogressVisible else { return }
-        let fm = FileManager.default
+        let refresh = guestRefresh
+        guard refresh.job == nil else { refresh.pending = true; return }
+        var roots: [(URL, Bool)] = [(LCPath.bundlePath, false)]
+        if LCPath.lcGroupDocPath != LCPath.docPath { roots.append((LCPath.lcGroupBundlePath, true)) }
+        refresh.job = Task(priority: .utility) { @MainActor in
+            repeat {
+                refresh.pending = false
+                let candidates = await Self.scanGuestFolders(roots)
+                guard !Task.isCancelled else { return }
+                if !installprogressVisible { reconcileGuestFolders(candidates) }
+            } while refresh.pending
+            refresh.job = nil
+        }
+    }
+
+    @MainActor private func reconcileGuestFolders(_ candidates: [(URL, Bool)]) {
         var knownFolders = Set((sharedModel.apps + sharedModel.hiddenApps).compactMap { model -> String? in
             guard let folder = model.appInfo.relativeBundlePath, folder.hasSuffix(".app") else { return nil }
             return (model.uiIsShared ? "shared/" : "private/") + folder
         })
         var newGuests: [LCAppModel] = []
-        let locations: [(URL, Bool)] = [
-            (LCPath.bundlePath, false),
-            (LCPath.lcGroupBundlePath, true)
-        ]
-        for (root, shared) in locations {
-            if shared && LCPath.lcGroupDocPath == LCPath.docPath { continue }
-            guard let entries = try? fm.contentsOfDirectory(
-                at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
-                options: [.skipsHiddenFiles]
-            ) else { continue }
-            for entry in entries where entry.pathExtension.lowercased() == "app" {
-                let folder = entry.lastPathComponent
-                let key = (shared ? "shared/" : "private/") + folder
-                guard !knownFolders.contains(key),
-                      let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-                      values.isDirectory == true, values.isSymbolicLink != true,
-                      let info = LCAppInfo(bundlePath: entry.path) else { continue }
-                info.relativeBundlePath = folder
-                info.isShared = shared
-                let model = LCAppModel(appInfo: info, delegate: self)
-                knownFolders.insert(key)
-                if info.isHidden {
-                    sharedModel.hiddenApps.append(model)
-                } else {
-                    sharedModel.apps.append(model)
-                    newGuests.append(model)
-                    if let schemes = info.urlSchemes() as? [String], !schemes.isEmpty {
-                        UserDefaults.lcShared().mutableArrayValue(forKey: "LCGuestURLSchemes")
-                            .addObjects(from: schemes)
-                    }
+        for (entry, shared) in candidates {
+            let folder = entry.lastPathComponent
+            let key = (shared ? "shared/" : "private/") + folder
+            guard !knownFolders.contains(key),
+                  let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  values.isDirectory == true, values.isSymbolicLink != true,
+                  let info = LCAppInfo(bundlePath: entry.path) else { continue }
+            info.relativeBundlePath = folder
+            info.isShared = shared
+            let model = LCAppModel(appInfo: info, delegate: self)
+            knownFolders.insert(key)
+            if info.isHidden {
+                sharedModel.hiddenApps.append(model)
+            } else {
+                sharedModel.apps.append(model)
+                newGuests.append(model)
+                if let schemes = info.urlSchemes() as? [String], !schemes.isEmpty {
+                    UserDefaults.lcShared().mutableArrayValue(forKey: "LCGuestURLSchemes")
+                        .addObjects(from: schemes)
                 }
             }
         }
@@ -1985,23 +2685,15 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    @MainActor private func showMiniDownloadInstaller(_ file: BBMiniDownloadFile, _ profile: String) {
-        Task { @MainActor in
-            // The existing chooser is presented from the launcher after the store sheet dismisses.
-            for _ in 0..<16 {
-                try? await Task.sleep(nanoseconds: 125_000_000)
-                guard profile == BloomBoxProfileStore.active.id, !Task.isCancelled else { return }
-                guard !installprogressVisible, receivedIPA == nil, sharedModel.multiLCStatus != 2 else { return }
-                let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                    .flatMap { $0.windows }.first { $0.isKeyWindow }
-                guard let root = window?.rootViewController, root.presentedViewController == nil else { continue }
-                receivedIPA = BloomBoxReceivedIPA(url: file.url, miniDownload: file)
-                return
-            }
-            errorInfo = BloomBoxL10n.isEnglish ? "Close the other window and try again." :
-                "Cierra la otra ventana e inténtalo de nuevo."
-            errorShow = true
-        }
+    @MainActor private func showMiniDownloadInstaller(_ file: BBMiniDownloadFile, _ profile: String) -> Bool {
+        guard profile == BloomBoxProfileStore.active.id, !installprogressVisible,
+              receivedIPA == nil, sharedModel.multiLCStatus != 2 else { return false }
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.first { $0.isKeyWindow }
+        guard let root = window?.rootViewController, root.presentedViewController == nil else { return false }
+        NotificationCenter.default.post(name: Notification.Name("BloomBox.StoreImportReady"), object: nil)
+        receivedIPA = BloomBoxReceivedIPA(url: file.url, miniDownload: file)
+        return true
     }
 
     @MainActor private func importReviewedGuest(_ file: URL, _ digest: String, _ profile: String) async throws {
@@ -2040,11 +2732,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         
         let installProgress = Progress.discreteProgress(totalUnitCount: 100)
         self.installProgressPercentage = 0.0
-        self.installObserver = installProgress.observe(\.fractionCompleted) { p, v in
-            DispatchQueue.main.async {
-                self.installProgressPercentage = Float(p.fractionCompleted)
-            }
+        let progressValue = $installProgressPercentage
+        let observation = installProgress.observe(\.fractionCompleted) { progress, _ in
+            let fraction = Float(progress.fractionCompleted)
+            DispatchQueue.main.async { progressValue.wrappedValue = fraction }
         }
+        defer { observation.invalidate() }
         let decompressProgress = Progress.discreteProgress(totalUnitCount: 100)
         installProgress.addChild(decompressProgress, withPendingUnitCount: 80)
         // Extract into a private, uniquely named staging folder. IPA archives may
@@ -2868,6 +3561,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     func handleURL(url : URL) {
+        if let delivery = BloomBoxRetroArchLibrary.delivery(url, appScheme: LCUtils.appUrlScheme()) {
+            receiveRetroArchLibrary(delivery)
+            return
+        }
+        if BloomBoxMeloNXLibrary.acceptsCallback(url, appScheme: LCUtils.appUrlScheme()) {
+            receiveMeloLibrary(url)
+            return
+        }
         if url.host == "bb-guest" {
             guard let target = BBGuestShortcut.target(url), target.resolve(sharedModel.apps) != nil else {
                 errorInfo = BloomBoxL10n.isEnglish ? "Shortcut unavailable for this profile." : "Acceso no disponible en este perfil."

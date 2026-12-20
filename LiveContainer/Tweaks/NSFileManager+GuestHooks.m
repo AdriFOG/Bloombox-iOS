@@ -2,23 +2,28 @@
 #import "utils.h"
 #import "LCSharedUtils.h"
 #import "Tweaks.h"
+#import "ContainerGuard/ContainerGuard.h"
+#import "ContainerGuard/CGPaths.h"
 #include "../../litehook/src/litehook.h"
 #include "../LCMachOUtils.h"
 #include <dlfcn.h>
 
 BOOL isolateAppGroup = NO;
+static BOOL guardGroups;
 static NSString *extensionParentContainerPath;
 void* webKitHeader = 0;
 
 // Upstream LiveContainer guest-extension group isolation. Only invoked in an extension.
 void NSFMGuestExtensionHooksInit(NSString *parentContainerPath) {
     extensionParentContainerPath = parentContainerPath;
-    isolateAppGroup = [NSUserDefaults.guestContainerInfo[@"isolateAppGroup"] boolValue];
+    guardGroups = CGEnabled(NSUserDefaults.guestContainerInfo);
+    isolateAppGroup = guardGroups || [NSUserDefaults.guestContainerInfo[@"isolateAppGroup"] boolValue];
     swizzle(NSFileManager.class, @selector(containerURLForSecurityApplicationGroupIdentifier:), @selector(hook_containerURLForSecurityApplicationGroupIdentifier:));
 }
 void NSFMGuestHooksInit(void) {
     NSDictionary* infoDict = [NSUserDefaults guestContainerInfo];
-    isolateAppGroup = [infoDict[@"isolateAppGroup"] boolValue];
+    guardGroups = CGEnabled(NSUserDefaults.guestContainerInfo);
+    isolateAppGroup = guardGroups || [infoDict[@"isolateAppGroup"] boolValue];
     swizzle(NSFileManager.class, @selector(containerURLForSecurityApplicationGroupIdentifier:), @selector(hook_containerURLForSecurityApplicationGroupIdentifier:));
     
     /// To fix https://github.com/LiveContainer/LiveContainer/issues/888 i.e. WebKit being unable to save cookie issue, we have to hook -[NSFileManager createDirectoryAtPath:withIntermediateDirectories:attributes:error:] so that WebKit still creates bookmark for the symlinked lc's cookies folder, which is resolved by the kernel to the app's cookies folder
@@ -43,7 +48,9 @@ void NSFMGuestHooksInit(void) {
 @implementation NSFileManager(LiveContainerHooks)
 
 - (nullable NSURL *)hook_containerURLForSecurityApplicationGroupIdentifier:(NSString *)groupIdentifier {
-    if([groupIdentifier isEqualToString:[NSClassFromString(@"LCSharedUtils") appGroupID]]) {
+    if (guardGroups && (!groupIdentifier.length || [groupIdentifier containsString:@"/"] ||
+        [groupIdentifier isEqualToString:@"."] || [groupIdentifier isEqualToString:@".."])) return nil;
+    if(!guardGroups && [groupIdentifier isEqualToString:[NSClassFromString(@"LCSharedUtils") appGroupID]]) {
         return [NSURL fileURLWithPath: NSUserDefaults.lcAppGroupPath];
     }
     NSURL *result;
@@ -55,6 +62,7 @@ void NSFMGuestHooksInit(void) {
     } else {
         result = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%s/Documents/Data/AppGroup/%@", getenv("LC_HOME_PATH"), groupIdentifier]];
     }
+    if (guardGroups && !CGVisible(result.path.fileSystemRepresentation)) return nil;
     [NSFileManager.defaultManager createDirectoryAtURL:[result URLByAppendingPathComponent:@"Library/Caches"] withIntermediateDirectories:YES attributes:nil error:nil];
     return result;
 }

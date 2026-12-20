@@ -170,6 +170,8 @@ int LiveProcessMain(int argc, char *argv[]) {
     [lcUserDefaults setObject:appInfo[@"launchAppUrlScheme"] forKey:@"launchAppUrlScheme"];
     [lcUserDefaults setObject:appInfo[@"selected"] forKey:@"selected"];
     [lcUserDefaults setObject:appInfo[@"selectedContainer"] forKey:@"selectedContainer"];
+    [lcUserDefaults removeObjectForKey:@"CGPendingFolders"];
+
     
     BOOL access = NO;
     id suppliedBookmarks = appInfo[@"bookmarks"];
@@ -179,6 +181,26 @@ int LiveProcessMain(int argc, char *argv[]) {
     }
     NSArray<NSData *> *bookmarks = suppliedBookmarks ?: @[];
     NSMutableArray<NSURL *> *bookmarkedUrls = [NSMutableArray array];
+    // Optional shares must never prevent a guest from starting.
+    NSDictionary *folders = appInfo[@"CGFolders"];
+    if ([folders isKindOfClass:NSDictionary.class] && folders.count <= 24) {
+        NSMutableDictionary *activeFolders = [NSMutableDictionary dictionary];
+        for (NSString *name in folders) {
+            NSDictionary *entry = folders[name];
+            if (![entry isKindOfClass:NSDictionary.class] ||
+                ![entry[@"token"] isKindOfClass:NSData.class] ||
+                ![@[@"read",@"write"] containsObject:entry[@"mode"]]) continue;
+            BOOL stale = NO;
+            NSURL *url = [NSURL URLByResolvingBookmarkData:entry[@"token"] options:0
+                relativeToURL:nil bookmarkDataIsStale:&stale error:nil];
+            if (!url || stale) continue;
+            BOOL opened = [url startAccessingSecurityScopedResource];
+            if (opened) [bookmarkedUrls addObject:url];
+            if (opened || [NSFileManager.defaultManager fileExistsAtPath:url.path])
+                activeFolders[name] = entry[@"mode"];
+        }
+        [lcUserDefaults setObject:activeFolders forKey:@"CGPendingFolders"];
+    }
     for (NSData *bookmark in bookmarks) {
         if (![bookmark isKindOfClass:[NSData class]]) {
             return BloomBoxFailRequest(@"liveprocess.bookmarks.invalid_entry",

@@ -97,9 +97,14 @@ assert 'selectedLauncher = "minimal"' in wizard_flow
 assert 'title: "Híbrido"' not in wizard_flow
 assert 'setAutoGameBox' in wizard_flow
 assert "BloomBoxLaunchPreferences.setPreferredMode(" in wizard_flow
-assert 'validModes: Set<String> = ["ios", "gamebox", "nova", "minimal"]' in launcher_prefs
-assert 'value: "nova"' in launcher_root
-assert 'option("nova",' in wizard_flow
+assert 'validModes: Set<String> = ["ios", "gamebox", "minimal"]' in launcher_prefs
+assert 'value: "nova"' not in launcher_root
+assert 'option("nova",' not in wizard_flow
+assert '"experimentalNova"' not in launcher_root
+assert "BloomBoxNovaV2View(" not in home
+assert 'launcherPreference == "ios" && iosHomeAppearance.novaTopBar' in home
+assert "if iosHomeAppearance.novaDrawer { novaStyleLibrary" in home
+assert "let novaStyle = iosHomeAppearance.novaDock" in home
 assert "profileModesKey" in launcher_prefs
 assert 'value: "hybrid"' not in launcher_root
 assert 'if preferredExperience != "gamebox" { liveBoardMode = "ios" }' in host
@@ -114,3 +119,15 @@ assert "BloomBoxProfileThemeBackdrop()" in theme_store
 assert "BloomBoxProfileTheme.color(activeID:" in theme_store
 
 print("BloomBox Home Stage 1 boundary checks passed.")
+
+dock_search = home.split("private var dockSearchBar: some View")[1].split("private var pageControl")[0]
+standard_home = home.split("private func standardDesktop")[1].split("private func desktopCanvas")[0]
+assert 'launcherPreference == "ios" && iosHomeAppearance.novaSearchBar' in standard_home
+assert standard_home.index("dock(width:") < standard_home.index("if showsSearchBar {")
+assert "Self.dockSearchBarHeight + Self.dockSearchGap" in standard_home
+assert "Button { beginSearch() }" in dock_search
+assert "launchLibraryKey(shortcutKey)" in dock_search
+assert "profileID == themeActiveID" in dock_search
+assert "style.novaSearchShortcut = key" in dock_search
+assert "!layout.hidden.contains($0.key)" in dock_search
+assert '.sheet(item: $dockShortcutSelection)' in home

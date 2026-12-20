@@ -66,9 +66,42 @@ struct LCContainerView : View {
                         Text(container.folderName)
                             .foregroundStyle(.gray)
                     }
-                    Toggle(isOn: $container.isolateAppGroup) {
+                    Toggle("ContainerGuard", isOn: Binding(
+                        get: { container.containerGuardEnabled },
+                        set: { enabled in
+                            guard LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) == nil else {
+                                errorInfo = "lc.container.inUse".loc
+                                errorShow = true
+                                return
+                            }
+                            container.containerGuardEnabled = enabled
+                            delegate.saveContainer(container: container)
+                            container.loadName()
+                            if container.containerGuardEnabled != enabled {
+                                errorInfo = BloomBoxL10n.isEnglish ? "Could not save ContainerGuard." : "No se pudo guardar ContainerGuard."
+                                errorShow = true
+                            }
+                        }
+                    ))
+                    .disabled(inUse)
+                    Text(BloomBoxL10n.isEnglish
+                         ? "Takes effect on next launch. Separates files, logins, preferences and clipboard. You may need to sign in again."
+                         : "Se aplica al volver a abrir la app. Separa archivos, sesiones, preferencias y portapapeles. Puede pedirte iniciar sesión de nuevo.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    NavigationLink {
+                        CGSharedFoldersView(container: container, bundleID: delegate.getBundleId())
+                    } label: {
+                        Label(BloomBoxL10n.isEnglish ? "Shared folders" : "Carpetas compartidas", systemImage: "folder.badge.plus")
+                    }
+                    .disabled(inUse || !container.containerGuardEnabled)
+                    Toggle(isOn: Binding(
+                        get: { container.containerGuardEnabled || container.isolateAppGroup },
+                        set: { container.isolateAppGroup = $0 }
+                    )) {
                         Text("lc.container.isolateAppGroup".loc)
                     }
+                    .disabled(container.containerGuardEnabled)
                     .onChange(of: container.isolateAppGroup) { newValue in
                         saveContainer()
                     }

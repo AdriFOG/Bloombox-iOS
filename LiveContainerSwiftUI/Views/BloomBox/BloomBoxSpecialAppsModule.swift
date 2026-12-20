@@ -9,6 +9,19 @@ struct BloomBoxSpecialAppsModule: View {
         case missing, locked, available
     }
 
+    enum RetroArchStatus {
+        case missing, locked, duplicate, available
+
+        var label: String {
+            switch self {
+            case .missing: return BloomBoxL10n.isEnglish ? "Not installed" : "No instalado"
+            case .locked: return BloomBoxL10n.isEnglish ? "Locked" : "Bloqueado"
+            case .duplicate: return BloomBoxL10n.isEnglish ? "Multiple copies" : "Varias copias"
+            case .available: return BloomBoxL10n.isEnglish ? "Detected" : "Detectado"
+            }
+        }
+    }
+
     let sideStoreAvailable: Bool
     let signingToolsAvailable: Bool
     let huskStatus: HuskStatus
@@ -17,8 +30,17 @@ struct BloomBoxSpecialAppsModule: View {
     let sideStoreCertificates: () -> AnyView
     let jitlessDiagnostics: () -> AnyView
     let huskSettings: () -> AnyView
+    let retroArchStatus: RetroArchStatus
+    let openRetroArch: @MainActor () async throws -> Void
+    let retroArchSettings: () -> AnyView
 
     @State private var showingHuskFiles = false
+    @State private var openingRetroArch = false
+    @State private var retroArchError: String?
+
+    private func retroText(_ spanish: String, _ english: String) -> String {
+        BloomBoxL10n.isEnglish ? english : spanish
+    }
 
     var body: some View {
         ScrollView {
@@ -111,6 +133,8 @@ struct BloomBoxSpecialAppsModule: View {
                     }
                 }
 
+                retroArchSection
+
                 Text("Estas opciones reutilizan los gestores existentes. Solo se muestran archivos y funciones a los que Bloombox tiene acceso.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -125,6 +149,62 @@ struct BloomBoxSpecialAppsModule: View {
         .sheet(isPresented: $showingHuskFiles) {
             BloomBoxAndroidFilesView()
         }
+    }
+
+    private var retroArchSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            appHeading("RetroArch", symbol: "gamecontroller.fill", tint: .purple, status: retroArchStatus.label)
+            switch retroArchStatus {
+            case .available:
+                specialButton(
+                    retroText("Abrir RetroArch", "Open RetroArch"),
+                    subtitle: retroText("Iniciar en el perfil actual", "Launch in the current profile"),
+                    symbol: "play.fill"
+                ) {
+                    guard !openingRetroArch else { return }
+                    openingRetroArch = true
+                    Task { @MainActor in
+                        defer { openingRetroArch = false }
+                        do { try await openRetroArch() }
+                        catch is CancellationError { }
+                        catch { retroArchError = error.localizedDescription }
+                    }
+                }
+                .disabled(openingRetroArch)
+                .accessibilityIdentifier("bloombox.modules.special.retroarch.open")
+                separator
+                NavigationLink(destination: retroArchSettings()) {
+                    specialRow(retroText("Ajustes de RetroArch", "RetroArch settings"),
+                               subtitle: retroText("Contenedores, carpetas y permisos", "Containers, folders and permissions"),
+                               symbol: "slider.horizontal.3")
+                }
+                .disabled(openingRetroArch)
+                .accessibilityIdentifier("bloombox.modules.special.retroarch.settings")
+                retroArchHelp(retroText(
+                    "Si aún no configuraste las carpetas de este contenedor, al iniciar se comparte ROMs con lectura y escritura. RetroArch puede editar y borrar archivos de esa carpeta. Puedes cambiarlo en Carpetas compartidas.",
+                    "If this container’s folders aren’t configured yet, launching shares ROMs with read and write access. RetroArch can edit and delete files there. You can change this under Shared Folders."
+                ))
+            case .missing:
+                retroArchHelp(retroText("Instala RetroArch como app invitada para abrirlo desde aquí.",
+                                        "Install RetroArch as a guest app to open it here."))
+            case .locked:
+                retroArchHelp(retroText("Desbloquea RetroArch antes de abrirlo o gestionar sus ajustes.",
+                                        "Unlock RetroArch before opening it or managing its settings."))
+            case .duplicate:
+                retroArchHelp(retroText("Hay más de una copia visible. Abre o administra la que quieras desde Tus aplicaciones.",
+                                        "More than one copy is visible. Open or manage the one you want from Your Apps."))
+            }
+        }
+        .alert(retroText("No se pudo abrir RetroArch", "Couldn’t open RetroArch"),
+               isPresented: Binding(get: { retroArchError != nil }, set: { if !$0 { retroArchError = nil } })) {
+            Button(retroText("Aceptar", "OK"), role: .cancel) { retroArchError = nil }
+        } message: {
+            Text(verbatim: retroArchError ?? "")
+        }
+    }
+
+    private func retroArchHelp(_ message: String) -> some View {
+        Text(verbatim: message).font(.footnote).foregroundStyle(.secondary).padding(.vertical, 8)
     }
 
     private func appHeading(_ title: String, symbol: String, tint: Color, status: String) -> some View {

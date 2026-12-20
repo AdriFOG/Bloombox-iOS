@@ -18,13 +18,17 @@ extension EnvironmentValues {
 
 struct BBInstallSlide: View {
     let domain: String
+    var installationStyle = false
+    var busy = false
     let action: () -> Void
     @GestureState private var travel: CGFloat = 0
     @State private var confirm = false
     private var en: Bool { BloomBoxL10n.isEnglish }
 
     var body: some View {
-        GeometryReader { geometry in
+        Group {
+            if installationStyle { BBInstallationSlideTrack(busy: busy, action: action) }
+            else { GeometryReader { geometry in
             let width = geometry.size.width
             let distance = max(1, width - 52)
             ZStack(alignment: .leading) {
@@ -49,17 +53,79 @@ struct BBInstallSlide: View {
             .coordinateSpace(name: "bb.install.track")
         }
         .frame(height: 52)
+            }
+        }
+        .disabled(busy)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((en ? "Install from " : "Instalar desde ") + domain)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { confirm = true }
+        .accessibilityAction { if !busy { confirm = true } }
         .confirmationDialog(domain, isPresented: $confirm, titleVisibility: .visible) {
-            Button(en ? "Install at my own risk" : "Instalar bajo mi responsabilidad", role: .destructive, action: action)
+            Button(en ? "Install at my own risk" : "Instalar bajo mi responsabilidad", role: .destructive) { if !busy { action() } }
             Button(en ? "Cancel" : "Cancelar", role: .cancel) {}
         } message: {
             Text(en ? "Authorize the selected guest IPA only. Its code may put your data at risk."
                     : "Autorizas solo la IPA invitada elegida. Su código puede poner en riesgo tus datos.")
         }
+    }
+}
+
+// The 5.0 appearance is opt-in; legacy import surfaces retain their existing gesture.
+private struct BBInstallationSlideTrack: View {
+    let busy: Bool
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var travel: CGFloat = 0
+    private var en: Bool { BloomBoxL10n.isEnglish }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let knobWidth: CGFloat = 124
+            let distance = max(1, geometry.size.width - knobWidth - 8)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.14))
+                Text(busy ? (en ? "Installing…" : "Instalando…") :
+                            (en ? "Slide to install" : "Desliza para instalar"))
+                    .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.leading, knobWidth + 8).padding(.trailing, 32).frame(maxWidth: .infinity)
+                    .opacity(busy ? 1 : 1 - Double(travel / distance) * 0.8)
+                HStack {
+                    Spacer()
+                    Image(systemName: "chevron.right.2").font(.caption.bold()).padding(.trailing, 14)
+                }.foregroundStyle(.white.opacity(0.55)).accessibilityHidden(true)
+                HStack(spacing: 8) {
+                    Image(systemName: busy ? "hourglass" : "arrow.down")
+                    Text(en ? "Install" : "Instalar")
+                }
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+                    .frame(width: knobWidth, height: 50).background(.white, in: Capsule())
+                    .padding(4).offset(x: travel)
+                    .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("bb.install.v5"))
+                        .onChanged { value in
+                            guard !busy else { return }
+                            travel = min(distance, max(0, value.translation.width))
+                        }
+                        .onEnded { value in
+                            let completed = BBInstallationSlideProgress.completed(start: value.startLocation.x,
+                                horizontal: value.translation.width, vertical: value.translation.height,
+                                width: geometry.size.width, knobWidth: knobWidth, busy: busy)
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) {
+                                travel = 0
+                            }
+                            if completed { action() }
+                        })
+            }.coordinateSpace(name: "bb.install.v5")
+        }.frame(height: 58)
+        .onChange(of: busy) { _ in travel = 0 }
+    }
+}
+
+// Pure presentation gesture policy; no transfer or authorization side effects.
+enum BBInstallationSlideProgress {
+    static func completed(start: CGFloat, horizontal: CGFloat, vertical: CGFloat,
+                          width: CGFloat, knobWidth: CGFloat, busy: Bool) -> Bool {
+        !busy && width >= knobWidth + 36 && start >= 0 && start <= knobWidth + 8 &&
+        horizontal >= max(1, width - knobWidth - 8) * 0.85 && abs(vertical) < 52
     }
 }
 

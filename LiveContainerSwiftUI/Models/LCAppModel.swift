@@ -26,7 +26,6 @@ class LCAppModel: ObservableObject, Hashable {
     @Published var isDataBackupInProgress = false
     @Published var isSigningInProgress = false
     @Published var signProgress = 0.0
-    private var observer : NSKeyValueObservation?
     
     @Published var uiIsJITNeeded : Bool {
         didSet {
@@ -254,12 +253,32 @@ class LCAppModel: ObservableObject, Hashable {
         }
     }
 
-    func runApp(multitask: Bool? = nil, containerFolderName : String? = nil, bundleIdOverride : String? = nil, urlStr : String? = nil, forceJIT: Bool? = nil) async throws{
+    /// A launcher shortcut must not silently replace the host or open another instance.
+    @MainActor
+    func launchRetroArchInBloomBox(container: String? = nil, gameURL: URL? = nil) async throws {
+        try await runApp(multitask: true, containerFolderName: container,
+                         urlStr: gameURL?.absoluteString, forceJIT: false, requiresBloomBoxSession: true)
+    }
+
+    @MainActor
+    static func configureBloomBoxGuestSession() {
+        let defaults = LCUtils.appGroupUserDefault
+        defaults.set(MultitaskMode.virtualWindow.rawValue, forKey: "LCMultitaskMode")
+        UserDefaults.standard.set(true, forKey: "LCLaunchMultitaskMaximized")
+        defaults.set(true, forKey: "LCMaxOneAppOnStage")
+        if defaults.object(forKey: "LCMultitaskBottomWindowBar") == nil {
+            defaults.set(true, forKey: "LCMultitaskBottomWindowBar")
+        }
+    }
+
+    func runApp(multitask: Bool? = nil, containerFolderName : String? = nil, bundleIdOverride : String? = nil,
+                urlStr : String? = nil, forceJIT: Bool? = nil, requiresBloomBoxSession: Bool = false) async throws {
         let key = appInfo is BuiltInSideStoreAppInfo ? "" : (appInfo.relativeBundlePath ?? "")
         let inspection = BloomBoxInspectorStore.begin(key: key, name: appInfo.displayName() ?? "App")
         do {
             try await runAppInspected(multitask: multitask, containerFolderName: containerFolderName,
-                bundleIdOverride: bundleIdOverride, urlStr: urlStr, forceJIT: forceJIT, inspection: inspection)
+                bundleIdOverride: bundleIdOverride, urlStr: urlStr, forceJIT: forceJIT,
+                requiresBloomBoxSession: requiresBloomBoxSession, inspection: inspection)
             BloomBoxInspectorStore.record(inspection, "host.request.returned")
         } catch {
             BloomBoxInspectorStore.record(inspection, "host.request.failed")
@@ -268,7 +287,8 @@ class LCAppModel: ObservableObject, Hashable {
     }
 
     private func runAppInspected(multitask: Bool?, containerFolderName: String?, bundleIdOverride: String?,
-                                 urlStr: String?, forceJIT: Bool?, inspection: String?) async throws {
+                                 urlStr: String?, forceJIT: Bool?, requiresBloomBoxSession: Bool,
+                                 inspection: String?) async throws {
         if isDataBackupInProgress {
             throw "Espera a que termine la copia de datos antes de abrir esta app."
         }
@@ -371,7 +391,34 @@ class LCAppModel: ObservableObject, Hashable {
         BloomBoxInspectorStore.record(inspection, wantsJIT ? "host.jit.requested" : "host.jit.not_requested")
         BloomBoxInspectorStore.record(inspection, multitask ? "host.liveprocess.selected" : "host.direct.selected")
         
-        if MultitaskManager.isMultitasking() || multitask,
+        if requiresBloomBoxSession {
+            guard #available(iOS 16.0, *), preferredMultitask, !wantsJIT, let currentDataFolder else {
+                throw BloomBoxL10n.isEnglish
+                    ? "RetroArch needs a valid container and Classic Mode off to stay inside BloomBox."
+                    : "Para abrir RetroArch dentro de BloomBox, usa un contenedor válido y desactiva Classic Mode."
+            }
+            // Do not stage the URL globally for an existing guest. Only the
+            // live scene belonging to the resolved container receives it.
+            if MultitaskManager.isUsing(container: currentDataFolder) {
+                try await MainActor.run {
+                    guard UserDefaults.standard.string(forKey: "launchAppUrlScheme") == nil,
+                          MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: currentDataFolder),
+                          urlStr.map({ AppSceneViewController.bloomBoxSendURL($0, toContainer: currentDataFolder) }) ?? true else {
+                        throw BloomBoxL10n.isEnglish
+                            ? "RetroArch’s window is not ready in BloomBox. Close that session before retrying."
+                            : "La ventana de RetroArch no está lista en BloomBox. Cierra esa sesión antes de reintentar."
+                    }
+                }
+                return
+            }
+            guard LCSharedUtils.getContainerUsingLCScheme(withFolderName: currentDataFolder) == nil else {
+                throw BloomBoxL10n.isEnglish
+                    ? "Close the other RetroArch session before opening it inside BloomBox."
+                    : "Cierra la otra sesión de RetroArch antes de abrirlo dentro de BloomBox."
+            }
+        }
+
+        if !requiresBloomBoxSession, MultitaskManager.isMultitasking() || multitask,
            let currentDataFolder {
             if wantsJIT && MultitaskManager.isUsing(container: currentDataFolder) {
                 throw "Esta app ya tiene una ventana abierta. Ciérrala antes de solicitar una sesión JIT nueva."
@@ -402,6 +449,7 @@ class LCAppModel: ObservableObject, Hashable {
 
         // if the selected container is in use (either other lc or multitask), open the host lc associated with it
         if
+            !requiresBloomBoxSession,
             let fn = uiSelectedContainer?.folderName,
             var runningLC = LCSharedUtils.getContainerUsingLCScheme(withFolderName: fn)
         {
@@ -478,6 +526,19 @@ class LCAppModel: ObservableObject, Hashable {
         BloomBoxInspectorStore.record(inspection, "host.sign.begin")
         try await signApp(force: false)
         BloomBoxInspectorStore.record(inspection, "host.sign.completed")
+        if requiresBloomBoxSession, let currentDataFolder {
+            // Signing is asynchronous: another window may have opened meanwhile.
+            try await MainActor.run {
+                guard !MultitaskManager.isUsing(container: currentDataFolder),
+                      LCSharedUtils.getContainerUsingLCScheme(withFolderName: currentDataFolder) == nil,
+                      uiSelectedContainer?.folderName == currentDataFolder else {
+                    throw BloomBoxL10n.isEnglish
+                        ? "The RetroArch session changed while opening. Try again from BloomBox."
+                        : "La sesión de RetroArch cambió mientras se abría. Inténtalo de nuevo desde BloomBox."
+                }
+                Self.configureBloomBoxGuestSession()
+            }
+        }
         BloomBoxInspectorStore.arm(inspection, selected: bundleIdOverride ?? appInfo.relativeBundlePath,
                                    useShared: multitask)
         
@@ -488,6 +549,8 @@ class LCAppModel: ObservableObject, Hashable {
         }
         if let urlStr {
             UserDefaults.standard.setValue(urlStr, forKey: "launchAppUrlScheme")
+        } else if requiresBloomBoxSession {
+            UserDefaults.standard.removeObject(forKey: "launchAppUrlScheme")
         }
         UserDefaults.standard.set(uiSelectedContainer?.folderName, forKey: "selectedContainer")
         
@@ -528,7 +591,15 @@ class LCAppModel: ObservableObject, Hashable {
                 }
             }
         } else if multitask, #available(iOS 16.0, *) {
-            try await LCUtils.launchMultitaskGuestApp(appInfo.displayName())
+            do {
+                try await LCUtils.launchMultitaskGuestApp(appInfo.displayName())
+            } catch {
+                if requiresBloomBoxSession, let urlStr,
+                   UserDefaults.standard.string(forKey: "launchAppUrlScheme") == urlStr {
+                    UserDefaults.standard.removeObject(forKey: "launchAppUrlScheme")
+                }
+                throw error
+            }
         } else {
             if #available(iOS 26.0, *), FileManager.default.fileExists(atPath: "\(appInfo.bundlePath()!)/Frameworks/MetalANGLE.framework/MetalANGLE") {
                 let fileContents = "\(appInfo.bundlePath()!)/Frameworks/MetalANGLE.framework/MetalANGLE".data(using: .utf8)
@@ -567,7 +638,9 @@ class LCAppModel: ObservableObject, Hashable {
     func signApp(force: Bool = false) async throws {
         var signError : String? = nil
         var signSuccess = false
+        var observation: NSKeyValueObservation?
         defer {
+            observation?.invalidate()
             Task{ await MainActor.run {
                 self.isSigningInProgress = false
             }}
@@ -583,9 +656,11 @@ class LCAppModel: ObservableObject, Hashable {
                     return
                 }
                 self.isSigningInProgress = true
-                self.observer = signProgress.observe(\.fractionCompleted) { p, v in
-                    DispatchQueue.main.async {
-                        self.signProgress = signProgress.fractionCompleted
+                observation?.invalidate()
+                observation = signProgress.observe(\.fractionCompleted) { [weak self] progress, _ in
+                    let fraction = progress.fractionCompleted
+                    DispatchQueue.main.async { [weak self] in
+                        self?.signProgress = fraction
                     }
                 }
             }, forceSign: force)

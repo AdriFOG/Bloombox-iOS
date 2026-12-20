@@ -13,11 +13,22 @@ assert 'currentLauncherPreference == "minimal"' in launcher
 assert 'BloomBoxMinimalView(apps: apps,' in (ui / 'BloomBoxHomeScreen.swift').read_text()
 assert 'minimalTools: currentLauncherPreference == "minimal" ? openGameBoxTool : nil' in launcher
 header = home.split('private func headerPanel')[1].split('private func topButton')[0]
-assert header.count('topButton(') == 3
+assert header.count('topButton(') == 4
+assert 'topButton("gamecontroller"' in header and 'showNikaido = true' in header
+assert 'BloomBoxNikaidoControllerView(gameID: "gamebox", gameName: "BloomBox")' in home
 card = home.split('private struct MinimalProfileCard: View')[1].split('private struct MinimalProfileRowReveal')[0]
 assert 'MinimalProfileAnchorKey.self' in header
-assert 'profileCardSelection ?? BloomBoxProfileStore.active' in home
-assert card.count('BloomBoxProfileAvatar(profile: profile, size: 40)') == 1
+assert 'let profiles = activeTab == .inicio ? BloomBoxProfileStore.profiles : []' in home
+assert 'profileCardSelection ?? profiles.first { $0.id == profileID } ?? profiles.first ?? .initial' in home
+assert card.count('MinimalProfileAvatar(profile: profile, size: 40, revision: revision)') == 1
+assert 'MinimalProfileAvatar(profile: item, size: 44, revision: revision)' in card
+avatar = home.split('private struct MinimalProfileAvatar: View')[1].split('private struct MinimalProfileCard: View')[0]
+loader = home.split('private actor MinimalArtwork {')[1].split('private struct MinimalAndroidIcon')[0]
+assert 'BloomBoxProfileStore.photo(' in loader and 'preparingThumbnail(' in loader
+assert 'BloomMemory.shared.android(url, fillSide: pixels)' in loader and 'if let icon = game.icon' not in home
+assert 'await MinimalArtwork.shared.android(url, pixels: request.pixels)' in home and 'BloomBoxHuskLibraryChanged' in home
+assert 'await MinimalArtwork.shared.avatar(' in avatar and 'BloomBoxProfileStore.photo(' not in avatar
+assert '.task(id: key)' in avatar and '!Task.isCancelled' in avatar and 'minimal-avatar/' in avatar
 assert 'Text(profile.name)' in card and 'profilePicker' not in home
 assert 'BloomBoxAddProfileFlow' in home and 'case .accounts:' in home
 assert 'if case let .activate(profile) = exit' in home and '100_000_000' in home
@@ -54,10 +65,14 @@ assert 'geometry.contentOffset.y + geometry.contentInsets.top' in viewport_code
 assert 'geometry.frame(in: .named(space))' in viewport_code
 assert 'height: viewport.size.height' in viewport_code
 assert 'min(1, max(0, distance / 56))' in feed
-track = feed.split('private func trackFeed')[1].split('private func trackedFeed')[0]
+track = feed.split('private func trackFeed')[1].split('private var feedContent')[0]
 assert 'withAnimation' not in track and 'transaction.disablesAnimations = true' in track
 assert 'FeedPosition' not in home
-assert 'let visible = q.isEmpty ? apps : apps.filter' in home
+layout_source = (ui / "BloomBoxMinimalLayout.swift").read_text()
+assert "row.entry.title.localizedCaseInsensitiveContains(query)" in layout_source
+assert "await snapshot.matching(text)" in home and ".task(id: request)" in home
+assert "completed?.request.revision == request.revision" in home
+assert "if matches.isEmpty" in home and "MinimalGridResults(query: drawerQuery" in home
 assert 'grid.scrollDisabled(!drawer)' in home
 assert 'proxy.scrollTo("minimal.apps.origin", anchor: .top)' in home
 assert 'var dock: CGFloat { size + lift }' in home and '.frame(height: layout.dock)' in home
@@ -109,30 +124,47 @@ print("PASS: Minimal launcher, profile, actions, feed bounds, news and store rou
 host = (ui / "BloomBoxHomeScreen.swift").read_text()
 assert "androidApps: minimalAndroidApps" in host and "huskGames.map" in host
 assert "launchAndroid(game.key)" in home and "launchLibraryKey(key)" in host
-assert "androidApps.filter" in home and "visible.isEmpty && android.isEmpty" in home
+assert "for (i, app) in androidApps.enumerated()" in home
+assert "key: app.key, title: app.title, source: .android(i)" in home
+assert "key: app.key, title: app.displayName, source: .guest(i)" in home
+assert "title: rom.title, source: .rom(i)" in home
 assert "openHuskGame(game, mode:" in host and "BloomBoxHuskLibraryChanged" in host
 assert "TranslationLayer" not in home and "importAPK" not in home
 print("PASS: Minimal uses the live Home Android inventory, search, orientation and launch route")
 
-# GestureState only tracks cancellation. Resetting it must not change height.
-assert "@State private var drawerProgress" in home
-assert "closed + drawerProgress * (layout.expanded - closed)" in home
-assert ".updating($drag)" not in home and "drawerProgress = target" in home
-assert ".easeOut(duration: duration)" in home
-for start, target in [(0, 1), (1, 0)]:
-    for fraction in [0.26, 0.5, 0.9, 1.0]:
-        release = start + (target - start) * fraction
-        for closed in [166, 216]:
-            samples = [closed + (release + (target - release) * (1 - (1 - frame / 30) ** 3)) * (696 - closed)
-                       for frame in range(31)]
-            assert samples == sorted(samples, reverse=start > target)
-            assert samples[0] == closed + release * (696 - closed)
-print("PASS: monotonic drawer settlement model in both directions")
+# GestureState only tracks cancellation; drawer and feed share presentation progress.
+motion = (ui / "BloomBoxMinimalMotion.swift").read_text()
+assert "@State private var drawerMotion = MinimalDrawerMotionState()" in home
+assert "MinimalDrawerDriver(state: drawerMotion)" in home
+assert "MinimalDrawerSurface(progress: state.progress" in motion
+assert "closed + MinimalMotion.boundedTravel(progressInMotion * range, range: range)" in home
+assert ".updating($draggingDrawer)" in home and "drawerMotion.progress = target" in home
+assert "drag.start * drag.range" in home and "value.predictedEndTranslation.height" in home
+assert "reduceMotion ? nil : settle" in home
+assert "velocity = value.velocity.height" in home and "velocity: velocity" in home
+assert "quickFlick ? MinimalMotion.flickSettle : MinimalMotion.settleSpring" in home
+assert "flickSettle = Animation.easeInOut(duration: 0.27)" in motion
+assert "drawerFlickSettle = quickFlick && willMove && !reduceMotion" in home
+assert "drawerFlickSettle ? .flick : MinimalDrawerTileMotion" in home
+assert "static let flick = Self(progress: 1, gridHeight: 0, open: false)" in motion
+assert home.count("drawerFlickSettle = false") == 3
+assert "initialVelocity(" not in home and "flickSpring(" not in motion
+assert "open: drawer && !drawerFollowsGesture && drawerDrag == nil" in home
+assert "drawerFollowsGesture = fromGesture && open" in home
+assert "start: drawerMotion.presentedProgress" in home and "fromGesture: true, quickFlick: flick != nil" in home
+assert "MinimalMotion.unit(progress)) * 180" in home
+assert "var animatableData: CGFloat" in motion and "iconStagger = 0.065" in motion
+assert "MinimalMotion.resistedTravel" in home and "MinimalDrawerHandleStyle" in home
+assert "selected ? -4 : 0" in home
+assert news.count(".modifier(MinimalOptionalPress(systemTint: true))") == 2
+assert home.count(r".environment(\.minimalMotionControls, true)") == 2
+assert "ScenePhase" not in motion and "TimelineView" not in motion
+print("PASS: Minimal drawer presentation, spring, gesture prediction, stagger and scoped controls")
 
 bar = (ui / "BloomBoxTopBar.swift").read_text()
 settings = (views / "Settings/LCSettingsView.swift").read_text()
-assert "BloomBoxTopBarHost(launcher: launcherPreference)" in host
-assert 'barMode != "gamebox"' in settings and 'BloomBoxTopBarSettings(launcher: barLauncher)' in settings
+assert 'BloomBoxTopBarHost(launcher: homeTopBarStyle)' in host
+assert 'if appearanceLauncher == "ios"' in settings and 'BloomBoxTopBarSettings(launcher: "minimal")' in settings
 assert 'launcher != "minimal" && launcher != "nova"' in bar
 assert "UIDevice.current.batteryLevel" in bar and "NWPathMonitor()" in bar
 assert "usesInterfaceType(.cellular)" in bar and "usesInterfaceType(.wifi)" in bar
@@ -151,8 +183,9 @@ assert "matches.count == 1" in shortcut_adapter and "liveBoardAppKey($0) == key"
 assert "BBGuestShortcut.target(url)" in launcher and 'url.host == "bb-guest"' in (views / "LCTabView.swift").read_text()
 assert "signSuccess && signError == nil" in launcher and "shortcutOffer = pendingShortcut" in launcher
 
-assert 'MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer)' in home
-assert 'MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset)' in home
+assert 'MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer, stableScrollHeight: stableHeight)' in home
+assert 'MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true,' in home
+assert 'onOffset: onOffset, stableScrollHeight: stableHeight' in home
 assert ".mask {" in home and "MinimalBoundsKey" in home
 
 assert home.count("MinimalDock(layout:") == 2
@@ -220,8 +253,13 @@ recovery = (project / "MultitaskSupport/MultitaskAppWindow.swift").read_text()
 assert '"lc.multitaskAppWindow.appTerminated".loc' not in recovery
 assert 'BloomRecoveryMascot()' in recovery and 'Reiniciar app' in recovery and 'Cerrar y volver al inicio' in recovery
 assert 'reopen(app)' in recovery and 'requestSceneDestruction(isManual: true)' in recovery
-assert 'exit code / signal' in recovery and 'Date()' in recovery
-assert 'BloomGuestTermination.report(termination, appName: nil' in recovery
+# The new recovery log reports the observed time and does not fabricate an exit signal.
+assert 'string(from: $0.observedAt)' in recovery and 'Date()' in recovery
+assert 'hasImportedTrace: importedCrash != nil' in recovery and 'crash trace' in recovery
+assert 'BloomGuestTermination.report(termination, appName: appName' in recovery
+assert 'let safeText = recoveryLog(appName: nil)' in recovery
+assert 'includeSymbols: appName != nil' in recovery
+assert '.localOnly: true' in recovery and '.expirationDate:' in recovery
 assert 'source.localizedDescription' not in recovery and 'UIPasteboard.general.string' not in recovery
 assert 'accessibilityReduceMotion' in recovery and 'BloomRecoveryEntrance' in recovery
 decorated = (project / "MultitaskSupport/DecoratedAppSceneViewController.m").read_text()
@@ -230,7 +268,7 @@ assert "isManual || skipTerminationScreen" in exit_path
 assert exit_path.index("isManual || skipTerminationScreen") < exit_path.index("[self showGuestRecoveryAt:")
 assert "value:@\"The app closed unexpectedly.\"" in exit_path
 bridge = decorated.split("- (void)showGuestRecoveryAt:", 1)[1].split("- (void)appSceneVC:", 1)[0]
-assert "makeControllerWithObservedAt:" in bridge and "[self addChildViewController:host]" in bridge
+assert "makeControllerWithObservedAt:observedAt guestPID:self.appSceneVC.pid" in bridge and "[self addChildViewController:host]" in bridge
 assert "self.contentView.hidden = YES" in bridge and "[host didMoveToParentViewController:self]" in bridge
 assert "[controller returnToLauncher]" in bridge and "removeRecoveredWindow" in bridge
 assert "removeRunningApp" not in bridge.split("- (void)removeRecoveredWindow", 1)[1]
@@ -281,3 +319,55 @@ assert 'BBStoreStudio(initialDraft: $0)' in home and 'lastExportedStore = drafts
 assert 'case .success: finishExport(completed: true)' in studio
 assert 'controller.completionWithItemsHandler' in studio and 'guard completed else { return }' in studio
 assert 'BBStoreDraftLibrary.shared.markExported(snapshot)' in studio
+
+# The Interface redesign is presentation-only: existing profile storage/actions
+# remain in the launcher root, while all three previews are drawn in SwiftUI.
+interface = (ui / "BloomBoxInterfaceView.swift").read_text()
+interface_sheet = root.split(".sheet(isPresented: $showModeSheet)", 1)[1].split(".onReceive", 1)[0]
+assert "selection: interfaceSelection" in interface_sheet
+assert "BloomBoxLaunchPreferences.setAutoGameBox" in interface_sheet
+assert "interfaceSelection = preferredExperience" in interface_sheet
+assert "onDone: { showModeSheet = false }" in interface_sheet
+assert "BloomBoxContextMenuSettings" in interface_sheet
+assert "BloomBoxLaunchPreferences.setPreferredMode" in root and "runtimeMode(for: value)" in root
+assert "var body: some View" in interface and "struct AppearancePreview: View" in interface
+assert "Image(uiImage:" not in interface and "base64Encoded:" not in root
+assert "ScrollView(.horizontal" in interface and ".accessibilityAddTraits(selected ? .isSelected : [])" in interface
+assert "reduceMotion ? nil : .spring" in interface and "UIImpactFeedbackGenerator(style: .light)" in interface
+assert interface.index("gameBoxToggle") < interface.index("NavigationLink(destination: context()")
+
+def relative_luminance(hex_color):
+    rgb = [int(hex_color[i:i+2], 16) / 255.0 for i in (0, 2, 4)]
+    linear = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in rgb]
+    return sum(channel * weight for channel, weight in zip(linear, [0.2126, 0.7152, 0.0722]))
+
+for fg, bg in [
+    ("1A0F2B", "C084FC"), ("B9AED0", "2A1A4A"), ("B9AED0", "241A3A"),
+    ("CFC4E6", "3F2D58"), ("F4EEFC", "1E1730"), ("CFC4E6", "2A1A4A"),
+]:
+    assert all("0x" + c in interface for c in (fg, bg))
+    lo, hi = sorted(map(relative_luminance, (fg, bg)))
+    assert (hi + 0.05) / (lo + 0.05) >= 4.5, (fg, bg)
+
+for sheet, expected in [(320, "scroll"), (390, "fit"), (440, "fit")]:
+    available = (sheet - 40 - 20) / 3
+    assert ("scroll" if available < 96 else "fit") == expected
+    if expected == "fit":
+        assert min(110, available) * 3 + 20 <= sheet - 40
+print("PASS: Interface uses existing actions; vector previews, contrast and narrow viewport contracts")
+
+# Minimal's split search keeps the existing binding and native GameBox route.
+split = home.split("private struct MinimalSplitSearchBar:", 1)[1].split("private struct MinimalRocketPress:", 1)[0]
+assert 'HStack(spacing: 3)' in split and '.frame(width: 70, height: 50)' in split
+assert 'TextField(title, text: $search' in split and 'MinimalGameBoxRocketGlyph()' in split
+assert 'Image(systemName: "rocket.fill")' not in split
+assert '.frame(width: 26, height: 26)' in split and 'StrokeStyle(lineWidth: 2.17' in split
+assert 'case ..<0.60: return (0, 0, 0)' in split and 'mix(third, still, start: 0.90)' in split
+assert 'min(phase / 0.70, 1)' in split
+assert 'animateRocket && !reduceMotion && !installing' in split and 'rocketUsed' not in split
+assert 'dividingBy: 2.4' in split and 'UIImpactFeedbackGenerator(style: .light)' in split
+assert 'Abrir GameBox' in split and 'openGameBox()' in split
+assert 'openGameBox: openGameBox, manage: manage' in (ui / "BloomBoxHomeScreen.swift").read_text()
+assert 'openTool: openTool, openGameBox: openGameBox,' in adapter
+assert 'openGameBox: { liveBoardMode = "gamebox" }' in launcher
+print("PASS: split search, decorative motion limits and native GameBox route")

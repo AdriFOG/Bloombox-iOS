@@ -63,6 +63,10 @@ struct BloomBoxFileStore {
         return try checkedFolder(folder)
     }
 
+    // Two simultaneous downloads can have the same name. Only serialize the
+    // final name reservation and rename, never the large file copy.
+    private static let romPublishLock = NSLock()
+
     /// Downloads publish only a complete, regular file, never overwrite, and don't invoke an installer.
     func saveROM(_ source: URL, filename: String, console: String) throws -> URL {
         let flags = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
@@ -71,11 +75,14 @@ struct BloomBoxFileStore {
         }
         try Task.checkCancellation()
         let folder = try romFolder(console: console)
-        let target = try uniqueDestination(filename, in: folder)
         let partial = folder.appendingPathComponent("." + UUID().uuidString + ".part")
         defer { try? fm.removeItem(at: partial) }
         try fm.copyItem(at: source, to: partial)
         try Task.checkCancellation()
+        Self.romPublishLock.lock()
+        defer { Self.romPublishLock.unlock() }
+        try Task.checkCancellation()
+        let target = try uniqueDestination(filename, in: folder)
         let checkedTarget = try BloomBoxHuskPathPolicy.scopedURL(in: root,
                                                               components: ["ROMs", console, target.lastPathComponent],
                                                               isDirectory: false)

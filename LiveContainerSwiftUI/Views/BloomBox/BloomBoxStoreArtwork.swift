@@ -83,12 +83,73 @@ extension BBStoreDraft.LinkKind {
 }
 
 // Shared between the editor, preview and imported stores. No remote image loaders.
+private struct BBDescriptionHeight: PreferenceKey {
+    static let defaultValue: [Bool: CGFloat] = [:]
+    static func reduce(value: inout [Bool: CGFloat], nextValue: () -> [Bool: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: max)
+    }
+}
+
+struct BBExpandableDescription: View {
+    let value: String
+    @State private var expanded = false
+    @State private var overflows = false
+
+    private func text(full: Bool) -> some View {
+        Text(verbatim: value).lineLimit(full ? nil : 3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private func sample(full: Bool) -> some View {
+        text(full: full).background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: BBDescriptionHeight.self, value: [full: geometry.size.height])
+            }
+        }.hidden().accessibilityHidden(true)
+    }
+    var body: some View {
+        Group {
+            if overflows {
+                Button { expanded.toggle() } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        text(full: expanded)
+                        Text(expanded ? communityText("Ver menos", "See less") : communityText("Ver más", "See more"))
+                            .font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            } else { text(full: false) }
+        }
+        .background(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) { sample(full: false); sample(full: true) }
+                .allowsHitTesting(false)
+        }
+        .onPreferenceChange(BBDescriptionHeight.self) { heights in
+            guard let full = heights[true], let limited = heights[false] else { return }
+            let truncated = full > limited + 1
+            if overflows != truncated { overflows = truncated }
+            if !truncated && expanded { expanded = false }
+        }
+        .onChange(of: value) { _ in expanded = false }
+    }
+}
+
+struct BBStoreVerificationBadge: View {
+    let verified: Bool
+    var body: some View {
+        Label(verified ? communityText("Verificado por BloomBox", "Verified by BloomBox") :
+                          communityText("Sin verificar", "Unverified"),
+              systemImage: verified ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+            .foregroundStyle(verified ? Color.green : Color.red)
+    }
+}
+
 struct BBCommunityBanner: View {
     let design: BBStoreDraft
 
     var large = false
     var close: (() -> Void)? = nil
     var closeSymbol = "chevron.left"
+    var radarVerified = false
 
     private var art: some View {
         ZStack {
@@ -121,7 +182,7 @@ struct BBCommunityBanner: View {
 
     @ViewBuilder private var authorAndStatus: some View {
         if !design.author.isEmpty { Text(communityText("de ", "by ") + design.author) }
-        Label(communityText("Sin verificar", "Unverified"), systemImage: "exclamationmark.triangle.fill")
+        BBStoreVerificationBadge(verified: radarVerified)
     }
 
     var body: some View {
@@ -151,7 +212,7 @@ struct BBCommunityBanner: View {
                         VStack(alignment: .leading, spacing: 5) { authorAndStatus }
                     }
                 }.font(.subheadline).foregroundStyle(.secondary)
-                if !design.description.isEmpty { Text(design.description).font(.body).foregroundStyle(.secondary) }
+                if !design.description.isEmpty { BBExpandableDescription(value: design.description).font(.body).foregroundStyle(.secondary) }
             } else {
                 if !design.author.isEmpty { Text(design.author).font(.subheadline).foregroundStyle(.secondary) }
                 if !design.description.isEmpty { Text(design.description).font(.body) }
@@ -167,6 +228,8 @@ struct BBCommunityCard: View {
     let app: BBStoreDraft.App
     let design: BBStoreDraft
     var prominent = false
+    var descriptionLineLimit: Int? = nil
+    var expandableDescription = false
     var body: some View {
         let iconSize: CGFloat = prominent ? 55 : 42
         VStack(alignment: .leading, spacing: prominent ? 12 : 6) {
@@ -188,7 +251,18 @@ struct BBCommunityCard: View {
                         .filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if !app.description.isEmpty { Text(app.description).font(.subheadline) }
+            if !app.description.isEmpty {
+                if expandableDescription {
+                    BBExpandableDescription(value: app.description).font(.subheadline)
+                } else if let descriptionLineLimit {
+                    Text(app.description).font(.subheadline)
+                        .lineLimit(descriptionLineLimit)
+                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(app.description).font(.subheadline)
+                }
+            }
         }.accessibilityElement(children: .combine)
     }
 }

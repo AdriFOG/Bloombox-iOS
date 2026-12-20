@@ -128,6 +128,34 @@ struct LCTabView: View {
     
     func dispatchURL(url: URL) {
         repeat {
+            if let scheme = LCUtils.appUrlScheme(),
+               let delivery = BloomBoxRetroArchLibrary.delivery(url, appScheme: scheme) {
+                BloomBoxRetroArchLibrary.trace("host-received", transport: delivery.transport)
+                guard let data = LCUtils.appGroupUserDefault.data(forKey: BloomBoxRetroArchLibrary.requestKey),
+                      let pending = try? JSONDecoder().decode(BloomBoxRetroArchLibrary.Pending.self, from: data)
+                else {
+                    BloomBoxRetroArchLibrary.trace("no-pending-request", transport: delivery.transport)
+                    return
+                }
+                guard pending.scope.profileID == BloomBoxProfileStore.active.id,
+                      pending.accepts(scope: pending.scope, scheme: scheme, now: Date())
+                else {
+                    BloomBoxRetroArchLibrary.trace("request-stale-or-profile-changed", transport: delivery.transport)
+                    return
+                }
+                sharedModel.selectedTab = .apps
+                break
+            }
+            if BloomBoxMeloNXLibrary.acceptsCallback(url, appScheme: LCUtils.appUrlScheme()) {
+                guard url.absoluteString.utf8.count <= BloomBoxMeloNXLibrary.maxURLBytes,
+                      let data = LCUtils.appGroupUserDefault.data(forKey: BloomBoxMeloNXLibrary.requestKey),
+                      let pending = try? JSONDecoder().decode(BloomBoxMeloNXLibrary.Pending.self, from: data),
+                      pending.source == BloomBoxMeloNXLibrary.callbackProvider(url),
+                      pending.isCurrent(profileID: BloomBoxProfileStore.active.id, now: Date())
+                else { return }
+                sharedModel.selectedTab = .apps
+                break
+            }
             if url.host == "bb-guest", url.scheme == LCUtils.appUrlScheme() {
                 sharedModel.selectedTab = .apps
                 break

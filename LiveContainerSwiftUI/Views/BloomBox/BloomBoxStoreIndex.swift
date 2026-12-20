@@ -147,6 +147,15 @@ enum BBExternalCatalog {
             entry.requiresUserConfirmation == true
     }
 
+    // A listing is data, not a trusted network instruction. Keep HTTPS
+    // fragments (for example MEGA's key), queries and provider-specific paths.
+    static func listingLink(_ raw: String) -> URL? {
+        let address = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parts = URLComponents(string: address), parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty else { return nil }
+        return parts.url
+    }
+
     // Parsing never contacts a publisher. Review requires a separate user action.
     static func link(_ value: Any?) -> URL? {
         guard let string = value as? String, string.utf8.count <= 2048,
@@ -299,5 +308,118 @@ enum BBStoreFavorites {
         var saved = read(data)
         if saved.remove(id) == nil { saved.insert(id) }
         return (try? JSONEncoder().encode(saved)) ?? data
+    }
+}
+
+/// Converts recognized HTTPS file links only. The original remains available
+/// for sharing, browser fallback and user-facing attribution.
+func resolveDriveURL(_ url: URL) -> URL {
+    guard url.host?.lowercased() != "drive.usercontent.google.com",
+          let share = BBDriveROMSource(url) else { return url }
+    return share.download
+}
+
+/// Public files only; no cookies, credentials or account-page handoffs.
+struct BBDriveROMSource: Equatable, Sendable {
+    let id: String
+    let resourceKey: String?
+
+    init?(_ url: URL) {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil, let host = parts.host?.lowercased() else { return nil }
+        let items = parts.queryItems ?? []
+        let keys = items.filter { $0.name.lowercased() == "resourcekey" }
+        let ids = items.filter { $0.name == "id" }
+        guard keys.count <= 1, ids.count <= 1,
+              keys.isEmpty || Self.token(keys.first?.value, length: 1...160) else { return nil }
+        let path = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
+        let fileID: String?
+        switch (host, parts.percentEncodedPath) {
+        case ("drive.google.com", "/uc"), ("drive.google.com", "/open"),
+             ("docs.google.com", "/uc"), ("docs.google.com", "/open"),
+             ("drive.usercontent.google.com", "/download"):
+            fileID = ids.first?.value
+        case (let host, _) where ["drive.google.com", "docs.google.com"].contains(host) &&
+                ids.isEmpty && (path.count == 4 || path.count == 5) &&
+                path[1] == "file" && path[2] == "d" &&
+                (path.count == 4 || path[4].isEmpty || ["view", "preview"].contains(path[4])):
+            fileID = String(path[3])
+        default: return nil
+        }
+        guard let fileID, Self.token(fileID, length: 8...160) else { return nil }
+        id = fileID
+        resourceKey = keys.first?.value
+    }
+
+    private static func token(_ string: String?, length: ClosedRange<Int>) -> Bool {
+        guard let string, length.contains(string.utf8.count) else { return false }
+        return string.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) ||
+            (97...122).contains($0) || $0 == 45 || $0 == 95 }
+    }
+
+    var download: URL {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "drive.usercontent.google.com"
+        parts.path = "/download"
+        parts.queryItems = [.init(name: "id", value: id), .init(name: "export", value: "download"),
+                            .init(name: "confirm", value: "t")]
+        if let resourceKey { parts.queryItems?.append(.init(name: "resourcekey", value: resourceKey)) }
+        // Scheme, host, path and all query values are already constrained above.
+        return parts.url!
+    }
+
+    static func browserPage(for original: URL) -> URL {
+        guard original.host?.lowercased() == "drive.usercontent.google.com",
+              let share = Self(original) else { return original }
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "drive.google.com"
+        parts.path = "/file/d/\(share.id)/view"
+        if let key = share.resourceKey { parts.queryItems = [.init(name: "resourcekey", value: key)] }
+        return parts.url ?? original
+    }
+
+    func permitsHop(to url: URL) -> Bool {
+        guard url.fragment == nil, let target = Self(url), target.id == id,
+              let host = url.host?.lowercased(),
+              (host == "drive.google.com" && url.path == "/uc") ||
+              (host == "drive.usercontent.google.com" && url.path == "/download") else { return false }
+        return target.resourceKey == nil || target.resourceKey == resourceKey
+    }
+
+    /// Only accept a server-provided attachment name. No URL path, file ID,
+    /// catalog title, or assumed extension can become the destination filename.
+    static func attachmentName(_ disposition: String?) -> String? {
+        guard let disposition else { return nil }
+        let fields = disposition.components(separatedBy: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard fields.first?.lowercased() == "attachment" else { return nil }
+        var normal: String?
+        var extended: String?
+        for field in fields.dropFirst() {
+            guard let equal = field.firstIndex(of: "=") else { continue }
+            let key = field[..<equal].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = field[field.index(after: equal)...].trimmingCharacters(in: .whitespaces)
+            if key == "filename*" {
+                guard extended == nil else { return nil }
+                let parts = value.split(separator: "'", maxSplits: 2, omittingEmptySubsequences: false)
+                guard parts.count == 3, parts[0].lowercased() == "utf-8",
+                      let decoded = parts[2].removingPercentEncoding else { return nil }
+                extended = decoded
+            } else if key == "filename" {
+                guard normal == nil else { return nil }
+                if value.hasPrefix("\"") || value.hasSuffix("\"") {
+                    guard value.count > 1, value.hasPrefix("\""), value.hasSuffix("\"") else { return nil }
+                    normal = String(value.dropFirst().dropLast())
+                } else { normal = value }
+            }
+        }
+        guard let name = extended ?? normal, !name.isEmpty, name.utf8.count <= 220,
+              name == name.trimmingCharacters(in: .whitespacesAndNewlines), !name.hasPrefix("."),
+              !name.contains(where: { "/\\%:\"".contains($0) }),
+              !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) ||
+                  $0.properties.generalCategory == .format }) else { return nil }
+        return name
     }
 }

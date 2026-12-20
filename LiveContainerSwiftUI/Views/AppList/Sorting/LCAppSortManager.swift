@@ -86,19 +86,22 @@ class LCAppSortManager: ObservableObject {
         self.customSortOrder = LCUtils.appGroupUserDefault.array(forKey: "LCCustomSortOrder") as? [String] ?? []
         
         DataManager.shared.model.$apps
-            .sink { newValue in
+            .sink { [weak self] newValue in
+                guard let self else { return }
                 self.sortedApps = self.getSortedApps(newValue, sortType: self.appSortType, customSortOrder: self.customSortOrder)
             }
             .store(in: &cancellables)
         
         DataManager.shared.model.$hiddenApps
-            .sink { newValue in
+            .sink { [weak self] newValue in
+                guard let self else { return }
                 self.sortedHiddenApps = self.getSortedApps(newValue, sortType: self.appSortType, customSortOrder: self.customSortOrder)
             }
             .store(in: &cancellables)
         
         $customSortOrder
-            .sink { newValue in
+            .sink { [weak self] newValue in
+                guard let self else { return }
                 if self.appSortType == .custom {
                     self.sortedApps = self.getSortedApps(DataManager.shared.model.apps, sortType: self.appSortType, customSortOrder: newValue)
                     if DataManager.shared.model.isHiddenAppUnlocked {
@@ -108,7 +111,8 @@ class LCAppSortManager: ObservableObject {
             }
             .store(in: &cancellables)
         DataManager.shared.model.$isHiddenAppUnlocked
-            .sink { newValue in
+            .sink { [weak self] newValue in
+                guard let self else { return }
                 if(!newValue) {
                     return
                 }

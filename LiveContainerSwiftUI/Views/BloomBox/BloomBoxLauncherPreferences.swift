@@ -21,9 +21,46 @@ enum BloomBoxLaunchPreferences {
     static let pendingKey = "BloomBoxGamePendingEntry"
     static let pendingAppKey = "BloomBoxGamePendingApp"
 
-    static let validModes: Set<String> = ["ios", "gamebox", "nova", "minimal"]
+    static let validModes: Set<String> = ["ios", "gamebox", "minimal"]
+    static let homeAppearanceKey = "BloomBoxIOSHomeAppearanceByProfileV1"
 
-    /// Translate retired Hybrid choices once, without changing guest data.
+    struct HomeAppearance: Codable, Equatable {
+        var novaDock: Bool
+        var novaDrawer: Bool
+        var novaTopBar: Bool
+        var novaSearchBar: Bool
+        var novaSearchShortcut: String?
+
+        init(novaDock: Bool = false, novaDrawer: Bool = false, novaTopBar: Bool = false,
+             novaSearchBar: Bool = false, novaSearchShortcut: String? = nil) {
+            self.novaDock = novaDock
+            self.novaDrawer = novaDrawer
+            self.novaTopBar = novaTopBar
+            self.novaSearchBar = novaSearchBar
+            self.novaSearchShortcut = novaSearchShortcut
+        }
+
+        private enum CodingKeys: String, CodingKey { case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut }
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            novaDock = try fields.decodeIfPresent(Bool.self, forKey: .novaDock) ?? false
+            novaDrawer = try fields.decodeIfPresent(Bool.self, forKey: .novaDrawer) ?? false
+            novaTopBar = try fields.decodeIfPresent(Bool.self, forKey: .novaTopBar) ?? false
+            novaSearchBar = try fields.decodeIfPresent(Bool.self, forKey: .novaSearchBar) ?? false
+            novaSearchShortcut = try fields.decodeIfPresent(String.self, forKey: .novaSearchShortcut)
+        }
+
+        static func read(_ data: Data) -> [String: Self] {
+            (try? JSONDecoder().decode([String: Self].self, from: data)) ?? [:]
+        }
+
+        static func write(_ styles: [String: Self]) -> Data? {
+            try? JSONEncoder().encode(styles)
+        }
+    }
+
+    /// Translate retired Hybrid and Nova once, without touching their saved layouts.
     static func savedModes(defaults: UserDefaults) -> [String: String] {
         let raw = defaults.dictionary(forKey: profileModesKey) as? [String: String] ?? [:]
         var modes = raw.filter { !$0.key.isEmpty && validModes.contains($0.value) }
@@ -35,8 +72,19 @@ enum BloomBoxLaunchPreferences {
                 if flags[id] == nil { flags[id] = true }
             }
             defaults.set(flags, forKey: autoGameBoxKey)
-            defaults.set(modes, forKey: profileModesKey)
         }
+        let novaProfiles = raw.filter { !$0.key.isEmpty && $0.value == "nova" }.keys
+        if !novaProfiles.isEmpty {
+            var styles = HomeAppearance.read(defaults.data(forKey: homeAppearanceKey) ?? Data())
+            for id in novaProfiles {
+                modes[id] = "ios"
+                if styles[id] == nil { styles[id] = HomeAppearance(novaDock: true, novaDrawer: true, novaTopBar: true) }
+            }
+            if let data = HomeAppearance.write(styles) {
+                defaults.set(data, forKey: homeAppearanceKey)
+            }
+        }
+        if !legacy.isEmpty || !novaProfiles.isEmpty { defaults.set(modes, forKey: profileModesKey) }
         return modes
     }
 
@@ -63,7 +111,6 @@ enum BloomBoxLaunchPreferences {
     }
 
     static func runtimeMode(for preference: String) -> String {
-        // Nova shares the iOS guest/installer runtime, not the iOS Home presentation.
         preference == "gamebox" ? "gamebox" : "ios"
     }
 

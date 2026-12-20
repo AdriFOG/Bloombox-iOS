@@ -5,6 +5,8 @@
 //  Created by s s on 2025/5/17.
 //
 import SwiftUI
+import UniformTypeIdentifiers
+import CoreFoundation
 
 @available(iOS 16.1, *)
 struct MultitaskAppInfo {
@@ -157,10 +159,12 @@ struct MultitaskAppWindow: View {
                         let timestamp = Date()
                         DispatchQueue.main.async {
                             guard attempt == launchAttempt, !didRequestManualClose else { return }
+                            if pid > 0 {
+                                self.pid = Int(pid)
+                                if termination?.guestPID == 0 { termination?.guestPID = Int(pid) }
+                            }
                             if let error {
                                 recordTermination(.reportedError, at: timestamp, attempt: attempt, error: error)
-                            } else if show {
-                                self.pid = Int(pid)
                             }
                             DataManager.shared.model.pidCallback?(NSNumber(value: pid), error)
                             DataManager.shared.model.pidCallback = nil
@@ -252,7 +256,7 @@ struct MultitaskAppWindow: View {
                 termination = existing
             }
         } else {
-            termination = BloomGuestTermination(observedAt: timestamp, kind: kind,
+            termination = BloomGuestTermination(observedAt: timestamp, guestPID: pid, kind: kind,
                                                 error: error.map { BloomGuestTermination.SafeError($0) })
         }
         show = false
@@ -285,6 +289,9 @@ private struct BloomGuestRecoveryScreen: View {
     let onRestarted: () -> Void
     let onHome: () -> Void
     @State private var copiedLog = false
+    @State private var showCrashImporter = false
+    @State private var importedCrash: BloomGuestImportedCrash?
+    @State private var rejectedReport = false
     @Binding var retrying: Bool
     @State private var retryError = false
     private var en: Bool { BloomBoxL10n.isEnglish }
@@ -355,6 +362,18 @@ private struct BloomGuestRecoveryScreen: View {
                     recoveryTerminal(for: app)
                         .padding(.top, 8)
                         .modifier(BloomRecoveryEntrance(delay: 0.25))
+                    if (termination?.guestPID ?? 0) > 0 {
+                        Button(en ? "Import iOS crash report (.ips)" : "Importar reporte de iOS (.ips)") {
+                            showCrashImporter = true
+                        }
+                        .font(.footnote)
+                        if rejectedReport {
+                            Text(en ? "No faulting thread could be verified for this attempt."
+                                 : "No se pudo verificar un hilo de fallo para este intento.")
+                                .font(.footnote)
+                                .foregroundStyle(Color(white: 0.70))
+                        }
+                    }
                 }
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color.white)
@@ -368,6 +387,25 @@ private struct BloomGuestRecoveryScreen: View {
         }
         .background(Color(red: 12 / 255, green: 12 / 255, blue: 14 / 255).ignoresSafeArea())
         .onChange(of: termination?.error?.code) { _ in copiedLog = false }
+        .fileImporter(isPresented: $showCrashImporter,
+                      allowedContentTypes: [UTType(filenameExtension: "ips") ?? .data, .plainText]) { result in
+            guard let record = termination, record.guestPID > 0 else { return }
+            do {
+                importedCrash = try BloomGuestImportedCrash.read(result.get(), pid: record.guestPID,
+                                                                observedAt: record.observedAt)
+                rejectedReport = false
+                copiedLog = false
+            } catch {
+                rejectedReport = true
+            }
+        }
+    }
+
+    private func recoveryLog(appName: String?) -> String {
+        let base = BloomGuestTermination.report(termination, appName: appName, english: en,
+                                                 hasImportedTrace: importedCrash != nil)
+        guard let importedCrash else { return base }
+        return base + "\n" + importedCrash.text(english: en, includeSymbols: appName != nil)
     }
 
     private func recoveryTerminal(for app: MultitaskAppInfo) -> some View {
@@ -386,7 +424,7 @@ private struct BloomGuestRecoveryScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                 Button(copiedLog ? (en ? "Copied" : "Copiado") : (en ? "Copy log" : "Copiar log")) {
-                    let safeText = BloomGuestTermination.report(termination, appName: nil, english: en)
+                    let safeText = recoveryLog(appName: nil)
                     UIPasteboard.general.setItems([["public.utf8-plain-text": safeText]],
                         options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
                     copiedLog = true
@@ -400,7 +438,7 @@ private struct BloomGuestRecoveryScreen: View {
             .padding(.horizontal, 12)
             .background(Color(white: 0.17))
             ScrollView(.vertical, showsIndicators: true) {
-                Text(verbatim: BloomGuestTermination.report(termination, appName: app.displayName, english: en))
+                Text(verbatim: recoveryLog(appName: app.displayName))
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(Color(white: 0.84))
                     .multilineTextAlignment(.leading)
@@ -435,18 +473,20 @@ private struct BloomGuestRecoveryScreen: View {
     @objc(recordError:)
     func recordError(_ error: NSError) {
         if let current = termination {
-            termination = BloomGuestTermination(observedAt: current.observedAt, kind: .reportedError,
+            termination = BloomGuestTermination(observedAt: current.observedAt, guestPID: current.guestPID, kind: .reportedError,
                                                 error: .init(error))
         } else {
             termination = BloomGuestTermination(observedAt: Date(), kind: .reportedError, error: .init(error))
         }
     }
 
-    @objc(makeControllerWithObservedAt:onRestarted:onHome:)
-    func makeController(observedAt: Date, onRestarted: @escaping () -> Void,
+    @objc(makeControllerWithObservedAt:guestPID:onRestarted:onHome:)
+    func makeController(observedAt: Date, guestPID: Int, onRestarted: @escaping () -> Void,
                         onHome: @escaping () -> Void) -> UIViewController {
         if termination == nil {
-            termination = BloomGuestTermination(observedAt: observedAt, kind: .exitObserved, error: nil)
+            termination = BloomGuestTermination(observedAt: observedAt, guestPID: guestPID, kind: .exitObserved, error: nil)
+        } else {
+            termination?.guestPID = guestPID
         }
         return UIHostingController(rootView: BloomUIKitRecoveryHost(
             context: self, onRestarted: onRestarted, onHome: onHome))
@@ -500,10 +540,11 @@ fileprivate struct BloomGuestTermination {
     }
 
     let observedAt: Date
+    var guestPID: Int = 0
     var kind: Kind
     var error: SafeError?
 
-    static func report(_ record: Self?, appName: String?, english: Bool) -> String {
+    static func report(_ record: Self?, appName: String?, english: Bool, hasImportedTrace: Bool) -> String {
         let unavailable = english ? "Not available" : "No disponible"
         // The local screen shows the name; a name can be user-supplied and is not put on the pasteboard.
         let name = appName.map {
@@ -517,11 +558,124 @@ fileprivate struct BloomGuestTermination {
             "\(english ? "observed at" : "detectado"): \(timestamp)",
             "\(english ? "event" : "evento"): \(record?.kind.text(english: english) ?? unavailable)",
             "error: \(record?.error?.text(english: english) ?? unavailable)",
-            "\(english ? "exit code / signal" : "código de salida / señal"): \(unavailable)",
+        ].joined(separator: "\n") + (hasImportedTrace ? "" : "\n" + [
             "\(english ? "crash trace" : "traza de crash"): \(unavailable)"
-        ].joined(separator: "\n")
+        ].joined(separator: "\n"))
     }
 }
+
+// BEGIN Foundation-only guest crash report parser
+struct BloomGuestImportedCrash {
+    struct Frame {
+        let number: Int
+        let image: UUID
+        let offset: Int
+        let localSymbol: String?
+    }
+
+    enum Rejection: Error { case unreadable, unrelated, noTrace }
+    static let maxBytes = 4 * 1024 * 1024
+    let signal: String?
+    let exception: String?
+    let frames: [Frame]
+
+    static func read(_ url: URL, pid: Int, observedAt: Date) throws -> Self {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var data = Data()
+        while data.count <= maxBytes {
+            guard let chunk = try file.read(upToCount: min(64 * 1024, maxBytes + 1 - data.count)),
+                  !chunk.isEmpty else { break }
+            data.append(chunk)
+        }
+        return try decode(data, pid: pid, observedAt: observedAt)
+    }
+
+    static func decode(_ data: Data, pid: Int, observedAt: Date) throws -> Self {
+        guard data.count <= maxBytes, let newline = data.firstIndex(of: 10),
+              newline <= 16_384,
+              let metadata = (try? JSONSerialization.jsonObject(with: data.prefix(upTo: newline))) as? [String: Any],
+              metadata["bug_type"] as? String == "309",
+              let payload = (try? JSONSerialization.jsonObject(with: data.suffix(from: newline + 1))) as? [String: Any]
+        else { throw Rejection.unreadable }
+
+        guard pid > 0, integer(payload["pid"]) == pid,
+              let capturedAt = reportDate(payload["captureTime"] as? String),
+              abs(capturedAt.timeIntervalSince(observedAt)) <= 30,
+              let launchedAt = reportDate(payload["procLaunch"] as? String),
+              launchedAt <= capturedAt else { throw Rejection.unrelated }
+
+        guard let threads = payload["threads"] as? [[String: Any]], !threads.isEmpty,
+              let images = payload["usedImages"] as? [[String: Any]] else { throw Rejection.noTrace }
+        let marked = threads.indices.filter { threads[$0]["triggered"] as? Bool == true }
+        let chosen: Int
+        if let indexed = integer(payload["faultingThread"]) {
+            guard threads.indices.contains(indexed), marked.isEmpty || marked == [indexed] else { throw Rejection.noTrace }
+            chosen = indexed
+        } else {
+            guard marked.count == 1 else { throw Rejection.noTrace }
+            chosen = marked[0]
+        }
+        guard let items = threads[chosen]["frames"] as? [[String: Any]] else { throw Rejection.noTrace }
+        let frames: [Frame] = items.prefix(12).enumerated().compactMap { pair -> Frame? in
+            let (number, item) = pair
+            guard let index = integer(item["imageIndex"]), images.indices.contains(index),
+                  let rawID = images[index]["uuid"] as? String, let image = UUID(uuidString: rawID),
+                  let offset = integer(item["imageOffset"]),
+                  let imageSize = integer(images[index]["size"]), offset < imageSize else { return nil }
+            let symbol = (item["symbol"] as? String).map { text in
+                text.unicodeScalars.prefix(240).filter {
+                    !CharacterSet.controlCharacters.contains($0) &&
+                    !CharacterSet.newlines.contains($0) &&
+                    $0.properties.generalCategory != .format
+                }.prefix(120).map { String($0) }.joined()
+            }
+            return Frame(number: number, image: image, offset: offset, localSymbol: symbol)
+        }
+        guard frames.first?.number == 0 else { throw Rejection.noTrace }
+        let info = payload["exception"] as? [String: Any]
+        let signals: Set<String> = ["SIGABRT", "SIGBUS", "SIGFPE", "SIGILL", "SIGKILL", "SIGSEGV", "SIGSYS", "SIGTRAP"]
+        let exceptions: Set<String> = ["EXC_BAD_ACCESS", "EXC_BAD_INSTRUCTION", "EXC_ARITHMETIC", "EXC_BREAKPOINT",
+                                       "EXC_CRASH", "EXC_GUARD", "EXC_RESOURCE", "EXC_SOFTWARE"]
+        return Self(signal: (info?["signal"] as? String).flatMap { signals.contains($0) ? $0 : nil },
+                    exception: (info?["type"] as? String).flatMap { exceptions.contains($0) ? $0 : nil },
+                    frames: frames)
+    }
+
+    private static func integer(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let result = Int(number.stringValue), result >= 0 else { return nil }
+        return result
+    }
+
+    private static func reportDate(_ value: String?) -> Date? {
+        guard let value, value.utf8.count <= 48 else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.isLenient = false
+        for format in ["yyyy-MM-dd HH:mm:ss.SSSS Z", "yyyy-MM-dd HH:mm:ss Z"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: value) { return date }
+        }
+        return nil
+    }
+
+    func text(english: Bool, includeSymbols: Bool) -> String {
+        let source = english ? "Source: imported iOS report (PID and time match)" : "Fuente: reporte de iOS importado (PID y hora coinciden)"
+        let trace = english ? "Faulting thread:" : "Hilo del fallo:"
+        let error = [exception, signal].compactMap { $0 }.joined(separator: " / ")
+        let lines = frames.map { frame in
+            var line = "#\(frame.number) \(frame.image.uuidString) +0x\(String(frame.offset, radix: 16))"
+            if includeSymbols, let symbol = frame.localSymbol, !symbol.isEmpty { line += " \(symbol)" }
+            return line
+        }
+        return ([source, error.isEmpty ? nil : error, trace].compactMap { $0 } + lines).joined(separator: "\n")
+    }
+}
+// END Foundation-only guest crash report parser
 
 private struct BloomRecoveryEntrance: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

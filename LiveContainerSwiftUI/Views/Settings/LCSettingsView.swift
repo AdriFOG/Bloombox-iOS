@@ -328,6 +328,10 @@ struct LCSettingsView: View {
                 }
                 glassCard {
                     VStack(spacing: 0) {
+                        if appearanceLauncher != "gamebox" || openPersonalization != nil {
+                            launcherAppearanceShortcut(inMain: true)
+                            settingsDivider
+                        }
                         categoryRow(.appearance, "paintpalette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")
                         settingsDivider
                         categoryRow(.applications, "square.stack", "Apps instaladas, firma y renovación", "Installed apps, signing and renewal")
@@ -384,22 +388,98 @@ struct LCSettingsView: View {
     @AppStorage("LiveBoardMode", store: LCUtils.appGroupUserDefault)
     private var barMode = "ios"
 
+    private var appearanceLauncher: String {
+        if barMode == "gamebox" { return "gamebox" }
+        return barLauncher == "minimal" ? "minimal" : "ios"
+    }
+
+    @ViewBuilder private func launcherAppearanceShortcut(inMain: Bool) -> some View {
+        let en = BloomBoxL10n.isEnglish
+        switch appearanceLauncher {
+        case "minimal":
+            let title = en ? "Minimal appearance" : "Apariencia de Minimal"
+            NavigationLink {
+                Form { minimalAppearanceRows }
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+            } label: {
+                if inMain {
+                    settingsRow(title, icon: "rectangle.grid.2x2",
+                                subtitle: en ? "Top bar, Dock and BloomFlow" : "Barra superior, Dock y BloomFlow")
+                } else {
+                    Label(title, systemImage: "rectangle.grid.2x2")
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("bloombox.settings.minimal-appearance")
+        case "gamebox":
+            if let openPersonalization {
+                let title = en ? "GameBox appearance" : "Apariencia de GameBox"
+                Button { openPersonalization("gamebox-appearance") } label: {
+                    if inMain {
+                        settingsRow(title, icon: "gamecontroller",
+                                    subtitle: en ? "GameBox themes and previews" : "Temas y vistas previas de GameBox")
+                    } else {
+                        Label(title, systemImage: "gamecontroller")
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bloombox.settings.gamebox-appearance")
+            }
+        default:
+            let title = en ? "iPhone appearance" : "Apariencia del iPhone"
+            NavigationLink {
+                BloomBoxIPhoneAppearanceView()
+            } label: {
+                if inMain {
+                    settingsRow(title, icon: "iphone",
+                                subtitle: en ? "Preview Dock, search and app drawer" : "Previsualiza Dock, búsqueda y cajón")
+                } else {
+                    Label(title, systemImage: "iphone")
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(inMain ? "bloombox.settings.iphone-appearance" : "bloombox.appearance.ios.preview")
+        }
+    }
+
+    @ViewBuilder private var minimalAppearanceRows: some View {
+        NavigationLink { BloomBoxTopBarSettings(launcher: "minimal") } label: {
+            Label(BloomBoxL10n.isEnglish ? "Top bar" : "Barra superior",
+                  systemImage: "rectangle.topthird.inset.filled")
+        }
+        .accessibilityIdentifier("bloombox.appearance.topbar")
+        NavigationLink { BloomBoxMinimalDockSettings() } label: {
+            Label("Dock · Minimal", systemImage: "dock.rectangle")
+        }
+        NavigationLink { BloomFlowSettingsView() } label: {
+            Label("BloomFlow", systemImage: "sparkles")
+        }
+        .accessibilityIdentifier("bloombox.appearance.bloomflow")
+    }
+
     @ViewBuilder private var appearanceSettings: some View {
-                if barMode != "gamebox" && ["ios", "nova", "minimal"].contains(barLauncher) {
+                if appearanceLauncher != "gamebox" || openPersonalization != nil {
+                    Section { launcherAppearanceShortcut(inMain: false) }
+                }
+                if BloomNotchHostView.isAvailableInRelease {
                     Section {
                         NavigationLink {
-                            BloomBoxTopBarSettings(launcher: barLauncher)
+                            BloomNotchSettingsView()
                         } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Top bar" : "Barra superior", systemImage: "rectangle.topthird.inset.filled")
+                            Label(BloomBoxL10n.isEnglish ? "Game navigation" : "Navegación en juegos",
+                                  systemImage: "rectangle.topthird.inset.filled")
+                        }
+                        .accessibilityIdentifier("bloombox.appearance.game-navigation")
+                    }
+                }
+                if appearanceLauncher == "ios" {
+                    Section {
+                        NavigationLink { BloomBoxTopBarSettings(launcher: "ios") } label: {
+                            Label(BloomBoxL10n.isEnglish ? "Top bar" : "Barra superior",
+                                  systemImage: "rectangle.topthird.inset.filled")
                         }
                         .accessibilityIdentifier("bloombox.appearance.topbar")
-                        if barLauncher == "minimal" {
-                            NavigationLink { BloomBoxMinimalDockSettings() } label: {
-                                Label("Dock · Minimal", systemImage: "dock.rectangle")
-                            }
-                        }
-                    } header: {
-                        Text(BloomBoxL10n.isEnglish ? "Appearance" : "Apariencia")
                     }
                 }
                 if let openPersonalization {

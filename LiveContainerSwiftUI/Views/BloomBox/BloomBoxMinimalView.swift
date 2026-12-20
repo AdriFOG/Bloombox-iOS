@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 
 struct BBMinimalGuest {
@@ -13,10 +14,12 @@ struct BBMinimalGuest {
 
 struct BloomBoxMinimalView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.bloomBoxROMTiles) private var romTiles
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let apps: [BBMinimalGuest]
     let openInterface: () -> Void
     let openTool: (String) -> Void
+    let openGameBox: () -> Void
     let storefront: (CGFloat) -> AnyView
     @EnvironmentObject private var sharedModel: SharedModel
     let modules: (SharedModel, CGFloat) -> AnyView
@@ -27,7 +30,13 @@ struct BloomBoxMinimalView: View {
     @State private var usage = MinimalUsage()
     let androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp]
     let launchAndroid: (String) -> Void
+    @State private var androidIconRevision = 0
     @State private var activeTab = Section.inicio
+    @State private var launcherCovered = false
+    private var launcherVisualsActive: Bool {
+        !launcherCovered && sharedModel.selectedTab == .apps && phase == .active
+    }
+    private var homeVisualsActive: Bool { launcherVisualsActive && activeTab == .inicio }
     @State private var visited: Set<Section> = [.inicio]
     @State private var profileCardPresented = false
     @State private var profileCardExpanded = false
@@ -36,10 +45,13 @@ struct BloomBoxMinimalView: View {
     @State private var profileCardTask: Task<Void, Never>?
     @State private var creatingProfile = false
     @State private var management = false
+    @State private var showNikaido = false
     @State private var creatingStore = false
     @State private var editingStore: BBStoredDraft?
     @State private var lastExportedStore: BBStoredDraft?
     @State private var draftExportRevision = 0
+    @State private var loadedDraftRevision: UInt64?
+    @State private var loadedSubscriptionRevision: UInt64?
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
@@ -59,20 +71,32 @@ struct BloomBoxMinimalView: View {
         guard externalAccepted else { return [] }
         let legacyPaused = BBStoreVisibility.paused(pausedStores)
         let overrides = BBStoreVisibility.overrides(homeOverrides)
+        let approved = Set(verifiedStoreRecommendations.map(\.catalogKey))
         return BBCommunityListing.recommendations(communityStores.filter {
             BBStoreVisibility.activeInListings($0, overrides: overrides, legacyPaused: legacyPaused,
-                                               approved: Set(verifiedStoreRecommendations.map(\.catalogKey)))
+                                               approved: approved)
         })
     }
     @State private var communityRevision = 0
+    @State private var directoryRevision = 0
+    @State private var loadedCommunityRevision: Int?
+    @State private var loadedDirectoryRevision: Int?
     @AppStorage("BloomBox.Minimal.Dock.Height") private var dockSize = 60.0
     @AppStorage("BloomBox.Minimal.Dock.Lift") private var dockLift = 0.0
     @AppStorage("BloomBox.Minimal.Dock.Caption") private var dockCaption = ""
     @State private var drawer = false
+    @State private var drawerFollowsGesture = false
+    @State private var drawerFlickSettle = false
     @State private var plusMenu = false
-    @State private var search = ""
-    @State private var drawerProgress: CGFloat = 0
+    @State private var drawerQuery = MinimalDrawerQuery()
+    @State private var gridIndex = MinimalGridIndex()
     @GestureState private var draggingDrawer = false
+    @State private var drawerDrag: MinimalDrawerDrag?
+    @State private var drawerMotion = MinimalDrawerMotionState()
+    @State private var drawerCleanup: Task<Void, Never>?
+    @State private var drawerResetRevision = 0
+    @State private var lastDrawerDragEnd = -Double.infinity
+    @State private var entranceFinished = false
 
     @AppStorage(BloomBoxProfileStore.activeKey, store: LiveContainerPreferencesAdapter.defaults)
     private var profileID = BloomBoxUserProfile.primaryID
@@ -81,14 +105,43 @@ struct BloomBoxMinimalView: View {
     private var english: Bool { BloomBoxL10n.isEnglish }
     private var isDark: Bool { colorScheme == .dark }
     private var tint: Palette { Palette(dark: isDark) }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var flowAppearance = BloomFlowSettingsState()
+    private var usesFlowGlass: Bool {
+        !reduceTransparency && activeTab == .inicio && flowAppearance.value.homeTheme != .original
+    }
     private var movement: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.23) }
+
+    init(apps: [BBMinimalGuest],
+         openInterface: @escaping () -> Void,
+         openTool: @escaping (String) -> Void,
+         openGameBox: @escaping () -> Void,
+         storefront: @escaping (CGFloat) -> AnyView,
+         modules: @escaping (SharedModel, CGFloat) -> AnyView,
+         recommendations: @escaping ([BBCommunityListing]) -> AnyView,
+         openBloomHighlight: @escaping (String) -> AnyView,
+         androidMenu: @escaping (String) -> AnyView,
+         androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp],
+         launchAndroid: @escaping (String) -> Void) {
+        self.apps = apps
+        self.openInterface = openInterface
+        self.openTool = openTool
+        self.openGameBox = openGameBox
+        self.storefront = storefront
+        self.modules = modules
+        self.recommendations = recommendations
+        self.openBloomHighlight = openBloomHighlight
+        self.androidMenu = androidMenu
+        self.androidApps = androidApps
+        self.launchAndroid = launchAndroid
+    }
 
     var body: some View {
         GeometryReader { geo in
             // GeometryReader already measures the safe content rectangle.
             let layout = Metrics(height: geo.size.height, size: dockSize, lift: dockLift, caption: dockCaption)
-            let activeProfile = profileCardSelection ?? BloomBoxProfileStore.active
-            let profiles = profileCardPresented ? BloomBoxProfileStore.profiles : []
+            let profiles = activeTab == .inicio ? BloomBoxProfileStore.profiles : []
+            let activeProfile = profileCardSelection ?? profiles.first { $0.id == profileID } ?? profiles.first ?? .initial
             ZStack(alignment: .top) {
                 tint.background.ignoresSafeArea()
                 if activeTab == .inicio {
@@ -96,26 +149,35 @@ struct BloomBoxMinimalView: View {
                                    startPoint: .top, endPoint: .bottom)
                         .ignoresSafeArea().allowsHitTesting(false)
                 }
+                BloomFlowMinimalBackground(
+                    drawer: drawerMotion,
+                    homeVisible: activeTab == .inicio && sharedModel.selectedTab == .apps && !creatingProfile
+                )
                 tab(.inicio) {
                     // Construct the grid from app, profile and search state outside the
                     // scroll-driven view. A scroll tick changes layout, not its data.
-                    let grid = drawerGrid
+                    let grid = drawerGrid(stableHeight: drawerFlickSettle ?
+                        max(Metrics.firstRowHeight, layout.expanded - Metrics.fixedHeaderHeight - 50) : nil)
+                    let feed = feedContent
                     MinimalHomeScrollDriver { compact, progress in
                         let closed = layout.closed - (layout.closed - layout.small) * compact
-                        let height = closed + drawerProgress * (layout.expanded - closed)
-                        ZStack(alignment: .top) {
-                            news(layout: layout, panelHeight: height) { distance in
-                                trackFeed(distance, progress: progress)
+                        let range = layout.expanded - closed
+                        MinimalDrawerDriver(state: drawerMotion) { progressInMotion in
+                            let height = closed + MinimalMotion.boundedTravel(progressInMotion * range, range: range)
+                            return ZStack(alignment: .top) {
+                                news(layout: layout, panelHeight: height, closedHeight: closed, feed: feed) { distance in
+                                    trackFeed(distance, progress: progress)
+                                }
+                                .allowsHitTesting(!drawer && !plusMenu)
+                                .accessibilityHidden(drawer || plusMenu)
+                                if drawer {
+                                    Color.black.opacity(0.28).ignoresSafeArea()
+                                        .onTapGesture { setDrawer(false) }
+                                        .zIndex(1)
+                                }
+                                headerPanel(layout: layout, height: height, closed: closed,
+                                            compact: compact, progress: progressInMotion, grid: grid).zIndex(2)
                             }
-                            .allowsHitTesting(!drawer && !plusMenu)
-                            .accessibilityHidden(drawer || plusMenu)
-                            if drawer {
-                                Color.black.opacity(0.28).ignoresSafeArea()
-                                    .onTapGesture { setDrawer(false) }
-                                    .zIndex(1)
-                            }
-                            headerPanel(layout: layout, height: height, closed: closed,
-                                        compact: compact, grid: grid).zIndex(2)
                         }
                     }
                 }
@@ -124,6 +186,8 @@ struct BloomBoxMinimalView: View {
                 }
                 tab(.modulos) {
                     modules(sharedModel, layout.dock + 15)
+                        .environment(\.bloomControlSelected,
+                                     activeTab == .modulos && launcherVisualsActive)
                 }
                 tab(.archivos) {
                     BloomBoxFilesHubView(embeddedInMinimal: true, minimalInset: layout.dock + 15)
@@ -138,30 +202,58 @@ struct BloomBoxMinimalView: View {
             .accessibilityHidden(profileCardPresented)
             .overlayPreferenceValue(MinimalProfileAnchorKey.self) { anchor in
                 if let anchor, activeTab == .inicio, !plusMenu {
-                    profileCardLayer(anchor, layout: layout, profile: activeProfile, profiles: profiles)
+                    profileCardLayer(anchor, layout: layout, profile: activeProfile,
+                                     profiles: profileCardPresented ? profiles : [])
                 }
             }
             .onChange(of: draggingDrawer) { active in
                 // A cancelled gesture does not call onEnded. Only settle if
                 // the gesture ended without committing an endpoint.
-                if !active && drawerProgress != (drawer ? 1 : 0) {
-                    setDrawer(drawer)
+                if !active && drawerDrag != nil {
+                    drawerDrag = nil
+                    lastDrawerDragEnd = ProcessInfo.processInfo.systemUptime
+                    setDrawer(drawer, fromGesture: true)
                 }
             }
             .animation(movement, value: plusMenu)
         }
-        .onAppear { usage = MinimalUsage.read(profileID) }
+        .environment(\.minimalLauncherCovered, launcherCovered)
+        .onAppear {
+            usage = MinimalUsage.read(profileID)
+            launcherCovered = MultitaskDockManager.shared.windowHostingView.bloomBoxLauncherCovered
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVirtualGuestCoverageChanged)) { notification in
+            guard let host = notification.object as? VirtualWindowsHostView else { return }
+            launcherCovered = host.bloomBoxLauncherCovered
+        }
+        .task {
+            guard !entranceFinished else { return }
+            // Begin after the initial layout, without a permanent feed or timer.
+            if !reduceMotion { try? await Task.sleep(nanoseconds: 24_000_000) }
+            guard !Task.isCancelled else { return }
+            entranceFinished = true
+        }
+        .onChange(of: reduceMotion) { enabled in
+            if enabled { entranceFinished = true }
+        }
         .onChange(of: profileID) { next in
-            search = ""
+            drawerQuery.clear()
             usage = MinimalUsage.read(next)
         }
         .onChange(of: phase) { state in
-            if state == .active && !drawer && !draggingDrawer { usage = MinimalUsage.read(profileID) }
+            guard state == .active else { return }
+            if !androidApps.isEmpty { androidIconRevision &+= 1 }
+            if !drawer && !draggingDrawer { usage = MinimalUsage.read(profileID) }
         }
-        .onChange(of: drawer) { open in
-            if !open { usage = MinimalUsage.read(profileID) }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxHuskLibraryChanged"))) { _ in
+            androidIconRevision &+= 1
         }
         .onDisappear {
+            drawerCleanup?.cancel()
+            if !drawer { drawerQuery.clear() }
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { entranceFinished = true }
             profileCardTask?.cancel()
             profileCardRevision = UUID()
             profileCardPresented = false
@@ -182,32 +274,42 @@ struct BloomBoxMinimalView: View {
         }
         .onChange(of: plusMenu) { shown in if shown { draftExportRevision += 1 } }
         .onChange(of: externalAccepted) { accepted in
+            directoryRevision &+= 1
             if !accepted { verifiedStoreRecommendations = [] }
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
             communityRevision += 1
         }
-        .task(id: communityRevision) {
+        .task(id: homeVisualsActive ? communityRevision : nil) {
+            let revision = communityRevision
+            guard homeVisualsActive, loadedCommunityRevision != revision else { return }
             let subscriptions = await BBCommunityCache.shared.list()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, revision == communityRevision else { return }
             communityStores = subscriptions
+            loadedCommunityRevision = revision
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVerifiedDirectoryUpdated)) { _ in
-            guard externalAccepted else { return }
-            Task { @MainActor in
-                let stores = await BBVerifiedDirectory.shared.cached()
-                if externalAccepted { verifiedStoreRecommendations = stores }
-            }
+            if externalAccepted { directoryRevision &+= 1 }
+        }
+        .task(id: homeVisualsActive && externalAccepted ? directoryRevision : nil) {
+            let revision = directoryRevision
+            guard homeVisualsActive, externalAccepted, loadedDirectoryRevision != revision else { return }
+            let stores = await BBVerifiedDirectory.shared.cached()
+            guard !Task.isCancelled, externalAccepted, revision == directoryRevision else { return }
+            verifiedStoreRecommendations = stores
+            loadedDirectoryRevision = revision
         }
         .task(id: externalAccepted) {
             guard externalAccepted else { return }
-            let cached = await BBVerifiedDirectory.shared.cached()
-            guard !Task.isCancelled else { return }
-            verifiedStoreRecommendations = cached
-            let latest = await BBVerifiedDirectory.shared.refresh()
-            if !Task.isCancelled && externalAccepted { verifiedStoreRecommendations = latest }
+            _ = await BBVerifiedDirectory.shared.refresh()
+            if !Task.isCancelled, externalAccepted { directoryRevision &+= 1 }
         }
         .sheet(isPresented: $management) { BBStoreManagement() }
+        .sheet(isPresented: $showNikaido) {
+            if #available(iOS 16.0, *) {
+                BloomBoxNikaidoControllerView(gameID: "gamebox", gameName: "BloomBox")
+            }
+        }
         .navigationBarHidden(true)
         .accessibilityIdentifier("bloombox.minimal")
     }
@@ -217,6 +319,7 @@ struct BloomBoxMinimalView: View {
             let visible = activeTab == section
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .environment(\.minimalTabVisible, visible && launcherVisualsActive)
                 .opacity(visible ? 1 : 0)
                 .offset(x: visible || reduceMotion ? 0 : (section.order < activeTab.order ? -18 : 18))
                 .allowsHitTesting(visible && !plusMenu)
@@ -327,13 +430,15 @@ struct BloomBoxMinimalView: View {
                 )
                 .simultaneousGesture(dragDrawer(layout: layout, closed: anchor.closed),
                                      including: profileCardPresented ? .none : .all)
+                .opacity(entranceFinished || reduceMotion ? 1 : 0)
+                .animation(MinimalMotion.entrance, value: entranceFinished)
                 .offset(x: frame.minX, y: frame.minY)
             }
         }
     }
 
     private func headerPanel<Grid: View>(layout: Metrics, height: CGFloat, closed: CGFloat,
-                                         compact: CGFloat, grid: Grid) -> some View {
+                                         compact: CGFloat, progress: CGFloat, grid: Grid) -> some View {
         let travel = min(140, max(1, layout.expanded - closed))
         let reveal = min(1, max(0, (height - closed) / travel))
         let contraction = compact * (1 - reveal)
@@ -359,14 +464,22 @@ struct BloomBoxMinimalView: View {
                     BloomBoxUpdater.shared.panelReleaseTag = nil
                     BloomBoxUpdater.shared.showPanel = true
                 }
+                if #available(iOS 16.0, *) {
+                    topButton("gamecontroller", label: english ? "Nikaido controller settings" : "Ajustes de control Nikaido") {
+                        showNikaido = true
+                    }
+                    .accessibilityIdentifier("minimal.controller")
+                }
             }
             .frame(height: 44)
             .contentShape(Rectangle())
             .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
+            .modifier(MinimalEntrance(entered: entranceFinished, delay: 0))
 
             VStack(alignment: .leading, spacing: 0) {
                 drawerHeading(reveal: reveal, contraction: contraction, height: slot)
                     .frame(height: slot, alignment: .top)
+                    .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.05))
                 // The unscaled viewport always fits a complete first row.
                 // Transform that row as a unit, including labels and tap targets.
                 grid
@@ -374,32 +487,40 @@ struct BloomBoxMinimalView: View {
                     .frame(height: gridHeight, alignment: .top)
                     .scaleEffect(iconScale, anchor: .top)
                     .contentShape(Rectangle())
+                    .environment(\.minimalDrawerMotion,
+                                 drawerFlickSettle ? .flick : MinimalDrawerTileMotion(
+                                    progress: progress, gridHeight: gridHeight,
+                                    open: drawer && !drawerFollowsGesture && drawerDrag == nil))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(tint.card, in: RoundedRectangle(cornerRadius: 26))
+            .background(tint.card.opacity(usesFlowGlass ? 0.57 : 1), in: RoundedRectangle(cornerRadius: 26))
             .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(tint.line, lineWidth: 1))
         }
         .foregroundColor(tint.ink)
         .padding(.horizontal, 16)
         .padding(.top, 4)
-        .padding(.bottom, 13)
+        .padding(.bottom, 13 + min(0, height - closed))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .frame(height: height)
         .background(RoundedEdge(radius: 38, corners: [.bottomLeft, .bottomRight])
-            .fill(tint.panel).ignoresSafeArea(edges: .top))
+            .fill(tint.panel.opacity(usesFlowGlass ? 0.54 : 1)).ignoresSafeArea(edges: .top))
         .overlay(alignment: .bottom) {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(tint.secondary)
-                .rotationEffect(.degrees(drawer ? 180 : 0))
-                .frame(width: 68, height: 30)
-                .background(tint.panel, in: RoundedEdge(radius: 16, corners: [.bottomLeft, .bottomRight]))
-                .contentShape(Rectangle())
-                .onTapGesture { setDrawer(!drawer) }
-                .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
-                .offset(y: Metrics.headerHandleOverhang)
-                .accessibilityLabel(drawer ? "Cerrar cajón" : "Abrir cajón")
+            Button {
+                guard !draggingDrawer,
+                      ProcessInfo.processInfo.systemUptime - lastDrawerDragEnd > 0.15 else { return }
+                setDrawer(!drawer)
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(tint.secondary)
+                    .rotationEffect(.degrees(Double(MinimalMotion.unit(progress)) * 180))
+            }
+            .buttonStyle(MinimalDrawerHandleStyle(tint: tint.panel.opacity(usesFlowGlass ? 0.85 : 1),
+                                                  dragging: draggingDrawer))
+            .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
+            .offset(y: Metrics.headerHandleOverhang)
+            .accessibilityLabel(drawer ? "Cerrar cajón" : "Abrir cajón")
         }
         .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
     }
@@ -416,19 +537,15 @@ struct BloomBoxMinimalView: View {
                 .scaleEffect(reduceMotion ? 1 : 1 - 0.12 * contraction, anchor: .leading)
                 .opacity(titleOpacity)
                 .accessibilityHidden(drawer || titleOpacity == 0)
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundColor(tint.secondary)
-                TextField(english ? "Search apps" : "Buscar aplicaciones", text: $search)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+            MinimalQueryField(query: drawerQuery) { binding in
+                MinimalSplitSearchBar(search: binding, english: english,
+                    animateRocket: homeVisualsActive && drawer && !plusMenu &&
+                        !profileCardPresented && !draggingDrawer && searchOpacity > 0.99,
+                    openGameBox: openGameBox)
             }
-            .font(.system(size: 16))
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .background(tint.chip, in: RoundedRectangle(cornerRadius: 14))
             .opacity(searchOpacity)
-            .disabled(!drawer)
-            .accessibilityHidden(!drawer)
+            .disabled(!drawer || searchOpacity < 0.5)
+            .accessibilityHidden(!drawer || searchOpacity < 0.5)
         }
     }
 
@@ -442,21 +559,23 @@ struct BloomBoxMinimalView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(Press())
+        .buttonStyle(MinimalElasticPress(highlight: true))
         .accessibilityLabel(label)
     }
 
-    @ViewBuilder private var drawerGrid: some View {
+    @ViewBuilder private func drawerGrid(stableHeight: CGFloat?) -> some View {
         let fullGrid = appsGrid()
         let grid = ScrollViewReader { proxy in
-            MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer) {
+            MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer, stableScrollHeight: stableHeight) {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: Metrics.gridOriginHeight).id("minimal.apps.origin")
                     fullGrid.padding(.bottom, 26)
                 }
             }
-            .onChange(of: drawer) { open in
-                if !open { proxy.scrollTo("minimal.apps.origin", anchor: .top) }
+            .onChange(of: drawerResetRevision) { _ in
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { proxy.scrollTo("minimal.apps.origin", anchor: .top) }
             }
         }
         // Keep the full lazy grid mounted while dragging. Reset a scrolled
@@ -471,79 +590,101 @@ struct BloomBoxMinimalView: View {
         }
     }
 
+    private func romGridTile(_ rom: BloomBoxROMTiles.Game, hidden: Bool) -> some View {
+        Button { romTiles.open(rom) } label: {
+            VStack(spacing: 6) {
+                BloomBoxROMIcon(image: romTiles.icons[rom.id], size: 54)
+                Text(rom.title).font(.system(size: 11))
+                    .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
+            }.frame(maxWidth: .infinity).frame(height: Metrics.tileHeight)
+        }
+        .buttonStyle(MinimalElasticPress())
+        .accessibilityLabel(rom.title)
+        .accessibilityHidden(hidden)
+        .contextMenu { BloomBoxROMRemovalAction(game: rom) }
+    }
+
     private func appsGrid(homeOnly: Bool = false) -> some View {
-        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visible = q.isEmpty ? apps : apps.filter { $0.displayName.localizedCaseInsensitiveContains(q) }
-        let android = q.isEmpty ? androidApps : androidApps.filter { $0.title.localizedCaseInsensitiveContains(q) }
-        let guests = Dictionary(visible.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        let games = Dictionary(android.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        let order = usage.ordered(apps.map(\.key) + androidApps.map(\.key))
-        let matching = order.filter { guests[$0] != nil || games[$0] != nil }
-        let filtered = homeOnly ? Array(matching.prefix(4)) : matching
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 14) {
-            ForEach(filtered, id: \.self) { key in
-                if let app = guests[key] {
-                Button { app.launch() } label: {
-                    VStack(spacing: 6) {
-                        app.icon(isDark)
-                            .frame(width: 54, height: 54)
-                            .clipShape(RoundedRectangle(cornerRadius: 17))
-                            .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
-                        Text(app.displayName).font(.system(size: 11))
-                            .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: Metrics.tileHeight)
-                }
-                .buttonStyle(Press())
-                .accessibilityLabel(app.displayName)
-                .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
-                .contextMenu {
-                    Button { app.manage() } label: {
-                        Label(english ? "App settings" : "Ajustes de la app", systemImage: "gear")
-                    }
-                    positions(key, order: order)
-                    if let shortcut = app.shortcut {
-                        Button { shortcut() } label: {
-                            Label(english ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
+        let snapshot = gridIndex.snapshot(apps: apps, androidApps: androidApps,
+            roms: romTiles.games, usage: usage, profile: profileID)
+        return MinimalGridResults(query: drawerQuery, snapshot: snapshot) { matches in
+            gridCells(matches, order: snapshot.order, homeOnly: homeOnly)
+        }
+    }
+
+    private func gridCells(_ matches: [MinimalGridRow], order: [String], homeOnly: Bool) -> some View {
+        let filtered = homeOnly ? matches.prefix(4) : matches[...]
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: Metrics.gridRowSpacing) {
+            ForEach(filtered) { row in
+                let index = row.index
+                let entry = row.entry
+                let key = entry.key
+                Group {
+                    if case let .guest(offset) = entry.source {
+                        let app = apps[offset]
+                        Button { app.launch() } label: {
+                            VStack(spacing: 6) {
+                                app.icon(isDark)
+                                    .frame(width: 54, height: 54)
+                                    .clipShape(RoundedRectangle(cornerRadius: 17))
+                                    .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
+                                Text(app.displayName).font(.system(size: 11))
+                                    .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Metrics.tileHeight)
                         }
-                    }
-                    if let uninstall = app.uninstall {
-                        Button(role: .destructive) { uninstall() } label: {
-                            Label(english ? "Uninstall" : "Desinstalar", systemImage: "trash")
-                        }
-                    }
-                }
-                } else if let game = games[key] {
-                Button { launchAndroid(game.key) } label: {
-                    VStack(spacing: 6) {
-                        Group {
-                            if let icon = game.icon {
-                                Image(uiImage: icon).resizable().scaledToFill()
-                            } else {
-                                Image(systemName: "gamecontroller.fill").foregroundColor(tint.ink)
+                        .buttonStyle(MinimalElasticPress())
+                        .accessibilityLabel(app.displayName)
+                        .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
+                        .contextMenu {
+                            Button { app.manage() } label: {
+                                Label(english ? "App settings" : "Ajustes de la app", systemImage: "gear")
+                            }
+                            positions(key, order: order)
+                            if let shortcut = app.shortcut {
+                                Button { shortcut() } label: {
+                                    Label(english ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
+                                }
+                            }
+                            if let uninstall = app.uninstall {
+                                Button(role: .destructive) { uninstall() } label: {
+                                    Label(english ? "Uninstall" : "Desinstalar", systemImage: "trash")
+                                }
                             }
                         }
-                        .frame(width: 54, height: 54)
-                        .clipShape(RoundedRectangle(cornerRadius: 17))
-                        Text(game.title).font(.system(size: 11))
-                            .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
+                    } else if case let .rom(offset) = entry.source {
+                        let rom = romTiles.games[offset]
+                        romGridTile(rom, hidden: !drawer && !order.prefix(4).contains(key))
+                    } else if case let .android(offset) = entry.source {
+                        let game = androidApps[offset]
+                        Button { launchAndroid(game.key) } label: {
+                            VStack(spacing: 6) {
+                                MinimalAndroidIcon(url: game.iconURL, revision: androidIconRevision, ink: tint.ink)
+                                    .frame(width: 54, height: 54)
+                                    .clipShape(RoundedRectangle(cornerRadius: 17))
+                                Text(game.title).font(.system(size: 11))
+                                    .foregroundColor(tint.ink).lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Metrics.tileHeight)
+                        }
+                        .buttonStyle(MinimalElasticPress())
+                        .accessibilityIdentifier("minimal.android." + game.key)
+                        .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
+                        .contextMenu {
+                            positions(key, order: order)
+                            androidMenu(key)
+                        }
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: Metrics.tileHeight)
                 }
-                .buttonStyle(Press())
-                .accessibilityIdentifier("minimal.android." + game.key)
-                .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
-                .contextMenu {
-                    positions(key, order: order)
-                    androidMenu(key)
-                }
-                }
+                .modifier(MinimalDrawerTileReveal(index: index, entered: entranceFinished,
+                                                   tileHeight: Metrics.tileHeight, rowSpacing: Metrics.gridRowSpacing,
+                                                   topInset: Metrics.gridOriginHeight))
             }
         }
         .overlay {
-            if visible.isEmpty && android.isEmpty {
+            if matches.isEmpty {
                 Text("Sin resultados").font(.system(size: 14)).foregroundColor(tint.secondary)
                     .frame(maxWidth: .infinity)
             }
@@ -579,29 +720,82 @@ struct BloomBoxMinimalView: View {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($draggingDrawer) { _, active, _ in active = true }
             .onChanged { value in
-                let range = max(1, layout.expanded - closed)
-                let progress = (drawer ? CGFloat(1) : 0) + value.translation.height / range
+                let range = layout.expanded - closed
+                guard range > 1 else { return }
+                if drawerDrag == nil {
+                    // The parent grip and profile use the same state. Lock the axis
+                    // and take the baseline from the current presentation on re-grab.
+                    guard abs(value.translation.height) > abs(value.translation.width) else { return }
+                    drawerCleanup?.cancel()
+                    drawerFlickSettle = false
+                    drawerDrag = MinimalDrawerDrag(start: drawerMotion.presentedProgress, range: range)
+                }
+                guard let drag = drawerDrag else { return }
+                let raw = (drag.start * drag.range) + value.translation.height
+                let travel = reduceMotion ? min(drag.range, max(0, raw)) :
+                    MinimalMotion.resistedTravel(raw, range: drag.range)
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    drawerProgress = min(1, max(0, progress))
-                }
+                withTransaction(transaction) { drawerMotion.progress = travel / drag.range }
             }
             .onEnded { value in
-                let range = max(1, layout.expanded - closed)
-                let fraction = (drawer ? CGFloat(1) : 0) + value.translation.height / range
-                setDrawer(drawer ? fraction > 0.75 : fraction > 0.25)
+                guard let drag = drawerDrag else { return }
+                drawerDrag = nil
+                lastDrawerDragEnd = ProcessInfo.processInfo.systemUptime
+                let travel = value.translation.height
+                let predicted = value.predictedEndTranslation.height
+                let velocity: CGFloat
+                if #available(iOS 17.0, *) {
+                    velocity = value.velocity.height
+                } else {
+                    // Older systems expose only projected travel (roughly 0.5 s).
+                    velocity = (predicted - travel) * 2
+                }
+                let flick = MinimalMotion.flickDestination(range: drag.range, translation: travel,
+                                                            predicted: predicted, velocity: velocity)
+                let open = flick ?? MinimalMotion.shouldOpen(wasOpen: drawer, start: drag.start, range: drag.range,
+                                                             translation: travel, predicted: predicted)
+                // A flick picks the destination, not the animation velocity.
+                // Start from the last visible drag position with the same timing
+                // for a short flick and a hard swipe.
+                setDrawer(open, fromGesture: true, quickFlick: flick != nil)
             }
     }
 
-    private func setDrawer(_ open: Bool) {
+    private func setDrawer(_ open: Bool, fromGesture: Bool = false, quickFlick: Bool = false) {
+        let pendingClose = drawerCleanup != nil
+        drawerCleanup?.cancel()
+        drawerCleanup = nil
         let target: CGFloat = open ? 1 : 0
-        let duration = 0.1 + 0.16 * Double(abs(target - drawerProgress))
-        withAnimation(reduceMotion ? nil : .easeOut(duration: duration)) {
-            drawerProgress = target
+        let willMove = drawerMotion.progress != target || drawer != open
+        let settle = quickFlick ? MinimalMotion.flickSettle : MinimalMotion.settleSpring
+        // Fast releases animate the panel and its viewport, not each tile.
+        // Keep the same scroll layout until the close has finished.
+        drawerFlickSettle = quickFlick && willMove && !reduceMotion
+        withAnimation(reduceMotion ? nil : settle) {
+            // Keep the timed tile entrance for taps. Dragged tiles already
+            // stagger with the panel and must not start a second animation.
+            drawerFollowsGesture = fromGesture && open
+            drawerMotion.progress = target
             drawer = open
         }
-        if !open { search = "" }
+        guard !open else { return }
+        if reduceMotion || !willMove {
+            if willMove || pendingClose { drawerResetRevision &+= 1 }
+            drawerQuery.clear()
+            if willMove { usage = MinimalUsage.read(profileID) }
+            return
+        }
+        // Keep the same grid contents during the close, then reset its filter.
+        drawerCleanup = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: quickFlick ? 340_000_000 : 520_000_000)
+            guard !Task.isCancelled, !drawer, drawerDrag == nil else { return }
+            drawerCleanup = nil
+            drawerFlickSettle = false
+            drawerResetRevision &+= 1
+            drawerQuery.clear()
+            usage = MinimalUsage.read(profileID)
+        }
     }
 
     private func setMenu(_ open: Bool) {
@@ -609,12 +803,16 @@ struct BloomBoxMinimalView: View {
         if open { setDrawer(false) }
     }
 
-    private func news(layout: Metrics, panelHeight: CGFloat,
-                      onOffset: @escaping (CGFloat) -> Void) -> some View {
+    private func news(layout: Metrics, panelHeight: CGFloat, closedHeight: CGFloat,
+                      feed: some View, onOffset: @escaping (CGFloat) -> Void) -> some View {
         // Keep both clearances inside the feed, so there is no second seam
         // below the header handle or above the Dock.
         let viewport = max(0, layout.height - panelHeight - layout.dock)
-        return trackedFeed(onOffset: onOffset)
+        // Change only the crop and position during drawer motion. Keep the
+        // underlying scroll view's proposal stable, including at full opening.
+        let stableHeight = max(0, layout.height - closedHeight - layout.dock)
+        return MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true,
+                                     onOffset: onOffset, stableScrollHeight: stableHeight) { feed }
             .frame(height: viewport)
             .clipped()
             .contentShape(Rectangle())
@@ -623,7 +821,8 @@ struct BloomBoxMinimalView: View {
     }
 
     private func trackFeed(_ distance: CGFloat, progress: Binding<CGFloat>) {
-        guard !drawer, !draggingDrawer, drawerProgress == 0, !plusMenu else { return }
+        guard !drawer, !draggingDrawer, drawerMotion.progress == 0, !plusMenu,
+              abs(drawerMotion.presentedProgress) < 0.001 else { return }
         let compact = min(1, max(0, distance / 56))
         guard compact != progress.wrappedValue else { return }
         var transaction = Transaction(animation: nil)
@@ -631,23 +830,32 @@ struct BloomBoxMinimalView: View {
         withTransaction(transaction) { progress.wrappedValue = compact }
     }
 
-    private func trackedFeed(onOffset: @escaping (CGFloat) -> Void) -> some View {
-        MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true, onOffset: onOffset) {
-            VStack(alignment: .leading, spacing: 20) {
-                BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys, openBloom: openBloomHighlight)
-                BloomBoxGameBoxNewsView()
-                recommendations(communityPicks)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, Metrics.headerHandleOverhang + 12)
-            .padding(.bottom, 39)
+    // Resolve store visibility and recommendations outside both motion drivers.
+    private var feedContent: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys, openBloom: openBloomHighlight)
+                .environment(\.minimalMotionControls, true)
+                .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.19))
+            BloomBoxGameBoxNewsView()
+                .environment(\.minimalMotionControls, true)
+            recommendations(communityPicks)
+                .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.24))
         }
+        .padding(.horizontal, 16)
+        .padding(.top, Metrics.headerHandleOverhang + 12)
+        .padding(.bottom, 39)
     }
 
     @MainActor private func loadExportedStore() async {
-        let drafts = (try? await BBStoreDraftLibrary.shared.list()) ?? []
+        let draftsVersion = await BBStoreDraftLibrary.shared.localRevision
+        let subscriptionsVersion = await BBCommunityCache.shared.localRevision
+        guard !Task.isCancelled,
+              loadedDraftRevision != draftsVersion || loadedSubscriptionRevision != subscriptionsVersion else { return }
+        guard let drafts = try? await BBStoreDraftLibrary.shared.list(), !Task.isCancelled else { return }
         let stores = await BBCommunityCache.shared.list()
         guard !Task.isCancelled else { return }
+        loadedDraftRevision = draftsVersion
+        loadedSubscriptionRevision = subscriptionsVersion
         let importedIDs = Set(stores.filter { $0.source == nil }.map { $0.catalog.id })
         lastExportedStore = drafts.filter { $0.exportedAt != nil || importedIDs.contains($0.content.id) }
             .max { ($0.exportedAt ?? $0.modified) < ($1.exportedAt ?? $1.modified) }
@@ -658,9 +866,11 @@ struct BloomBoxMinimalView: View {
                     setMenu: setMenu, install: { openTool("install") },
                     create: { creatingStore = true },
                     edit: lastExportedStore.map { draft in { editingStore = draft } },
-                    manage: { management = true }) { section in
+                    manage: { management = true }, entranceFinished: entranceFinished,
+                    translucent: usesFlowGlass) { section in
             setMenu(false)
-            setDrawer(false)
+            // A second close would cancel the pending reset mid-spring.
+            if drawer { setDrawer(false) }
             guard activeTab != section else { return }
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             withAnimation(movement) {
@@ -668,6 +878,278 @@ struct BloomBoxMinimalView: View {
                 activeTab = section
             }
         }
+    }
+}
+
+// Cache value data only. Row actions always come from the current launcher.
+@MainActor private final class MinimalGridIndex {
+    private var previousROMs: [BloomBoxROMTiles.Game] = []
+    private var previous: [MinimalGridEntry] = []
+    private var previousUsage = MinimalUsage()
+    private var previousProfile = ""
+    private var cached: MinimalGridSnapshot?
+
+    func snapshot(apps: [BBMinimalGuest], androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp],
+                  roms: [BloomBoxROMTiles.Game], usage: MinimalUsage, profile: String) -> MinimalGridSnapshot {
+        if let cached, previousProfile == profile, previousUsage == usage,
+           previousROMs == roms, previous.count == apps.count + androidApps.count,
+           apps.indices.allSatisfy({ i in
+               let entry = previous[i]
+               return entry.source == .guest(i) && entry.key == apps[i].key && entry.title == apps[i].displayName
+           }),
+           androidApps.indices.allSatisfy({ i in
+               let entry = previous[apps.count + i]
+               return entry.source == .android(i) && entry.key == androidApps[i].key && entry.title == androidApps[i].title
+           }) { return cached }
+
+        let interval = BloomPerformance.begin("MinimalGridIndex")
+        defer { BloomPerformance.end("MinimalGridIndex", interval) }
+        var items: [MinimalGridEntry] = []
+        items.reserveCapacity(apps.count + androidApps.count + roms.count)
+        for (i, app) in apps.enumerated() {
+            items.append(.init(key: app.key, title: app.displayName, source: .guest(i)))
+        }
+        for (i, app) in androidApps.enumerated() {
+            items.append(.init(key: app.key, title: app.title, source: .android(i)))
+        }
+        let appCount = items.count
+        for (i, rom) in roms.enumerated() {
+            items.append(.init(key: BloomBoxROMTiles.key(rom), title: rom.title, source: .rom(i)))
+        }
+        let order = usage.ordered(items.map(\.key))
+        let lookup = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let rows = order.enumerated().compactMap { i, key in
+            lookup[key].map { MinimalGridRow(index: i, entry: $0) }
+        }
+        let result = MinimalGridSnapshot(order: order, rows: rows)
+        previous = Array(items.prefix(appCount))
+        previousROMs = roms
+        previousUsage = usage
+        previousProfile = profile
+        cached = result
+        return result
+    }
+}
+
+private final class MinimalDrawerQuery: ObservableObject {
+    @Published var text = ""
+    func clear() { if !text.isEmpty { text = "" } }
+}
+
+private struct MinimalQueryField<Content: View>: View {
+    @ObservedObject var query: MinimalDrawerQuery
+    let content: (Binding<String>) -> Content
+
+    var body: some View { content($query.text) }
+}
+
+private struct MinimalGridResults<Content: View>: View {
+    @ObservedObject var query: MinimalDrawerQuery
+    let snapshot: MinimalGridSnapshot
+    let content: ([MinimalGridRow]) -> Content
+
+    private struct Request: Equatable {
+        let revision: UUID
+        let text: String
+    }
+    @State private var completed: (request: Request, entries: [MinimalGridRow])?
+
+    var body: some View {
+        let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let request = Request(revision: snapshot.revision, text: text)
+        let searching = !text.isEmpty
+        let ready = !searching || completed?.request == request
+        // Never reuse positions from a previous inventory. Preserve the last
+        // visible rows for the short handoff between two keystrokes.
+        let rows = searching && completed?.request.revision == request.revision
+            ? (completed?.entries ?? []) : snapshot.rows
+        content(rows)
+            .allowsHitTesting(ready)
+            .task(id: request) {
+                guard searching else {
+                    if completed != nil { completed = nil }
+                    return
+                }
+                guard completed?.request != request,
+                      let found = try? await snapshot.matching(text),
+                      !Task.isCancelled,
+                      query.text.trimmingCharacters(in: .whitespacesAndNewlines) == text else { return }
+                completed = (request, found)
+            }
+    }
+}
+
+private struct MinimalSearchSegmentShape: Shape {
+    let left: CGFloat
+    let right: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        if #available(iOS 16, *) {
+            return UnevenRoundedRectangle(topLeadingRadius: left, bottomLeadingRadius: left,
+                                          bottomTrailingRadius: right, topTrailingRadius: right,
+                                          style: .continuous).path(in: rect)
+        }
+        let l = min(left, min(rect.width / 2, rect.height / 2))
+        let r = min(right, min(rect.width / 2, rect.height / 2))
+        let x = rect.minX, y = rect.minY, w = rect.maxX, h = rect.maxY
+        var path = Path()
+        path.move(to: CGPoint(x: x + l, y: y))
+        path.addLine(to: CGPoint(x: w - r, y: y))
+        path.addQuadCurve(to: CGPoint(x: w, y: y + r), control: CGPoint(x: w, y: y))
+        path.addLine(to: CGPoint(x: w, y: h - r))
+        path.addQuadCurve(to: CGPoint(x: w - r, y: h), control: CGPoint(x: w, y: h))
+        path.addLine(to: CGPoint(x: x + l, y: h))
+        path.addQuadCurve(to: CGPoint(x: x, y: h - l), control: CGPoint(x: x, y: h))
+        path.addLine(to: CGPoint(x: x, y: y + l))
+        path.addQuadCurve(to: CGPoint(x: x + l, y: y), control: CGPoint(x: x, y: y))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct MinimalSplitSearchBar: View {
+    @Binding var search: String
+    let english: Bool
+    let animateRocket: Bool
+    let openGameBox: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.minimalInstallVisible) private var installing
+
+    private let searchInk = Color(red: 180/255, green: 180/255, blue: 192/255)
+    private let violet = Color(red: 124/255, green: 58/255, blue: 237/255)
+    private let blue = Color(red: 37/255, green: 99/255, blue: 235/255)
+    private let buttonShape = MinimalSearchSegmentShape(left: 8, right: 25)
+    private var title: String { english ? "Search apps" : "Buscar aplicaciones" }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(searchInk)
+                    .accessibilityHidden(true)
+                TextField(title, text: $search, prompt: Text(title).foregroundColor(searchInk))
+                    .foregroundColor(.white)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            .font(.system(size: 16))
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(Color(red: 58/255, green: 58/255, blue: 68/255).opacity(0.88),
+                        in: MinimalSearchSegmentShape(left: 25, right: 8))
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                openGameBox()
+            } label: {
+                ZStack {
+                    buttonShape.fill(LinearGradient(colors: [violet, blue],
+                                                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                    if animateRocket && !reduceMotion && !installing {
+                        TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                            animatedRocket(at: frame.date.timeIntervalSinceReferenceDate)
+                        }
+                    } else {
+                        rocket
+                    }
+                }
+                .frame(width: 70, height: 50)
+                .contentShape(buttonShape)
+            }
+            .buttonStyle(MinimalRocketPress(reduceMotion: reduceMotion))
+            .accessibilityLabel(english ? "Open GameBox" : "Abrir GameBox")
+            .accessibilityIdentifier("minimal.open-gamebox")
+        }
+        .frame(height: 50)
+    }
+
+    private var rocket: some View {
+        MinimalGameBoxRocketGlyph()
+            .stroke(.white, style: StrokeStyle(lineWidth: 2.17, lineCap: .round, lineJoin: .round))
+            .frame(width: 26, height: 26)
+            .accessibilityHidden(true)
+    }
+
+    private func animatedRocket(at time: Double) -> some View {
+        let phase = time.truncatingRemainder(dividingBy: 2.4) / 2.4
+        let pulse = 1 - pow(1 - min(phase / 0.70, 1), 3)
+        let pose = rocketPose(phase)
+        return ZStack {
+            buttonShape.stroke(violet.opacity(0.65 * (1 - pulse)), lineWidth: 1.5)
+                .frame(width: 70, height: 50)
+                .scaleEffect(x: CGFloat(1 + 28.0 / 70.0 * pulse),
+                             y: CGFloat(1 + 28.0 / 50.0 * pulse))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            rocket.rotationEffect(.degrees(pose.tilt)).offset(x: pose.x, y: pose.y)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func rocketPose(_ phase: Double) -> (x: CGFloat, y: CGFloat, tilt: Double) {
+        func ease(_ amount: Double) -> Double {
+            let t = min(1, max(0, amount))
+            return t * t * (3 - 2 * t)
+        }
+        func mix(_ from: (Double, Double, Double), _ to: (Double, Double, Double),
+                 start: Double) -> (CGFloat, CGFloat, Double) {
+            let t = ease((phase - start) / 0.10)
+            return (CGFloat(from.0 + (to.0 - from.0) * t),
+                    CGFloat(from.1 + (to.1 - from.1) * t),
+                    from.2 + (to.2 - from.2) * t)
+        }
+        let still = (0.0, 0.0, 0.0)
+        let first = (2.0, -3.0, -6.0)
+        let second = (-1.0, 1.0, 5.0)
+        let third = (1.0, -2.0, -3.0)
+        switch phase {
+        case ..<0.60: return (0, 0, 0)
+        case ..<0.70: return mix(still, first, start: 0.60)
+        case ..<0.80: return mix(first, second, start: 0.70)
+        case ..<0.90: return mix(second, third, start: 0.80)
+        default: return mix(third, still, start: 0.90)
+        }
+    }
+}
+
+private struct MinimalGameBoxRocketGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width / 24, y: rect.minY + y * rect.height / 24)
+        }
+        var path = Path()
+        // The four white outlines from the mockup, without a symbol or asset dependency.
+        path.move(to: p(4.5, 16.5))
+        path.addCurve(to: p(2.5, 21.5), control1: p(3, 17.76), control2: p(2.5, 21.5))
+        path.addCurve(to: p(7.5, 19.5), control1: p(2.5, 21.5), control2: p(6.24, 21))
+        path.addCurve(to: p(7.41, 16.59), control1: p(8.21, 18.66), control2: p(8.2, 17.37))
+        path.addQuadCurve(to: p(4.5, 16.5), control: p(6, 15.3))
+        path.closeSubpath()
+        path.move(to: p(12, 15))
+        path.addLine(to: p(9, 12))
+        path.addQuadCurve(to: p(11, 8.05), control: p(9.8, 9.9))
+        path.addCurve(to: p(22, 2), control1: p(13.4, 4.3), control2: p(17.5, 2))
+        path.addCurve(to: p(16, 13), control1: p(22, 4.72), control2: p(21.22, 9.5))
+        path.addQuadCurve(to: p(12, 15), control: p(14.1, 14.2))
+        path.closeSubpath()
+        path.move(to: p(9, 12))
+        path.addLine(to: p(4, 12))
+        path.addCurve(to: p(6, 8), control1: p(4, 12), control2: p(4.55, 8.97))
+        path.addCurve(to: p(11, 8), control1: p(7.62, 6.92), control2: p(11, 8))
+        path.move(to: p(12, 15))
+        path.addLine(to: p(12, 20))
+        path.addCurve(to: p(16, 18), control1: p(12, 20), control2: p(15.03, 19.45))
+        path.addCurve(to: p(16, 13), control1: p(17.08, 16.38), control2: p(16, 13))
+        return path
+    }
+}
+
+private struct MinimalRocketPress: ButtonStyle {
+    let reduceMotion: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.95 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
     }
 }
 
@@ -681,6 +1163,99 @@ private struct MinimalProfileAnchorKey: PreferenceKey {
     static var defaultValue: MinimalProfileAnchor? { nil }
     static func reduce(value: inout MinimalProfileAnchor?, nextValue: () -> MinimalProfileAnchor?) {
         if let next = nextValue() { value = next }
+    }
+}
+
+// Serialize file work away from the main actor. SwiftUI cancels queued
+// requests when a cell disappears or its profile/library revision changes.
+private actor MinimalArtwork {
+    static let shared = MinimalArtwork()
+
+    func android(_ url: URL, pixels: Int) -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        // BloomMemory also checks the file version on same-path reinstalls.
+        return BloomMemory.shared.android(url, fillSide: pixels)
+    }
+
+    func avatar(_ profile: BloomBoxUserProfile, key: String) -> UIImage? {
+        guard !Task.isCancelled else { return nil }
+        if let cached = BloomMemory.shared.object(forKey: key as NSString) { return cached }
+        guard let photo = BloomBoxProfileStore.photo(for: profile), !Task.isCancelled,
+              let thumbnail = photo.preparingThumbnail(of: CGSize(width: 132, height: 132)) ?? photo.preparingForDisplay()
+        else { return nil }
+        BloomMemory.shared.setObject(thumbnail, forKey: key as NSString)
+        return thumbnail
+    }
+}
+
+private struct MinimalAndroidIcon: View {
+    let url: URL
+    let revision: Int
+    let ink: Color
+    @Environment(\.minimalTabVisible) private var visible
+    @Environment(\.displayScale) private var scale
+    private struct Request: Equatable {
+        let url: URL
+        let pixels: Int
+        let revision: Int
+    }
+    @State private var loaded: (request: Request, image: UIImage?)?
+
+    var body: some View {
+        let request = Request(url: url, pixels: Int(ceil(54 * scale)), revision: revision)
+        Group {
+            if loaded?.request.url == url, let icon = loaded?.image {
+                Image(uiImage: icon).resizable().scaledToFill()
+            } else {
+                Image(systemName: "gamecontroller.fill").foregroundColor(ink)
+            }
+        }
+        .task(id: visible ? request : nil) {
+            guard visible, loaded?.request != request else { return }
+            let image = await MinimalArtwork.shared.android(url, pixels: request.pixels)
+            guard !Task.isCancelled else { return }
+            loaded = (request, image)
+        }
+    }
+}
+
+// Minimal's header changes size during scrolling. Keep disk reads and JPEG
+// decoding out of that path, including when the profile list reopens.
+private struct MinimalProfileAvatar: View {
+    let profile: BloomBoxUserProfile
+    let size: CGFloat
+    let revision: String
+    @State private var loaded: (key: String, image: UIImage)?
+
+    var body: some View {
+        let accent = BloomBoxWizardPalette.color(profile.accentHex)
+        let key = "minimal-avatar/\(profile.id)/\(profile.photoFile ?? "")/\(revision)"
+        let image = loaded?.key == key ? loaded?.image : profile.photoFile.flatMap { _ in
+            BloomMemory.shared.object(forKey: key as NSString)
+        }
+        ZStack {
+            Circle().fill(accent.opacity(0.24))
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: size - 7, height: size - 7)
+                    .clipShape(Circle())
+            } else {
+                Image(systemName: "person.crop.circle.fill").resizable().scaledToFit()
+                    .foregroundStyle(accent).padding(8)
+            }
+        }
+        .frame(width: size, height: size)
+        .overlay(Circle().strokeBorder(accent.opacity(0.88), lineWidth: 2))
+        .task(id: key) {
+            guard profile.photoFile != nil, loaded?.key != key else { return }
+            if let image {
+                loaded = (key, image)
+                return
+            }
+            let thumbnail = await MinimalArtwork.shared.avatar(profile, key: key)
+            guard !Task.isCancelled, let thumbnail else { return }
+            loaded = (key, thumbnail)
+        }
     }
 }
 
@@ -792,7 +1367,7 @@ private struct MinimalProfileCard: View {
         let compression = expanded ? 0 : compact
         return Button(action: toggle) {
             HStack(spacing: 2) {
-                BloomBoxProfileAvatar(profile: profile, size: 40)
+                MinimalProfileAvatar(profile: profile, size: 40, revision: revision)
                     .scaleEffect(1 - 0.35 * compression)
                     .frame(width: 40 - 14 * compression)
                     .padding(.trailing, 6)
@@ -809,7 +1384,7 @@ private struct MinimalProfileCard: View {
             .frame(height: expanded ? 58 : 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MinimalElasticPress())
         .accessibilityIdentifier("minimal.profile.switch")
         .accessibilityValue(expanded ? (english ? "Expanded" : "Abierto") : "")
     }
@@ -818,7 +1393,7 @@ private struct MinimalProfileCard: View {
         let active = item.id == profile.id
         return Button { select(item) } label: {
             HStack(spacing: 14) {
-                BloomBoxProfileAvatar(profile: item, size: 44)
+                MinimalProfileAvatar(profile: item, size: 44, revision: revision)
                     .accessibilityHidden(true)
                 Text(item.name).lineLimit(1).minimumScaleFactor(0.75)
                 Spacer(minLength: 5)
@@ -892,7 +1467,29 @@ private enum MinimalInstallKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private extension Notification.Name {
+    static let bloomBoxVirtualGuestCoverageChanged = Self("BloomBox.VirtualGuest.CoverageChanged")
+}
+
+private enum MinimalLauncherCoverageKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private enum MinimalTabVisibilityKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 extension EnvironmentValues {
+    var minimalLauncherCovered: Bool {
+        get { self[MinimalLauncherCoverageKey.self] }
+        set { self[MinimalLauncherCoverageKey.self] = newValue }
+    }
+
+    var minimalTabVisible: Bool {
+        get { self[MinimalTabVisibilityKey.self] }
+        set { self[MinimalTabVisibilityKey.self] = newValue }
+    }
+
     var minimalInstallVisible: Bool {
         get { self[MinimalInstallKey.self] }
         set { self[MinimalInstallKey.self] = newValue }
@@ -972,11 +1569,15 @@ private struct MinimalDock: View {
     let create: () -> Void
     var edit: (() -> Void)? = nil
     let manage: () -> Void
+    var entranceFinished = true
+    var translucent = false
     let select: (Section) -> Void
     @Environment(\.scenePhase) private var scene
     @Environment(\.minimalInstallVisible) private var installing
     @State private var visible = false
     @State private var pulseStart = Date()
+    @State private var pulseCoveredAt: Date?
+    @Environment(\.minimalLauncherCovered) private var launcherCovered
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     private var english: Bool { BloomBoxL10n.isEnglish }
@@ -997,15 +1598,20 @@ private struct MinimalDock: View {
                 .frame(height: layout.size)
                 .padding(.bottom, layout.lift)
                 .frame(height: layout.dock)
-                .background(RoundedEdge(radius: 28, corners: [.topLeft, .topRight])
-                    .fill(tint.surface).ignoresSafeArea(edges: .bottom))
-                .overlay(alignment: .top) {
-                    Circle().fill(tint.surface)
-                        .frame(width: layout.size + 36, height: layout.size + 36).offset(y: -15).allowsHitTesting(false)
+                .background {
+                    RoundedEdge(radius: 28, corners: [.topLeft, .topRight])
+                        .fill(tint.surface).ignoresSafeArea(edges: .bottom)
+                        .overlay(alignment: .top) {
+                            Circle().fill(tint.surface)
+                                .frame(width: layout.size + 36, height: layout.size + 36).offset(y: -15)
+                        }
+                        .compositingGroup()
+                        .opacity(translucent ? 0.82 : 1)
+                        .allowsHitTesting(false)
                 }
                 .shadow(color: .black.opacity(0.09), radius: 14, y: -5)
             }
-            if !reduceMotion && !plusMenu && !installing && visible && scene == .active {
+            if !reduceMotion && !plusMenu && !installing && !launcherCovered && visible && scene == .active {
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
                     let phase = max(0, frame.date.timeIntervalSince(pulseStart)).truncatingRemainder(dividingBy: 2.6) / 2.6
                     Circle().stroke(tint.button, lineWidth: 1.5)
@@ -1043,7 +1649,20 @@ private struct MinimalDock: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .onAppear { visible = true; pulseStart = Date() }
+        .onAppear {
+            visible = true
+            pulseStart = Date()
+            pulseCoveredAt = launcherCovered ? pulseStart : nil
+        }
+        .onChange(of: launcherCovered) { covered in
+            let now = Date()
+            if covered {
+                pulseCoveredAt = now
+            } else if let paused = pulseCoveredAt {
+                pulseStart = pulseStart.addingTimeInterval(max(0, now.timeIntervalSince(paused)))
+                pulseCoveredAt = nil
+            }
+        }
         .onDisappear { visible = false }
         .onChange(of: plusMenu) { open in if !open { pulseStart = Date() } }
     }
@@ -1060,8 +1679,7 @@ private struct MinimalDock: View {
             max(44, min(52, (layout.height - diameter / 2 - layout.lift - 40) / CGFloat(actions.count)))
         let height = 218 + diameter / 2 + CGFloat(actions.count) * rowHeight - 156 + CGFloat(actions.count - 3)
         return VStack(spacing: 0) {
-            ForEach(actions.indices, id: \.self) { index in
-                let row = actions[index]
+            ForEach(Array(actions.enumerated()), id: \.element.id) { index, row in
                 Button {
                     setMenu(false)
                     row.action()
@@ -1088,20 +1706,26 @@ private struct MinimalDock: View {
     }
 
     private func navigation(_ section: Section) -> some View {
-        Button {
+        let selected = section == activeTab
+        return Button {
             select(section)
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: section.symbol).font(.system(size: layout.size * 0.367, weight: .light))
                 Text(section.title)
-                    .font(.system(size: 10.5, weight: section == activeTab ? .semibold : .regular))
+                    .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundColor(section == activeTab ? tint.ink : tint.secondary)
+            .foregroundColor(selected ? tint.ink : tint.secondary)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.19), value: selected)
+            .offset(y: selected ? -4 : 0)
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.63), value: selected)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(Press())
+        .buttonStyle(MinimalElasticPress())
+        .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.10 + 0.04 * Double(section.order)))
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("minimal.tab." + section.rawValue)
     }
 }
@@ -1142,6 +1766,7 @@ private struct Metrics {
     static let headerHandleOverhang: CGFloat = 22
     static let tileHeight: CGFloat = 76
     static let gridOriginHeight: CGFloat = 1
+    static let gridRowSpacing: CGFloat = 14
     static let firstRowHeight = gridOriginHeight + tileHeight
     // Top inset, profile row, spacing, card insets, bottom inset.
     static let fixedHeaderHeight: CGFloat = 4 + 44 + 8 + 20 + 13
@@ -1164,7 +1789,7 @@ private struct Palette {
     var buttonInk: Color { dark ? .black : .white }
 }
 
-private struct RoundedEdge: Shape {
+struct RoundedEdge: Shape {
     let radius: CGFloat
     let corners: UIRectCorner
     func path(in rect: CGRect) -> Path {
@@ -1173,13 +1798,6 @@ private struct RoundedEdge: Shape {
     }
 }
 
-private struct Press: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
-    }
-}
 private struct MinimalBoundsKey: PreferenceKey {
     static var defaultValue: CGRect? { nil }
     static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
@@ -1187,30 +1805,58 @@ private struct MinimalBoundsKey: PreferenceKey {
     }
 }
 
+// Only the mask observes pixel offsets. The scroll content also stays
+// mounted while the viewport changes height during a drawer gesture.
+private final class MinimalScrollBounds: ObservableObject {
+    let objectWillChange = ObservableObjectPublisher()
+    private(set) var rect = CGRect.zero
+
+    func measure(_ next: CGRect, height: CGFloat, enabled: Bool) {
+        let old = MinimalFade(content: rect, height: height, enabled: enabled)
+        let new = MinimalFade(content: next, height: height, enabled: enabled)
+        if old != new { objectWillChange.send() }
+        // A later resize needs the exact bounds, even in the flat part of the fade.
+        rect = next
+    }
+}
+
+private struct MinimalScrollMask: View {
+    @ObservedObject var bounds: MinimalScrollBounds
+    let height: CGFloat
+    let enabled: Bool
+
+    var body: some View {
+        let fade = MinimalFade(content: bounds.rect, height: height, enabled: enabled)
+        LinearGradient(stops: [
+            .init(color: .white.opacity(1 - Double(fade.start)), location: 0),
+            .init(color: .white, location: fade.topStop),
+            .init(color: .white, location: fade.bottomStop),
+            .init(color: .white.opacity(1 - Double(fade.end)), location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+        .transaction { $0.animation = nil }
+    }
+}
+
 private struct MinimalScrollViewport<Contents: View>: View {
     let space: String
     let enabled: Bool
     var onOffset: ((CGFloat) -> Void)? = nil
+    var stableScrollHeight: CGFloat? = nil
     @ViewBuilder let contents: () -> Contents
-    @State private var bounds = CGRect.zero
+    @State private var bounds = MinimalScrollBounds()
 
     var body: some View {
         GeometryReader { viewport in
-            scroll
+            scroll(height: viewport.size.height)
+                .frame(height: stableScrollHeight ?? viewport.size.height)
+                .frame(height: viewport.size.height, alignment: .top)
                 .mask {
-                    let fade = MinimalFade(content: bounds, height: viewport.size.height, enabled: enabled)
-                    LinearGradient(stops: [
-                        .init(color: .white.opacity(1 - Double(fade.start)), location: 0),
-                        .init(color: .white, location: fade.topStop),
-                        .init(color: .white, location: fade.bottomStop),
-                        .init(color: .white.opacity(1 - Double(fade.end)), location: 1)
-                    ], startPoint: .top, endPoint: .bottom)
-                    .transaction { $0.animation = nil }
+                    MinimalScrollMask(bounds: bounds, height: viewport.size.height, enabled: enabled)
                 }
         }
     }
 
-    @ViewBuilder private var scroll: some View {
+    @ViewBuilder private func scroll(height: CGFloat) -> some View {
         if #available(iOS 18.0, *) {
             ScrollView(.vertical, showsIndicators: false) { contents() }
                 .onScrollGeometryChange(for: CGRect.self) { geometry in
@@ -1218,7 +1864,7 @@ private struct MinimalScrollViewport<Contents: View>: View {
                     let height = geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
                     return CGRect(x: 0, y: -offset, width: 0, height: height)
                 } action: { _, next in
-                    measure(next)
+                    measure(next, height: height)
                 }
         } else {
             ScrollView(.vertical, showsIndicators: false) {
@@ -1230,13 +1876,13 @@ private struct MinimalScrollViewport<Contents: View>: View {
             }
             .coordinateSpace(name: space)
             .onPreferenceChange(MinimalBoundsKey.self) { next in
-                if let next { measure(next) }
+                if let next { measure(next, height: height) }
             }
         }
     }
 
-    private func measure(_ next: CGRect) {
-        if bounds != next { bounds = next }
+    private func measure(_ next: CGRect, height: CGFloat) {
+        bounds.measure(next, height: height, enabled: enabled)
         onOffset?(max(0, -next.minY))
     }
 }

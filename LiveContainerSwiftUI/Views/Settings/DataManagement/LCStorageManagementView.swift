@@ -3,8 +3,14 @@ import SwiftUI
 
 struct LCStorageManagementView: View {
     @EnvironmentObject private var sharedModel: SharedModel
-    @StateObject private var model = LCStorageManagementModel()
+    @StateObject private var model: LCStorageManagementModel
     @State private var refreshed: Bool = false
+    private let reuseSnapshot: Bool
+
+    init(model: LCStorageManagementModel? = nil) {
+        _model = StateObject(wrappedValue: model ?? LCStorageManagementModel())
+        reuseSnapshot = model != nil
+    }
 
     var body: some View {
         Form {
@@ -71,7 +77,7 @@ struct LCStorageManagementView: View {
         }
         .task {
             if !refreshed {
-                await refresh()
+                if !reuseSnapshot || model.breakdown == nil { await refresh() }
                 refreshed = true
             }
 

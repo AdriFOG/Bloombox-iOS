@@ -23,6 +23,54 @@ enum BloomBoxThemePackage {
 
     static let maxBytes = 90 * 1024 * 1024
 
+    private static let portableHomeKey = "BloomBoxPortableHomeAppearanceV1"
+
+    // A single theme, not the per-profile preferences dictionaries.
+    private struct PortableHome: Codable {
+        let novaDock: Bool
+        let novaDrawer: Bool
+        let novaTopBar: Bool
+        let novaSearchBar: Bool
+        var cherryBloom: BloomBoxCherryBloomPreferences
+    }
+
+    static func addHomeAppearance(to settings: inout [String: Any],
+                                  style: BloomBoxLaunchPreferences.HomeAppearance,
+                                  profileID: String, defaults: UserDefaults) throws {
+        var cherry = BloomBoxCherryBloomPreferences.forProfile(profileID, defaults: defaults)
+        cherry.greeting = String(cherry.greeting.prefix(BloomBoxCherryBloomPreferences.greetingLimit))
+        let value = PortableHome(novaDock: style.novaDock, novaDrawer: style.novaDrawer,
+                                 novaTopBar: style.novaTopBar, novaSearchBar: style.novaSearchBar,
+                                 cherryBloom: cherry)
+        settings[portableHomeKey] = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+    }
+
+    private static func portableHome(in settings: [String: Any]) throws -> PortableHome? {
+        guard let raw = settings[portableHomeKey] else { return nil }
+        guard let text = raw as? String, text.utf8.count <= 4096,
+              var home = try? JSONDecoder().decode(PortableHome.self, from: Data(text.utf8)) else {
+            throw ThemeError.invalid("Invalid iPhone appearance settings in theme.")
+        }
+        home.cherryBloom.greeting = String(home.cherryBloom.greeting.prefix(BloomBoxCherryBloomPreferences.greetingLimit))
+        return home
+    }
+
+    private static func profileAppearanceUpdate(_ home: PortableHome, profileID: String,
+                                                defaults: UserDefaults) throws -> (Data, Data) {
+        let key = BloomBoxLaunchPreferences.homeAppearanceKey
+        var styles = BloomBoxLaunchPreferences.HomeAppearance.read(defaults.data(forKey: key) ?? Data())
+        var style = styles[profileID] ?? .init()
+        style.novaDock = home.novaDock
+        style.novaDrawer = home.novaDrawer
+        style.novaTopBar = home.novaTopBar
+        style.novaSearchBar = home.novaSearchBar
+        styles[profileID] = style  // Keep the device's chosen app shortcut.
+        let cherryKey = BloomBoxCherryBloomPreferences.storageKey
+        var cherry = BloomBoxCherryBloomPreferences.profiles(in: defaults.data(forKey: cherryKey) ?? Data())
+        cherry[profileID] = home.cherryBloom
+        return (try JSONEncoder().encode(styles), try JSONEncoder().encode(cherry))
+    }
+
     static func read(_ data: Data) throws -> (settings: [String: Any], media: [String: Data]) {
         guard data.count > 0, data.count <= maxBytes,
               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -45,14 +93,19 @@ enum BloomBoxThemePackage {
             }
             media[name] = bytes
         }
+        _ = try portableHome(in: settings)
         return (settings, media)
     }
 
     static func apply(_ data: Data, defaults: UserDefaults,
                       currentLayout: LiveBoardHomeLayout, appKeys: [String],
-                      favorites: [String], wallpaperURL: URL) throws -> LiveBoardHomeLayout {
+                      favorites: [String], wallpaperURL: URL, profileID: String? = nil) throws -> LiveBoardHomeLayout {
         let payload = try read(data)
         let settings = payload.settings
+        let target = profileID ?? defaults.string(forKey: BloomBoxProfileStore.activeKey) ?? BloomBoxUserProfile.primaryID
+        let appearance = try portableHome(in: settings).map {
+            try profileAppearanceUpdate($0, profileID: target, defaults: defaults)
+        }
         var mediaFiles: [String: String] = [:]
         var created: [URL] = []
         let fileManager = FileManager.default
@@ -179,6 +232,10 @@ enum BloomBoxThemePackage {
         if let newWidgets { defaults.set(newWidgets, forKey: "BloomBoxPlacedWidgetsV2") }
         defaults.set(newLayout.encoded, forKey: "LiveBoardHomeLayout")
         defaults.set(newMotion, forKey: "ManzanaMotionWallpaper")
+        if let appearance {
+            defaults.set(appearance.0, forKey: BloomBoxLaunchPreferences.homeAppearanceKey)
+            defaults.set(appearance.1, forKey: BloomBoxCherryBloomPreferences.storageKey)
+        }
         return newLayout
     }
 }

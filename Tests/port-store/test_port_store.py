@@ -37,10 +37,14 @@ assert '.frame(maxWidth: .infinity).frame(height: 138)' not in artwork
 assert 'GridItem(.adaptive(minimum: 145, maximum: 210)' in store
 assert 'private static let portStoreKey = "manzana:portstore"' in home
 assert 'if key == Self.portStoreKey { return "ApkStore" }' in home
-assert 'Button("ApkStore", systemImage: "gamecontroller.fill")' in home
+# The widget uses a Button with an explicit label. Guard the actual destination too.
+apk_button = home.split('} label: { Label("ApkStore", systemImage: "gamecontroller.fill") }', 1)
+assert len(apk_button) == 2
+assert '$0.tapActionKey = Self.portStoreKey' in apk_button[0].rsplit('Button {', 1)[1]
 assert '.navigationTitle("ApkStore")' in store
 assert 'receivedIPA = BloomBoxReceivedIPA(url: url)' in app
-assert 'if isAPK, let husk { Task { await importAPK(request.url, host: husk) } }' in app
+apk_import = app.split('if isAPK, let husk {', 1)[1].split('else if !isAPK', 1)[0]
+assert 'Task { await importAPK(request.url, host: husk) withExtendedLifetime(request.miniDownload)' in ' '.join(apk_import.split())
 assert 'func importAPK(_ url: URL, host: LCAppModel)' in app
 
 # The remote overlay must be empty until an actual on-device test.

@@ -20,7 +20,12 @@ assert "excessiveEntries" in validator
 assert 'settings["orientation"] = mode' in home
 assert "LiveBoardOrientation.beginGuest(appKey: appKey" in home
 assert "LiveBoardOrientation.endGuest(appKey: appKey" in home
-assert "containerFolder: container.folderName" in home
+# The scanner passes the selected container identity by value off the main actor.
+location = home.split("private func huskLocation()", 1)[1].split("private func refreshHuskGames()", 1)[0]
+scan = home.split("private nonisolated static func readHuskGames", 1)[1].split("    // Read the live registry", 1)[0]
+assert 'return (container.containerURL.appendingPathComponent("Documents/TranslationLayer"), container.folderName)' in location
+assert "Self.readHuskGames(root: location.root, folderName: location.folder)" in home
+assert "containerFolder: folderName" in scan
 assert 'try await host.runApp(multitask: true, containerFolderName: game.containerFolder)' in home
 assert "waitForHuskDebugger(" in home
 assert "waitForHuskJITReady(" in home

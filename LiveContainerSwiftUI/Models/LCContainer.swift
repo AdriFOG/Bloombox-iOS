@@ -17,6 +17,7 @@ class LCContainer : ObservableObject, Hashable {
     @Published var bookmarkResolved = false
     var bookmarkResolveContinuation: UnsafeContinuation<(), Never>? = nil
     
+    @Published var containerGuardEnabled = true
     @Published var isolateAppGroup : Bool
 
     @Published var spoofIdentifierForVendor : Bool {
@@ -111,6 +112,7 @@ class LCContainer : ObservableObject, Hashable {
             
             let plistInfo = try PropertyListSerialization.propertyList(from: Data(contentsOf: infoDictUrl), format: nil)
             if let plistInfo = plistInfo as? [String : Any] {
+                containerGuardEnabled = plistInfo["containerGuardEnabled"] as? Bool ?? true
                 isolateAppGroup = plistInfo["isolateAppGroup"] as? Bool ?? false
                 spoofIdentifierForVendor = plistInfo["spoofIdentifierForVendor"] as? Bool ?? false
                 spoofedIdentifier = plistInfo["spoofedIdentifierForVendor"] as? String
@@ -136,6 +138,7 @@ class LCContainer : ObservableObject, Hashable {
             "appIdentifier" : appIdentifier,
             "name" : name,
             "keychainGroupId" : keychainGroupId,
+            "containerGuardEnabled" : containerGuardEnabled,
             "isolateAppGroup" : isolateAppGroup,
             "spoofIdentifierForVendor": spoofIdentifierForVendor
         ]
@@ -150,7 +153,7 @@ class LCContainer : ObservableObject, Hashable {
             }
             
             let plistData = try PropertyListSerialization.data(fromPropertyList: infoDict as Any, format: .binary, options: 0)
-            try plistData.write(to: infoDictUrl)
+            try plistData.write(to: infoDictUrl, options: .atomic)
         } catch {
             
         }
@@ -166,6 +169,7 @@ class LCContainer : ObservableObject, Hashable {
             return
         }
         name = infoDict["name"] as? String ?? "ERROR"
+        containerGuardEnabled = infoDict["containerGuardEnabled"] as? Bool ?? true
         isolateAppGroup = infoDict["isolateAppGroup"] as? Bool ?? false
         spoofIdentifierForVendor = infoDict["spoofIdentifierForVendor"] as? Bool ?? false
         spoofedIdentifier = infoDict["spoofedIdentifierForVendor"] as? String

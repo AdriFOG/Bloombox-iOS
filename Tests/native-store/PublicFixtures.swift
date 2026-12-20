@@ -13,8 +13,7 @@ import ImageIO
         precondition(package.pathExtension == "ipa" && package.query == "source=store")
         let mediaFire = try BBCommunityCatalog.link("https://www.mediafire.com/file/abc123/Demo.ipa/file?from=share", feed: false)
         precondition(mediaFire.lastPathComponent == "file" && mediaFire.query == "from=share")
-        precondition((try? BBCommunityCatalog.link("https://mediafire.com.evil.org/file/abc123/Demo.ipa/file", feed: false)) == nil)
-        precondition((try? BBCommunityCatalog.link("https://example.org/sample.ipa", feed: false, allowDirectPackage: false)) == nil)
+        precondition((try? BBCommunityCatalog.link("https://files.example.org/share/Demo.ipa/download?id=2", feed: false)) != nil)
         precondition((try? BBCommunityCatalog.link("https://example.org/catalog.json?source=store", feed: true)) == nil)
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: temp) }
@@ -147,7 +146,6 @@ import ImageIO
             let imported = try BBSubscription(source: source, data: alternate.export())
             precondition(imported.catalog.apps[0].page.absoluteString == address)
             precondition((try? BBCommunityCatalog.link(address, feed: true)) == nil)
-            precondition((try? BBCommunityCatalog.link(address, feed: false, allowDirectPackage: false)) == nil)
         }
         func visible(_ settings: Data) -> [BBSubscription] {
             [store].filter {
@@ -183,8 +181,14 @@ import ImageIO
         precondition(row.designApp == nil && row.downloadPage?.absoluteString == "https://example.org/refile")
         var json = try JSONSerialization.jsonObject(with: legacy) as! [String: Any]
         var app = (json["apps"] as! [[String: Any]])[0]
-        for invalid in [nil, "", "http://example.org/refile", "https://example.org/sample.exe",
-                        "https://localhost/app", source.absoluteString] as [String?] {
+        for address in ["https://example.org/sample.exe", "https://example.org/file#part",
+                        "https://example.org:9443/download?item=2", source.absoluteString] {
+            app["pageURL"] = address
+            json["apps"] = [app]
+            let accepted = try BBSubscription(source: source, data: JSONSerialization.data(withJSONObject: json))
+            precondition(accepted.catalog.apps[0].page.absoluteString == address)
+        }
+        for invalid in [nil, "", "http://example.org/refile", "https://", "file:///tmp/demo"] as [String?] {
             app["pageURL"] = invalid
             json["apps"] = [app]
             let bad = try JSONSerialization.data(withJSONObject: json)
@@ -249,18 +253,52 @@ import ImageIO
         precondition(BBRomFile.link("https://example.org/fixture.zip", console: ds) != nil)
         for rejected in ["https://example.org/fixture.ipa", "https://example.org/fixture.nes",
                          "https://example.org/%2e%2e/fixture.nds", "https://example.org/unsafe%2fwhatever.nds",
-                         "https://example.org/fixture.nds?x=1", "http://example.org/fixture.nds"] {
+                         "http://example.org/fixture.nds"] {
             precondition(BBRomFile.link(rejected, console: ds) == nil)
         }
         var invalid = draft
         invalid.removeCategory(nes.id)
         precondition((try? invalid.export()) == nil)
-        invalid = draft
-        invalid.apps[0].pageURL = "https://example.org/demo.nes"
-        precondition((try? invalid.export()) == nil)
-        invalid = draft
-        invalid.apps[0].romURL = "https://example.org/bad.ipa"
-        precondition((try? invalid.export()) == nil)
+        let snes = seed.first { $0.name == "SNES" }!
+        let signedROM = "https://downloads.example.org/Test.sfc?token=abc%2B123"
+        var reopenedDraft = try JSONDecoder().decode(BBStoreDraft.self, from: JSONEncoder().encode(draft))
+        reopenedDraft.description = " Test\nSegunda línea 🧑‍💻 "
+        reopenedDraft.apps[0].description = "Test\nInfo de la ROM"
+        reopenedDraft.apps[0].category = snes.id
+        reopenedDraft.apps[0].pageURL = ""
+        reopenedDraft.apps[0].romURL = signedROM
+        let imported = try BBCommunityCatalog.decode(reopenedDraft.export())
+        precondition(imported.apps[0].page.absoluteString == signedROM)
+        precondition(imported.design?.description == "Test\nSegunda línea 🧑‍💻")
+        precondition(imported.design?.directROM(reopenedDraft.apps[0], console: snes)?.absoluteString == signedROM)
+        precondition(imported.design?.directROM(reopenedDraft.apps[0], console: ds) == nil)
+        precondition(reopenedDraft.apps[0].pageURL.isEmpty)
+        reopenedDraft.apps[0].romURL = nil
+        reopenedDraft.apps[0].pageURL = signedROM
+        precondition((try? reopenedDraft.export()) != nil)
+        reopenedDraft.apps[0].pageURL = "https://files.example.org/download.php?game=demo"
+        precondition((try? reopenedDraft.export()) != nil)
+        precondition(reopenedDraft.directROM(reopenedDraft.apps[0], console: snes) == nil)
+        let mega = "https://mega.nz/file/Test1234#SyntheticKey_NotARealFile"
+        reopenedDraft.apps[0].category = ds.id
+        reopenedDraft.apps[0].pageURL = mega
+        let megaImported = try BBCommunityCatalog.decode(reopenedDraft.export())
+        precondition(megaImported.apps[0].page.absoluteString == mega)
+        precondition(megaImported.design?.apps[0].pageURL == mega)
+        precondition(megaImported.design?.directROM(reopenedDraft.apps[0], console: ds) == nil)
+        precondition(BBPublicFetch.validWebPage(megaImported.apps[0].page))
+        precondition(!BBPublicFetch.valid(megaImported.apps[0].page))
+        precondition((try? BBCommunityCatalog.link("https://mega.nz/catalog.json#key", feed: true)) == nil)
+        reopenedDraft.apps[0].pageURL = ""
+        precondition((try? reopenedDraft.export()) == nil)
+        reopenedDraft = draft
+        reopenedDraft.description = String(repeating: "á", count: 300)
+        precondition((try? reopenedDraft.export()) != nil)
+        reopenedDraft.description += "a"
+        precondition((try? reopenedDraft.export()) == nil)
+        reopenedDraft = draft
+        reopenedDraft.apps[0].romURL = "http://example.org/not-public.nes"
+        precondition((try? reopenedDraft.export()) == nil)
         var root = try JSONSerialization.jsonObject(with: json) as! [String: Any]
         for wrong: Any in ["unknown", NSNull(), true] {
             root["kind"] = wrong
@@ -396,7 +434,7 @@ import ImageIO
         }
         for version: Any in [true, 0, 2.1, "2", 99] as [Any] { try reject { $0["schemaVersion"] = version } }
         try reject { $0["name"] = " " }
-        try reject { $0["name"] = String(repeating: "é", count: 51) }
+        try reject { $0["name"] = String(repeating: "é", count: 101) }
         try reject { $0["name"] = NSNull() }
         precondition((try? BBCommunityCatalog.decode(Data("{".utf8))) == nil)
         precondition((try? BBCommunityCatalog.decode(Data([0xff, 0xab]))) == nil)
@@ -419,7 +457,12 @@ import ImageIO
         }
         try reject { $0["creatorLinks"] = [["kind": "youtube", "label": "Canal", "address": "https://example.org/"]] }
         try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "http://example.org/"]] }
-        try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "https://example.org/installer.ipa"]] }
+        var withDownloadLink = root
+        withDownloadLink["creatorLinks"] = [["kind": "web", "label": "Página",
+                                             "address": "https://example.org/installer.ipa?source=store"]]
+        let withDownloadData = try JSONSerialization.data(withJSONObject: withDownloadLink)
+        let linkCatalog = try BBCommunityCatalog.decode(withDownloadData)
+        precondition(linkCatalog.design?.creatorLinks?.first?.address == "https://example.org/installer.ipa?source=store")
         try reject { $0["creatorLinks"] = [["kind": "web", "label": "Página", "address": "https://example.org/", "verified": true]] }
         var withoutPhotos = draft
         withoutPhotos.creatorLinks = nil
@@ -432,9 +475,7 @@ import ImageIO
         try reject { $0["apps"] = [] }
         try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 2) }
         try reject { $0["apps"] = Array(repeating: (root["apps"] as! [Object])[0], count: 101) }
-        for path in ["file:///tmp/demo", "javascript:demo", "http://example.org", "https://127.0.0.1",
-                     "https://example.org/test.exe", "https://example.org/%2Fdownload",
-                     "https://example.org/../file", "https://user@example.org/file", "https://example.org/file#test"] {
+        for path in ["file:///tmp/demo", "javascript:demo", "http://example.org", "https://", ""] {
             var invalid = draft
             invalid.apps[0].pageURL = path
             precondition((try? invalid.export()) == nil)

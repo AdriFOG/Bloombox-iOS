@@ -54,21 +54,52 @@ precondition(defaults.string(forKey: "LiveBoardHomeLayout") == "keep-home-layout
 print("PASS: Migrated iOS/GameBox preferences persist independently for each profile; no stale game sessions.")
 
 
-// Nova is a separate saved experience, sharing the existing Home guest runtime.
+// Migrate Nova once while keeping the new styles independent per profile.
 let novaProfile = "nova-" + UUID().uuidString
-BloomBoxLaunchPreferences.setPreferredMode("nova", profileID: novaProfile, defaults: defaults)
-precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: novaProfile) == "nova")
+let customNovaProfile = "nova-custom"
+let appearanceKey = BloomBoxLaunchPreferences.homeAppearanceKey
+typealias HomeAppearance = BloomBoxLaunchPreferences.HomeAppearance
+defaults.set(HomeAppearance.write([customNovaProfile: .init(novaDock: true, novaDrawer: false)])!, forKey: appearanceKey)
+defaults.set([
+    firstProfile: "ios", gamesProfile: "gamebox", "compact": "minimal",
+    novaProfile: "nova", customNovaProfile: "nova", "old-hybrid": "hybrid"
+], forKey: BloomBoxLaunchPreferences.profileModesKey)
 precondition(BloomBoxLaunchPreferences.resetForNewProcess(defaults: defaults, profileID: novaProfile) == "ios")
-precondition(defaults.string(forKey: BloomBoxLaunchPreferences.primaryKey) == "nova")
+precondition(defaults.string(forKey: BloomBoxLaunchPreferences.primaryKey) == "ios")
 precondition(defaults.string(forKey: BloomBoxLaunchPreferences.sessionKey) == "ios")
-precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: firstProfile) == "ios")
 precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: gamesProfile) == "gamebox")
-precondition(defaults.string(forKey: "LiveBoardHomeLayout") == "keep-home-layout")
-print("PASS: Nova persists per profile and preserves the existing iOS guest runtime.")
+precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: "compact") == "minimal")
+precondition(BloomBoxLaunchPreferences.shouldAutoGameBox(defaults: defaults, profileID: "old-hybrid"))
+precondition(!BloomBoxLaunchPreferences.shouldAutoGameBox(defaults: defaults, profileID: novaProfile))
 
-BloomBoxLaunchPreferences.setPreferredMode("nova", profileID: firstProfile, defaults: defaults)
-precondition(!BloomBoxLaunchPreferences.shouldAutoGameBox(defaults: defaults, profileID: firstProfile))
-BloomBoxLaunchPreferences.setPreferredMode("ios", profileID: firstProfile, defaults: defaults)
-precondition(BloomBoxLaunchPreferences.shouldAutoGameBox(defaults: defaults, profileID: firstProfile))
-precondition(!BloomBoxLaunchPreferences.autoGameBox(defaults: defaults, profileID: novaProfile))
-print("PASS: automatic GameBox is independent, profile-scoped and only applies to iOS Home.")
+var styles = HomeAppearance.read(defaults.data(forKey: appearanceKey)!)
+precondition(styles[novaProfile] == HomeAppearance(novaDock: true, novaDrawer: true, novaTopBar: true))
+precondition(styles[customNovaProfile] == HomeAppearance(novaDock: true, novaDrawer: false))
+precondition(styles[firstProfile] == nil)
+styles[novaProfile]?.novaDock = false
+defaults.set(HomeAppearance.write(styles)!, forKey: appearanceKey)
+BloomBoxLaunchPreferences.setPreferredMode("minimal", profileID: novaProfile, defaults: defaults)
+BloomBoxLaunchPreferences.setPreferredMode("ios", profileID: novaProfile, defaults: defaults)
+BloomBoxLaunchPreferences.setPreferredMode("nova", profileID: novaProfile, defaults: defaults)
+precondition(BloomBoxLaunchPreferences.preferredMode(defaults: defaults, profileID: novaProfile) == "ios")
+precondition(HomeAppearance.read(defaults.data(forKey: appearanceKey)!) == styles)
+precondition(defaults.string(forKey: "LiveBoardHomeLayout") == "keep-home-layout")
+print("PASS: Nova moves into independent iPhone styles without changing other launchers or layouts.")
+
+let oldStyles = HomeAppearance.read(Data(#"{"legacy":{"novaDock":true,"novaDrawer":true}}"#.utf8))
+precondition(oldStyles["legacy"] == HomeAppearance(novaDock: true, novaDrawer: true))
+
+let searchLegacy = Data(#"{"before":{"novaDock":true,"novaDrawer":true,"novaTopBar":true}}"#.utf8)
+var searchStyles = HomeAppearance.read(searchLegacy)
+precondition(searchStyles["before"]?.novaSearchBar == false)
+precondition(searchStyles["before"]?.novaSearchShortcut == nil)
+searchStyles["before"]?.novaSearchBar = true
+searchStyles["before"]?.novaSearchShortcut = "Test.app"
+searchStyles["another"] = HomeAppearance(novaSearchBar: false, novaSearchShortcut: "Other.app")
+let savedSearchStyles = HomeAppearance.read(HomeAppearance.write(searchStyles)!)
+precondition(savedSearchStyles == searchStyles)
+precondition(savedSearchStyles["before"]?.novaSearchShortcut == "Test.app")
+precondition(savedSearchStyles["before"]?.novaDock == true)
+precondition(savedSearchStyles["another"]?.novaSearchBar == false)
+precondition(savedSearchStyles["another"]?.novaSearchShortcut == "Other.app")
+print("PASS: Search bar defaults off and shortcuts stay per profile.")

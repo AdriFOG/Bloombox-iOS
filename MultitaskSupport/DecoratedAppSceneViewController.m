@@ -18,6 +18,9 @@
 @property(nonatomic, strong) BloomGuestRecoveryContext *recoveryContext API_AVAILABLE(ios(16.1));
 @property(nonatomic, strong) UIViewController *recoveryHost;
 @property(nonatomic, strong) UIControl *immersiveMenuBackdrop;
+@property(nonatomic, strong) BloomNotchHostView *bloomNotch;
+@property(nonatomic) BOOL bloomNotchHadRoom;
+@property(nonatomic) BOOL bloomNotchSuspendedForRecovery;
 @property(nonatomic, strong) UIButton *immersiveMenuHandle;
 @property(nonatomic, strong) UIView *immersiveMenuCluster;
 @property(nonatomic, strong) NSArray<UIButton *> *immersiveMenuButtons;
@@ -175,8 +178,15 @@
         [mark.widthAnchor constraintEqualToConstant:38],
         [mark.heightAnchor constraintEqualToConstant:7]
     ]];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(bloomNotchPreferencesChanged:)
+                                                 name:@"BloomBox.GuestNavigationChanged" object:nil];
     [self positionImmersiveHandleAnimated:NO];
     [self updateImmersiveMenuVisibility];
+}
+
+- (void)bloomNotchPreferencesChanged:(NSNotification *)notification {
+    [self updateImmersiveMenuVisibility];
+    [self updateVerticalConstraints];
 }
 
 - (CGFloat)immersiveClamp:(CGFloat)value minimum:(CGFloat)min maximum:(CGFloat)max {
@@ -303,10 +313,33 @@
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self positionImmersiveHandleAnimated:NO];
+    BOOL hasRoom = self.bloomNotch.hasSafeRoom;
+    if ([BloomNotchHostView isSelected] && self.bloomNotch && hasRoom != self.bloomNotchHadRoom) {
+        self.bloomNotchHadRoom = hasRoom;
+        // The safe-room predicate measures the outer guest view, not its
+        // navigation bar; update only when it changes, outside the layout pass.
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (weakSelf.view.window) [weakSelf updateVerticalConstraints];
+        });
+    }
 }
 
 - (void)updateImmersiveMenuVisibility {
-    BOOL enabled = self.isMaximized && [self immersiveMenuEnabled];
+    BOOL notchSelected = [BloomNotchHostView isSelected];
+    if (notchSelected && !self.bloomNotch) {
+        __weak typeof(self) weakSelf = self;
+        self.bloomNotch = [BloomNotchHostView installIn:self identifier:self.dataUUID onHome:^{
+            [weakSelf returnToLauncher];
+        } onResize:^(BOOL maximized) {
+            if (weakSelf && weakSelf.isMaximized != maximized) [weakSelf maximizeWindow];
+        } onClose:^{
+            [weakSelf closeWindow];
+        }];
+    }
+    [self.bloomNotch updateMaximized:self.isMaximized active:(notchSelected && !self.bloomNotchSuspendedForRecovery)];
+    BOOL notchHasRoom = notchSelected && self.bloomNotch.hasSafeRoom;
+    BOOL enabled = !notchHasRoom && self.isMaximized && [self immersiveMenuEnabled];
     if (!enabled && self.immersiveMenuBackdrop) [self hideImmersiveMenuImmediately];
     self.immersiveMenuHandle.hidden = !enabled;
     if (enabled && self.immersiveMenuHandle != nil) {
@@ -687,11 +720,13 @@
 }
 
 - (void)returnToLauncher {
+    [self.bloomNotch dismissImmediately];
     [MultitaskDockManager.shared minimizeAllWindowsExcept:nil];
     [MultitaskDockManager.shared showSessionDock];
 }
 
 - (void)closeWindow {
+    [self.bloomNotch dismissImmediately];
     if (self.recoveryHost) { [self removeRecoveredWindow]; return; }
     [self hideImmersiveMenu];
     _isAppTerminationRequested = true;
@@ -703,6 +738,7 @@
 }
 
 - (void)minimizeWindow {
+    [self.bloomNotch dismissImmediately];
     [self hideImmersiveMenu];
     if (self.view.hidden) return;
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
@@ -713,14 +749,17 @@
         self.view.hidden = YES;
         self.view.transform = CGAffineTransformIdentity;
         [self.view.superview sendSubviewToBack:self.view];
+        [MultitaskDockManager.shared.windowHostingView scheduleBloomBoxCoverageUpdate];
     }];
 }
 
 - (void)minimizeWindowPiP {
+    [self.bloomNotch dismissImmediately];
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
         self.view.alpha = 0;
     } completion:^(BOOL finished) {
         self.view.hidden = YES;
+        [MultitaskDockManager.shared.windowHostingView scheduleBloomBoxCoverageUpdate];
     }];
 }
 
@@ -728,10 +767,13 @@
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
         self.view.hidden = NO;
         self.view.alpha = 1;
-    } completion:nil];
+    } completion:^(BOOL finished) {
+        [MultitaskDockManager.shared.windowHostingView scheduleBloomBoxCoverageUpdate];
+    }];
 }
 
 - (void)maximizeWindow {
+    [self.bloomNotch dismissImmediately];
     [self hideImmersiveMenu];
     void (^updateSettingsBlock)(UIMutableApplicationSceneSettings *settings);
     
@@ -752,6 +794,7 @@
             [self.view layoutIfNeeded];
         } completion:^(BOOL finished) {
             self.isMaximized = NO;
+            [MultitaskDockManager.shared.windowHostingView scheduleBloomBoxCoverageUpdate];
             [self updateVerticalConstraints];
             [self updateImmersiveMenuVisibility];
             UIImage *maximizeImage = [UIImage systemImageNamed:@"arrow.up.left.and.arrow.down.right.circle"];
@@ -774,6 +817,7 @@
             
             [self.view layoutIfNeeded];
         } completion:^(BOOL finished) {
+            [MultitaskDockManager.shared.windowHostingView scheduleBloomBoxCoverageUpdate];
             UIImage *restoreImage = [UIImage systemImageNamed:@"arrow.down.right.and.arrow.up.left.circle"];
             UIImageConfiguration *restoreConfig = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightMedium];
             self.maximizeButton.image = [restoreImage imageWithConfiguration:restoreConfig];
@@ -782,7 +826,14 @@
     }
 }
 
+- (void)suspendBloomNotchForRecovery {
+    self.bloomNotchSuspendedForRecovery = YES;
+    [self.bloomNotch dismissImmediately];
+    [self.bloomNotch updateMaximized:self.isMaximized active:NO];
+}
+
 - (void)appSceneVCAppDidExit:(AppSceneViewController*)vc {
+    [self suspendBloomNotchForRecovery];
     [self hideImmersiveMenu];
     BOOL skipTerminationScreen = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCSkipTerminatedScreen"];
     BOOL isManual = _isAppTerminationRequested;
@@ -816,8 +867,9 @@
 
 - (void)showGuestRecoveryAt:(NSDate *)observedAt API_AVAILABLE(ios(16.1)) {
     if (self.recoveryHost || !self.recoveryContext) { return; }
+    [self suspendBloomNotchForRecovery];
     __weak typeof(self) weakSelf = self;
-    UIViewController *host = [self.recoveryContext makeControllerWithObservedAt:observedAt onRestarted:^{
+    UIViewController *host = [self.recoveryContext makeControllerWithObservedAt:observedAt guestPID:self.appSceneVC.pid onRestarted:^{
         // The new window owns this container's dock entry. Only remove the old UI.
         [weakSelf removeRecoveredWindow];
     } onHome:^{
@@ -1001,8 +1053,9 @@
     [self.view layoutIfNeeded];
     [UIView animateWithDuration:0.3 animations:^{
         BOOL bottomWindowBar = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCMultitaskBottomWindowBar"];
-        // Immersive mode keeps the hosted app edge-to-edge; a swipe opens the radial menu.
-        BOOL hideWindowBar = self.isMaximized && [self immersiveMenuEnabled];
+        // On maximized guests, either navigation style keeps the app edge-to-edge.
+        BOOL notchHasRoom = [BloomNotchHostView isSelected] && self.bloomNotch.hasSafeRoom;
+        BOOL hideWindowBar = self.isMaximized && ([self immersiveMenuEnabled] || notchHasRoom);
         CGFloat navBarHeight = hideWindowBar ? 0 : 44;
         self.navigationBar.alpha = hideWindowBar ? 0 : 1;
         self.navigationBar.hidden = hideWindowBar;

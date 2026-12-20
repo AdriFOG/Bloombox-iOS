@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-struct MinimalFade {
+struct MinimalFade: Equatable {
     let start: CGFloat
     let end: CGFloat
     let topStop: CGFloat
@@ -17,7 +17,7 @@ struct MinimalFade {
     }
 }
 
-struct MinimalUsage: Codable {
+struct MinimalUsage: Codable, Equatable {
     var counts = [String: Int]()
     var pins = ["", "", "", ""]
 
@@ -43,13 +43,21 @@ struct MinimalUsage: Codable {
     func ordered(_ keys: [String]) -> [String] {
         var seen = Set<String>()
         let unique = keys.filter { !$0.isEmpty && seen.insert($0).inserted }
-        let ranked = unique.enumerated().sorted { a, b in
-            let left = counts[a.element, default: 0], right = counts[b.element, default: 0]
-            return left == right ? a.offset < b.offset : left > right
-        }.map(\.element)
         var first = pins.map { seen.remove($0) == nil ? "" : $0 }
-        var available = ranked.filter { seen.contains($0) }.makeIterator()
-        for n in first.indices where first[n].isEmpty { first[n] = available.next() ?? "" }
+        let slots = first.filter { $0.isEmpty }.count
+        // Only the unpinned home slots are ranked. Equal scores keep library order.
+        var best: [(key: String, score: Int)] = []
+        if slots > 0 {
+            for key in unique where seen.contains(key) {
+                let score = counts[key, default: 0]
+                if best.count == slots, let last = best.last, score <= last.score { continue }
+                let position = best.firstIndex { $0.score < score } ?? best.count
+                best.insert((key, score), at: position)
+                if best.count > slots { best.removeLast() }
+            }
+        }
+        var available = best.makeIterator()
+        for n in first.indices where first[n].isEmpty { first[n] = available.next()?.key ?? "" }
         return first.filter { !$0.isEmpty } + unique.filter { !first.contains($0) }
     }
 
@@ -60,5 +68,36 @@ struct MinimalUsage: Codable {
         }
         for i in pins.indices where pins[i] == key { pins[i] = "" }
         pins[index] = key
+    }
+}
+
+// Immutable search input. No LCAppModel, UIKit object or action crosses actors.
+struct MinimalGridEntry: Equatable, Sendable {
+    enum Source: Equatable, Sendable { case guest(Int), android(Int), rom(Int) }
+    let key: String
+    let title: String
+    let source: Source
+}
+
+struct MinimalGridRow: Identifiable, Sendable {
+    let index: Int
+    let entry: MinimalGridEntry
+    var id: String { entry.key }
+}
+
+struct MinimalGridSnapshot: Sendable {
+    let revision = UUID()
+    let order: [String]
+    let rows: [MinimalGridRow]
+
+    func matching(_ query: String) async throws -> [MinimalGridRow] {
+        var result: [MinimalGridRow] = []
+        for row in rows {
+            if row.index.isMultiple(of: 32) { try Task.checkCancellation() }
+            if row.entry.title.localizedCaseInsensitiveContains(query) {
+                result.append(MinimalGridRow(index: result.count, entry: row.entry))
+            }
+        }
+        return result
     }
 }

@@ -85,6 +85,7 @@ struct BloomBoxGameBoxV2Screen: View {
     let openInstall: () -> Void
     let openTools: (String) -> Void
     @Environment(\.bloomBoxTourCollect) private var tourCollect
+    @Environment(\.bloomBoxROMTiles) private var romTiles
 
     @StateObject private var artwork = BloomBoxArtworkLibrary()
     @StateObject private var playniteSwitch = BloomBoxPlayniteSwitchThemeStore()
@@ -419,7 +420,8 @@ struct BloomBoxGameBoxV2Screen: View {
         }
     }
 
-    private var gameBoxBody: some View {
+    // Keep build-time SwiftUI type checking scoped without changing modifier order.
+    private var gameBoxViewport: some View {
         GeometryReader { geometry in
             // Never substitute a hard-coded landscape viewport while the
             // returning guest is still transitioning from portrait.
@@ -509,6 +511,10 @@ struct BloomBoxGameBoxV2Screen: View {
             .frame(width: 0, height: 0))
         .navigationBarHidden(true)
         .preferredColorScheme(nativeSwitch && nativeSwitchLight ? .light : .dark)
+    }
+
+    private var gameBoxWithArtworkControls: some View {
+        gameBoxViewport
         .photosPicker(isPresented: $photoPickerPresented, selection: $selectedPhoto, matching: .images)
         .fileImporter(isPresented: $importingPlayniteFile, allowedContentTypes: [.item]) { result in
             switch result {
@@ -571,6 +577,10 @@ struct BloomBoxGameBoxV2Screen: View {
         } message: {
             Text(artworkError ?? "")
         }
+    }
+
+    private var gameBoxWithSessionLifecycle: some View {
+        gameBoxWithArtworkControls
         .onAppear {
             BloomBoxCrashJournal.shared.enterGameBox()
             refreshDualSenseBattery()
@@ -693,6 +703,10 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .navigationViewStyle(.stack)
         }
+    }
+
+    private var gameBoxWithObservers: some View {
+        gameBoxWithSessionLifecycle
         .onChange(of: selectedThemeID) { _ in
             nativeFooterFocus = nil
             nativeHeaderFocus = nil
@@ -735,6 +749,7 @@ struct BloomBoxGameBoxV2Screen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.explore)) { note in
             if note.object as? String == "controller" { showNikaidoPanel = true }
+            if note.object as? String == "gamebox-appearance" { openThemeGallery() }
         }
         .sheet(isPresented: $showNikaidoPanel, onDismiss: {
             NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "controller")
@@ -745,6 +760,10 @@ struct BloomBoxGameBoxV2Screen: View {
                 legacyGameID: selectedApp?.id.hasPrefix("husk/") == true ? selectedApp?.bundleID : nil
             )
         }
+    }
+
+    private var gameBoxBody: some View {
+        gameBoxWithObservers
         .confirmationDialog("GameBox", isPresented: $quickMenu) {
             if !hiddenIDs.isEmpty {
                 Button(BloomBoxL10n.isEnglish
@@ -803,6 +822,10 @@ struct BloomBoxGameBoxV2Screen: View {
             Button("Diagnósticos y recuperación") { showDiagnostics = true }
             Button("Administrar aplicaciones", action: openManagement)
             Button("Instalar IPA", action: openInstall)
+            Button(BloomBoxL10n.isEnglish ? "MeloNX library" : "Biblioteca de MeloNX") { openTools("melonx") }
+            Button(BloomBoxL10n.isEnglish ? "MeloCafe library" : "Biblioteca de MeloCafe") { openTools("melocafe") }
+            Button(BloomBoxL10n.isEnglish ? "ROM Library" : "Biblioteca de ROMs") { openTools("rpg-legacy") }
+            Button(nativeString("RetroArch diagnostics", "Diagnóstico de RetroArch")) { openTools("retroarch") }
             Button(BloomBoxL10n.isEnglish ? "Modules" : "Módulos") { openTools("modules") }
             Button("JIT") { openTools("jit") }
             Button(BloomBoxL10n.isEnglish ? "BloomBox settings" : "Ajustes de BloomBox") { openTools("settings") }
@@ -994,6 +1017,18 @@ struct BloomBoxGameBoxV2Screen: View {
         }
     }
 
+    @ViewBuilder private func nativeSwitchTileMenu(_ app: BloomBoxGameBoxEntry) -> some View {
+        Button(nativeString("Game options", "Opciones del juego")) {
+            nativeFooterFocus = nil
+            nativeHeaderFocus = nil
+            nativeAllSoftwareFocus = false
+            select(app)
+            nativeGameOptions = true
+        }
+        Button(nativeString("Game settings", "Ajustes del juego")) { manage(key(app)) }
+        if let rom = romTiles.game(for: key(app)) { BloomBoxROMRemovalAction(game: rom) }
+    }
+
     private func nativeSwitchTile(_ app: BloomBoxGameBoxEntry, size: CGFloat) -> some View {
         let selected = selectedApp?.id == app.id && nativeGameRowFocused && !nativeAllSoftwareFocus
         return ZStack(alignment: .topTrailing) {
@@ -1039,16 +1074,7 @@ struct BloomBoxGameBoxV2Screen: View {
             if wasSelected { requestLaunch(app, forceJIT: false) }
             else { select(app) }
         }
-        .contextMenu {
-            Button(nativeString("Game options", "Opciones del juego")) {
-                nativeFooterFocus = nil
-                nativeHeaderFocus = nil
-                nativeAllSoftwareFocus = false
-                select(app)
-                nativeGameOptions = true
-            }
-            Button(nativeString("Game settings", "Ajustes del juego")) { manage(key(app)) }
-        }
+        .contextMenu { nativeSwitchTileMenu(app) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(app.name)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -1227,6 +1253,10 @@ struct BloomBoxGameBoxV2Screen: View {
             return [
                 .init(title: nativeString("Diagnostics and recovery", "Diagnósticos y recuperación"), action: { nativeSettingsLeave { showDiagnostics = true } }),
                 .init(title: nativeString("Expiry reminders", "Avisos de caducidad"), action: { nativeSettingsLeave { showExpiryReminders = true } }),
+                .init(title: nativeString("MeloNX library", "Biblioteca de MeloNX"), action: { nativeSettingsLeave { openTools("melonx") } }),
+                .init(title: nativeString("MeloCafe library", "Biblioteca de MeloCafe"), action: { nativeSettingsLeave { openTools("melocafe") } }),
+                .init(title: BloomBoxL10n.isEnglish ? "ROM Library" : "Biblioteca de ROMs", action: { nativeSettingsLeave { openTools("rpg-legacy") } }),
+                .init(title: nativeString("RetroArch diagnostics", "Diagnóstico de RetroArch"), action: { nativeSettingsLeave { openTools("retroarch") } }),
                 .init(title: nativeString("Modules", "Módulos"), action: { nativeSettingsLeave { openTools("modules") } }),
                 .init(title: "JIT", action: { nativeSettingsLeave { openTools("jit") } }),
                 .init(title: nativeString("BloomBox settings", "Ajustes de BloomBox"), action: { nativeSettingsLeave { openTools("settings") } }),
@@ -2642,6 +2672,20 @@ struct BloomBoxGameBoxV2Screen: View {
         .accessibilityIdentifier("bloombox.gamebox.free-scroll")
     }
 
+    @ViewBuilder private func appIconItemMenu(_ app: BloomBoxGameBoxEntry) -> some View {
+        if let rom = romTiles.game(for: key(app)) { BloomBoxROMRemovalAction(game: rom) }
+        if glassTheme {
+            Button(nativeString("Game options", "Opciones del juego"), systemImage: "ellipsis.circle") { openGlassGame(app) }
+        } else {
+        Button(BloomBoxL10n.isEnglish
+               ? (hiddenIDs.contains(key(app)) ? "Show in GameBox" : "Hide from GameBox")
+               : (hiddenIDs.contains(key(app)) ? "Mostrar en GameBox" : "Ocultar de GameBox"),
+               systemImage: hiddenIDs.contains(key(app)) ? "eye" : "eye.slash") {
+            setHidden(app, hidden: !hiddenIDs.contains(key(app)))
+        }
+        }
+    }
+
     private func appIconItem(_ app: BloomBoxGameBoxEntry, size: CGFloat) -> some View {
         let selected = key(app) == focusedKey
         return ZStack(alignment: .topTrailing) {
@@ -2694,18 +2738,7 @@ struct BloomBoxGameBoxV2Screen: View {
             // Select at first touch-up; do not wait for a second-tap timeout.
             handleIconTap(app)
         }
-        .contextMenu {
-            if glassTheme {
-                Button(nativeString("Game options", "Opciones del juego"), systemImage: "ellipsis.circle") { openGlassGame(app) }
-            } else {
-            Button(BloomBoxL10n.isEnglish
-                   ? (hiddenIDs.contains(key(app)) ? "Show in GameBox" : "Hide from GameBox")
-                   : (hiddenIDs.contains(key(app)) ? "Mostrar en GameBox" : "Ocultar de GameBox"),
-                   systemImage: hiddenIDs.contains(key(app)) ? "eye" : "eye.slash") {
-                setHidden(app, hidden: !hiddenIDs.contains(key(app)))
-            }
-            }
-        }
+        .contextMenu { appIconItemMenu(app) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title(app) + (favorites.contains(key(app)) ? BloomBoxGameBoxL10n.t(", favorito") : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])

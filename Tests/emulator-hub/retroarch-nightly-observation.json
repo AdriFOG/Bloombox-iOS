@@ -1,0 +1,34 @@
+{
+  "url": "https://buildbot.libretro.com/nightly/apple/ios-arm64/RetroArch.ipa",
+  "observed": "2026-12-16",
+  "bytes": 643072203,
+  "sha256_observed_not_trusted": "a9e115cb85d90526cc8a81af21b91e5cda7780543a3b67e09f1a0cbf06fd9aa6",
+  "verification": "ZIP/metadata only; not signed-identity verified or executed",
+  "entries_total": 1301,
+  "core_matches": [
+    "Payload/RetroArch.app/Frameworks/easyrpg.libretro.framework/",
+    "Payload/RetroArch.app/Frameworks/easyrpg.libretro.framework/_CodeSignature/",
+    "Payload/RetroArch.app/Frameworks/easyrpg.libretro.framework/_CodeSignature/CodeResources",
+    "Payload/RetroArch.app/Frameworks/easyrpg.libretro.framework/easyrpg.libretro",
+    "Payload/RetroArch.app/Frameworks/easyrpg.libretro.framework/Info.plist"
+  ],
+  "signature_paths": [
+    "Payload/RetroArch.app/_CodeSignature/CodeResources",
+    "Payload/RetroArch.app/Frameworks/easyrpg.libretro.framework/_CodeSignature/",
+    "Payload/RetroArch.app/Frameworks/easyrpg.libretro.framework/_CodeSignature/CodeResources"
+  ],
+  "metadata": {
+    "Payload/RetroArch.app/Frameworks/easyrpg.libretro.framework/Info.plist": {
+      "CFBundleIdentifier": "easyrpg.libretro",
+      "CFBundleExecutable": "easyrpg.libretro",
+      "CFBundleShortVersionString": "1.0.0",
+      "CFBundleVersion": "1.0.0"
+    },
+    "Payload/RetroArch.app/Info.plist": {
+      "CFBundleIdentifier": "com.libretro.RetroArchiOS11",
+      "CFBundleExecutable": "RetroArch",
+      "CFBundleShortVersionString": "1.20261216.1609",
+      "CFBundleVersion": "1.20261216.1609"
+    }
+  }
+}

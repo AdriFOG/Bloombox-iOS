@@ -101,15 +101,19 @@ final class BloomMemory: @unchecked Sendable {
         let url: URL
         let pixels: Int
         var version = ""
-        var key: NSString { "file:\(pixels):\(version):\(url.path)" as NSString }
+        var fillSide: Int? = nil
+        var key: NSString {
+            if let fillSide { return "fill:\(fillSide):\(pixels):\(version):\(url.path)" as NSString }
+            return "file:\(pixels):\(version):\(url.path)" as NSString
+        }
     }
 
-    func android(_ url: URL) -> UIImage? {
+    func android(_ url: URL, fillSide: Int? = nil) -> UIImage? {
         // Reinstalls can replace an icon under the same profile and filename.
         var info = stat()
         guard stat(url.path, &info) == 0 else { return nil }
         let version = "\(info.st_ino)-\(info.st_mtimespec.tv_sec)-\(info.st_mtimespec.tv_nsec)-\(info.st_size)"
-        return image(Request(url: url, pixels: 1024, version: version))
+        return image(Request(url: url, pixels: 1024, version: version, fillSide: fillSide))
     }
 
     private func ticket(prefetch: Bool) -> Int? {
@@ -132,10 +136,19 @@ final class BloomMemory: @unchecked Sendable {
         defer { BloomPerformance.end("BloomMemoryDecode", interval) }
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(request.url as CFURL, options) else { return nil }
+        var maxPixelSize = request.pixels
+        // Preserve the short axis of aspect-fill icons, up to the old cap.
+        if let side = request.fillSide, side > 0,
+           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let w = properties[kCGImagePropertyPixelWidth] as? Int,
+           let h = properties[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0 {
+            let ratio = Double(max(w, h)) / Double(min(w, h))
+            maxPixelSize = Int(min(Double(request.pixels), ceil(Double(side) * ratio)))
+        }
         let thumb: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: request.pixels,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
             kCGImageSourceShouldCacheImmediately: true
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, thumb as CFDictionary) else { return nil }

@@ -38,8 +38,8 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         var id: LinkKind { kind }
 
         func checkedURL() throws -> URL {
-            guard address.utf8.count <= 1024 else { throw Problem.creatorLinks }
-            let url = try BBCommunityCatalog.link(address, feed: false, allowDirectPackage: false)
+            let url = try BBCommunityCatalog.link(address, feed: false)
+            guard BBPublicFetch.validWebPage(url) else { throw Problem.creatorLinks }
             let host = url.host?.lowercased() ?? ""
             switch kind {
             case .youtube:
@@ -51,6 +51,12 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
             return url
         }
     }
+
+    static let descriptionLimit = 300
+    static let nameLimit = 100
+    static let versionLimit = 40
+    static let categoryLimit = 60
+    static let buttonLimit = 32
 
     var creatorLinks: [CreatorLink]?
     var schemaVersion = 2
@@ -69,6 +75,17 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
     var categories = [Category]()
     var apps = [App]()
     static let filename = "bloombox-store.json"
+
+    static func validManifestFilename(_ filename: String) -> Bool {
+        filename == Self.filename ||
+            filename.range(of: #"\Abloombox-store-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\.json\z"#,
+                           options: .regularExpression) != nil
+    }
+
+    var additionalFilename: String {
+        // Stable across store renames; two stores with the same title still export separately.
+        "bloombox-store-" + id + ".json"
+    }
 
     enum Problem: Error, Equatable {
         case name, author, description, appCount, categoryCount, category(Int), resource, creatorLinks
@@ -114,22 +131,49 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
             id.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || "-._".contains($0)) }
     }
 
-    private static func valid(_ text: String, _ limit: Int) -> Bool {
-        !text.isEmpty && text.utf8.count <= limit &&
+    private static func valid(_ text: String, _ limit: Int, multiline: Bool = false) -> Bool {
+        !text.isEmpty && text.count <= limit &&
         text == text.trimmingCharacters(in: .whitespacesAndNewlines) &&
         !text.contains("<") && !text.contains(">") &&
-        !text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) ||
-            $0.properties.generalCategory == .format }
+        !text.unicodeScalars.contains {
+            if $0.value == 0x200D || (multiline && CharacterSet.newlines.contains($0)) { return false }
+            return CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
+        }
     }
 
-    fileprivate func checkedApps() throws -> [BBCommunityCatalog.Entry] {
-        guard schemaVersion == 2, Self.validID(id), Self.valid(name, 100) else { throw Problem.name }
-        guard Self.valid(author, 100) else { throw Problem.author }
-        guard Self.valid(description, 1200) else { throw Problem.description }
+    func listingDestination(_ app: App) throws -> URL {
+        let text = app.pageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let file = app.romURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !text.isEmpty { return try BBCommunityCatalog.link(text, feed: false) }
+        if isROMStore && !file.isEmpty { return try BBCommunityCatalog.link(file, feed: false) }
+        throw BBPublicFetch.Failure.origin
+    }
+
+    func directROM(_ app: App, console: Category) -> URL? {
+        guard isROMStore else { return nil }
+        let file = app.romURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let text = app.pageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        return BBRomFile.link(file, console: console) ?? BBRomFile.link(text, console: console)
+    }
+
+    func romDownloadSource(_ app: App, console: Category) -> URL? {
+        if let direct = directROM(app, console: console) { return direct }
+        guard isROMStore else { return nil }
+        for address in [app.romURL ?? "", app.pageURL] {
+            if let original = try? BBCommunityCatalog.link(address, feed: false),
+               BBDriveROMSource(original) != nil { return original }
+        }
+        return nil
+    }
+
+    fileprivate func checkedApps(exporting: Bool = false) throws -> [BBCommunityCatalog.Entry] {
+        guard schemaVersion == 2, Self.validID(id), Self.valid(name, Self.nameLimit) else { throw Problem.name }
+        guard Self.valid(author, Self.nameLimit) else { throw Problem.author }
+        guard Self.valid(description, exporting ? Self.descriptionLimit : 1200, multiline: true) else { throw Problem.description }
         guard categories.count <= 24 else { throw Problem.categoryCount }
         var groups = Set<String>(), titles = Set<String>()
         for (n, group) in categories.enumerated() {
-            guard Self.validID(group.id), Self.valid(group.name, 60),
+            guard Self.validID(group.id), Self.valid(group.name, Self.categoryLimit),
                   groups.insert(group.id).inserted, titles.insert(group.name.lowercased()).inserted
             else { throw Problem.category(n + 1) }
         }
@@ -139,15 +183,14 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         for (index, app) in apps.enumerated() {
             let n = index + 1
             guard Self.validID(app.id), seen.insert(app.id).inserted,
-                  Self.valid(app.name, 100) else { throw Problem.appName(n) }
-            guard (isROMStore && app.version.isEmpty) || Self.valid(app.version, 40) else { throw Problem.version(n) }
-            guard Self.valid(app.description, 1200) else { throw Problem.summary(n) }
+                  Self.valid(app.name, Self.nameLimit) else { throw Problem.appName(n) }
+            guard (isROMStore && app.version.isEmpty) || Self.valid(app.version, Self.versionLimit) else { throw Problem.version(n) }
+            guard Self.valid(app.description, exporting ? Self.descriptionLimit : 1200, multiline: true) else { throw Problem.summary(n) }
             guard groups.contains(app.category) || (!isROMStore && app.category.isEmpty) else { throw Problem.group(n) }
-            guard Self.valid(app.pageURL, 1024),
-                  let url = try? BBCommunityCatalog.link(app.pageURL, feed: false, allowDirectPackage: !isROMStore) else { throw Problem.page(n) }
-            if isROMStore, let address = app.romURL {
-                guard let group = categories.first(where: { $0.id == app.category }),
-                      BBRomFile.link(address, console: group) != nil else { throw Problem.romDownload(n) }
+            guard let url = try? listingDestination(app) else { throw Problem.page(n) }
+            if isROMStore, let address = app.romURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !address.isEmpty, (try? BBCommunityCatalog.link(address, feed: false)) == nil {
+                throw Problem.romDownload(n)
             }
             if let bytes = app.iconJPEG, !Self.validImage(bytes, cover: false) { throw Problem.resource }
             result.append(.init(id: app.id, name: app.name, version: app.version,
@@ -156,7 +199,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         if let creatorLinks {
             guard creatorLinks.count <= LinkKind.allCases.count,
                   Set(creatorLinks.map(\.kind)).count == creatorLinks.count,
-                  creatorLinks.allSatisfy({ Self.valid($0.label, 32) && (try? $0.checkedURL()) != nil })
+                  creatorLinks.allSatisfy({ Self.valid($0.label, Self.buttonLimit) && (try? $0.checkedURL()) != nil })
             else { throw Problem.creatorLinks }
         }
         if let iconJPEG, !Self.validImage(iconJPEG, cover: false) { throw Problem.resource }
@@ -165,13 +208,34 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
     }
 
     func export() throws -> Data {
-        _ = try checkedApps()
+        var exported = self
+        let trim = CharacterSet.whitespacesAndNewlines
+        exported.name = name.trimmingCharacters(in: trim)
+        exported.author = author.trimmingCharacters(in: trim)
+        exported.description = description.trimmingCharacters(in: trim)
+        for index in exported.categories.indices {
+            exported.categories[index].name = categories[index].name.trimmingCharacters(in: trim)
+        }
+        for index in exported.apps.indices {
+            exported.apps[index].name = apps[index].name.trimmingCharacters(in: trim)
+            exported.apps[index].version = apps[index].version.trimmingCharacters(in: trim)
+            exported.apps[index].description = apps[index].description.trimmingCharacters(in: trim)
+            let page = apps[index].pageURL.trimmingCharacters(in: trim)
+            let file = apps[index].romURL?.trimmingCharacters(in: trim) ?? ""
+            // Keep the existing JSON shape, with a usable primary link even if
+            // the author supplied a single ROM download rather than a project page.
+            exported.apps[index].pageURL = isROMStore && page.isEmpty ? file : page
+            exported.apps[index].romURL = isROMStore && !file.isEmpty ? file : nil
+        }
+        if let links = creatorLinks {
+            exported.creatorLinks = links.map {
+                .init(kind: $0.kind, label: $0.label.trimmingCharacters(in: trim),
+                      address: $0.address.trimmingCharacters(in: trim))
+            }
+        }
+        _ = try exported.checkedApps(exporting: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        var exported = self
-        if !isROMStore {
-            for index in exported.apps.indices { exported.apps[index].romURL = nil }
-        }
         let data = try encoder.encode(exported)
         guard data.count <= BBCommunityCatalog.maxBytes else { throw Problem.size }
         return data
@@ -238,9 +302,18 @@ enum BBRomFile {
         return clean.isEmpty ? group.id.uppercased() : String(clean.prefix(60))
     }
 
+    static func permitsFilename(_ name: String, console: BBStoreDraft.Category) -> Bool {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "drive.google.com"
+        parts.path = "/" + name
+        guard let url = parts.url, let checked = link(url.absoluteString, console: console) else { return false }
+        return checked.lastPathComponent == name
+    }
+
     static func link(_ address: String, console: BBStoreDraft.Category? = nil) -> URL? {
-        guard address.utf8.count <= 1024, let url = BBExternalCatalog.link(address), BBPublicFetch.valid(url),
-              url.query == nil, let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+        guard let url = BBExternalCatalog.link(address), BBPublicFetch.valid(url),
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
               let decoded = path.removingPercentEncoding,
               !path.lowercased().contains("%2f"), !path.lowercased().contains("%5c"),
               !decoded.utf8.contains(92), !decoded.contains("%"),
@@ -290,26 +363,20 @@ struct BBCommunityCatalog: Sendable {
         return draft
     }
 
-    static func link(_ raw: String, feed: Bool, allowDirectPackage: Bool = true) throws -> URL {
+    static func link(_ raw: String, feed: Bool) throws -> URL {
+        if !feed {
+            guard let url = BBExternalCatalog.listingLink(raw) else { throw BBPublicFetch.Failure.origin }
+            return url
+        }
         guard let url = BBExternalCatalog.link(raw), BBPublicFetch.valid(url),
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
               let decoded = path.removingPercentEncoding,
               !decoded.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
               !path.lowercased().contains("%2f"), !path.lowercased().contains("%5c"),
-              ((!feed && allowDirectPackage) || url.query == nil), !url.path.contains("\\"), !url.path.contains("%"),
+              url.query == nil, !url.path.contains("\\"), !url.path.contains("%"),
               !url.path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
               !url.pathComponents.contains(".."), !url.pathComponents.contains(".") else { throw BBPublicFetch.Failure.origin }
-        let ext = url.pathExtension.lowercased()
-        let leaf = url.lastPathComponent.lowercased()
-        let segments = decoded.split(separator: "/")
-        let mediaFirePage = allowDirectPackage && url.host.map { ["mediafire.com", "www.mediafire.com"].contains($0.lowercased()) } == true &&
-            (segments.count == 2 || segments.count == 4) && segments[0] == "file" &&
-            segments[1].utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) } &&
-            (segments.count == 2 || segments[3] == "file")
-        let directPackage = allowDirectPackage && ["ipa", "apk"].contains(ext)
-        let webPage = ["", "html", "htm"].contains(ext) || (allowDirectPackage && ["php", "aspx"].contains(ext))
-        guard feed ? ext == "json" : (directPackage || mediaFirePage || (webPage &&
-            (allowDirectPackage || !["download","install"].contains(leaf)) && !url.path.lowercased().contains(".ipa"))) else {
+        guard url.pathExtension.lowercased() == "json" else {
             throw BBPublicFetch.Failure.format
         }
         return url
@@ -349,9 +416,10 @@ struct BBCommunityCatalog: Sendable {
             guard Set(row.keys) == ["id","name","version","description","pageURL"], seen.insert(id).inserted else {
                 throw BBPublicFetch.Failure.format
             }
+            guard let address = row["pageURL"] as? String else { throw BBPublicFetch.Failure.format }
             apps.append(try Entry(id: id, name: field(row, "name", 100), version: field(row, "version", 40),
                                   description: field(row, "description", 1200),
-                                  page: link(field(row, "pageURL", 1024), feed: false)))
+                                  page: link(address, feed: false)))
         }
         return try Self(id: field(root, "id", 80), name: field(root, "name", 100),
                         author: field(root, "author", 100), apps: apps)
@@ -507,6 +575,7 @@ extension Notification.Name {
 }
 
 actor BBCommunityCache {
+    private(set) var localRevision: UInt64 = 0
     static let shared = BBCommunityCache(folder: FileManager.default.urls(for: .applicationSupportDirectory,
         in: .userDomainMask)[0].appendingPathComponent("BloomBoxCommunity-v1", isDirectory: true))
     private var folder: URL
@@ -564,6 +633,7 @@ actor BBCommunityCache {
                                               defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? false,
                                               radarOrigin: subscription.radarOrigin))
         try bytes.write(to: path(subscription.id), options: .atomic)
+        localRevision &+= 1
     }
 
     func addReviewedRadar(_ item: BBSubscription, store: BBVerifiedDirectory.Store) throws {
@@ -580,6 +650,7 @@ actor BBCommunityCache {
     func remove(_ id: UUID) throws {
         guard list().contains(where: { $0.id == id }) else { throw BBPublicFetch.Failure.format }
         try FileManager.default.removeItem(at: path(id))
+        localRevision &+= 1
     }
 
     // Refresh only an existing link and keep the last valid copy on errors.
@@ -632,6 +703,7 @@ struct BBStoredDraft: Codable, Identifiable, Equatable, Sendable {
 }
 
 actor BBStoreDraftLibrary {
+    private(set) var localRevision: UInt64 = 0
     static let shared = BBStoreDraftLibrary(folder: FileManager.default.urls(for: .applicationSupportDirectory,
         in: .userDomainMask)[0].appendingPathComponent("BloomBoxStoreDrafts-v1", isDirectory: true))
     static let limit = 24
@@ -709,6 +781,7 @@ actor BBStoreDraftLibrary {
         let data = try encoder.encode(persisted)
         guard data.count <= 1_048_576 else { throw BBPublicFetch.Failure.size }
         try data.write(to: target, options: .atomic)
+        localRevision &+= 1
     }
 
     func remove(_ id: UUID) throws {
@@ -716,6 +789,7 @@ actor BBStoreDraftLibrary {
             throw BBPublicFetch.Failure.format
         }
         try FileManager.default.removeItem(at: file(id))
+        localRevision &+= 1
     }
 }
 
@@ -745,15 +819,21 @@ actor BBVerifiedDirectory {
         let repository: String
         let name: String
         let featured: Bool
-        var id: Int64 { repoID }
-        var catalogKey: String { String(repoID) + ":" + String(ownerID) + ":" + repository }
+        var manifestPath: String? = nil
+        var verified: Bool? = nil
+        var filename: String { manifestPath ?? BBStoreDraft.filename }
+        var id: String { String(repoID) + ":" + filename }
+        var catalogKey: String {
+            let legacy = String(repoID) + ":" + String(ownerID) + ":" + repository
+            return filename == BBStoreDraft.filename ? legacy : legacy + ":" + filename
+        }
         var repoURL: URL { URL(string: "https://github.com/" + repository)! }
         var catalogURL: URL {
-            URL(string: "https://api.github.com/repositories/\(repoID)/contents/bloombox-store.json")!
+            URL(string: "https://api.github.com/repositories/\(repoID)/contents/\(filename)")!
         }
 
         var valid: Bool {
-            guard repoID > 0, ownerID > 0, (1...120).contains(name.utf8.count),
+            guard repoID > 0, ownerID > 0, BBStoreDraft.validManifestFilename(filename), (1...120).contains(name.utf8.count),
                   name == name.trimmingCharacters(in: .whitespacesAndNewlines),
                   !name.unicodeScalars.contains(where: {
                       CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
@@ -771,23 +851,33 @@ actor BBVerifiedDirectory {
         enum Kind: String, Decodable, Sendable { case app, rom, store }
         let kind: Kind
         let repoID: Int64?
+        let manifestPath: String?
+        var filename: String { manifestPath ?? BBStoreDraft.filename }
         let entryID: String?
         let catalog: BBBuiltInStoreID?
         // Legacy payloads may omit label. V2 requires it, but never uses it as app metadata.
         let label: String?
 
         var id: String {
-            let source = catalog.map { "builtin:" + $0.rawValue } ?? repoID.map { "repo:" + String($0) } ?? "invalid"
+            let source: String
+            if let catalog {
+                source = "builtin:\(catalog.rawValue)"
+            } else if let repoID {
+                let suffix = manifestPath == nil ? "" : ":\(filename)"
+                source = "repo:\(repoID)\(suffix)"
+            } else {
+                source = "invalid"
+            }
             return kind.rawValue + ":" + source + ":" + (entryID ?? "")
         }
 
         var valid: Bool {
             if let catalog {
-                guard repoID == nil, kind == .app, let entryID else { return false }
+                guard repoID == nil, manifestPath == nil, kind == .app, let entryID else { return false }
                 let rule = catalog == .bloomBox ? #"\A[A-Za-z0-9._-]{1,99}\z"# : #"\A[a-z0-9._-]{1,255}\z"#
                 return entryID.range(of: rule, options: .regularExpression) != nil
             }
-            guard let repoID, repoID > 0 else { return false }
+            guard let repoID, repoID > 0, BBStoreDraft.validManifestFilename(filename) else { return false }
             if kind == .store { return entryID == nil }
             guard let entryID else { return false }
             return entryID.range(of: #"\A[a-z][a-z0-9._-]{0,79}\z"#, options: .regularExpression) != nil
@@ -822,7 +912,7 @@ actor BBVerifiedDirectory {
     func homeTargets() -> [HomeTarget] {
         let stores = Dictionary(uniqueKeysWithValues: cached().map { ($0.id, $0) })
         return homePicks().compactMap { pick in
-            guard let repoID = pick.repoID, let store = stores[repoID] else { return nil }
+            guard let repoID = pick.repoID, let store = stores[String(repoID) + ":" + pick.filename] else { return nil }
             return HomeTarget(pick: pick, store: store)
         }
     }
@@ -849,13 +939,16 @@ actor BBVerifiedDirectory {
         let schemaVersion: Int
         let revision: Int64
         let stores: [Store]
+        let storesV2: [Store]?
         let blockedRepoIDs: [Int64]
         let blockedOwnerIDs: [Int64]
+        let blockedRepoIDsV2: [Int64]?
         let homePicks: [HomePick]?
         let homePicksV2: [HomePick]?
+        let homePicksV3: [HomePick]?
 
         private enum CodingKeys: String, CodingKey {
-            case schemaVersion, revision, stores, blockedRepoIDs, blockedOwnerIDs, homePicks, homePicksV2
+            case schemaVersion, revision, stores, storesV2, blockedRepoIDs, blockedRepoIDsV2, blockedOwnerIDs, homePicks, homePicksV2, homePicksV3
         }
 
         init(from decoder: Decoder) throws {
@@ -863,44 +956,61 @@ actor BBVerifiedDirectory {
             schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
             revision = try values.decode(Int64.self, forKey: .revision)
             stores = try values.decode([Store].self, forKey: .stores)
+            storesV2 = values.contains(.storesV2) ? try values.decode([Store].self, forKey: .storesV2) : nil
             blockedRepoIDs = try values.decode([Int64].self, forKey: .blockedRepoIDs)
+            blockedRepoIDsV2 = values.contains(.blockedRepoIDsV2) ? try values.decode([Int64].self, forKey: .blockedRepoIDsV2) : nil
             blockedOwnerIDs = try values.decode([Int64].self, forKey: .blockedOwnerIDs)
             homePicks = try values.decodeIfPresent([HomePick].self, forKey: .homePicks)
             homePicksV2 = values.contains(.homePicksV2) ? try values.decode([HomePick].self, forKey: .homePicksV2) : nil
+            homePicksV3 = values.contains(.homePicksV3) ? try values.decode([HomePick].self, forKey: .homePicksV3) : nil
         }
 
         func highlights(approved stores: [Store]) throws -> [HomePick] {
             let legacy = homePicks ?? []
-            let current = homePicksV2 ?? legacy
-            guard legacy.count <= 8, legacy.allSatisfy({ $0.valid && $0.catalog == nil }),
+            let current = homePicksV3 ?? homePicksV2 ?? legacy
+            guard legacy.count <= 8, legacy.allSatisfy({ $0.valid && $0.catalog == nil && $0.manifestPath == nil }),
                   Set(legacy.map(\.id)).count == legacy.count,
                   current.count <= 8, current.allSatisfy(\.valid),
                   Set(current.map(\.id)).count == current.count,
-                  homePicksV2 == nil || current.allSatisfy(\.validLabel)
+                  homePicksV3 == nil && homePicksV2 == nil || current.allSatisfy(\.validLabel)
             else { throw Invalid.directory }
             let approvedIDs = Set(stores.map(\.id))
             return current.filter { pick in
-                if let repoID = pick.repoID { return approvedIDs.contains(repoID) }
+                if let repoID = pick.repoID { return approvedIDs.contains(String(repoID) + ":" + pick.filename) }
                 return pick.catalog != nil
             }
         }
 
         func approved() throws -> [Store] {
-            let repoBlocks = Set(blockedRepoIDs)
+            let currentBlocks = blockedRepoIDsV2 ?? blockedRepoIDs
+            let repoBlocks = Set(currentBlocks)
             let ownerBlocks = Set(blockedOwnerIDs)
             guard schemaVersion == 1, revision > 0, stores.count <= 1_000,
-                  blockedRepoIDs.count <= 5_000, blockedOwnerIDs.count <= 5_000,
-                  repoBlocks.count == blockedRepoIDs.count, ownerBlocks.count == blockedOwnerIDs.count,
+                  currentBlocks.count <= 5_000, blockedRepoIDs.count <= 5_000, blockedOwnerIDs.count <= 5_000,
+                  repoBlocks.count == currentBlocks.count, ownerBlocks.count == blockedOwnerIDs.count,
                   repoBlocks.allSatisfy({ $0 > 0 }), ownerBlocks.allSatisfy({ $0 > 0 }),
-                  stores.allSatisfy(\.valid), Set(stores.map(\.id)).count == stores.count,
+                  stores.allSatisfy({ $0.valid && $0.manifestPath == nil }),
+                  Set(stores.map(\.repoID)).count == stores.count,
                   Set(stores.map { $0.repository.lowercased() }).count == stores.count
             else { throw Invalid.directory }
-            let available = stores.filter { !repoBlocks.contains($0.id) && !ownerBlocks.contains($0.ownerID) }
+            let catalogs = storesV2 ?? stores
+            let groups = Dictionary(grouping: catalogs, by: \.repoID)
+            let repoNames = Dictionary(grouping: catalogs, by: { $0.repository.lowercased() })
+            guard catalogs.count <= 1_000, catalogs.allSatisfy(\.valid),
+                  Set(catalogs.map(\.id)).count == catalogs.count,
+                  groups.values.allSatisfy({ group in
+                      group.count <= 6 && Set(group.map(\.ownerID)).count == 1 &&
+                          Set(group.map { $0.repository.lowercased() }).count == 1
+                  }),
+                  repoNames.values.allSatisfy({ Set($0.map(\.repoID)).count == 1 })
+            else { throw Invalid.directory }
+            let available = catalogs.filter { !repoBlocks.contains($0.repoID) && !ownerBlocks.contains($0.ownerID) }
             let featured = Set(available.lazy.filter(\.featured).prefix(3).map(\.id))
             return available.map { store in
                 guard store.featured && !featured.contains(store.id) else { return store }
-                return Store(repoID: store.id, ownerID: store.ownerID, repository: store.repository,
-                             name: store.name, featured: false)
+                // Retain the exact filename and operator decision when clamping recommendations.
+                return Store(repoID: store.repoID, ownerID: store.ownerID, repository: store.repository,
+                             name: store.name, featured: false, manifestPath: store.manifestPath, verified: store.verified)
             }
         }
     }
@@ -926,9 +1036,13 @@ actor BBVerifiedDirectory {
         let repository: String
         let item: BBSubscription
     }
-    private var catalogCache: [Int64: LoadedCatalog] = [:]
+    private var catalogCache: [String: LoadedCatalog] = [:]
     private var catalogRequests: [String: Task<BBSubscription, Error>] = [:]
     private var previewAttempts: [Date] = []
+
+    func isOperatorVerified(_ store: Store) -> Bool {
+        cached().contains { $0.catalogKey == store.catalogKey && $0.verified == true }
+    }
 
     private func stillApproved(_ store: Store) -> Bool {
         cached().contains {
@@ -982,7 +1096,7 @@ actor BBVerifiedDirectory {
         let bytes = try await read(url, limit: 400 * 1024)
         try Task.checkCancellation()
         let file = try JSONDecoder().decode(GitHubCatalogFile.self, from: bytes)
-        guard file.path == "bloombox-store.json", file.type == "file", file.encoding == "base64",
+        guard file.path == store.filename, file.type == "file", file.encoding == "base64",
               (1...BBCommunityCatalog.maxBytes).contains(file.size),
               let data = Data(base64Encoded: file.content.filter { !$0.isNewline }),
               data.count == file.size else { throw Invalid.directory }
@@ -994,7 +1108,7 @@ actor BBVerifiedDirectory {
         let endpoint = URL(string: "https://api.github.com/repos/" + store.repository)!
         let metadata = try await read(endpoint, limit: 128 * 1024)
         let identity = try JSONDecoder().decode(GitHubIdentity.self, from: metadata)
-        guard stillApproved(store), identity.id == store.id, identity.owner.id == store.ownerID,
+        guard stillApproved(store), identity.id == store.repoID, identity.owner.id == store.ownerID,
               !identity.`private`, identity.full_name.lowercased() == store.repository.lowercased()
         else { throw Invalid.directory }
         return store.repoURL

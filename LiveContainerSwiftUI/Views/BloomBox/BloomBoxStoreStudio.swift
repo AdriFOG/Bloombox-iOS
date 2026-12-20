@@ -25,6 +25,7 @@ struct BBStoreStudio: View {
             }
         }.navigationViewStyle(.stack)
         .interactiveDismissDisabled(editing != nil)
+        .presentationDragIndicator(editing != nil ? .hidden : .automatic)
     }
 }
 
@@ -151,6 +152,7 @@ private struct BBStoreEditor: View {
     @State private var sharing = false
     @State private var editMode = EditMode.inactive
     @State private var expanded: String?
+    @State private var expandedPreview: String?
     @State private var repairListing: String?
     @State private var scrollToListing: String?
     private enum Photo: Hashable, Identifiable {
@@ -169,10 +171,6 @@ private struct BBStoreEditor: View {
                         Text(record.content.isROMStore ? "ROMs" : "Apps").tag(1)
                         Text(communityText("Vista previa", "Preview")).tag(2)
                     }.pickerStyle(.segmented)
-                } header: {
-                    closeSwipeArea
-                        .frame(maxWidth: .infinity, minHeight: 20)
-                        .accessibilityHidden(true)
                 }
                 switch pane {
                 case 0: design
@@ -212,35 +210,82 @@ private struct BBStoreEditor: View {
         close(toShelf: false)
     }
 
-    private var editor: some View {
-        form
-        .navigationTitle(editingExisting ? communityText("Editar tienda", "Edit store") : communityText("Crear tienda", "Create store"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(communityText("Borradores", "Drafts")) { close(toShelf: true) }.disabled(closing)
-            }
-            ToolbarItem(placement: .principal) {
-                closeSwipeArea
-                    .frame(width: 64, height: 44)
-                    .accessibilityRepresentation {
-                        Button(communityText("Cerrar editor", "Close editor"), action: requestClose)
-                    }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button {
+    @ViewBuilder
+    private var editorForm: some View {
+        if #available(iOS 17.0, *) {
+            form.contentMargins(.top, 0, for: .scrollContent)
+        } else {
+            // iOS 16 owns the inset-grouped Form's extra top spacing. Avoid
+            // global appearance changes or negative offsets into its rows.
+            form
+        }
+    }
+
+    private var storeHeader: some View {
+        VStack(spacing: 0) {
+            // Only this band recognizes a close swipe, never the action row.
+            closeSwipeArea
+                .frame(maxWidth: .infinity)
+                .frame(height: 21) // 5pt handle + 16pt separation
+                .overlay(alignment: .top) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.30))
+                        .frame(width: 36, height: 5)
+                        .allowsHitTesting(false)
+                }
+                .accessibilityRepresentation {
+                    Button(communityText("Cerrar editor", "Close editor"), action: requestClose)
+                }
+            HStack(spacing: 8) {
+                headerButton(communityText("Borradores", "Drafts"), icon: "tray.full",
+                             background: Color.white.opacity(0.08)) {
+                    close(toShelf: true)
+                }
+                .disabled(closing)
+                Spacer(minLength: 0)
+                headerButton(communityText("Exportar tienda", "Export store"), icon: "square.and.arrow.up",
+                             background: Color(red: 10.0 / 255, green: 132.0 / 255, blue: 1)) {
                     prepare(share: false)
-                } label: {
-                    Text(communityText("Exportar tienda", "Export store"))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                 }
                 .disabled(closing || exporting || sharing)
                 .accessibilityIdentifier("store.creator.exportToolbar")
             }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
         }
+        .padding(.top, 8)
+        .background(Color(red: 0.11, green: 0.11, blue: 0.12))
+    }
+
+    private func headerButton(_ title: String, icon: String, background: Color,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .medium))
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(.white)
+            .padding(.vertical, 9)
+            .padding(.horizontal, 14)
+            .background(background, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var editor: some View {
+        editorForm
+        .safeAreaInset(edge: .top, spacing: 0) { storeHeader }
+        .toolbar(.hidden, for: .navigationBar)
         .environment(\.editMode, $editMode)
-        .onChange(of: pane) { _ in editMode = .inactive }
+        .onChange(of: pane) { _ in
+            editMode = .inactive
+            expandedPreview = nil
+        }
         .onChange(of: record.content) { _ in queueSave() }
         .onChange(of: phase) { if $0 != .active && saving && !closing { queueSave(immediate: true) } }
     }
@@ -272,7 +317,7 @@ private struct BBStoreEditor: View {
         editor
         .sheet(item: $photo) { target in picker(target) }
         .fileExporter(isPresented: $exporting, document: file, contentType: .json,
-                      defaultFilename: BBStoreDraft.filename) { result in
+                      defaultFilename: exportFilename) { result in
             file = nil
             switch result {
             case .success: finishExport(completed: true)
@@ -387,9 +432,9 @@ private struct BBStoreEditor: View {
             }
         }
         Section {
-            BBStoreField(title: communityText("Nombre de la tienda", "Store name"), value: $record.content.name, limit: 100)
-            BBStoreField(title: communityText("Autor", "Author"), value: $record.content.author, limit: 100)
-            BBStoreField(title: communityText("Descripción", "Description"), value: $record.content.description, limit: 1200)
+            BBStoreField(title: communityText("Nombre de la tienda", "Store name"), value: $record.content.name, limit: BBStoreDraft.nameLimit)
+            BBStoreField(title: communityText("Autor", "Author"), value: $record.content.author, limit: BBStoreDraft.nameLimit)
+            BBStoreField(title: communityText("Descripción", "Description"), value: $record.content.description, limit: BBStoreDraft.descriptionLimit, multiline: true)
         } header: { Text(communityText("Identidad", "Identity")) }
         Section {
             if record.content.iconJPEG == nil { BBStoreIconPicker(selection: $record.content.icon) }
@@ -437,9 +482,9 @@ private struct BBStoreEditor: View {
                 ))
                 if link(kind) != nil {
                     BBStoreField(title: communityText("Texto del botón", "Button text"),
-                                 value: linkField(kind, \.label), limit: 32)
+                                 value: linkField(kind, \.label), limit: BBStoreDraft.buttonLimit)
                     BBStoreField(title: communityText("Enlace HTTPS", "HTTPS link"),
-                                 value: linkField(kind, \.address), limit: 1024, url: true)
+                                 value: linkField(kind, \.address), url: true)
                 }
             }
         } header: { Text(communityText("Botones de la tienda", "Store buttons")) }
@@ -486,7 +531,7 @@ private struct BBStoreEditor: View {
         Section {
             ForEach($record.content.categories) { $group in
                 BBStoreField(title: record.content.isROMStore ? communityText("Consola", "Console") :
-                             communityText("Categoría", "Category"), value: $group.name, limit: 60)
+                             communityText("Categoría", "Category"), value: $group.name, limit: BBStoreDraft.categoryLimit)
             }.onDelete { indices in
                 let ids = indices.map { record.content.categories[$0].id }
                 for id in ids { record.content.removeCategory(id) }
@@ -514,7 +559,8 @@ private struct BBStoreEditor: View {
                     BBStoreAppFields(app: $app, categories: record.content.categories,
                                      roms: record.content.isROMStore, choosePhoto: { photo = .app(key) })
                 } label: {
-                    BBCommunityCard(app: app, design: record.content)
+                    BBCommunityCard(app: app, design: record.content,
+                                    descriptionLineLimit: record.content.isROMStore && expanded != key ? 3 : nil)
                 }
                 .id(key)
             }.onDelete { indices in
@@ -568,32 +614,66 @@ private struct BBStoreEditor: View {
         } header: { Text(communityText("Vista previa", "Preview")) }
     }
 
-    private func previewCard(_ app: BBStoreDraft.App) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            BBCommunityCard(app: app, design: record.content)
-            Text((try? BBCommunityCatalog.link(app.pageURL, feed: false))?.host ??
-                 communityText("Falta una página válida", "Enter a valid page URL"))
-                .font(.caption.bold())
+    @ViewBuilder private func previewCard(_ app: BBStoreDraft.App) -> some View {
+        if record.content.isROMStore {
+            DisclosureGroup(isExpanded: Binding(get: { expandedPreview == app.id },
+                                                 set: { expandedPreview = $0 ? app.id : nil })) {
+                previewDestination(app)
+            } label: {
+                BBCommunityCard(app: app, design: record.content,
+                                descriptionLineLimit: expandedPreview == app.id ? nil : 3)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                BBCommunityCard(app: app, design: record.content)
+                previewDestination(app)
+            }
         }
+    }
+
+    private func previewDestination(_ app: BBStoreDraft.App) -> some View {
+        Text((try? record.content.listingDestination(app))?.host ??
+             communityText("Falta un enlace HTTPS válido", "Enter a valid HTTPS link"))
+            .font(.caption.bold())
+    }
+
+    @State private var additionalCatalog = false
+    @State private var catalogSuffix = ""
+    private var exportFilename: String {
+        guard additionalCatalog else { return BBStoreDraft.filename }
+        let suffix = catalogSuffix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return suffix.isEmpty ? record.content.additionalFilename : "bloombox-store-" + suffix + ".json"
     }
 
     private var delivery: some View {
         Section {
+            Toggle(communityText("Tienda adicional del repositorio", "Additional store in this repository"),
+                   isOn: $additionalCatalog)
+            if additionalCatalog {
+                TextField(communityText("Sufijo opcional, p. ej. indie", "Optional suffix, e.g. indie"),
+                          text: $catalogSuffix)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
             Button { prepare(share: false) } label: {
                 Label(communityText("Guardar en Archivos", "Save to Files"), systemImage: "folder")
             }.accessibilityIdentifier("store.creator.export")
             Button { prepare(share: true) } label: {
                 Label(communityText("Compartir JSON", "Share JSON"), systemImage: "square.and.arrow.up")
             }
-        } header: { Text(BBStoreDraft.filename).textCase(nil) }
+        } header: { Text(exportFilename).textCase(nil) }
           footer: {
-            Text(communityText("Para publicar, sube bloombox-store.json a tu propio repositorio público y añade el tema bloombox-store manualmente. BloomBox no publica ni conecta tu cuenta.",
-                               "To publish, upload bloombox-store.json to your public repository and add the bloombox-store topic yourself. BloomBox does not publish or connect to your account."))
+            Text(communityText("Para publicar, sube este JSON a la raíz de tu repositorio público (hasta seis tiendas por repositorio) y añade el tema bloombox-store manualmente. BloomBox no publica ni conecta tu cuenta.",
+                               "To publish, upload this JSON to the root of your public repository (up to six stores per repository) and add the bloombox-store topic yourself. BloomBox does not publish or connect to your account."))
           }
     }
 
     private func prepare(share: Bool) {
         guard !closing, !exporting, !sharing else { return }
+        guard BBStoreDraft.validManifestFilename(exportFilename) else {
+            message = communityText("Usa hasta 40 letras sin acentos, números o guiones. Empieza y termina con una letra o un número.",
+                                    "Use up to 40 unaccented letters, digits, or hyphens. Start and end with a letter or digit.")
+            return
+        }
         do {
             let bytes = try record.content.export()
             exportSnapshot = record
@@ -601,7 +681,7 @@ private struct BBStoreEditor: View {
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                         attributes: [.posixPermissions: 0o700])
-                let url = directory.appendingPathComponent(BBStoreDraft.filename)
+                let url = directory.appendingPathComponent(exportFilename)
                 shareURL = url
                 try bytes.write(to: url, options: .atomic)
                 sharing = true
@@ -613,18 +693,18 @@ private struct BBStoreEditor: View {
             switch problem {
             case .summary(let n):
                 showListingProblem(n, fallback: problem.hint, detail: communityText(
-                    "Completa la descripción de esta ficha en un solo párrafo. No es la descripción de la tienda.",
-                    "Enter a one-paragraph description for this listing, not the store description."))
+                    "Revisa la descripción de esta ficha (máximo 300 caracteres), no la de la tienda.",
+                    "Check this listing’s description (maximum 300 characters), not the store description."))
             case .page(let n):
                 showListingProblem(n, fallback: problem.hint, detail: record.content.isROMStore ? communityText(
-                    "En «Página original HTTPS» pega la página del proyecto o del repositorio. El archivo .nes u otra ROM va en «Descarga directa HTTPS».",
-                    "Use the project's web page or repository under Original HTTPS page. The .nes or other ROM file belongs under Direct HTTPS download.") : communityText(
-                    "Usa una URL HTTPS pública a la página de descarga o al archivo IPA o APK.",
-                    "Use a public HTTPS URL to the download page or the IPA or APK file."))
+                    "Añade un enlace HTTPS válido a la ROM o a su página de descarga. Con un enlace válido basta.",
+                    "Add a valid HTTPS link to the ROM or its download page. One valid link is enough.") : communityText(
+                    "Usa una URL HTTPS válida a la página de descarga o al archivo IPA o APK.",
+                    "Use a valid HTTPS URL to the download page or the IPA or APK file."))
             case .romDownload(let n):
                 showListingProblem(n, fallback: problem.hint, detail: communityText(
-                    "En «Descarga directa HTTPS» usa el enlace sin parámetros al archivo compatible con la consola elegida.",
-                    "Use a direct HTTPS URL without query parameters to a file for the selected console."))
+                    "Revisa el segundo enlace: debe ser una URL HTTPS válida.",
+                    "Check the second link: it must use a valid HTTPS URL."))
             default:
                 repairListing = nil
                 message = problem.hint
@@ -687,28 +767,39 @@ private struct BBStoreShareSheet: UIViewControllerRepresentable {
 private struct BBStoreField: View {
     let title: String
     @Binding var value: String
-    let limit: Int
+    var limit: Int? = nil
+    var multiline = false
     var url = false
+    var downloadLink = false
+    @State private var directDrive: URL?
+
+    private func recognizeDrive(_ text: String) {
+        let original = BBExternalCatalog.link(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        directDrive = original.flatMap { BBDriveROMSource($0) == nil ? nil : resolveDriveURL($0) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            if limit == 1200 {
+            if multiline {
                 TextEditor(text: $value).frame(minHeight: 78).accessibilityLabel(title)
             } else if url {
                 TextField(title, text: $value).keyboardType(.URL).autocapitalization(.none).disableAutocorrection(true)
             } else {
                 TextField(title, text: $value)
             }
-            if value.utf8.count > limit {
-                Text(communityText("Máximo \(limit) bytes", "Maximum \(limit) bytes")).font(.caption.bold())
+            if downloadLink && directDrive != nil {
+                Text(communityText("BloomBox intentará descargar este archivo de Drive sin abrir la página.",
+                                   "BloomBox will try to download this Drive file without opening its page."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let limit {
+                Text(communityText("\(value.count)/\(limit) caracteres", "\(value.count)/\(limit) characters"))
+                    .font(.caption).foregroundStyle(value.count > limit ? Color.red : Color.secondary)
             }
         }
-        .onChange(of: value) { next in
-            if next.utf8.count > limit * 2 {
-                value = String(decoding: next.utf8.prefix(limit * 2 - 3), as: UTF8.self)
-            }
-        }
+        .onAppear { if downloadLink { recognizeDrive(value) } }
+        .onChange(of: value) { if downloadLink { recognizeDrive($0) } }
     }
 }
 
@@ -731,9 +822,9 @@ private struct BBStoreAppFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             BBStoreField(title: roms ? communityText("Nombre de la ROM", "ROM name") :
-                         communityText("Nombre de la app", "App name"), value: $app.name, limit: 100)
+                         communityText("Nombre de la app", "App name"), value: $app.name, limit: BBStoreDraft.nameLimit)
             BBStoreField(title: roms ? communityText("Versión (opcional)", "Version (optional)") :
-                         communityText("Versión", "Version"), value: $app.version, limit: 40)
+                         communityText("Versión", "Version"), value: $app.version, limit: BBStoreDraft.versionLimit)
             if app.iconJPEG == nil { BBStoreIconPicker(selection: $app.icon) }
             Button(action: choosePhoto) {
                 Label(roms ? communityText("Foto para la ROM", "Choose ROM artwork") :
@@ -752,16 +843,16 @@ private struct BBStoreAppFields: View {
                 ForEach(categories) { Text($0.name).tag($0.id) }
             }.pickerStyle(.menu)
             BBStoreField(title: roms ? communityText("Descripción de la ROM", "ROM description") :
-                         communityText("Descripción de la app", "App description"), value: $app.description, limit: 1200)
-            BBStoreField(title: roms ? communityText("Página original HTTPS", "Original HTTPS page") :
+                         communityText("Descripción de la app", "App description"), value: $app.description, limit: BBStoreDraft.descriptionLimit, multiline: true)
+            BBStoreField(title: roms ? communityText("Enlace HTTPS a la página o ROM", "HTTPS page or ROM link") :
                          communityText("Enlace de descarga HTTPS", "HTTPS download link"), value: $app.pageURL,
-                         limit: 1024, url: true)
+                         url: true, downloadLink: true)
             if roms {
-                BBStoreField(title: communityText("Descarga directa HTTPS (opcional)", "Direct HTTPS download (optional)"),
+                BBStoreField(title: communityText("Segundo enlace HTTPS (opcional)", "Second HTTPS link (optional)"),
                              value: Binding(get: { app.romURL ?? "" }, set: { app.romURL = $0.isEmpty ? nil : $0 }),
-                             limit: 1024, url: true)
-                Text(communityText("Página original: usa la web o el repositorio. Descarga directa: pega el enlace al archivo de la ROM para guardarlo por consola.",
-                                   "Original page: use the website or repository. Direct download: use the ROM file link to save it in its console folder."))
+                             url: true, downloadLink: true)
+                Text(communityText("Un enlace basta: pega la página de descarga o el archivo de la ROM. Puedes añadir otro enlace si quieres.",
+                                   "One link is enough: paste the download page or the ROM file URL. A second link is optional."))
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
                 Text(communityText("Pega la página de descarga o un enlace directo al archivo IPA o APK.",
@@ -777,7 +868,7 @@ private extension BBStoreDraft.Problem {
         switch self {
         case .name: return communityText("Revisa el nombre de la tienda.", "Check the store name.")
         case .author: return communityText("Revisa el autor.", "Check the author.")
-        case .description: return communityText("Revisa la descripción. Usa un solo párrafo.", "Check the description. Use one paragraph.")
+        case .description: return communityText("Revisa «Identidad → Descripción»: escribe de 1 a 300 caracteres.", "Check Identity → Description: enter 1–300 characters.")
         case .appCount: return communityText("Incluye entre 1 y 100 apps.", "Include 1 to 100 apps.")
         case .categoryCount: return communityText("Elige hasta 24 categorías.", "Choose up to 24 categories.")
         case .category(let n): return communityText("Categoría \(n) vacía, repetida o inválida.", "Category \(n) is empty, duplicated or invalid.")
@@ -786,10 +877,10 @@ private extension BBStoreDraft.Problem {
                                                 "Check the button labels and HTTPS URLs. YouTube and GitHub require their official domains.")
         case .appName(let n): return communityText("App \(n) · Revisa el nombre.", "App \(n) · Check the name.")
         case .version(let n): return communityText("App \(n) · Revisa la versión.", "App \(n) · Check the version.")
-        case .summary(let n): return communityText("App \(n) · Revisa la descripción de un párrafo.", "App \(n) · Check the one-paragraph description.")
-        case .page(let n): return communityText("App \(n) · Revisa que el enlace de descarga sea HTTPS y público.", "App \(n) · Check that the download link is public and uses HTTPS.")
-        case .romDownload(let n): return communityText("ROM \(n) · Usa un enlace HTTPS directo a un archivo compatible con la consola.",
-                                                          "ROM \(n) · Use a direct HTTPS link to a file supported by the console.")
+        case .summary(let n): return communityText("App \(n) · Revisa la descripción (máximo 300 caracteres).", "App \(n) · Check the description (maximum 300 characters).")
+        case .page(let n): return communityText("App \(n) · Revisa que el enlace de descarga use HTTPS.", "App \(n) · Check that the download link uses HTTPS.")
+        case .romDownload(let n): return communityText("ROM \(n) · Revisa que el segundo enlace use HTTPS.",
+                                                          "ROM \(n) · Check that the second link uses HTTPS.")
         case .group(let n): return communityText("App \(n) · Revisa la categoría.", "App \(n) · Check the category.")
         case .size: return communityText("El JSON supera 256 KiB. Reduce fotos o fichas.", "The JSON exceeds 256 KiB. Reduce photos or listings.")
         }

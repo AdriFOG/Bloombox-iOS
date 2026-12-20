@@ -119,7 +119,7 @@ struct BloomBoxModulesPanel: View {
             case .jit: return "Setup y proveedores"
             case .desktop: return "Personalización"
             case .connectivity: return "Internet y red"
-            case .specialApps: return "SideStore, Husk y herramientas"
+            case .specialApps: return BloomBoxL10n.isEnglish ? "SideStore, Husk and RetroArch" : "SideStore, Husk y RetroArch"
             case .privacy: return "Aislamiento y permisos"
             case .experimental: return "Funciones avanzadas"
             }
@@ -171,12 +171,57 @@ struct BloomBoxModulesPanel: View {
         guard let husk = specialHusk else { return .missing }
         return husk.uiIsLocked ? .locked : .available
     }
+    private var specialRetroArchMatches: [LCAppModel] {
+        sharedModel.apps.filter { app in
+            app.bundleIdentifier.lowercased() == BloomBoxRetroArchLibrary.guestBundleID &&
+            !app.appInfo.isHidden &&
+            ((app.appInfo.urlSchemes() as? [String]) ?? []).contains(BloomBoxRetroArchLibrary.guestScheme)
+        }
+    }
+
+    private var specialRetroArchStatus: BloomBoxSpecialAppsModule.RetroArchStatus {
+        let matches = specialRetroArchMatches
+        guard !matches.isEmpty else { return .missing }
+        guard matches.count == 1, let guest = matches.first else { return .duplicate }
+        return guest.uiIsLocked || guest.appInfo.isLocked ? .locked : .available
+    }
+
+    // Keep RetroArch in the same windowed session as the games it opens.
+    // No callback or automatic game launch from Modules.
+    @MainActor private func launchSpecialRetroArch() async throws {
+        let matches = specialRetroArchMatches
+        guard matches.count == 1, let guest = matches.first,
+              !guest.uiIsLocked, !guest.appInfo.isLocked else {
+            throw CancellationError()
+        }
+        if !guest.isAppRunning, let bundleID = guest.appInfo.bundleIdentifier() {
+            guest.ensurePrimaryContainer()
+            if let name = try BloomBoxProfileContainerAdapter.containerForLaunch(app: guest, explicitlyRequested: nil),
+               let container = guest.uiContainers.first(where: { $0.folderName == name }),
+               let grant = CGSharedFoldersView.retroArchInitialGrant(container: container, bundleID: bundleID) {
+                CGSharedFoldersView.saveRetroArchInitialGrant(grant, container: container, bundleID: bundleID)
+            }
+        }
+        try await guest.launchRetroArchInBloomBox()
+        if !embeddedInMinimal { dismiss() }
+    }
+
+    @AppStorage("BloomBox.Minimal.BloomControl.Classic", store: LiveContainerPreferencesAdapter.defaults)
+    private var classicMinimalModules = false
+    private var useBloomControl: Bool { embeddedInMinimal && !classicMinimalModules && initialModule == nil }
+
     private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps, .privacy]
     var body: some View {
         NavigationView {
             Group {
                 if let initialModule {
                     detail(for: initialModule)
+                } else if useBloomControl {
+                    BloomControlDashboard(english: englishUI, ramConfirmed: ramPlus.validation.confirmed,
+                                          bottomInset: minimalInset,
+                                          detail: { AnyView(detail(for: $0)) },
+                                          openSettings: { onSelect(.settings) },
+                                          restoreClassic: { classicMinimalModules = true })
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 23) {
@@ -246,6 +291,12 @@ struct BloomBoxModulesPanel: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("bloombox.modules.livecontainer.settings")
+                    if embeddedInMinimal && classicMinimalModules {
+                        Button(englishUI ? "Use BloomControl" : "Usar BloomControl") {
+                            classicMinimalModules = false
+                        }
+                        .accessibilityIdentifier("bloombox.modules.bloomcontrol.restore")
+                    }
                     Text("Accesos directos a funciones reales. JIT y RAM+ conservan sus comprobaciones y permisos originales.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.66))
@@ -255,7 +306,7 @@ struct BloomBoxModulesPanel: View {
                     }
                 }
             }
-            .padding(.bottom, minimalInset)
+            .padding(.bottom, useBloomControl ? 0 : minimalInset)
             .background(moduleBackdrop)
             .foregroundStyle(.white)
             .tint(profileAccent)
@@ -354,6 +405,17 @@ struct BloomBoxModulesPanel: View {
                     }
                     return AnyView(Text("Husk no está disponible en este perfil.")
                         .foregroundStyle(.secondary))
+                },
+                retroArchStatus: specialRetroArchStatus,
+                openRetroArch: launchSpecialRetroArch,
+                retroArchSettings: {
+                    let matches = specialRetroArchMatches
+                    if matches.count == 1, let guest = matches.first,
+                       !guest.uiIsLocked, !guest.appInfo.isLocked {
+                        return AnyView(LCAppSettingsView(model: guest))
+                    }
+                    return AnyView(Text(englishUI ? "RetroArch isn’t available here." : "RetroArch no está disponible aquí.")
+                        .foregroundStyle(.secondary))
                 }
             )
         case .privacy:
@@ -412,6 +474,17 @@ struct BloomBoxModulesPanel: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("bloombox.security.apps")
+                NavigationLink {
+                    BloomBoxManageContainers(
+                        apps: LiveContainerHomeAdapter.moduleGuests(sharedModel.apps, sharedModel: sharedModel)
+                    )
+                } label: {
+                    moduleShortcut(englishUI ? "Manage containers" : "Administrar contenedores",
+                                   subtitle: englishUI ? "Open ContainerGuard and shared folders for each app" : "Abre ContainerGuard y las carpetas compartidas de cada app",
+                                   symbol: "shippingbox", color: .orange)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bloombox.security.containers")
                 NavigationLink {
                     BloomBoxConnectivityModule(apps: apps)
                 } label: {
@@ -711,7 +784,7 @@ struct BloomBoxModulesPanel: View {
         case .jit: return "Accede a los proveedores JIT y a su configuración existente."
         case .desktop: return "Abre los controles de escritorio: apariencia, widgets, páginas y personalización."
         case .connectivity: return "El acceso a internet se configura por aplicación desde su administración. No se cambia la conectividad de todo el iPhone."
-        case .specialApps: return "Abre las herramientas disponibles de Husk y SideStore."
+        case .specialApps: return BloomBoxL10n.isEnglish ? "Open tools for SideStore, Husk and RetroArch." : "Abre las herramientas de SideStore, Husk y RetroArch."
         case .privacy: return "Revisa las opciones de aislamiento disponibles en cada aplicación instalada. Estas funciones no modifican permisos de iOS."
         case .experimental: return "Consulta las herramientas y opciones avanzadas que ya están disponibles en BloomBox."
         case .ram: return ""
@@ -1162,6 +1235,56 @@ private struct BloomBoxJITGuestExperimentRow: View {
 
 /// Uses the same app property as the established per-app Internet switch.
 /// Turning Internet on means networkBlocked=false; turning it off means true.
+private struct BloomBoxManageContainers: View {
+    let apps: [LCAppModel]
+    @State private var search = ""
+
+    private var availableApps: [LCAppModel] {
+        var seen = Set<String>()
+        return apps.filter { app in
+            !(app.appInfo is BuiltInSideStoreAppInfo) &&
+            seen.insert(liveBoardAppKey(app)).inserted
+        }.sorted { a, b in
+            let nameOrder = a.displayName.localizedStandardCompare(b.displayName)
+            return nameOrder == .orderedSame ? liveBoardAppKey(a) < liveBoardAppKey(b) : nameOrder == .orderedAscending
+        }
+    }
+
+    var body: some View {
+        let en = BloomBoxL10n.isEnglish
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = availableApps.filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) ||
+            $0.bundleIdentifier.localizedCaseInsensitiveContains(query) }
+        List {
+            if visible.isEmpty {
+                Text(query.isEmpty
+                     ? (en ? "No guest apps installed." : "No hay aplicaciones invitadas instaladas.")
+                     : (en ? "No apps found." : "No se encontraron aplicaciones."))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(visible, id: \.self) { app in
+                BloomBoxManageContainersRow(app: app)
+            }
+        }
+        .navigationTitle(en ? "Manage containers" : "Administrar contenedores")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: en ? "Find an app" : "Buscar aplicación")
+    }
+}
+
+private struct BloomBoxManageContainersRow: View {
+    @ObservedObject var app: LCAppModel
+
+    var body: some View {
+        NavigationLink {
+            LCAppSettingsView(model: app, containersOnly: true)
+        } label: {
+            Label(app.displayName, systemImage: app.uiIsLocked ? "lock" : "app")
+        }
+        .disabled(app.uiIsLocked)
+    }
+}
+
 private struct BloomBoxConnectivityModule: View {
     let apps: [LCAppModel]
     @State private var search = ""
