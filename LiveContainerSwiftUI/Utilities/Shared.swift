@@ -165,25 +165,22 @@ extension String: @retroactive LocalizedError {
     private static let esBundle = Bundle.main.path(forResource: "es", ofType: "lproj").flatMap(Bundle.init(path:))
 
     var loc: String {
-        let choice = LCUtils.appGroupUserDefault.string(forKey: "BloomBoxPreferredLanguage") ?? "system"
-        let selectedBundle: Bundle?
-        switch choice {
-        case "en": selectedBundle = String.enBundle
-        case "es": selectedBundle = String.esBundle
-        default: selectedBundle = nil
+        let spanish = BloomBoxL10n.isSpanish
+        // Explicit choices must never consult the phone's language first.
+        // Missing upstream Spanish entries use the catalog's English source.
+        if BloomBoxL10n.isEnglish {
+            return String.enBundle?.localizedString(forKey: self, value: self, table: "Localizable") ?? self
         }
-        if let selectedBundle {
-            let value = selectedBundle.localizedString(forKey: self, value: self, table: "Localizable")
-            // Spanish UI text is the fallback when an untranslated BloomBox key
-            // has not been included in the catalog yet.
+        if spanish {
+            guard hasPrefix("lc.") else { return self }
+            if let value = String.esBundle?.localizedString(forKey: self, value: self, table: "Localizable"),
+               value != self { return value }
+        } else {
+            let value = NSLocalizedString(self, comment: "")
             if value != self { return value }
-            if choice == "es", !self.hasPrefix("lc.") { return self }
         }
-        let system = NSLocalizedString(self, comment: "")
-        if system != self { return system }
-        let english = String.enBundle?.localizedString(forKey: self, value: self, table: "Localizable") ?? self
-        if english != self { return english }
-        let spanish = choice == "es" || (choice == "system" && (Locale.preferredLanguages.first ?? "en").hasPrefix("es"))
+        if let value = String.enBundle?.localizedString(forKey: self, value: self, table: "Localizable"),
+           value != self { return value }
         switch self {
         case "lc.common.error": return "Error"
         case "lc.common.copy": return spanish ? "Copiar" : "Copy"
@@ -194,7 +191,14 @@ extension String: @retroactive LocalizedError {
     }
     
     func localizeWithFormat(_ arguments: CVarArg...) -> String{
-        String.localizedStringWithFormat(self.loc, arguments)
+        // Forward individual arguments (including plural counts), not one array.
+        let format = self.loc
+        switch arguments.count {
+        case 1: return String.localizedStringWithFormat(format, arguments[0])
+        case 2: return String.localizedStringWithFormat(format, arguments[0], arguments[1])
+        case 3: return String.localizedStringWithFormat(format, arguments[0], arguments[1], arguments[2])
+        default: return String(format: format, locale: Locale(identifier: BloomBoxL10n.language), arguments: arguments)
+        }
     }
     
     func sanitizeNonACSII() -> String  {

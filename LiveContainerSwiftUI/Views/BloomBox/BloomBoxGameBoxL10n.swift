@@ -12,14 +12,24 @@ enum BloomBoxL10n {
         return Bundle(path: path)
     }()
 
-    static var isEnglish: Bool {
-        let preference = LiveContainerPreferencesAdapter.defaults.string(
-            forKey: "BloomBoxPreferredLanguage") ?? "system"
-        let language = preference == "system"
-            ? (Locale.preferredLanguages.first ?? "en")
-            : preference
-        return language.lowercased().hasPrefix("en")
+    static func resolve(_ choice: String, system: String) -> String {
+        switch choice {
+        case "en", "es": return choice
+        default: return system
+        }
     }
+
+    static var preference: String {
+        LiveContainerPreferencesAdapter.defaults.string(
+            forKey: "BloomBoxPreferredLanguage") ?? "system"
+    }
+
+    static var language: String {
+        resolve(preference, system: Locale.preferredLanguages.first ?? "en").lowercased()
+    }
+
+    static var isEnglish: Bool { language.hasPrefix("en") }
+    static var isSpanish: Bool { language.hasPrefix("es") }
 
     /// Translate a display label without changing its persisted identifier.
     /// Unknown strings are preserved (user-created folder names, app titles).

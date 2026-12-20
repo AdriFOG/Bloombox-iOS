@@ -3200,7 +3200,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Do you also want to delete data folder of %@? You can keep it for future use."
+            "value" : "Also delete the data folder for %@? You can keep it for later."
           }
         },
         "es" : {
@@ -8763,7 +8763,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Data of this app is currently in %@. Open %@ and launch it to 'My Apps' screen and try again."
+            "value" : "This app’s data is in %@. Open %@, go to My Apps, and try again."
           }
         },
         "es" : {
@@ -20776,7 +20776,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The test library has failed to load. This means your certificate may be having issue. Please try to: 1. Reopen %@; 2. Refresh all apps in %@; 3. Re-patch %@ and try again."
+            "value" : "The test library failed to load. There may be a certificate issue. Reopen %@, refresh all apps in %@, then patch %@ again and retry."
           }
         },
         "fr" : {
@@ -23941,7 +23941,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "LiveContainer will not sign new apps until this option is off. When this option is on the app installed will remain unsigned."
+            "value" : "While this option is on, LiveContainer leaves newly installed apps unsigned."
           }
         },
         "es" : {
@@ -26127,7 +26127,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "JIT-Less Mode Diagnose"
+            "value" : "JIT-less Mode Diagnostics"
           }
         },
         "es" : {
@@ -28023,7 +28023,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "LiveContainer will generate the ipa for another LiveContainer. Please share it to %@ to install it, Continue?"
+            "value" : "LiveContainer will create an IPA for another instance. Share it with %@ to install it. Continue?"
           }
         },
         "es" : {
@@ -29793,7 +29793,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Always Open URL in Current App"
+            "value" : "Always Open Links in the Current App"
           }
         },
         "es" : {
@@ -29894,7 +29894,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "By default, LiveContainer asks you how to open a URL. Enable this to automatically open URL in current app."
+            "value" : "Open links in the current app without asking how to open them."
           }
         },
         "es" : {
@@ -29995,7 +29995,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Switch App Without Asking"
+            "value" : "Switch Apps Without Asking"
           }
         },
         "es" : {
@@ -30096,7 +30096,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "By default, LiveContainer asks you before switching app. Enable this to switch app immediately. Any unsaved data will be lost."
+            "value" : "Switch apps immediately without confirmation. Any unsaved changes will be lost."
           }
         },
         "es" : {
@@ -34964,7 +34964,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This web page can be opened in \"%@\",  continue?"
+            "value" : "This page can open in “%@”. Continue?"
           }
         },
         "es" : {
@@ -35065,7 +35065,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This web page is trying to launch \"%@\", continue?"
+            "value" : "This page wants to open “%@”. Continue?"
           }
         },
         "es" : {
