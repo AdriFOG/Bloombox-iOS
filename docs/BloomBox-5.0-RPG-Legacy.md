@@ -8,7 +8,7 @@ The browsable list does not depend on RetroArch playlists or its library callbac
 
 The inventoried Nightly 1.20261216.1609's [iOS handler](https://github.com/libretro/RetroArch/blob/91eeb2e8f/ui/drivers/ui_cocoatouch.m#L1448-L1500) exposes a Top Shelf route that takes a content path and its core path. The experimental action builds that request internally, for the canonical local entry and only the inventoried guest's bundled EasyRPG framework. No URL from outside the index selects a core. The action rejects ambiguous guest installations, closed/unavailable profile mappings, running containers, disabled ContainerGuard, symbolic links, missing content and missing cores. It requires an existing per-game read/write grant; it neither changes grants nor accepts broad grants for this experiment.
 
-### iPhone acceptance test (pending)
+### iPhone acceptance test (tested by the maintainer on iPhone 14 Pro, iOS 27.0)
 
 1. Put two extracted test games in distinct top-level folders under `ROMs/RPG Legacy`. Both should have their own `RPG_RT.ldb`.
 2. With RetroArch closed, grant read/write to the two game folders in the matching RetroArch container. Keep ContainerGuard on. If a parent grant overlaps, resolve it manually in settings first; no grant is changed automatically.

@@ -16,7 +16,10 @@ Recientes muestra las ventanas reales de la sesión, no un historial simulado.
 MediaBloom usa la integración de volumen de GameBox y solo se habilita con
 una sesión compatible y actual; no modifica el volumen general del iPhone.
 
-## Validación en dispositivo (pendiente)
+## Pruebas en dispositivo
+
+El mantenedor probó BloomNotch en un iPhone 14 Pro con iOS 27.0. La lista incluye casos adicionales para repetir en otros modelos.
+
 - En iPhone con Dynamic Island: probar vertical, horizontal a cada lado,
   cancelar un arrastre, abrir con uno completo, cerrar afuera y comprobar
   Centro de control, notificaciones, Home y juego táctil fuera del tirador.

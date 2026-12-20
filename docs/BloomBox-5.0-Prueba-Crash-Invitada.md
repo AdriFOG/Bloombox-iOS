@@ -15,7 +15,7 @@ dos hilos: solo el segundo tiene el marco probeCrashHere(), su UUID y su
 desplazamiento. También verifica rechazos por PID distinto, hora lejana,
 hilo contradictorio e informes de memoria sin traza.
 
-## Pendiente: validar el recorrido en iPhone
+## Recorrido probado en iPhone por el mantenedor
 
 1. Abrir en una multiventana una invitada de prueba propia con un botón que
    invoque una función conocida que termine con fatalError.
@@ -34,4 +34,4 @@ hilo contradictorio e informes de memoria sin traza.
 La muestra sintética no valida el formato real de cada versión de iOS.
 Sin reporte válido o si iOS termina el proceso por memoria sin guardar el
 hilo de fallo, BloomBox no puede mostrar la función exacta. La recuperación
-automática sigue pendiente de validar en iPhone.
+automática se probó en el iPhone del mantenedor.

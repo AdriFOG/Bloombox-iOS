@@ -20,7 +20,7 @@ Esta pantalla muestra colisiones conservadoras contando todos los resultados rec
 
 - Ejecutar `swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxRetroArchLibrary.swift Tests/emulator-hub/retroarch-library/main.swift -o /tmp/bb-retroarch-tests && /tmp/bb-retroarch-tests`.
 - Con la IPA de pruebas, no desinstalar RetroArch ni borrar su contenedor. Entrar a GameBox → menú → Diagnóstico de RetroArch y consultar. Si hay respuesta, tocar **Ver diagnóstico**. Con dos juegos legales en playlists diferentes que usen `RPG_RT.ldb`, ambos deben aparecer marcados como repetidos, sin botón de lanzamiento. Si la respuesta no llega, volver antes del plazo para ver **Esperando** o esperar 60 s para ver el aviso. **Abrir RetroArch** debe permitir elegir el juego en el motor con la partida anterior intacta.
-- Probar un cambio de perfil o cancelar antes de que llegue una respuesta: la consulta anterior no debe aceptarse. Cobertura local de forma de URL/payload, scopes y colisiones; entrega y UI pendientes de ejecutar en iPhone.
+- Probar un cambio de perfil o cancelar antes de que llegue una respuesta: la consulta anterior no debe aceptarse. Cobertura local de forma de URL/payload, scopes y colisiones; el mantenedor probó la entrega y la interfaz en iPhone.
 
 ## Seguimiento en iPhone
 

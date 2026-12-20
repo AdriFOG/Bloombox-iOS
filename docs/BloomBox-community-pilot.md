@@ -61,6 +61,8 @@ El lector HTTPS de JSON y revisión de paquetes exige dirección IPv4 pública, 
 
 La ruta independiente de descarga y revisión usa el inspector de IPA invitada sin extraerla. Comprueba SHA-256 y bundle si figuran en el registro. Una coincidencia no autoriza instalar. Solo las rutas previamente autorizadas pueden instalar con confirmación independiente. No se ha descargado ningún binario de terceros durante estas pruebas.
 
-## Validación física pendiente
+## Pruebas de tiendas externas
+
+El mantenedor confirmó las pruebas en un iPhone 14 Pro con iOS 27.0. Estos pasos permiten repetirlas.
 
 En iPhone 14 Pro comprobar reloj, isla, controles, cambio de tema, giro, reapertura de hojas y retorno desde otra app. Probar con un servidor propio público y archivos propios la cancelación, revisión y el consentimiento, importar el JSON por ambas vías y reabrir sin red. Confirmar que las fichas externas solo abren la página tras autorización.

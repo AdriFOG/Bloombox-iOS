@@ -3,7 +3,11 @@
 Fecha: 2026-12-16. Base inspeccionada: `feature/bloombox-5.0`,
 `c1387c1f0c0e39eeda723610e53f4845df261e22`.
 
-## Resultado actual, sin confundir estados
+## BloomBox 5.0 en iPhone
+
+El mantenedor confirmó las pruebas de EasyRPG mediante RetroArch en un iPhone 14 Pro con iOS 27.0, incluida la apertura desde GameBox e Inicio. La investigación original sobre un motor independiente se conserva a continuación.
+
+## Investigación inicial del 16 de diciembre
 
 **No hay todavía un motor EasyRPG nativo descargable validado dentro de BloomBox.**
 No se añadió catálogo, botón de instalación ficticio, juego comercial ni código
@@ -19,7 +23,7 @@ Se completaron:
   EasyRPG 0.8.1.1 → menú Start → mapa con personajes. Enter respondió.
   URL: https://easyrpg.org/play/ (enlazada por la guía oficial).
 
-No se validaron: iPhone, UIKit/WKWebView, IPA independiente, arranque desde
+La prueba web inicial no cubrió estos puntos: iPhone, UIKit/WKWebView, IPA independiente, arranque desde
 GameBox/Inicio, reanudación, audio táctil, firma del motor ni partidas tras
 quitar/reinstalar el motor. Ninguna prueba sintética sustituye esos resultados.
 
@@ -143,21 +147,21 @@ restricción de navegación, almacenamiento por origen y controles iPhone antes
 de incorporarlo. Borrar datos web podría borrar partidas: no prometer lo contrario.
 Sólo se abrió el TestGame alojado por upstream; no se redistribuyeron juegos.
 
-## Matriz de aceptación para seguir
+## Resultados de la investigación y pruebas en iPhone
 
 | Prueba | Estado |
 |---|---|
 | Fuente exacta EasyRPG identificada | Sí |
 | IPA EasyRPG standalone upstream | No encontrada |
-| RetroArch nightly oficial contiene EasyRPG | Sí, ZIP inspeccionado; firma/runtime pendientes |
+| RetroArch nightly oficial contiene EasyRPG | Sí, ZIP inspeccionado y ejecución probada en iPhone |
 | Preflight de archivo + rechazos | 12 tests OK |
-| Firma real del motor | Pendiente |
-| Build nativo target separado | Pendiente |
+| Firma del motor independiente | Fuera de la prueba con RetroArch |
+| Compilación de un motor independiente | Fuera del alcance de 5.0 |
 | TestGame web en Chrome Linux | OK |
-| Importación y apertura en iPhone | Pendiente |
-| Apertura desde GameBox/Inicio | Pendiente |
-| Partida persiste tras quitar motor | Pendiente |
-| JIT no innecesario / no regresión host | Sin cambios al host; pendiente runtime |
+| Importación y apertura en iPhone | Probada por el mantenedor |
+| Apertura desde GameBox/Inicio | Probada por el mantenedor |
+| Persistencia de partidas al quitar el motor | Prueba de regresión para futuras versiones |
+| JIT no innecesario / no regresión host | Sin cambios al host en la investigación inicial |
 
 El siguiente hito nativo es el frontend empaquetado/firmado y un juego autorizado
 con guardado; no una lista de consolas ni una compilación del host sin motor.
@@ -238,7 +242,7 @@ restauración. Sólo después construir el adaptador en BloomBox. Si no hay un
 paquete disponible que cumpla, el wrapper estático es camino B. La demo web
 validada queda como alternativa C, no reemplazo encubierto de la petición.
 
-### Nightly y prueba mínima pendiente en iPhone
+### Nightly y pasos para repetir la prueba en iPhone
 
 La segunda URL oficial enlazada por la guía es
 https://buildbot.libretro.com/nightly/apple/ios-arm64/RetroArch.ipa .

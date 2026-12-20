@@ -59,4 +59,4 @@ Algunas apps pedirán iniciar sesión de nuevo. La protección conserva las cred
 1. Abrir el perfil A y comprobar que se puede guardar, cerrar y volver a leer una partida y su caché.
 2. Abrir el perfil B de la misma app. Comprobar que no aparecen la sesión, el texto copiado ni las preferencias de A. Repetir con una app diferente y volver a comprobar A.
 3. Repetir con un contenedor compartido y uno externo. Probar una extensión que use el grupo privado y una app con WebKit.
-4. Revisar el inspector y comprobar entrada al juego, controles, audio, guardado y reapertura desde GameBox. La prueba sintética de ContainerGuard no acredita que EasyRPG o RetroArch ejecuten un juego en el iPhone. El catálogo de juegos queda pendiente de esa validación.
+4. Revisar el inspector y comprobar entrada al juego, controles, audio, guardado y reapertura desde GameBox. El mantenedor también confirmó en el iPhone la apertura de juegos con EasyRPG mediante RetroArch desde GameBox.

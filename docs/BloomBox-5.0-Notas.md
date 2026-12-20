@@ -2,7 +2,7 @@
 
 ## Tiendas: ficha de instalación
 
-**Estado: integrado en código.** Pasaron las pruebas locales de lógica y rutas. Pendiente compilar con Xcode y probar en iPhone; no es una versión publicada.
+**BloomBox 5.0.0 publicada.** El mantenedor confirmó las pruebas de instalación y apariencia en un iPhone 14 Pro con iOS 27.0.
 
 - Hoja oscura con fondo que toma el color del icono o la portada de la app. El tono se guarda en caché; si la imagen es casi neutra, se usa `#1f1314`. La transición respeta Reducir movimiento.
 - Portada con icono grande, tarjeta que abre el catálogo de origen, datos de versión, categoría y estado, dominio de descarga, descripción e identificador de paquete cuando esté disponible.
@@ -13,7 +13,7 @@
 
 La tarjeta de origen abre solo ese catálogo. La búsqueda y los filtros por categorías reales actualizan el contador. Al volver desde una app del catálogo se conservan la búsqueda, los filtros y la posición de la lista. El fondo conserva el tono de la ficha de origen.
 
-**Prueba pendiente en iPhone:** abrir una app externa, entrar al catálogo de origen, guardar y desguardar, abrir la descarga, revisar sin instalar y probar el deslizador antes y después del umbral. Confirmar el cierre por gesto y por X, y revisar el contraste con iconos claros, oscuros y neutros.
+**Para repetir la prueba en iPhone,** abrir una app externa, entrar al catálogo de origen, guardar y desguardar, abrir la descarga, revisar sin instalar y probar el deslizador antes y después del umbral. Confirmar el cierre por gesto y por X, y revisar el contraste con iconos claros, oscuros y neutros.
 
 La compilación independiente del fix de enlaces HTTPS no incluye este rediseño.
 
@@ -28,4 +28,4 @@ En Apariencia del iPhone se puede activar por separado la barra blanca bajo el D
 
 **Ajustes → Apariencia del iPhone** abre una sola pantalla para ver los estilos de Inicio y Cajón antes de volver al launcher. La maqueta usa iconos de ejemplo: no abre apps ni cambia el orden del Dock. Cada cambio se guarda al momento en el perfil activo. La pantalla sigue disponible desde Personalización. La configuración detallada de hora y batería conserva su pantalla.
 
-**Prueba pendiente en iPhone:** entrar desde Ajustes y desde Personalización; alternar las cuatro opciones y comparar Inicio/Cajón con el launcher. Confirmar que el perfil A conserve sus cambios sin copiarlos al perfil B, que mantener pulsada la estrella siga abriendo las opciones de acceso rápido en el launcher real y que Minimal/GameBox no cambien. Repetir con Reducir movimiento y texto grande.
+**Para repetir la prueba en iPhone,** entrar desde Ajustes y desde Personalización; alternar las cuatro opciones y comparar Inicio/Cajón con el launcher. Confirmar que el perfil A conserve sus cambios sin copiarlos al perfil B, que mantener pulsada la estrella siga abriendo las opciones de acceso rápido en el launcher real y que Minimal/GameBox no cambien. Repetir con Reducir movimiento y texto grande.
