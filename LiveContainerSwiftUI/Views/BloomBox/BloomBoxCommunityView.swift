@@ -364,7 +364,6 @@ struct BBCommunityListingSheet: View {
     var closeSheet: (() -> Void)? = nil
     var reviewActions: AnyView? = nil
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.bbMiniImport) private var miniImporter
     @State private var miniRequest: BBMiniDownloadRequest?
     @State private var confirm = false
@@ -377,44 +376,72 @@ struct BBCommunityListingSheet: View {
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
 
-    private var palette: BBStorePalette { BBStorePalette(dark: true) }
     private var warning: String {
         communityText("Tienda externa sin revisar. BloomBox no ha revisado esta app.",
                       "Unreviewed external store. BloomBox has not reviewed this app.")
     }
 
+    private var detailWarning: String {
+        communityText("Origen externo sin verificar. BloomBox no revisó el código ni se hace responsable del funcionamiento. Una app no confiable puede poner en riesgo tus datos.",
+                      "Unverified external source. BloomBox has not reviewed the code and takes no responsibility for its operation. Untrusted apps can put your data at risk.")
+    }
+
+    private var browserAction: (() -> Void)? {
+        guard row.downloadPage?.host != nil else { return nil }
+        return { requestDownload() }
+    }
+
+    private func requestDownload() {
+        failed = false
+        confirm = true
+    }
+
     private func close() { if let closeSheet { closeSheet() } else { dismiss() } }
 
     var body: some View {
+        let category = row.store.catalog.design?.categories.first(where: { $0.id == row.designApp?.category })?.name
+            ?? communityText("Sin categoría", "Uncategorized")
         BBInstallationPresentation(title: row.entry.name, author: row.store.catalog.author,
                                    iconData: row.designApp?.iconJPEG,
-                                   fallbackSymbol: row.designApp?.icon.rawValue ?? "cube.fill", close: close, onBackdropChange: { detailBackdrop = $0 }) {
+                                   fallbackSymbol: row.designApp?.icon.rawValue ?? "cube.fill", close: close,
+                                   onBackdropChange: { detailBackdrop = $0 },
+                                   appHeader: BBAppDetailHeader(category: category, version: row.entry.version,
+                                       status: communityText("Sin revisar", "Unreviewed"),
+                                       source: communityText("Externo", "External"), favoriteID: "community:" + row.id,
+                                       openDownload: browserAction, downloadBusy: pending != nil || miniRequest != nil)) {
+                if let host = row.downloadPage?.host, miniImporter != nil && externalAccepted {
+                    BBInstallSlide(domain: host, installationStyle: true, detailStyle: true,
+                                   busy: pending != nil || miniRequest != nil, action: requestDownload)
+                }
                 BBInstallationOrigin(name: row.store.catalog.name,
                                      subtitle: communityText("Tienda externa", "External store") + " · \(row.store.catalog.apps.count) apps",
-                                     canOpen: externalAccepted && offersOriginNavigation, action: showOrigin) {
+                                     canOpen: externalAccepted && offersOriginNavigation, action: showOrigin, appDetailStyle: true) {
                     BBCommunityStoreIcon(design: row.store.catalog.design, size: 42)
                 }.accessibilityIdentifier("store.community.app.openOrigin")
-                HStack(alignment: .top, spacing: 8) {
-                    BBInstallationChip(value: row.entry.version, label: communityText("Versión", "Version"))
-                    BBInstallationChip(value: row.store.catalog.design?.categories.first(where: { $0.id == row.designApp?.category })?.name ?? communityText("Sin categoría", "Uncategorized"),
-                                       label: communityText("Categoría", "Category"))
-                    BBInstallationChip(value: communityText("Sin revisar", "Unreviewed"), label: communityText("Estado", "Status"))
-                }
-                if let host = row.downloadPage?.host {
-                    Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary)
-                }
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote).foregroundStyle(Color.orange).padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
+                if let host = row.downloadPage?.host { BBAppDetailDomain(host: host) }
+                BBAppDetailWarning(message: detailWarning)
                 if let reviewActions { reviewActions }
-                downloadAction
+                if failed {
+                    Text(communityText("No se pudo abrir la página.", "Could not open this page.")).font(.footnote)
+                }
+                if row.downloadPage?.host == nil {
+                    Text(communityText("Enlace de descarga no disponible.", "Download link unavailable."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Text(communityText("Acerca de esta app", "About this app")).font(.headline)
                 Text(verbatim: row.summary ?? communityText("Sin descripción", "No description"))
                     .font(.subheadline).lineSpacing(4).foregroundStyle(.secondary)
         }
 
         .accessibilityIdentifier("store.community.app." + row.id)
+        .confirmationDialog(communityText("¿Abrir descarga en BloomBox?", "Open download in BloomBox?"),
+                            isPresented: $confirm, titleVisibility: .visible, presenting: row.downloadPage) { page in
+            Button(communityText("Abrir mininavegador", "Open mini browser")) { pending = page }
+            Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
+        } message: { page in
+            Text(verbatim: page.absoluteString + "\n" + warning + " " +
+                communityText("Revisa el origen antes de descargar.", "Check the source before downloading."))
+        }
         .bbMiniDownload($miniRequest) { close() }
         .sheet(item: $originStore, onDismiss: { originSelection = nil }) { store in
             if externalAccepted {
@@ -483,48 +510,6 @@ struct BBCommunityListingSheet: View {
         }
     }
 
-    @ViewBuilder private var downloadAction: some View {
-        if let page = row.downloadPage, let host = page.host {
-            if miniImporter != nil && externalAccepted {
-                BBInstallSlide(domain: host, installationStyle: true, busy: pending != nil || miniRequest != nil) {
-                    failed = false
-                    confirm = true
-                }
-            }
-            Button {
-                failed = false
-                confirm = true
-            } label: {
-                VStack(spacing: 3) {
-                    Label(communityText("Ver descarga", "View download"), systemImage: "arrow.up.right")
-                        .font(.subheadline.bold())
-                    Text(verbatim: host).font(.caption).lineLimit(1)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .foregroundColor(palette.background)
-                .background(palette.ink, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(pending != nil)
-            .accessibilityIdentifier("store.community.app.download")
-            .confirmationDialog(communityText("¿Abrir descarga en BloomBox?", "Open download in BloomBox?"),
-                                isPresented: $confirm, titleVisibility: .visible) {
-                Button(communityText("Abrir mininavegador", "Open mini browser")) { pending = page }
-                Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
-            } message: {
-                Text(verbatim: page.absoluteString + "\n" + warning + " " +
-                    communityText("Revisa el origen antes de descargar.",
-                                  "Check the source before downloading."))
-            }
-            if failed {
-                Text(communityText("No se pudo abrir la página.", "Could not open this page.")).font(.footnote)
-            }
-        } else {
-            Text(communityText("Enlace de descarga no disponible.", "Download link unavailable."))
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-    }
 }
 
 struct BBROMSearchResult: Identifiable {

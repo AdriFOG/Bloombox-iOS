@@ -53,6 +53,7 @@ struct BBStorePalette {
 struct BBStoreSave: View {
     let id: String
     var installationStyle = false
+    var coverStyle = false
     @AppStorage("BloomBox.Store.Favorites.v1") private var data = Data()
     private var favorites: Set<String> { BBStoreFavorites.read(data) }
 
@@ -61,6 +62,13 @@ struct BBStoreSave: View {
         Button {
             data = BBStoreFavorites.toggle(id, in: data)
         } label: {
+            if coverStyle {
+                Image(systemName: saved ? "heart.fill" : "heart")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(saved ? Color(red: 1, green: 0.44, blue: 0.55) : .white)
+                    .frame(width: 48, height: 48)
+                    .background(.black.opacity(0.40), in: Circle())
+            } else {
             Label(saved ? storeLocalized(installationStyle ? "Guardado" : "Guardada", "Saved") : storeLocalized("Guardar", "Save"),
                   systemImage: saved ? "heart.fill" : "heart")
                 .font(.subheadline.bold()).padding(.horizontal, 12).frame(minHeight: 46)
@@ -68,8 +76,11 @@ struct BBStoreSave: View {
                     if installationStyle { RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.08)) }
                     else { RoundedRectangle(cornerRadius: 14).fill(.regularMaterial) }
                 }
+            }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(saved ? storeLocalized("Quitar de favoritos", "Remove from favorites") : storeLocalized("Guardar", "Save"))
+        .accessibilityValue(saved ? storeLocalized("Guardado", "Saved") : "")
         .accessibilityIdentifier("store.favorite")
     }
 }
@@ -836,7 +847,16 @@ private struct BBStoreFront: View {
     }
 
     private var store: some View {
-        let communityRows = hasSearchText && filter == .all ? BBCommunityListing.matching(enabledCommunityStores, query: query, reverse: reverse) : []
+        let communityRows: [BBCommunityListing]
+        if filter == .favorites {
+            let favoriteIDs = BBStoreFavorites.read(saved)
+            communityRows = favoriteIDs.isEmpty ? [] : BBCommunityListing
+                .matching(enabledCommunityStores, query: query, reverse: reverse)
+                .filter { favoriteIDs.contains("community:" + $0.id) }
+        } else {
+            communityRows = hasSearchText && filter == .all
+                ? BBCommunityListing.matching(enabledCommunityStores, query: query, reverse: reverse) : []
+        }
         let romRows = hasSearchText && searchingROMs ? BBROMSearchResult.matching(query, activeStores: enabledCommunityStores) : []
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
@@ -855,17 +875,26 @@ private struct BBStoreFront: View {
                         }
                         if externalAccepted && !addedStoreShelfItems.isEmpty { addedStoresShelf }
                     }
+                    if !hasSearchText && filter == .favorites && !communityRows.isEmpty {
+                        ForEach(communityRows.prefix(limit)) { row in
+                            Button { communitySelection = row } label: { BBCommunityListingLabel(row: row) }
+                        }
+                        if communityRows.count > limit {
+                            Button(storeLocalized("Ver más resultados", "Show more results")) { limit += 48 }
+                                .frame(minHeight: 44)
+                        }
+                    }
                     if discovery && (bloomEnabled || accretionEnabled) {
                         hero { withAnimation(transition) { proxy.scrollTo("store.grid", anchor: .top) } }
                         if bloomEnabled && !highlights.isEmpty { featured }
                     }
                     if !hasSearchText && (bloomEnabled || accretionEnabled) {
                         gridHeader.id("store.grid")
-                        VStack(spacing: 12) { grid() }
+                        VStack(spacing: 12) { grid(hasCommunityFavorites: filter == .favorites && !communityRows.isEmpty) }
                             .id(filter)
                             .transition(.opacity)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: filter)
-                    } else if !hasSearchText {
+                    } else if !hasSearchText && communityRows.isEmpty {
                         Text(enabledCommunityStores.isEmpty ?
                              storeLocalized("Activa un catálogo en Mis catálogos para ver sus apps.",
                                             "Enable a catalog in My catalogs to see its apps.") :
@@ -1207,13 +1236,15 @@ private struct BBStoreFront: View {
         }.accessibilityIdentifier("store.unifiedSearch")
     }
 
-    @ViewBuilder private func grid() -> some View {
+    @ViewBuilder private func grid(hasCommunityFavorites: Bool = false) -> some View {
         let rows = visibleResults
         if searching || (accretionEnabled && loading && rows.isEmpty) {
             ProgressView().frame(maxWidth: .infinity)
         } else if rows.isEmpty {
-            Text(storeLocalized("Sin resultados. Prueba otra categoría.", "No results. Try another category."))
-                .foregroundStyle(.secondary).padding(.vertical, 20)
+            if !hasCommunityFavorites {
+                Text(storeLocalized("Sin resultados. Prueba otra categoría.", "No results. Try another category."))
+                    .foregroundStyle(.secondary).padding(.vertical, 20)
+            }
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 134, maximum: 218), spacing: 12)], spacing: 12) {
                 ForEach(rows.prefix(limit)) { item in
@@ -1267,8 +1298,8 @@ struct BBExternalDetails: View {
     }
 
     private var warning: String {
-        storeLocalized("Accretion · Origen externo sin verificar. BloomBox no revisó el código ni se hace responsable del funcionamiento. Una app no confiable puede poner en riesgo tus datos.",
-                       "Accretion · Unverified external source. BloomBox has not reviewed the code and takes no responsibility for its operation. Untrusted apps can put your data at risk.")
+        storeLocalized("Origen externo sin verificar. BloomBox no revisó el código ni se hace responsable del funcionamiento. Una app no confiable puede poner en riesgo tus datos.",
+                       "Unverified external source. BloomBox has not reviewed the code and takes no responsibility for its operation. Untrusted apps can put your data at risk.")
     }
 
     @MainActor private func proceed(_ target: URL) async {
@@ -1307,7 +1338,6 @@ struct BBExternalDetails: View {
     @State private var originSelection: String?
     @State private var detailBackdrop = BBInstallationArtworkColor.fallback
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.bbMiniImport) private var miniImporter
     @State private var miniRequest: BBMiniDownloadRequest?
     @State private var confirm = false
@@ -1316,25 +1346,37 @@ struct BBExternalDetails: View {
 
     private func close() { if let closeSheet { closeSheet() } else { dismiss() } }
 
+    private var browserAction: (() -> Void)? {
+        guard allowed, miniImporter != nil, item.origin?.host != nil else { return nil }
+        return {
+            requestedInstall = false
+            confirm = true
+        }
+    }
+
     var body: some View {
         BBInstallationPresentation(title: item.title, author: item.author, iconURL: item.icon,
-                                   close: close, onBackdropChange: { detailBackdrop = $0 }) {
+                                   close: close, onBackdropChange: { detailBackdrop = $0 },
+                                   appHeader: BBAppDetailHeader(category: item.categoryName, version: item.version ?? "—",
+                                       status: storeLocalized("Sin probar", "Untested"),
+                                       source: storeLocalized("Externo", "External"), favoriteID: allowed ? item.id : nil,
+                                       openDownload: browserAction, downloadBusy: checking || miniRequest != nil)) {
+                if allowed, let target = item.origin, let host = target.host,
+                   miniImporter != nil && BBPublicFetch.valid(target) && item.publisherDigest != "invalid" {
+                    BBInstallSlide(domain: host, installationStyle: true, detailStyle: true, busy: checking || miniRequest != nil) {
+                        requestedInstall = true
+                        confirm = true
+                    }
+                    .disabled(checking)
+                }
                 BBInstallationOrigin(name: "Accretion", subtitle: storeLocalized("Tienda externa", "External store") +
                                      (sourceCount.map { " · \($0) apps" } ?? ""),
-                                     canOpen: offersOriginNavigation && allowed, action: { originPresented = true }) {
+                                     canOpen: offersOriginNavigation && allowed, action: { originPresented = true }, appDetailStyle: true) {
                     Image(systemName: "square.stack.3d.up.fill")
                 }.accessibilityIdentifier("store.external.origin")
-                HStack(alignment: .top, spacing: 8) {
-                    BBInstallationChip(value: item.version ?? "—", label: storeLocalized("Versión", "Version"))
-                    BBInstallationChip(value: item.categoryName, label: storeLocalized("Categoría", "Category"))
-                    BBInstallationChip(value: storeLocalized("Sin probar", "Untested"), label: storeLocalized("Estado", "Status"))
-                }
-                if allowed { externalActions }
-                if !allowed || item.origin?.host == nil {
-                    Label(warning, systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote).foregroundStyle(Color.orange).padding(14)
-                        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
-                }
+                if allowed, let host = item.origin?.host { BBAppDetailDomain(host: host) }
+                BBAppDetailWarning(message: warning)
+                if allowed { externalReviewActions }
                 if allowed && !item.screenshots.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: 12) {
@@ -1394,53 +1436,20 @@ struct BBExternalDetails: View {
         }
     }
 
-    @ViewBuilder private var externalActions: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            if let target = item.origin, let host = target.host {
-                Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote).foregroundStyle(Color.orange)
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
-                if miniImporter != nil && BBPublicFetch.valid(target) && item.publisherDigest != "invalid" {
-                    BBInstallSlide(domain: host, installationStyle: true, busy: checking || miniRequest != nil) {
-                        requestedInstall = true
-                        confirm = true
-                    }
-                    .disabled(checking)
-                }
-                if miniImporter != nil {
-                    HStack {
-                        BBStoreSave(id: item.id, installationStyle: true)
-                        Spacer()
-                        Button {
-                            requestedInstall = false
-                            confirm = true
-                        } label: {
-                            Label(storeLocalized("Ver descarga", "View download"), systemImage: "arrow.up.right")
-                                .font(.subheadline.bold()).frame(minHeight: 44)
-                        }
-                        .disabled(checking)
-                        .accessibilityIdentifier("store.external.confirm")
-                    }
-                    if approved == nil && BBPackage.isReviewCandidate(target) {
-                        DisclosureGroup(storeLocalized("Solo revisar sin instalar", "Review without installing")) {
-                            BBPackageReview(target: target, source: "Accretion", expectedBundle: item.bundle,
-                                            publisherHash: item.publisherDigest, snapshotID: item.id, builtInSource: .accretion)
-                        }.font(.caption)
-                    }
-                }
-            } else { BBStoreSave(id: item.id, installationStyle: true) }
-            if failed || item.origin == nil {
-                Text(storeLocalized("Enlace de origen no disponible.", "Source link unavailable."))
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
+    @ViewBuilder private var externalReviewActions: some View {
+        if let target = item.origin, target.host != nil, miniImporter != nil,
+           approved == nil && BBPackage.isReviewCandidate(target) {
+            DisclosureGroup(storeLocalized("Solo revisar sin instalar", "Review without installing")) {
+                BBPackageReview(target: target, source: "Accretion", expectedBundle: item.bundle,
+                                publisherHash: item.publisherDigest, snapshotID: item.id, builtInSource: .accretion)
+            }.font(.caption)
+        }
+        if failed || item.origin == nil {
+            Text(storeLocalized("Enlace de origen no disponible.", "Source link unavailable."))
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 
-    private func metric(_ value: String, _ label: String) -> some View {
-        BBStoreDetailMetric(value: value, label: label, palette: palette)
-    }
 }
 
 struct BBStoreDetailMetric: View {
@@ -1754,6 +1763,67 @@ private enum BBInstallationArtworkColor {
         return cache
     }()
 
+    private static let accentCache: NSCache<NSObject, UIColor> = {
+        let cache = NSCache<NSObject, UIColor>()
+        cache.countLimit = 128
+        return cache
+    }()
+
+    static func accent(for image: UIImage?, key: NSObject) -> UIColor {
+        if let cached = accentCache.object(forKey: key) { return cached }
+        guard let image = image?.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return fallback }
+        let side = 32
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drew = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side,
+                bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
+                bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.interpolationQuality = .medium
+            context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(side), height: CGFloat(side)))
+            return true
+        }
+        guard drew else { return fallback }
+        var weight = 0.0, red = 0.0, green = 0.0, blue = 0.0
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let alpha = Double(pixels[index + 3])
+            guard alpha >= 128 else { continue }
+            let r = min(1, Double(pixels[index]) / alpha)
+            let g = min(1, Double(pixels[index + 1]) / alpha)
+            let b = min(1, Double(pixels[index + 2]) / alpha)
+            let high = max(r, max(g, b)), low = min(r, min(g, b))
+            let chroma = high - low
+            guard chroma >= 0.12, high >= 0.12 else { continue }
+            let relevance = chroma * chroma * chroma * alpha / 255
+            weight += relevance
+            red += r * relevance; green += g * relevance; blue += b * relevance
+        }
+        guard weight > 0 else {
+            accentCache.setObject(fallback, forKey: key)
+            return fallback
+        }
+        let r = red / weight, g = green / weight, b = blue / weight
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        func contrasts(_ scale: Double) -> Bool {
+            let luminance = 0.2126 * linear(r * scale) + 0.7152 * linear(g * scale) + 0.0722 * linear(b * scale)
+            return 1.05 / (luminance + 0.05) >= 4.5
+        }
+        var scale = 1.0
+        if !contrasts(scale) {
+            var low = 0.0, high = 1.0
+            for _ in 0..<16 {
+                let middle = (low + high) / 2
+                if contrasts(middle) { low = middle } else { high = middle }
+            }
+            scale = low
+        }
+        let color = UIColor(red: CGFloat(r * scale), green: CGFloat(g * scale), blue: CGFloat(b * scale), alpha: 1)
+        accentCache.setObject(color, forKey: key)
+        return color
+    }
+
     static func color(for image: UIImage?, key: NSObject) -> UIColor {
         if let hit = cache.object(forKey: key) { return hit }
         guard let cg = image?.cgImage else { return fallback }
@@ -1824,12 +1894,18 @@ struct BBInstallationOrigin<Icon: View>: View {
     let subtitle: String
     let canOpen: Bool
     let action: () -> Void
+    var appDetailStyle = false
     @ViewBuilder let icon: () -> Icon
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                icon().frame(width: 42, height: 42)
-                    .background(Color.white.opacity(0.08), in: Circle())
+                Group {
+                    if appDetailStyle { Image(systemName: "square.stack.3d.up").font(.system(size: 20)) }
+                    else { icon() }
+                }
+                    .frame(width: appDetailStyle ? 40 : 42, height: appDetailStyle ? 40 : 42)
+                    .background(Color.white.opacity(appDetailStyle ? 0.12 : 0.08), in: Circle())
+                    .accessibilityHidden(true)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.headline)
@@ -1837,13 +1913,66 @@ struct BBInstallationOrigin<Icon: View>: View {
                 }
                 Spacer()
                 if canOpen {
-                    Text(storeLocalized("Catálogo", "Catalog")).font(.caption.weight(.medium))
+                    Text(storeLocalized("Catálogo", "Catalog"))
+                        .font((appDetailStyle ? Font.subheadline : .caption).weight(.medium))
                     Image(systemName: "chevron.right").font(.caption.bold())
                 }
             }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 20))
+            .padding(.horizontal, appDetailStyle ? 12 : 14)
+            .padding(.vertical, appDetailStyle ? 8 : 14)
+            .frame(maxWidth: .infinity, minHeight: appDetailStyle ? 64 : nil, alignment: .leading)
+            .background(appDetailStyle ? Color.black.opacity(0.38) : Color.white.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: appDetailStyle ? 22 : 20))
+            .overlay {
+                if appDetailStyle {
+                    RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.08)).allowsHitTesting(false)
+                }
+            }
         }.disabled(!canOpen).buttonStyle(.plain)
+    }
+}
+
+// App-only storefront layout. ROMs keep their existing presentation.
+struct BBAppDetailHeader {
+    let category: String
+    let version: String
+    let status: String
+    let source: String
+    var favoriteID: String? = nil
+    var openDownload: (() -> Void)? = nil
+    var downloadBusy = false
+}
+
+private struct BBAppDetailSheetCorners: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(UIBezierPath(roundedRect: rect, byRoundingCorners: [.topLeft, .topRight],
+                          cornerRadii: CGSize(width: 32, height: 32)).cgPath)
+    }
+}
+
+struct BBAppDetailDomain: View {
+    let host: String
+    var body: some View {
+        Label(host, systemImage: "link")
+            .font(.subheadline)
+            .foregroundStyle(Color(white: 0.75))
+            .frame(minHeight: 24)
+            .padding(.leading, 8)
+            .textSelection(.enabled)
+    }
+}
+
+struct BBAppDetailWarning: View {
+    let message: String
+    var body: some View {
+        Label(message, systemImage: "exclamationmark.triangle")
+            .font(.footnote)
+            .foregroundStyle(Color(red: 240.0 / 255, green: 162.0 / 255, blue: 74.0 / 255))
+            .padding(.vertical, 12).padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(red: 38.0 / 255, green: 26.0 / 255, blue: 12.0 / 255),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .accessibilityElement(children: .combine)
     }
 }
 
@@ -1855,10 +1984,12 @@ struct BBInstallationPresentation<Content: View>: View {
     var fallbackSymbol = "app.dashed"
     let close: () -> Void
     var onBackdropChange: ((UIColor) -> Void)? = nil
+    var appHeader: BBAppDetailHeader? = nil
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var artwork: UIImage?
     @State private var backdrop = BBInstallationArtworkColor.fallback
+    @State private var accent = BBInstallationArtworkColor.fallback
 
     private var heroTint: Color {
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
@@ -1871,7 +2002,7 @@ struct BBInstallationPresentation<Content: View>: View {
         return (iconURL?.absoluteString ?? "missing") as NSString
     }
 
-    var body: some View {
+    private var legacyDetail: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 BBInstallationHeading(title: title, close: close)
@@ -1894,11 +2025,161 @@ struct BBInstallationPresentation<Content: View>: View {
                 content()
             }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
         }
+    }
+
+    private func appDetail(_ header: BBAppDetailHeader) -> some View {
+        ScrollView {
+            VStack(spacing: -40) {
+                appCover(header)
+                VStack(alignment: .leading, spacing: 14) {
+                    appTitle(header.category)
+                    HStack(alignment: .top, spacing: 8) {
+                        appMetric(header.version, storeLocalized("Versión", "Version"), "tag")
+                        appMetric(header.status, storeLocalized("Estado", "Status"), "shield")
+                        appMetric(header.source, storeLocalized("Origen", "Source"), "globe")
+                    }
+                    .padding(.horizontal, 6)
+                    content()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 26).padding(.bottom, 28)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    let shape = BBAppDetailSheetCorners()
+                    shape.fill(LinearGradient(stops: [
+                        .init(color: sheetTint, location: 0),
+                        .init(color: Self.sheetBase, location: 0.62),
+                        .init(color: Self.sheetBase, location: 1)
+                    ], startPoint: .top, endPoint: .bottom))
+                    .overlay(alignment: .top) {
+                        shape.stroke(Color.white.opacity(0.14), lineWidth: 2)
+                            .mask(alignment: .top) {
+                                LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 35).frame(maxHeight: .infinity, alignment: .top)
+                            }
+                            .clipShape(shape)
+                    }
+                }
+                .overlay(alignment: .top) {
+                    Capsule().fill(Color.white.opacity(0.55)).frame(width: 56, height: 4)
+                        .padding(.top, 8).accessibilityHidden(true).allowsHitTesting(false)
+                }
+                .zIndex(1)
+            }
+        }
+    }
+
+    private static var sheetBase: Color { Color(red: 11.0 / 255, green: 9.0 / 255, blue: 9.0 / 255) }
+
+    private var sheetTint: Color {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard accent.getRed(&r, green: &g, blue: &b, alpha: &a) else { return Self.sheetBase }
+        return Color(red: Double(r) * 0.62 + (11.0 / 255) * 0.38,
+                     green: Double(g) * 0.62 + (9.0 / 255) * 0.38,
+                     blue: Double(b) * 0.62 + (9.0 / 255) * 0.38)
+    }
+
+    private func appCover(_ header: BBAppDetailHeader) -> some View {
+        GeometryReader { proxy in
+            let artSize = max(720, proxy.size.width)
+            let tint = Color(uiColor: accent)
+            ZStack(alignment: .top) {
+                Self.sheetBase
+                if let artwork {
+                    Image(uiImage: artwork).resizable().scaledToFill()
+                        .frame(width: artSize, height: artSize)
+                        .clipped().saturation(1.1).blur(radius: 8)
+                        .position(x: proxy.size.width / 2, y: 185)
+                        .accessibilityHidden(true)
+                }
+                LinearGradient(stops: [.init(color: tint.opacity(0.60), location: 0),
+                                       .init(color: tint.opacity(0.42), location: 0.55),
+                                       .init(color: tint.opacity(0.75), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 140)
+                Group {
+                    if let artwork { Image(uiImage: artwork).resizable().scaledToFill() }
+                    else { Image(systemName: fallbackSymbol).resizable().scaledToFit().padding(38) }
+                }
+                .frame(width: 168, height: 168)
+                .background(tint, in: RoundedRectangle(cornerRadius: 38, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
+                .shadow(color: .black.opacity(0.55), radius: 28, x: 0, y: 14)
+                .position(x: proxy.size.width / 2, y: 190)
+                .accessibilityHidden(true)
+                HStack(spacing: 8) {
+                    coverButton("chevron.left", storeLocalized("Volver", "Back"), action: close)
+                    Spacer()
+                    if let open = header.openDownload {
+                        coverButton("arrow.up.right", storeLocalized("Ver descarga en el navegador", "View download in browser"), action: open)
+                            .disabled(header.downloadBusy)
+                            .accessibilityIdentifier("store.detail.browser")
+                    }
+                    if let id = header.favoriteID {
+                        BBStoreSave(id: id, installationStyle: true, coverStyle: true)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 24)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+        }
+        .frame(height: 420)
+    }
+
+    private func coverButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 20, weight: .semibold))
+                .frame(width: 48, height: 48)
+                .background(.black.opacity(0.40), in: Circle())
+        }
+        .accessibilityLabel(label)
+    }
+
+    private func appTitle(_ category: String) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(author.isEmpty ? storeLocalized("Desarrollador desconocido", "Unknown developer") : author)
+                    .font(.subheadline).foregroundStyle(Color(white: 0.77))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            Text(category).font(.system(size: 14)).lineLimit(2)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
+                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.35)) }
+        }
+        .padding(.horizontal, 6)
+    }
+
+    private func appMetric(_ value: String, _ label: String, _ symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(value, systemImage: symbol).font(.system(size: 16, weight: .medium))
+                .lineLimit(2).minimumScaleFactor(0.8)
+            Text(label).font(.footnote).foregroundStyle(Color(white: 0.75))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    var body: some View {
+        Group {
+            if let appHeader { appDetail(appHeader).environment(\.colorScheme, .dark) }
+            else { legacyDetail }
+        }
         .foregroundStyle(.white).buttonStyle(.plain).tint(.white)
         .background {
+            if appHeader != nil { Self.sheetBase.ignoresSafeArea() }
+            else {
             LinearGradient(stops: [.init(color: Color(uiColor: backdrop), location: 0),
                                    .init(color: .black, location: 0.65)],
                            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            }
         }
         .preferredColorScheme(.dark)
         .presentationDragIndicator(.hidden)
@@ -1912,7 +2193,11 @@ struct BBInstallationPresentation<Content: View>: View {
             guard !Task.isCancelled else { return }
             artwork = loaded
             let color = BBInstallationArtworkColor.color(for: loaded, key: artworkKey)
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { backdrop = color }
+            let nextAccent = appHeader == nil ? nil : BBInstallationArtworkColor.accent(for: loaded, key: artworkKey)
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) {
+                backdrop = color
+                if let nextAccent { accent = nextAccent }
+            }
             onBackdropChange?(color)
         }
     }

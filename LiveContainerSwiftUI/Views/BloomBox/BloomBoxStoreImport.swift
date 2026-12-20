@@ -19,6 +19,7 @@ extension EnvironmentValues {
 struct BBInstallSlide: View {
     let domain: String
     var installationStyle = false
+    var detailStyle = false
     var busy = false
     let action: () -> Void
     @GestureState private var travel: CGFloat = 0
@@ -27,7 +28,7 @@ struct BBInstallSlide: View {
 
     var body: some View {
         Group {
-            if installationStyle { BBInstallationSlideTrack(busy: busy, action: action) }
+            if installationStyle { BBInstallationSlideTrack(busy: busy, detailStyle: detailStyle, action: action) }
             else { GeometryReader { geometry in
             let width = geometry.size.width
             let distance = max(1, width - 52)
@@ -73,6 +74,7 @@ struct BBInstallSlide: View {
 // The 5.0 appearance is opt-in; legacy import surfaces retain their existing gesture.
 private struct BBInstallationSlideTrack: View {
     let busy: Bool
+    let detailStyle: Bool
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var travel: CGFloat = 0
@@ -80,25 +82,28 @@ private struct BBInstallationSlideTrack: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let knobWidth: CGFloat = 124
+            let knobWidth: CGFloat = detailStyle ? 112 : 124
             let distance = max(1, geometry.size.width - knobWidth - 8)
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.14))
+                Capsule().fill(detailStyle ? Color.black.opacity(0.42) : Color.white.opacity(0.14))
+                    .overlay { if detailStyle { Capsule().strokeBorder(.white.opacity(0.10)) } }
                 Text(busy ? (en ? "Installing…" : "Instalando…") :
                             (en ? "Slide to install" : "Desliza para instalar"))
                     .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                    .padding(.leading, knobWidth + 8).padding(.trailing, 32).frame(maxWidth: .infinity)
+                    .padding(.leading, knobWidth + 8).padding(.trailing, detailStyle ? 12 : 32).frame(maxWidth: .infinity)
                     .opacity(busy ? 1 : 1 - Double(travel / distance) * 0.8)
-                HStack {
-                    Spacer()
-                    Image(systemName: "chevron.right.2").font(.caption.bold()).padding(.trailing, 14)
-                }.foregroundStyle(.white.opacity(0.55)).accessibilityHidden(true)
-                HStack(spacing: 8) {
+                if !detailStyle {
+                    HStack {
+                        Spacer()
+                        Image(systemName: "chevron.right.2").font(.caption.bold()).padding(.trailing, 14)
+                    }.foregroundStyle(.white.opacity(0.55)).accessibilityHidden(true)
+                }
+                HStack(spacing: detailStyle ? 6 : 8) {
                     Image(systemName: busy ? "hourglass" : "arrow.down")
                     Text(en ? "Install" : "Instalar")
                 }
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                    .frame(width: knobWidth, height: 50).background(.white, in: Capsule())
+                    .font(.system(size: detailStyle ? 15 : 14, weight: .semibold)).foregroundStyle(.black)
+                    .frame(width: knobWidth, height: detailStyle ? 44 : 50).background(.white, in: Capsule())
                     .padding(4).offset(x: travel)
                     .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("bb.install.v5"))
                         .onChanged { value in
@@ -108,14 +113,14 @@ private struct BBInstallationSlideTrack: View {
                         .onEnded { value in
                             let completed = BBInstallationSlideProgress.completed(start: value.startLocation.x,
                                 horizontal: value.translation.width, vertical: value.translation.height,
-                                width: geometry.size.width, knobWidth: knobWidth, busy: busy)
+                                width: geometry.size.width, knobWidth: knobWidth, busy: busy, requiresEnd: detailStyle)
                             withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) {
                                 travel = 0
                             }
                             if completed { action() }
                         })
             }.coordinateSpace(name: "bb.install.v5")
-        }.frame(height: 58)
+        }.frame(height: detailStyle ? 52 : 58)
         .onChange(of: busy) { _ in travel = 0 }
     }
 }
@@ -123,9 +128,9 @@ private struct BBInstallationSlideTrack: View {
 // Pure presentation gesture policy; no transfer or authorization side effects.
 enum BBInstallationSlideProgress {
     static func completed(start: CGFloat, horizontal: CGFloat, vertical: CGFloat,
-                          width: CGFloat, knobWidth: CGFloat, busy: Bool) -> Bool {
+                          width: CGFloat, knobWidth: CGFloat, busy: Bool, requiresEnd: Bool = false) -> Bool {
         !busy && width >= knobWidth + 36 && start >= 0 && start <= knobWidth + 8 &&
-        horizontal >= max(1, width - knobWidth - 8) * 0.85 && abs(vertical) < 52
+        horizontal >= max(1, width - knobWidth - 8) * (requiresEnd ? 1 : 0.85) && abs(vertical) < 52
     }
 }
 

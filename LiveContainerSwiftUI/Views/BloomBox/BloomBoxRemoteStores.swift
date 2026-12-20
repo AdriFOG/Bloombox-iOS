@@ -1375,7 +1375,7 @@ struct BloomBoxCuratedCollection: View {
         })
     }
 
-    @ViewBuilder private func curatedActions(_ item: BloomBoxAppListing) -> some View {
+    @ViewBuilder private func curatedActions(_ item: BloomBoxAppListing, detailStyle: Bool = false) -> some View {
         if !builtInGate.allows(.bloomBox) {
             Label(englishUI ? "Catalog paused" : "Catálogo en pausa", systemImage: "pause.circle")
                 .font(.footnote).foregroundStyle(.secondary)
@@ -1383,14 +1383,20 @@ struct BloomBoxCuratedCollection: View {
             Label(englishUI ? "Detected in BloomBox" : "Detectada en BloomBox", systemImage: "checkmark.circle")
                 .font(.footnote).foregroundStyle(.green)
         } else if miniImporter != nil, let target = Self.curatedTarget(item), let host = target.host {
-            Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary)
+            if !detailStyle {
+                Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary)
+            }
             Text(item.verifiedGuestIPA == nil
                  ? (englishUI ? "The original download will open in BloomBox. Compatibility is not verified." :
                                 "Se abrirá la descarga original en BloomBox. La compatibilidad no está verificada.")
                  : (englishUI ? "Guest IPA · SHA-256 required. Integrity does not guarantee safety." :
                                 "IPA invitada · SHA-256 obligatorio. La integridad no garantiza su seguridad."))
                 .font(.footnote).foregroundStyle(.secondary)
-            BBInstallSlide(domain: host, installationStyle: focusedListingID != nil, busy: miniRequest != nil) { openCuratedDownload(item) }
+            if !detailStyle {
+                BBInstallSlide(domain: host, installationStyle: focusedListingID != nil, busy: miniRequest != nil) {
+                    openCuratedDownload(item)
+                }
+            }
             if item.verifiedGuestIPA == nil, BBPackage.isReviewCandidate(target) {
                 DisclosureGroup(englishUI ? "Review without installing" : "Solo revisar sin instalar") {
                     BBPackageReview(target: target, source: "BloomBox", expectedBundle: item.bundleID,
@@ -1416,30 +1422,29 @@ struct BloomBoxCuratedCollection: View {
     }
 
     private func curatedDetail(_ item: BloomBoxAppListing) -> some View {
-        BBInstallationPresentation(title: item.name, author: item.creator,
-                                   iconURL: detailArtwork, close: closeDetail, onBackdropChange: { detailBackdrop = $0 }) {
-            BBInstallationOrigin(name: "BloomBox Store",
-                                 subtitle: (englishUI ? "BloomBox catalog" : "Catálogo BloomBox") + " · \(catalog.listings.count) apps",
-                                 canOpen: offersOriginNavigation && builtInGate.allows(.bloomBox), action: { originPresented = true }) {
-                Image(systemName: "shippingbox.fill")
-            }
-            HStack(alignment: .top, spacing: 8) {
-                BBInstallationChip(value: item.currentOfficialRelease ?? "—", label: englishUI ? "Version" : "Versión")
-                BBInstallationChip(value: item.categoryTitle, label: englishUI ? "Category" : "Categoría")
-                BBInstallationChip(value: installed(item) ? (englishUI ? "Installed" : "Instalada") :
-                                    (englishUI ? "Catalog" : "Catálogo"), label: englishUI ? "Status" : "Estado")
-            }
-            VStack(alignment: .leading, spacing: 9) { curatedActions(item) }
-            HStack {
-                BBStoreSave(id: "bloom:" + item.id, installationStyle: true)
-                Spacer()
-                if builtInGate.allows(.bloomBox), miniImporter != nil, Self.curatedTarget(item) != nil {
-                    Button { openCuratedDownload(item) } label: {
-                        Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right")
-                            .font(.subheadline.bold()).frame(minHeight: 44)
-                    }
+        let target = Self.curatedTarget(item)
+        let canOpenDownload = builtInGate.allows(.bloomBox) && miniImporter != nil && target != nil
+        let openDownload: (() -> Void)? = canOpenDownload ? { openCuratedDownload(item) } : nil
+        return BBInstallationPresentation(title: item.name, author: item.creator,
+                                   iconURL: detailArtwork, close: closeDetail, onBackdropChange: { detailBackdrop = $0 },
+                                   appHeader: BBAppDetailHeader(category: item.categoryTitle, version: item.currentOfficialRelease ?? "—",
+                                       status: installed(item) ? (englishUI ? "Installed" : "Instalada") :
+                                           (englishUI ? "Catalog" : "Catálogo"), source: "BloomBox",
+                                       favoriteID: "bloom:" + item.id, openDownload: openDownload,
+                                       downloadBusy: miniRequest != nil)) {
+            if canOpenDownload, !installed(item), let host = target?.host {
+                BBInstallSlide(domain: host, installationStyle: true, detailStyle: true, busy: miniRequest != nil) {
+                    openCuratedDownload(item)
                 }
             }
+            BBInstallationOrigin(name: "BloomBox Store",
+                                 subtitle: (englishUI ? "BloomBox catalog" : "Catálogo BloomBox") + " · \(catalog.listings.count) apps",
+                                 canOpen: offersOriginNavigation && builtInGate.allows(.bloomBox),
+                                 action: { originPresented = true }, appDetailStyle: true) {
+                Image(systemName: "shippingbox.fill")
+            }
+            if canOpenDownload, !installed(item), let host = target?.host { BBAppDetailDomain(host: host) }
+            VStack(alignment: .leading, spacing: 9) { curatedActions(item, detailStyle: true) }
             Text(englishUI ? "About this app" : "Acerca de esta app").font(.headline)
             Text(item.localizedDescription(english: englishUI))
                 .font(.subheadline).lineSpacing(4).foregroundStyle(.secondary)
