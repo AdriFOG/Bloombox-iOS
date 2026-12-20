@@ -492,7 +492,7 @@ struct BloomBoxHomeScreen: View {
     @ViewBuilder private var launcherContent: some View {
         if let minimalTools {
             BloomBoxMinimalView(apps: apps, launch: launch, openInterface: openInterface,
-                                openTool: minimalTools, manage: manage, shortcut: shortcut,
+                                openTool: minimalTools, openGameBox: openGameBox, manage: manage, shortcut: shortcut,
                                 uninstall: { pendingUninstall = $0 },
                                 androidMenu: { key in
                                     guard let game = huskGames.first(where: { $0.key == key }) else { return AnyView(EmptyView()) }

@@ -18,6 +18,7 @@ struct BloomBoxMinimalView: View {
     let apps: [BBMinimalGuest]
     let openInterface: () -> Void
     let openTool: (String) -> Void
+    let openGameBox: () -> Void
     let storefront: (CGFloat) -> AnyView
     @EnvironmentObject private var sharedModel: SharedModel
     let modules: (SharedModel, CGFloat) -> AnyView
@@ -109,6 +110,7 @@ struct BloomBoxMinimalView: View {
     init(apps: [BBMinimalGuest],
          openInterface: @escaping () -> Void,
          openTool: @escaping (String) -> Void,
+         openGameBox: @escaping () -> Void,
          storefront: @escaping (CGFloat) -> AnyView,
          modules: @escaping (SharedModel, CGFloat) -> AnyView,
          recommendations: @escaping ([BBCommunityListing]) -> AnyView,
@@ -119,6 +121,7 @@ struct BloomBoxMinimalView: View {
         self.apps = apps
         self.openInterface = openInterface
         self.openTool = openTool
+        self.openGameBox = openGameBox
         self.storefront = storefront
         self.modules = modules
         self.recommendations = recommendations
@@ -527,19 +530,13 @@ struct BloomBoxMinimalView: View {
                 .scaleEffect(reduceMotion ? 1 : 1 - 0.12 * contraction, anchor: .leading)
                 .opacity(titleOpacity)
                 .accessibilityHidden(drawer || titleOpacity == 0)
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundColor(tint.secondary)
-                TextField(english ? "Search apps" : "Buscar aplicaciones", text: $search)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            }
-            .font(.system(size: 16))
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .background(tint.chip, in: RoundedRectangle(cornerRadius: 14))
+            MinimalSplitSearchBar(search: $search, english: english,
+                                  animateRocket: homeVisualsActive && drawer && !plusMenu &&
+                                      !profileCardPresented && !draggingDrawer && searchOpacity > 0.99,
+                                  openGameBox: openGameBox)
             .opacity(searchOpacity)
-            .disabled(!drawer)
-            .accessibilityHidden(!drawer)
+            .disabled(!drawer || searchOpacity < 0.5)
+            .accessibilityHidden(!drawer || searchOpacity < 0.5)
         }
     }
 
@@ -856,6 +853,128 @@ struct BloomBoxMinimalView: View {
                 activeTab = section
             }
         }
+    }
+}
+
+private struct MinimalSearchSegmentShape: Shape {
+    let left: CGFloat
+    let right: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        if #available(iOS 17, *) {
+            return UnevenRoundedRectangle(topLeadingRadius: left, bottomLeadingRadius: left,
+                                          bottomTrailingRadius: right, topTrailingRadius: right,
+                                          style: .continuous).path(in: rect)
+        }
+        let l = min(left, min(rect.width / 2, rect.height / 2))
+        let r = min(right, min(rect.width / 2, rect.height / 2))
+        let x = rect.minX, y = rect.minY, w = rect.maxX, h = rect.maxY
+        var path = Path()
+        path.move(to: CGPoint(x: x + l, y: y))
+        path.addLine(to: CGPoint(x: w - r, y: y))
+        path.addQuadCurve(to: CGPoint(x: w, y: y + r), control: CGPoint(x: w, y: y))
+        path.addLine(to: CGPoint(x: w, y: h - r))
+        path.addQuadCurve(to: CGPoint(x: w - r, y: h), control: CGPoint(x: w, y: h))
+        path.addLine(to: CGPoint(x: x + l, y: h))
+        path.addQuadCurve(to: CGPoint(x: x, y: h - l), control: CGPoint(x: x, y: h))
+        path.addLine(to: CGPoint(x: x, y: y + l))
+        path.addQuadCurve(to: CGPoint(x: x + l, y: y), control: CGPoint(x: x, y: y))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct MinimalSplitSearchBar: View {
+    @Binding var search: String
+    let english: Bool
+    let animateRocket: Bool
+    let openGameBox: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.minimalInstallVisible) private var installing
+    @AppStorage("BloomBox.Minimal.GameBoxRocketUsed") private var rocketUsed = false
+
+    private let searchInk = Color(red: 180/255, green: 180/255, blue: 192/255)
+    private let violet = Color(red: 124/255, green: 58/255, blue: 237/255)
+    private let blue = Color(red: 37/255, green: 99/255, blue: 235/255)
+    private let buttonShape = MinimalSearchSegmentShape(left: 8, right: 25)
+    private var title: String { english ? "Search apps" : "Buscar aplicaciones" }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(searchInk)
+                    .accessibilityHidden(true)
+                TextField(title, text: $search, prompt: Text(title).foregroundColor(searchInk))
+                    .foregroundColor(.white)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            .font(.system(size: 16))
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(Color(red: 58/255, green: 58/255, blue: 68/255).opacity(0.88),
+                        in: MinimalSearchSegmentShape(left: 25, right: 8))
+            Button {
+                rocketUsed = true
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                openGameBox()
+            } label: {
+                ZStack {
+                    buttonShape.fill(LinearGradient(colors: [violet, blue],
+                                                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                    if animateRocket && !rocketUsed && !reduceMotion && !installing {
+                        TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                            animatedRocket(at: frame.date.timeIntervalSinceReferenceDate)
+                        }
+                    } else {
+                        rocket
+                    }
+                }
+                .frame(width: 70, height: 50)
+                .contentShape(buttonShape)
+            }
+            .buttonStyle(MinimalRocketPress(reduceMotion: reduceMotion))
+            .accessibilityLabel(english ? "Open GameBox" : "Abrir GameBox")
+            .accessibilityIdentifier("minimal.open-gamebox")
+        }
+        .frame(height: 50)
+    }
+
+    private var rocket: some View {
+        Image(systemName: "rocket.fill")
+            .font(.system(size: 24, weight: .semibold))
+            .foregroundStyle(.white)
+            .accessibilityHidden(true)
+    }
+
+    private func animatedRocket(at time: Double) -> some View {
+        let phase = time.truncatingRemainder(dividingBy: 2.4) / 2.4
+        let pulse = 1 - pow(1 - phase, 3)
+        let shake = min(1, max(0, (phase * 2.4 - 1.44) / 0.5))
+        let envelope = sin(.pi * shake)
+        let drift = CGFloat(2.5 * envelope)
+        let tilt = 5 * envelope * sin(shake * 6 * .pi)
+        return ZStack {
+            buttonShape.stroke(violet.opacity(0.65 * (1 - pulse)), lineWidth: 1.5)
+                .frame(width: 70, height: 50)
+                .scaleEffect(x: CGFloat(1 + 28.0 / 70.0 * pulse),
+                             y: CGFloat(1 + 28.0 / 50.0 * pulse))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            rocket.rotationEffect(.degrees(tilt)).offset(x: drift, y: -drift)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct MinimalRocketPress: ButtonStyle {
+    let reduceMotion: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.95 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
     }
 }
 

@@ -344,3 +344,15 @@ for sheet, expected in [(320, "scroll"), (390, "fit"), (440, "fit")]:
     if expected == "fit":
         assert min(110, available) * 3 + 20 <= sheet - 40
 print("PASS: Interface uses existing actions; vector previews, contrast and narrow viewport contracts")
+
+# Minimal's split search keeps the existing binding and native GameBox route.
+split = home.split("private struct MinimalSplitSearchBar:", 1)[1].split("private struct MinimalRocketPress:", 1)[0]
+assert 'HStack(spacing: 3)' in split and '.frame(width: 70, height: 50)' in split
+assert 'TextField(title, text: $search' in split and 'Image(systemName: "rocket.fill")' in split
+assert 'animateRocket && !rocketUsed && !reduceMotion && !installing' in split
+assert 'dividingBy: 2.4' in split and 'UIImpactFeedbackGenerator(style: .light)' in split
+assert 'Abrir GameBox' in split and 'openGameBox()' in split
+assert 'openGameBox: openGameBox, manage: manage' in (ui / "BloomBoxHomeScreen.swift").read_text()
+assert 'openTool: openTool, openGameBox: openGameBox,' in adapter
+assert 'openGameBox: { liveBoardMode = "gamebox" }' in launcher
+print("PASS: split search, decorative motion limits and native GameBox route")

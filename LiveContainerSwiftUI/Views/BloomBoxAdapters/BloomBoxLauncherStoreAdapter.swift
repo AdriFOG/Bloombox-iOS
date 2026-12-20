@@ -13,6 +13,7 @@ extension BloomBoxAppStore {
 extension BloomBoxMinimalView {
     init(apps: [LCAppModel], launch: @escaping (LCAppModel) -> Void,
          openInterface: @escaping () -> Void, openTool: @escaping (String) -> Void,
+         openGameBox: @escaping () -> Void,
          manage: @escaping (LCAppModel) -> Void, shortcut: ((LCAppModel) -> Void)?,
          uninstall: @escaping (LCAppModel) -> Void, androidMenu: @escaping (String) -> AnyView,
          openModule: ((BloomBoxModulesPanel.Destination) -> Void)?,
@@ -30,7 +31,7 @@ extension BloomBoxMinimalView {
                 launch: { launch(app) }, manage: { manage(app) }, shortcut: addShortcut,
                 uninstall: canUninstall ? { uninstall(app) } : nil)
         }
-        self.init(apps: guests, openInterface: openInterface, openTool: openTool,
+        self.init(apps: guests, openInterface: openInterface, openTool: openTool, openGameBox: openGameBox,
                   storefront: { inset in AnyView(BloomBoxAppStore(apps: apps, embedded: true, minimalInset: inset, openSources: { openTool("sources") })) },
                   modules: { sharedModel, inset in
                       AnyView(BloomBoxModulesPanel(apps: LiveContainerHomeAdapter.moduleGuests(apps, sharedModel: sharedModel),
