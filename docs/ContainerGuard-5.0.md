@@ -25,7 +25,8 @@ Se copió `feature/bloombox-5.0` desde [3f3d6d4](https://github.com/AdriFOG/Bloo
 | Foundation | Pasó en macOS | Existencia, error de archivo ausente, listados por ruta y URL, recorrido recursivo y lectura tras guardar una preferencia en una suite. |
 | Llavero | Pasó con datos simulados | Dos perfiles en el mismo grupo, prefijos, consultas amplias, actualización, borrado, parámetros incorrectos y propagación de errores. No se accedió al llavero de un usuario. |
 | Prueba portátil | Pasó en Linux | Se probó la política C con un módulo dinámico, AddressSanitizer y UndefinedBehaviorSanitizer. El trazado del entorno impidió la comprobación de fugas. |
-| iPhone físico | Pendiente | Sesiones reales, portapapeles, perfiles externos y compartidos, extensiones, WebKit, tweaks y rendimiento en juegos. |
+| iPhone 14 Pro físico con iOS 27.0 | Aislamiento de archivos probado | Sin ContainerGuard, RetroArch podía explorar las carpetas de otras apps. Al activarlo, esas carpetas dejaron de aparecer. Las apps y los juegos probados abrieron y pudieron usar sus propios datos. |
+| Otras pruebas en dispositivo | Pendientes | Sesiones reales, portapapeles, perfiles externos y compartidos, extensiones, WebKit, tweaks y rendimiento en juegos. |
 
 ## Integración por archivo
 
