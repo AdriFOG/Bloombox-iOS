@@ -1441,12 +1441,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                         .frame(height: LCAppBannerRootView.bannerHeight)
                                 } else {
                                     LCAppSkeletonBanner()
+                                        .onTapGesture {
+                                            Task { await authenticateUser() }
+                                        }
                                 }
                             }
                             .animation(.easeInOut, value: sharedModel.isHiddenAppUnlocked)
-                            .onTapGesture {
-                                Task { await authenticateUser() }
-                            }
                         }
                         .padding()
                         .animation(searchContext.isTyping ? nil : .easeInOut, value: filteredHiddenApps)
