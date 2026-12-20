@@ -20,6 +20,7 @@ extension EnvironmentValues {
 struct BloomControlDashboard: View {
     let english: Bool
     let ramConfirmed: Bool
+    let bottomInset: CGFloat
     let detail: (BloomBoxModulesPanel.Module) -> AnyView
     let openSettings: () -> Void
     let restoreClassic: () -> Void
@@ -45,12 +46,13 @@ struct BloomControlDashboard: View {
     @State private var storageScan: Task<Void, Never>?
     private var flow = BloomFlowSettingsState()
 
-    init(english: Bool, ramConfirmed: Bool,
+    init(english: Bool, ramConfirmed: Bool, bottomInset: CGFloat,
          detail: @escaping (BloomBoxModulesPanel.Module) -> AnyView,
          openSettings: @escaping () -> Void,
          restoreClassic: @escaping () -> Void) {
         self.english = english
         self.ramConfirmed = ramConfirmed
+        self.bottomInset = bottomInset
         self.detail = detail
         self.openSettings = openSettings
         self.restoreClassic = restoreClassic
@@ -91,6 +93,9 @@ struct BloomControlDashboard: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
+            // Leave room for the Dock in the scrolling content, not at the
+            // edge of the viewport where it would cut off the background.
+            .padding(.bottom, bottomInset)
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }

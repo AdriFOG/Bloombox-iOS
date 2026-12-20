@@ -218,6 +218,7 @@ struct BloomBoxModulesPanel: View {
                     detail(for: initialModule)
                 } else if useBloomControl {
                     BloomControlDashboard(english: englishUI, ramConfirmed: ramPlus.validation.confirmed,
+                                          bottomInset: minimalInset,
                                           detail: { AnyView(detail(for: $0)) },
                                           openSettings: { onSelect(.settings) },
                                           restoreClassic: { classicMinimalModules = true })
@@ -305,7 +306,7 @@ struct BloomBoxModulesPanel: View {
                     }
                 }
             }
-            .padding(.bottom, minimalInset)
+            .padding(.bottom, useBloomControl ? 0 : minimalInset)
             .background(moduleBackdrop)
             .foregroundStyle(.white)
             .tint(profileAccent)

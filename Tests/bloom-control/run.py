@@ -24,6 +24,10 @@ assert "visible && selected && !installing && scene == .active" in dashboard
 assert "foreground && !reduceMotion && !lowPower" in dashboard
 assert "if active && motion" in art and "Canvas(rendersAsynchronously: true)" in art
 assert "BloomFlowView(theme: prefs.homeTheme" in dashboard
+dashboard_body = dashboard.split("var body: some View", 1)[1].split("private var header", 1)[0]
+assert ".padding(.bottom, bottomInset)" in dashboard_body.split(".background {", 1)[0]
+assert "bottomInset: minimalInset" in panel
+assert ".padding(.bottom, useBloomControl ? 0 : minimalInset)" in panel
 assert dashboard.count("NWPathMonitor()") == 1 and "pathUpdateHandler" in dashboard
 assert "ramPlus.validation.confirmed" in panel and "filter(\\.containerGuardEnabled)" in dashboard
 assert "result == 0 &&" in dashboard and "bloomBoxCanDebug" not in dashboard
