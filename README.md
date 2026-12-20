@@ -75,7 +75,7 @@ Abre el [instalador oficial](https://adrifog.github.io/Bloombox-iOS-Installer/) 
 8. Confía en tu cuenta desde Ajustes si iOS lo solicita.
 9. Abre la app instalada y confirma que funciona.
 
-El avance es manual: Safari no verifica automáticamente el estado de iOS ni el éxito de la instalación. La web no solicita credenciales, certificados ni archivos de emparejamiento. Revisa el código de siboot y sus servicios de autenticación antes de usar tu cuenta. Las firmas gratuitas normalmente caducan a los siete días. No borres una instalación existente para probar.
+El avance es manual: Safari no verifica automáticamente el estado de iOS ni el éxito de la instalación. La web no solicita credenciales, certificados ni archivos de emparejamiento. Revisa el código de siboot y sus servicios de autenticación antes de usar tu cuenta. Con una cuenta gratuita, la firma dura 7 días. Al abrir BloomBox, la app revisa la firma e intenta renovarla automáticamente si quedan 3 días o menos. Ábrela cada 2 o 3 días con la renovación automática y la VPN de firma activadas. Revisa que la fecha de vencimiento se actualice. No borres una instalación existente para probar.
 
 ## English
 
@@ -96,7 +96,7 @@ iOS 27+, Wi-Fi, a-Shell mini, Clash Mi + Loopback (or an existing LocalDevVPN in
 
 Open the [official installer](https://adrifog.github.io/Bloombox-iOS-Installer/) in Safari. Select an app, tap **Install stable version**, review the official IPA and continue through the nine guided steps: Wi-Fi, a-Shell mini, Clash Mi + Loopback (or existing LocalDevVPN), Developer Mode, siboot installation, pairing, Apple sign-in, device trust and first launch.
 
-Use only one local VPN at a time. Review the terminal command and press Enter yourself. If the automatic link fails to open a-Shell mini, use the manual copy method. Enter your Apple Account and verification code only in the local assistant. Progress is manually confirmed, not detected by Safari. Free signatures normally expire after seven days; do not delete a working installation to test.
+Use only one local VPN at a time. Review the terminal command and press Enter yourself. If the automatic link fails to open a-Shell mini, use the manual copy method. Enter your Apple Account and verification code only in the local assistant. Progress is manually confirmed, not detected by Safari. With a free account, signing lasts 7 days. When you open BloomBox, it checks the signature and tries to renew it automatically if 3 days or less remain. Open it every 2 or 3 days with automatic renewal and the signing VPN enabled. Check that the expiration date updates. Do not delete a working installation to test.
 
 ## 0.3 — Release lookup hotfix / Corrección de búsqueda
 

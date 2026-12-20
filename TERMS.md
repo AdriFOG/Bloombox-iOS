@@ -20,7 +20,7 @@ El proceso depende de a-Shell mini, una VPN local compatible (Clash Mi + Loopbac
 
 ### Cuenta, firma y seguridad
 
-Usa únicamente una cuenta y un dispositivo que estés autorizado a utilizar. El modo de desarrollador y la VPN modifican las condiciones de seguridad del dispositivo. Lee las indicaciones de iOS y revisa los comandos antes de ejecutarlos. Las firmas gratuitas normalmente caducan en siete días; pueden existir conflictos de certificados, límites de Apple o problemas de autenticación. No compartas tus credenciales, códigos ni archivos de emparejamiento con el proyecto. Introdúcelos solo en el asistente local correspondiente si decides confiar en él.
+Usa únicamente una cuenta y un dispositivo que estés autorizado a utilizar. El modo de desarrollador y la VPN modifican las condiciones de seguridad del dispositivo. Lee las indicaciones de iOS y revisa los comandos antes de ejecutarlos. Con una cuenta gratuita, la firma dura 7 días. Al abrir BloomBox, la app revisa la firma e intenta renovarla automáticamente si quedan 3 días o menos. Ábrela cada 2 o 3 días con la renovación automática y la VPN de firma activadas. Revisa que la fecha de vencimiento se actualice. Pueden existir conflictos de certificados, límites de Apple o problemas de autenticación. No compartas tus credenciales, códigos ni archivos de emparejamiento con el proyecto. Introdúcelos solo en el asistente local correspondiente si decides confiar en él.
 
 ### Respaldo y uso permitido
 
@@ -50,7 +50,7 @@ The process relies on a-Shell mini, a compatible local VPN (Clash Mi + Loopback 
 
 ### Account, signing and security
 
-Use only an account and device you are authorized to use. Developer Mode and VPN change device security conditions. Read iOS prompts and review commands before execution. Free signatures normally expire after seven days; certificate conflicts, Apple limits or authentication issues may occur. Do not share credentials, codes or pairing files with the project. Enter them only in the relevant local assistant if you choose to trust it.
+Use only an account and device you are authorized to use. Developer Mode and VPN change device security conditions. Read iOS prompts and review commands before execution. With a free account, signing lasts 7 days. When you open BloomBox, it checks the signature and tries to renew it automatically if 3 days or less remain. Open it every 2 or 3 days with automatic renewal and the signing VPN enabled. Check that the expiration date updates. Certificate conflicts, Apple limits or authentication issues may occur. Do not share credentials, codes or pairing files with the project. Enter them only in the relevant local assistant if you choose to trust it.
 
 ### Backups and permitted use
 
