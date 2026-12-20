@@ -80,9 +80,13 @@ struct BloomDownloadOverlay: View {
     let profile: String
     let playable: @MainActor (BloomBoxRPGGameLibrary.Game) -> Bool
     let openROM: @MainActor (BloomBoxRPGGameLibrary.Game) -> Void
+    let shouldOfferRetroArch: @MainActor () -> Bool
     @ObservedObject private var center = BloomDownloadCenter.shared
     @Environment(\.bbMiniImport) private var importer
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @AppStorage("BloomBox.ROMs.HideRetroArchSuggestion") private var hideRetroArchSuggestion = false
+    @State private var offerRetroArch = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(BBExternalStoreConsent.key) private var consent = 0
     @State private var expanded = false
@@ -165,16 +169,42 @@ struct BloomDownloadOverlay: View {
         .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86), value: expanded)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: visible)
         .sheet(isPresented: $reveal) { BloomBoxFilesView(roms: true) }
-        .onChange(of: profile) { _ in expanded = false }
+        .confirmationDialog(downloadText("¿Con qué quieres abrir esta ROM?", "What do you want to open this ROM with?"),
+                            isPresented: $offerRetroArch, titleVisibility: .visible) {
+            Button(downloadText("Descargar RetroArch", "Download RetroArch")) {
+                // Link to the upstream build used for in-app launching, never download or install silently.
+                if let url = URL(string: "https://buildbot.libretro.com/nightly/apple/ios-arm64/2026-12-16_RetroArch.ipa") {
+                    openURL(url)
+                }
+            }
+            Button(downloadText("Usar otro emulador", "Use another emulator")) { reveal = true }
+            Button(downloadText("No volver a recordar", "Don’t remind me again")) { hideRetroArchSuggestion = true }
+            Button(downloadText("Ahora no", "Not now"), role: .cancel) {}
+        } message: {
+            Text(downloadText("La ROM ya está guardada. Puedes descargar la Nightly compatible de RetroArch e importarla como app invitada, o buscar el juego en ROMs desde otro emulador.",
+                              "Your ROM is saved. Download the compatible RetroArch Nightly and import it as a guest app, or find the game in ROMs from another emulator."))
+        }
+        .onChange(of: profile) { _ in
+            expanded = false
+            offerRetroArch = false
+        }
         .onChange(of: consent) { if !BBExternalStoreConsent.accepted($0) { center.revokeExternalConsent() } }
         .task(id: scenePhase == .active ? notice?.id : nil) {
             guard scenePhase == .active, let job = notice else { visible = nil; return }
             // Do not spend a banner's display time underneath another sheet.
             var ticks = 0
+            var consideredEmulatorOffer = false
             while ticks < 24 {
                 let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
                     .flatMap { $0.windows }.first { $0.isKeyWindow }
                 if let root = window?.rootViewController, root.presentedViewController == nil {
+                    if !consideredEmulatorOffer && !offerRetroArch {
+                        consideredEmulatorOffer = true
+                        if !hideRetroArchSuggestion, job.profile == profile,
+                           case .rom(_, .some(_)) = job.phase, shouldOfferRetroArch() {
+                            offerRetroArch = true
+                        }
+                    }
                     visible = job.id
                     ticks += 1
                 } else { visible = nil }

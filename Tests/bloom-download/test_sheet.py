@@ -31,6 +31,18 @@ assert "moving && !reduceMotion && scene == .active" in progress
 assert "por ciento" in progress and ".frame(height: 8)" in progress
 assert "cornerRadii: CGSize(width: 32, height: 32)" in sheet
 
+assert "job.profile == profile" in overlay and "case .rom(_, .some(_)) = job.phase" in overlay
+assert "shouldOfferRetroArch()" in overlay and "compatibleROMRetroArchGuests.isEmpty" in launcher
+assert "No volver a recordar" in overlay and "hideRetroArchSuggestion = true" in overlay
+assert 'Button(downloadText("Usar otro emulador", "Use another emulator")) { reveal = true }' in overlay
+assert "2026-12-16_RetroArch.ipa" in overlay and "openURL(url)" in overlay
+assert "visibleRetroArchGuests.filter { $0.appInfo.version() == BloomBoxRPGLegacyLaunch.testedNightly }" in launcher
+assert "host.uiContainers.filter { $0.appIdentifier == bundleID }" in launcher
+assert "return owned.count == 1 ? owned.first?.folderName : nil" in launcher
+assert "retroArchScope($0) == pending.scope" in launcher
+assert "launchRetroArchInBloomBox(container: folder, gameURL: request)" in launcher
+assert "container.containerGuardEnabled else" in launcher
+
 # Worst case: pure white behind both tint layers and a white 9% card.
 def luminance(rgb):
     linear = [c / 12.92 if c <= .04045 else pow((c + .055) / 1.055, 2.4)

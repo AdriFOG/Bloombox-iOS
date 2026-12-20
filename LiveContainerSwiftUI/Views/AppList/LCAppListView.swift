@@ -745,15 +745,38 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     // MARK: RetroArch guest library diagnostics
 
-    private func retroArchGuest() -> LCAppModel? {
-        // The Nightly verified by the device owner keeps the official iOS
-        // bundle identifier. Do not choose between duplicate guest installs.
-        let eligible = sharedModel.apps.filter { app in
+    private var visibleRetroArchGuests: [LCAppModel] {
+        sharedModel.apps.filter { app in
             app.bundleIdentifier.lowercased() == BloomBoxRetroArchLibrary.guestBundleID &&
                 !app.appInfo.isLocked && !app.appInfo.isHidden &&
                 ((app.appInfo.urlSchemes() as? [String]) ?? []).contains(BloomBoxRetroArchLibrary.guestScheme)
         }
+    }
+
+    private var compatibleROMRetroArchGuests: [LCAppModel] {
+        visibleRetroArchGuests.filter { $0.appInfo.version() == BloomBoxRPGLegacyLaunch.testedNightly }
+    }
+
+    private func retroArchGuest() -> LCAppModel? {
+        let eligible = visibleRetroArchGuests
         return eligible.count == 1 ? eligible.first : nil
+    }
+
+    // Find the current primary container, even if a saved default points to
+    // the previous install. Never adopt a folder from a different guest.
+    private func primaryROMRetroArchContainer(_ host: LCAppModel, bundleID: String) -> String? {
+        let owned = host.uiContainers.filter { $0.appIdentifier == bundleID }
+        for name in [host.uiDefaultDataFolder, host.appInfo.dataUUID].compactMap({ $0 }) {
+            if owned.contains(where: { $0.folderName == name }) { return name }
+        }
+        return owned.count == 1 ? owned.first?.folderName : nil
+    }
+
+    private func currentROMRetroArchContainer(_ host: LCAppModel, bundleID: String) -> String? {
+        if activeLauncherProfileID == BloomBoxUserProfile.primaryID {
+            return primaryROMRetroArchContainer(host, bundleID: bundleID)
+        }
+        return retroArchScope(host)?.container
     }
 
     private func retroArchScope(_ host: LCAppModel) -> BloomBoxRetroArchLibrary.Scope? {
@@ -767,43 +790,71 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     // Probe the same local game and bundled core as launch, without granting
     // access, opening RetroArch or modifying its container.
     @MainActor private func canPlayDownload(_ game: BloomBoxRPGGameLibrary.Game) -> Bool {
-        guard let host = retroArchGuest(), host.appInfo.version() == BloomBoxRPGLegacyLaunch.testedNightly,
+        let hosts = compatibleROMRetroArchGuests
+        guard hosts.count == 1, let host = hosts.first,
               let path = host.appInfo.bundlePath(), !path.isEmpty,
-              let bundleID = host.appInfo.bundleIdentifier(), let scope = retroArchScope(host),
-              let container = host.uiContainers.first(where: { $0.folderName == scope.container }),
+              let bundleID = host.appInfo.bundleIdentifier(),
+              let folder = currentROMRetroArchContainer(host, bundleID: bundleID),
+              let container = host.uiContainers.first(where: { $0.folderName == folder && $0.appIdentifier == bundleID }),
               container.containerGuardEnabled else { return false }
         let grants = CGSharedFoldersView.retroArchInitialGrant(container: container, bundleID: bundleID)
             ?? UserDefaults.standard.dictionary(forKey: BloomBoxRPGLegacyLaunch.grantKey(
-                bundleID: bundleID, container: scope.container)) as? [String: String] ?? [:]
+                bundleID: bundleID, container: folder)) as? [String: String] ?? [:]
         return (try? BloomBoxRPGLegacyLaunch.request(game: game, documents: LCPath.docPath,
                     guestApp: URL(fileURLWithPath: path, isDirectory: true), grants: grants)) != nil
     }
 
     @MainActor
     private func testRPGLegacyLaunch(_ game: BloomBoxRPGGameLibrary.Game) async throws {
-        guard !retroArchOpening, retroArchRequestData.isEmpty,
-              let host = retroArchGuest(),
-              host.appInfo.version() == BloomBoxRPGLegacyLaunch.testedNightly,
+        guard !retroArchOpening else {
+            throw retroArchText("RetroArch ya está iniciando.", "RetroArch is already starting.")
+        }
+        if !retroArchRequestData.isEmpty {
+            if let pending = try? JSONDecoder().decode(BloomBoxRetroArchLibrary.Pending.self, from: retroArchRequestData),
+               visibleRetroArchGuests.contains(where: { retroArchScope($0) == pending.scope }) {
+                throw retroArchText("Cierra la consulta del catálogo de RetroArch antes de jugar.",
+                                    "Close the RetroArch library query before playing.")
+            }
+            // A pending query from an uninstalled guest belongs to that old
+            // install only; clearing it does not touch the new guest or saves.
+            retroArchRequestData = Data()
+        }
+        let hosts = compatibleROMRetroArchGuests
+        guard hosts.count <= 1 else {
+            throw retroArchText("Hay dos o más copias compatibles de RetroArch. Deja visible solo la que quieres usar.",
+                                "More than one compatible RetroArch is installed. Leave only the copy you want to use visible.")
+        }
+        guard let host = hosts.first,
               let bundlePath = host.appInfo.bundlePath(), !bundlePath.isEmpty,
               let bundleID = host.appInfo.bundleIdentifier() else {
-            throw retroArchText("Necesitas una sola copia de la Nightly 1.20261216.1609 instalada como invitada; cierra cualquier consulta de RetroArch.",
-                                "Install exactly one copy of Nightly 1.20261216.1609 as a guest and close any running RetroArch query.")
+            let version = BloomBoxRPGLegacyLaunch.testedNightly
+            if visibleRetroArchGuests.isEmpty {
+                throw retroArchText("Instala RetroArch Nightly \(version) como app invitada y déjala visible y desbloqueada.",
+                                    "Install RetroArch Nightly \(version) as a visible, unlocked guest app.")
+            }
+            throw retroArchText("Esta copia de RetroArch no está lista para abrir ROMs desde BloomBox. Se requiere Nightly \(version).",
+                                "This RetroArch copy is not ready to launch ROMs from BloomBox. Nightly \(version) is required.")
         }
         guard !host.isAppRunning else {
             throw retroArchText("Cierra RetroArch antes de probar. Los permisos se aplican al iniciar.",
                                 "Close RetroArch before testing. Folder grants take effect at startup.")
         }
         host.ensurePrimaryContainer()
-        _ = try BloomBoxProfileContainerAdapter.containerForLaunch(app: host, explicitlyRequested: nil)
-        guard let scope = retroArchScope(host),
-              let container = host.uiContainers.first(where: { $0.folderName == scope.container }),
+        let resolvedFolder: String?
+        if activeLauncherProfileID == BloomBoxUserProfile.primaryID {
+            resolvedFolder = primaryROMRetroArchContainer(host, bundleID: bundleID)
+        } else {
+            resolvedFolder = try BloomBoxProfileContainerAdapter.containerForLaunch(app: host, explicitlyRequested: nil)
+        }
+        guard let folder = resolvedFolder,
+              let container = host.uiContainers.first(where: { $0.folderName == folder && $0.appIdentifier == bundleID }),
               container.containerGuardEnabled else {
             throw retroArchText("Configura el contenedor de RetroArch para este perfil y deja ContainerGuard activado.",
                                 "Set up this profile’s RetroArch container and keep ContainerGuard active.")
         }
         let initial = CGSharedFoldersView.retroArchInitialGrant(container: container, bundleID: bundleID)
         let grants = initial ?? UserDefaults.standard.dictionary(forKey: BloomBoxRPGLegacyLaunch.grantKey(
-            bundleID: bundleID, container: scope.container)) as? [String: String] ?? [:]
+            bundleID: bundleID, container: folder)) as? [String: String] ?? [:]
         let request: URL
         do {
             request = try BloomBoxRPGLegacyLaunch.request(game: game, documents: LCPath.docPath,
@@ -825,7 +876,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         retroArchOpening = true
         defer { retroArchOpening = false }
-        try await host.launchRetroArchInBloomBox(container: scope.container, gameURL: request)
+        try await host.launchRetroArchInBloomBox(container: folder, gameURL: request)
     }
 
     @MainActor
@@ -1786,7 +1837,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxROMArtworkChanged)) { _ in
             romIndexRevision &+= 1
         }
-        .overlay { BloomDownloadOverlay(profile: activeLauncherProfileID, playable: canPlayDownload, openROM: openLocalROM) }
+        .overlay {
+            BloomDownloadOverlay(profile: activeLauncherProfileID, playable: canPlayDownload,
+                                 openROM: openLocalROM,
+                                 shouldOfferRetroArch: { compatibleROMRetroArchGuests.isEmpty })
+        }
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))
         .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
