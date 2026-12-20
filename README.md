@@ -167,6 +167,14 @@ Backups do not include the guest IPA, and cloud sessions or device-bound credent
 3. Sign and install it with **SideStore**, retaining all app extensions. The downloaded IPA is unsigned and cannot be installed by opening it alone.
 4. Open BloomBox, import a compatible guest IPA, and make the desktop yours. Open **Modules** when you want to explore advanced features.
 
+**Renovación automática · Cuenta gratuita**
+
+La firma dura 7 días. Al abrir BloomBox, la app revisa la vigencia e intenta renovar la firma si quedan 3 días o menos. Completa el emparejamiento, activa la renovación automática y abre BloomBox cada 2 o 3 días con la VPN de firma conectada. Antes de que venza, comprueba que la fecha de vencimiento haya cambiado.
+
+**Automatic renewal · Free account**
+
+The signature lasts 7 days. When you open BloomBox, it checks the expiration date and tries to renew the signature if 3 days or less remain. Complete pairing, enable automatic renewal and open BloomBox every 2 or 3 days with the signing VPN connected. Check that the expiration date has moved forward before the signature expires.
+
 **Updating?** Keep the same signing account, team and compatible bundle identity, and back up important data first. Do not delete BloomBox just to refresh or retry RAM+: deleting the app can remove its local data.
 
 For development builds, use a successful [BloomBox - Build workflow run](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml) and check its branch before downloading the artifact. Development builds may contain unfinished changes; a successful build is not an on-device compatibility test.
