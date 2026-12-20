@@ -420,7 +420,8 @@ struct BloomBoxGameBoxV2Screen: View {
         }
     }
 
-    private var gameBoxBody: some View {
+    // Keep build-time SwiftUI type checking scoped without changing modifier order.
+    private var gameBoxViewport: some View {
         GeometryReader { geometry in
             // Never substitute a hard-coded landscape viewport while the
             // returning guest is still transitioning from portrait.
@@ -510,6 +511,10 @@ struct BloomBoxGameBoxV2Screen: View {
             .frame(width: 0, height: 0))
         .navigationBarHidden(true)
         .preferredColorScheme(nativeSwitch && nativeSwitchLight ? .light : .dark)
+    }
+
+    private var gameBoxWithArtworkControls: some View {
+        gameBoxViewport
         .photosPicker(isPresented: $photoPickerPresented, selection: $selectedPhoto, matching: .images)
         .fileImporter(isPresented: $importingPlayniteFile, allowedContentTypes: [.item]) { result in
             switch result {
@@ -572,6 +577,10 @@ struct BloomBoxGameBoxV2Screen: View {
         } message: {
             Text(artworkError ?? "")
         }
+    }
+
+    private var gameBoxWithSessionLifecycle: some View {
+        gameBoxWithArtworkControls
         .onAppear {
             BloomBoxCrashJournal.shared.enterGameBox()
             refreshDualSenseBattery()
@@ -694,6 +703,10 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .navigationViewStyle(.stack)
         }
+    }
+
+    private var gameBoxWithObservers: some View {
+        gameBoxWithSessionLifecycle
         .onChange(of: selectedThemeID) { _ in
             nativeFooterFocus = nil
             nativeHeaderFocus = nil
@@ -747,6 +760,10 @@ struct BloomBoxGameBoxV2Screen: View {
                 legacyGameID: selectedApp?.id.hasPrefix("husk/") == true ? selectedApp?.bundleID : nil
             )
         }
+    }
+
+    private var gameBoxBody: some View {
+        gameBoxWithObservers
         .confirmationDialog("GameBox", isPresented: $quickMenu) {
             if !hiddenIDs.isEmpty {
                 Button(BloomBoxL10n.isEnglish
