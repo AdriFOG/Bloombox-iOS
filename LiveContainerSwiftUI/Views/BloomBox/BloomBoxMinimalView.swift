@@ -570,6 +570,12 @@ struct BloomBoxMinimalView: View {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: Metrics.gridOriginHeight).id("minimal.apps.origin")
                     fullGrid.padding(.bottom, 26)
+                    if drawer {
+                        BloomBoxPrivateAppsAccessButton(english: english)
+                            .foregroundColor(tint.ink)
+                            .padding(.horizontal, 18)
+                            .padding(.bottom, 16)
+                    }
                 }
             }
             .onChange(of: drawerResetRevision) { _ in

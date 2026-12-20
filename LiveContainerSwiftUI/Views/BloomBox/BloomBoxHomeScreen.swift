@@ -2,6 +2,7 @@ import SwiftUI
 import CryptoKit
 import PhotosUI
 import UniformTypeIdentifiers
+import LocalAuthentication
 
 struct BloomBoxHomeScreen: View {
     @AppStorage(BloomBoxLaunchPreferences.primaryKey, store: LiveContainerPreferencesAdapter.defaults)
@@ -42,6 +43,10 @@ struct BloomBoxHomeScreen: View {
     @Environment(\.bloomBoxROMTiles) private var romTiles
     @ObservedObject private var appCustomization = LiveBoardAppCustomization.shared
     @State private var appearanceApp: LiveBoardAppearanceSelection?
+    @State private var privateAppsPresented = false
+    @State private var privateAppsAuthentication: LAContext?
+    @State private var privateAppsError: String?
+    @State private var pendingPrivateApp: LCAppModel?
     private struct DockShortcutSelection: Identifiable {
         let id: String
     }
@@ -449,6 +454,24 @@ struct BloomBoxHomeScreen: View {
     // path, without starting desktop layout reconciliation or desktop gestures.
     var body: some View {
         launcherContent
+        .environment(\.bloomBoxOpenPrivateApps, openPrivateApps)
+        .sheet(isPresented: $privateAppsPresented, onDismiss: openSelectedPrivateApp) {
+            privateAppsSheet
+        }
+        .alert(englishUI ? "Private access" : "Acceso privado", isPresented: Binding(
+            get: { privateAppsError != nil },
+            set: { if !$0 { privateAppsError = nil } }
+        )) {
+            Button(englishUI ? "OK" : "Aceptar", role: .cancel) { privateAppsError = nil }
+        } message: {
+            Text(privateAppsError ?? "")
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { closePrivateApps() }
+        }
+        .onChange(of: themeActiveID) { _ in closePrivateApps() }
+        .onChange(of: launcherPreference) { _ in closePrivateApps() }
+        .onDisappear { closePrivateApps() }
         .confirmationDialog("Desinstalar aplicación", isPresented: Binding(
             get: { pendingUninstall != nil },
             set: { if !$0 { pendingUninstall = nil } }
@@ -521,6 +544,91 @@ struct BloomBoxHomeScreen: View {
             .alert("Husk", isPresented: Binding(get: { huskError != nil }, set: { if !$0 { huskError = nil } })) {
                 Button("OK") { huskError = nil }
             } message: { Text(huskError ?? "") }
+    }
+
+    @MainActor private func openPrivateApps() {
+        guard privateAppsAuthentication == nil, !privateAppsPresented,
+              scenePhase == .active, !installInProgress else { return }
+        let context = LAContext()
+        var error: NSError?
+        // Require device-owner authentication every time this private sheet opens.
+        // Unlike the classic list's helper, never accept an unset device passcode.
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            privateAppsError = englishUI
+                ? "Set a device passcode to open private apps."
+                : "Configura un código en el iPhone para abrir las apps privadas."
+            return
+        }
+        privateAppsAuthentication = context
+        Task { @MainActor in
+            defer {
+                if privateAppsAuthentication === context { privateAppsAuthentication = nil }
+            }
+            do {
+                let reason = englishUI ? "Open your hidden apps in BloomBox." : "Abre tus apps ocultas en BloomBox."
+                guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason),
+                      privateAppsAuthentication === context else { return }
+                privateAppsPresented = true
+            } catch let error as LAError {
+                guard privateAppsAuthentication === context else { return }
+                switch error.code {
+                case .userCancel, .appCancel, .systemCancel: break
+                default:
+                    privateAppsError = englishUI ? "Could not verify your identity." : "No se pudo verificar tu identidad."
+                }
+            } catch {
+                guard privateAppsAuthentication === context else { return }
+                privateAppsError = englishUI ? "Could not verify your identity." : "No se pudo verificar tu identidad."
+            }
+        }
+    }
+
+    @MainActor private func closePrivateApps() {
+        privateAppsAuthentication?.invalidate()
+        privateAppsAuthentication = nil
+        pendingPrivateApp = nil
+        privateAppsPresented = false
+    }
+
+    @MainActor private func openSelectedPrivateApp() {
+        guard let app = pendingPrivateApp else { return }
+        pendingPrivateApp = nil
+        guard scenePhase == .active, app.appInfo.isHidden,
+              sharedModel.hiddenApps.contains(app) else { return }
+        launch(app)
+    }
+
+    private var privateAppsSheet: some View {
+        NavigationView {
+            Group {
+                if privateAppsPresented && scenePhase == .active {
+                    let hidden = sharedModel.hiddenApps.filter { $0.appInfo.isHidden }
+                    if hidden.isEmpty {
+                        Text(englishUI ? "No hidden apps." : "No hay apps ocultas.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        List(hidden, id: \.self) { app in
+                            Button {
+                                pendingPrivateApp = app
+                                privateAppsPresented = false
+                            } label: {
+                                Label(app.appInfo.displayName(), systemImage: "app")
+                            }
+                        }
+                    }
+                } else {
+                    Color.clear.accessibilityHidden(true)
+                }
+            }
+            .navigationTitle(englishUI ? "Hidden apps" : "Apps ocultas")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(englishUI ? "Done" : "Listo") { closePrivateApps() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
     }
 
     @ViewBuilder private var launcherContent: some View {
@@ -1596,6 +1704,8 @@ struct BloomBoxHomeScreen: View {
             .buttonStyle(.plain)
             .padding(.horizontal, 10)
             .padding(.top, 12)
+            BloomBoxPrivateAppsAccessButton(english: englishUI)
+                .padding(.horizontal, 14)
             if entries.isEmpty {
                 Text(englishUI ? "No matching apps" : "No se encontraron aplicaciones")
                     .foregroundStyle(.secondary)
@@ -1647,6 +1757,8 @@ struct BloomBoxHomeScreen: View {
                 .padding(.horizontal, 22)
                 .padding(.top, 20)
                 if libraryQuery.isEmpty {
+                    BloomBoxPrivateAppsAccessButton(english: englishUI)
+                        .padding(.horizontal, 22)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 2),
                               alignment: .center, spacing: 26) {
                         ForEach(librarySections) { section in
@@ -4464,5 +4576,33 @@ private struct BloomBoxROMTileDrag: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if key.hasPrefix("rom-easyrpg/") || key.hasPrefix("rom-retroarch/") { content }
         else { content.onDrag { NSItemProvider(object: key as NSString) } }
+    }
+}
+
+private struct BloomBoxOpenPrivateAppsKey: EnvironmentKey {
+    static let defaultValue: () -> Void = {}
+}
+
+extension EnvironmentValues {
+    var bloomBoxOpenPrivateApps: () -> Void {
+        get { self[BloomBoxOpenPrivateAppsKey.self] }
+        set { self[BloomBoxOpenPrivateAppsKey.self] = newValue }
+    }
+}
+
+struct BloomBoxPrivateAppsAccessButton: View {
+    @Environment(\.bloomBoxOpenPrivateApps) private var open
+    let english: Bool
+
+    var body: some View {
+        // Always the same control: no badges or visibility tied to hidden inventory.
+        Button(action: open) {
+            Label(english ? "Private access" : "Acceso privado", systemImage: "lock")
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("bloombox.privateApps.access")
     }
 }
