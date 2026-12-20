@@ -10,7 +10,10 @@ struct BloomBoxIPhoneAppearanceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingDrawer = false
 
-    private var en: Bool { BloomBoxL10n.isEnglish }
+    private func t(_ spanish: String, _ english: String) -> String {
+        BloomBoxL10n.pick(spanish, english, useEnglish: BloomBoxL10n.isEnglish)
+    }
+
     @AppStorage("LiveBoardLargeIcons", store: LiveContainerPreferencesAdapter.defaults) private var largeIcons = false
     @State private var draftCity = ""
     @State private var wallpaper: UIImage?
@@ -102,10 +105,9 @@ struct BloomBoxIPhoneAppearanceView: View {
             VStack(spacing: 18) {
                 previewCard
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(en ? "Make it yours" : "A tu estilo")
+                    Text(t("A tu estilo", "Make it yours"))
                         .font(.title3.bold())
-                    Text(en ? "Changes save automatically for this profile. They affect only the iPhone launcher."
-                         : "Los cambios se guardan en este perfil. Solo afectan al launcher iPhone.")
+                    Text(t("Los cambios se guardan en este perfil. Solo afectan al launcher iPhone.", "Changes save automatically for this profile. They affect only the iPhone launcher."))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -115,16 +117,16 @@ struct BloomBoxIPhoneAppearanceView: View {
                     .padding(16)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
                 VStack(spacing: 0) {
-                    option(en ? "Compact Dock" : "Dock compacto",
-                           detail: en ? "Icons without a glass background" : "Iconos sin fondo de vidrio",
+                    option(t("Dock compacto", "Compact Dock"),
+                           detail: t("Iconos sin fondo de vidrio", "Icons without a glass background"),
                            icon: "dock.rectangle", path: \.novaDock, identifier: "novaDock")
                     Divider().padding(.leading, 54)
-                    option(en ? "Nova-style drawer" : "Cajón estilo Nova",
-                           detail: en ? "Five-column grid with search" : "Cuadrícula de cinco columnas y buscador",
+                    option(t("Cajón estilo Nova", "Nova-style drawer"),
+                           detail: t("Cuadrícula de cinco columnas y buscador", "Five-column grid with search"),
                            icon: "square.grid.3x3", path: \.novaDrawer, identifier: "novaDrawer")
                     Divider().padding(.leading, 54)
-                    option(en ? "Custom top bar" : "Barra superior personalizada",
-                           detail: en ? "Nova clock and battery style" : "Hora y batería con el estilo de Nova",
+                    option(t("Barra superior personalizada", "Custom top bar"),
+                           detail: t("Hora y batería con el estilo de Nova", "Nova clock and battery style"),
                            icon: "clock", path: \.novaTopBar, identifier: "novaTopBar")
                     if style.novaTopBar {
                         Divider().padding(.leading, 54)
@@ -132,7 +134,7 @@ struct BloomBoxIPhoneAppearanceView: View {
                             BloomBoxTopBarSettings(launcher: "nova")
                         } label: {
                             HStack {
-                                Label(en ? "Customize clock and battery" : "Personalizar hora y batería",
+                                Label(t("Personalizar hora y batería", "Customize clock and battery"),
                                       systemImage: "slider.horizontal.3")
                                 Spacer(minLength: 8)
                                 Image(systemName: "chevron.right").font(.caption.weight(.semibold))
@@ -150,7 +152,7 @@ struct BloomBoxIPhoneAppearanceView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle(en ? "iPhone appearance" : "Apariencia del iPhone")
+        .navigationTitle(t("Apariencia del iPhone", "iPhone appearance"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             draftCity = style.city
@@ -162,17 +164,17 @@ struct BloomBoxIPhoneAppearanceView: View {
     private var previewCard: some View {
         VStack(spacing: 12) {
             HStack {
-                Label(en ? "Live preview" : "Vista previa", systemImage: "eye")
+                Label(t("Vista previa", "Live preview"), systemImage: "eye")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                Text(en ? "Example" : "Ejemplo")
+                Text(t("Ejemplo", "Example"))
                     .font(.caption.weight(.medium))
                     .padding(.horizontal, 9).padding(.vertical, 4)
                     .background(Color.primary.opacity(0.07), in: Capsule())
             }
-            Picker(en ? "Preview screen" : "Pantalla de ejemplo", selection: $showingDrawer) {
-                Text(en ? "Home" : "Inicio").tag(false)
-                Text(en ? "App drawer" : "Cajón").tag(true)
+            Picker(t("Pantalla de ejemplo", "Preview screen"), selection: $showingDrawer) {
+                Text(t("Inicio", "Home")).tag(false)
+                Text(t("Cajón", "App drawer")).tag(true)
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("bloombox.appearance.ios.preview-page")
@@ -181,11 +183,9 @@ struct BloomBoxIPhoneAppearanceView: View {
                 .frame(maxWidth: 280)
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(en ? "Illustration of the selected launcher appearance"
-                                    : "Ilustración de la apariencia seleccionada")
+                .accessibilityLabel(t("Ilustración de la apariencia seleccionada", "Illustration of the selected launcher appearance"))
                 .accessibilityValue(previewSummary)
-            Text(en ? "Preview with sample icons, clock and battery."
-                 : "Vista previa con iconos, hora y batería de ejemplo.")
+            Text(t("Vista previa con iconos, hora y batería de ejemplo.", "Preview with sample icons, clock and battery."))
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -195,11 +195,11 @@ struct BloomBoxIPhoneAppearanceView: View {
 
     private var previewSummary: String {
         let values = [
-            style.novaDock ? (en ? "Compact Dock" : "Dock compacto") : (en ? "Glass Dock" : "Dock de vidrio"),
+            style.novaDock ? (t("Dock compacto", "Compact Dock")) : (t("Dock de vidrio", "Glass Dock")),
             style.bar == .media ? "MediaBloom" : (style.novaSearchBar ? BloomBoxL10n.t("Buscar") : BloomBoxL10n.t("Nada")),
             style.barPosition == .top ? BloomBoxL10n.t("Arriba") : BloomBoxL10n.t("Abajo"),
-            style.novaDrawer ? (en ? "Grid drawer" : "Cajón en cuadrícula") : (en ? "Grouped library" : "Biblioteca por grupos"),
-            style.novaTopBar ? (en ? "Custom top bar" : "Barra superior personalizada") : (en ? "iOS top bar" : "Barra de iOS")
+            style.novaDrawer ? (t("Cajón en cuadrícula", "Grid drawer")) : (t("Biblioteca por grupos", "Grouped library")),
+            style.novaTopBar ? (t("Barra superior personalizada", "Custom top bar")) : (t("Barra de iOS", "iOS top bar"))
         ]
         return values.joined(separator: ", ")
     }
@@ -307,7 +307,7 @@ struct BloomBoxIPhoneAppearanceView: View {
         VStack(spacing: 16) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                Text(en ? "Search apps" : "Buscar apps")
+                Text(t("Buscar apps", "Search apps"))
                 Spacer(minLength: 0)
             }
             .font(.system(size: 11))
@@ -326,7 +326,7 @@ struct BloomBoxIPhoneAppearanceView: View {
                             }
                             .padding(8)
                             .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
-                            Text(group % 2 == 0 ? "Apps" : (en ? "Tools" : "Herramientas"))
+                            Text(group % 2 == 0 ? "Apps" : (t("Herramientas", "Tools")))
                                 .font(.system(size: 8))
                         }
                     }

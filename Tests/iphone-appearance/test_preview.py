@@ -37,6 +37,12 @@ assert "stylesData = encoded" in preview
 assert r"\Style.novaDrawer" in preview
 assert ".allowsHitTesting(false)" in preview
 assert "sample icons" in preview
+assert 'BloomBoxL10n.pick(spanish, english' in preview and 'en ? "' not in preview
+for language in ["en", "pt_BR"]:
+    strings = (root / "Resources" / (language + ".lproj") / "Localizable.strings").read_text()
+    keys = set(re.findall(r'^"([^"]+)"\s*=', strings, re.M))
+    for key in re.findall(r'\bt\("([^"]+)"', preview):
+        assert key in keys, (language, key)
 home = (bloom / "BloomBoxHomeScreen.swift").read_text()
 composition = (bloom / "BloomBoxHomeComposition.swift").read_text()
 for host in (preview, home):
