@@ -5,10 +5,11 @@ home = (root / "BloomBoxMinimalView.swift").read_text()
 store = (root / "BloomBoxStorefront.swift").read_text()
 catalog = (root / "BloomBoxCommunityView.swift").read_text()
 
-grid = home.split("private var drawerGrid", 1)[1].split("private func romGridTile", 1)[0]
+grid = home.split("private func drawerGrid", 1)[1].split("private func romGridTile", 1)[0]
 assert ".onChange(of: drawerResetRevision)" in grid
 assert ".onChange(of: drawer)" not in grid and "withAnimation" not in grid
 assert "transaction.disablesAnimations = true" in grid
+assert "stableScrollHeight: stableHeight" in grid
 close = home.split("private func setDrawer", 1)[1].split("private func setMenu", 1)[0]
 assert close.index("await Task.sleep") < close.index("drawerResetRevision &+= 1", close.index("await Task.sleep"))
 

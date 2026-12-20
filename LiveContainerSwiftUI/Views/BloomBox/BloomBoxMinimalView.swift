@@ -86,6 +86,7 @@ struct BloomBoxMinimalView: View {
     @AppStorage("BloomBox.Minimal.Dock.Caption") private var dockCaption = ""
     @State private var drawer = false
     @State private var drawerFollowsGesture = false
+    @State private var drawerFlickSettle = false
     @State private var plusMenu = false
     @State private var drawerQuery = MinimalDrawerQuery()
     @State private var gridIndex = MinimalGridIndex()
@@ -155,7 +156,8 @@ struct BloomBoxMinimalView: View {
                 tab(.inicio) {
                     // Construct the grid from app, profile and search state outside the
                     // scroll-driven view. A scroll tick changes layout, not its data.
-                    let grid = drawerGrid
+                    let grid = drawerGrid(stableHeight: drawerFlickSettle ?
+                        max(Metrics.firstRowHeight, layout.expanded - Metrics.fixedHeaderHeight - 50) : nil)
                     let feed = feedContent
                     MinimalHomeScrollDriver { compact, progress in
                         let closed = layout.closed - (layout.closed - layout.small) * compact
@@ -486,8 +488,9 @@ struct BloomBoxMinimalView: View {
                     .scaleEffect(iconScale, anchor: .top)
                     .contentShape(Rectangle())
                     .environment(\.minimalDrawerMotion,
-                                 MinimalDrawerTileMotion(progress: progress, gridHeight: gridHeight,
-                                                         open: drawer && !drawerFollowsGesture && drawerDrag == nil))
+                                 drawerFlickSettle ? .flick : MinimalDrawerTileMotion(
+                                    progress: progress, gridHeight: gridHeight,
+                                    open: drawer && !drawerFollowsGesture && drawerDrag == nil))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -560,10 +563,10 @@ struct BloomBoxMinimalView: View {
         .accessibilityLabel(label)
     }
 
-    @ViewBuilder private var drawerGrid: some View {
+    @ViewBuilder private func drawerGrid(stableHeight: CGFloat?) -> some View {
         let fullGrid = appsGrid()
         let grid = ScrollViewReader { proxy in
-            MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer) {
+            MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer, stableScrollHeight: stableHeight) {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: Metrics.gridOriginHeight).id("minimal.apps.origin")
                     fullGrid.padding(.bottom, 26)
@@ -724,6 +727,7 @@ struct BloomBoxMinimalView: View {
                     // and take the baseline from the current presentation on re-grab.
                     guard abs(value.translation.height) > abs(value.translation.width) else { return }
                     drawerCleanup?.cancel()
+                    drawerFlickSettle = false
                     drawerDrag = MinimalDrawerDrag(start: drawerMotion.presentedProgress, range: range)
                 }
                 guard let drag = drawerDrag else { return }
@@ -765,6 +769,9 @@ struct BloomBoxMinimalView: View {
         let target: CGFloat = open ? 1 : 0
         let willMove = drawerMotion.progress != target || drawer != open
         let settle = quickFlick ? MinimalMotion.flickSettle : MinimalMotion.settleSpring
+        // Fast releases animate the panel and its viewport, not each tile.
+        // Keep the same scroll layout until the close has finished.
+        drawerFlickSettle = quickFlick && willMove && !reduceMotion
         withAnimation(reduceMotion ? nil : settle) {
             // Keep the timed tile entrance for taps. Dragged tiles already
             // stagger with the panel and must not start a second animation.
@@ -784,6 +791,7 @@ struct BloomBoxMinimalView: View {
             try? await Task.sleep(nanoseconds: quickFlick ? 340_000_000 : 520_000_000)
             guard !Task.isCancelled, !drawer, drawerDrag == nil else { return }
             drawerCleanup = nil
+            drawerFlickSettle = false
             drawerResetRevision &+= 1
             drawerQuery.clear()
             usage = MinimalUsage.read(profileID)

@@ -144,6 +144,10 @@ assert "reduceMotion ? nil : settle" in home
 assert "velocity = value.velocity.height" in home and "velocity: velocity" in home
 assert "quickFlick ? MinimalMotion.flickSettle : MinimalMotion.settleSpring" in home
 assert "flickSettle = Animation.easeInOut(duration: 0.27)" in motion
+assert "drawerFlickSettle = quickFlick && willMove && !reduceMotion" in home
+assert "drawerFlickSettle ? .flick : MinimalDrawerTileMotion" in home
+assert "static let flick = Self(progress: 1, gridHeight: 0, open: false)" in motion
+assert home.count("drawerFlickSettle = false") == 3
 assert "initialVelocity(" not in home and "flickSpring(" not in motion
 assert "open: drawer && !drawerFollowsGesture && drawerDrag == nil" in home
 assert "drawerFollowsGesture = fromGesture && open" in home
@@ -179,7 +183,7 @@ assert "matches.count == 1" in shortcut_adapter and "liveBoardAppKey($0) == key"
 assert "BBGuestShortcut.target(url)" in launcher and 'url.host == "bb-guest"' in (views / "LCTabView.swift").read_text()
 assert "signSuccess && signError == nil" in launcher and "shortcutOffer = pendingShortcut" in launcher
 
-assert 'MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer)' in home
+assert 'MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer, stableScrollHeight: stableHeight)' in home
 assert 'MinimalScrollViewport(space: "minimal.feed.viewport", enabled: true,' in home
 assert 'onOffset: onOffset, stableScrollHeight: stableHeight' in home
 assert ".mask {" in home and "MinimalBoundsKey" in home

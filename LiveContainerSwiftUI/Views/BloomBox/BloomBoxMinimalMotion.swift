@@ -116,6 +116,9 @@ struct MinimalDrawerTileMotion {
     var progress: CGFloat
     var gridHeight: CGFloat
     var open: Bool
+
+    // Fixed environment value: the changing viewport reveals already laid-out tiles.
+    static let flick = Self(progress: 1, gridHeight: 0, open: false)
 }
 
 private struct MinimalDrawerMotionKey: EnvironmentKey {
