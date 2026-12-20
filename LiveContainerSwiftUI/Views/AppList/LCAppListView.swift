@@ -753,10 +753,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
     }
 
-    private var compatibleROMRetroArchGuests: [LCAppModel] {
-        visibleRetroArchGuests.filter { $0.appInfo.version() == BloomBoxRPGLegacyLaunch.testedNightly }
-    }
-
     private func retroArchGuest() -> LCAppModel? {
         let eligible = visibleRetroArchGuests
         return eligible.count == 1 ? eligible.first : nil
@@ -790,7 +786,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     // Probe the same local game and bundled core as launch, without granting
     // access, opening RetroArch or modifying its container.
     @MainActor private func canPlayDownload(_ game: BloomBoxRPGGameLibrary.Game) -> Bool {
-        let hosts = compatibleROMRetroArchGuests
+        let hosts = visibleRetroArchGuests
         guard hosts.count == 1, let host = hosts.first,
               let path = host.appInfo.bundlePath(), !path.isEmpty,
               let bundleID = host.appInfo.bundleIdentifier(),
@@ -819,21 +815,19 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             // install only; clearing it does not touch the new guest or saves.
             retroArchRequestData = Data()
         }
-        let hosts = compatibleROMRetroArchGuests
+        let hosts = visibleRetroArchGuests
         guard hosts.count <= 1 else {
             throw retroArchText("Hay dos o más copias compatibles de RetroArch. Deja visible solo la que quieres usar.",
                                 "More than one compatible RetroArch is installed. Leave only the copy you want to use visible.")
         }
-        guard let host = hosts.first,
-              let bundlePath = host.appInfo.bundlePath(), !bundlePath.isEmpty,
+        guard let host = hosts.first else {
+            throw retroArchText("Instala RetroArch para iOS como app invitada y déjala visible y desbloqueada.",
+                                "Install RetroArch for iOS as a visible, unlocked guest app.")
+        }
+        guard let bundlePath = host.appInfo.bundlePath(), !bundlePath.isEmpty,
               let bundleID = host.appInfo.bundleIdentifier() else {
-            let version = BloomBoxRPGLegacyLaunch.testedNightly
-            if visibleRetroArchGuests.isEmpty {
-                throw retroArchText("Instala RetroArch Nightly \(version) como app invitada y déjala visible y desbloqueada.",
-                                    "Install RetroArch Nightly \(version) as a visible, unlocked guest app.")
-            }
-            throw retroArchText("Esta copia de RetroArch no está lista para abrir ROMs desde BloomBox. Se requiere Nightly \(version).",
-                                "This RetroArch copy is not ready to launch ROMs from BloomBox. Nightly \(version) is required.")
+            throw retroArchText("No se pudo leer esta instalación de RetroArch.",
+                                "This RetroArch installation could not be read.")
         }
         guard !host.isAppRunning else {
             throw retroArchText("Cierra RetroArch antes de probar. Los permisos se aplican al iniciar.",
@@ -1840,7 +1834,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         .overlay {
             BloomDownloadOverlay(profile: activeLauncherProfileID, playable: canPlayDownload,
                                  openROM: openLocalROM,
-                                 shouldOfferRetroArch: { compatibleROMRetroArchGuests.isEmpty })
+                                 shouldOfferRetroArch: { visibleRetroArchGuests.isEmpty })
         }
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))

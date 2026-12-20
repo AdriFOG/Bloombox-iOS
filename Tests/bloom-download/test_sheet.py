@@ -32,11 +32,16 @@ assert "por ciento" in progress and ".frame(height: 8)" in progress
 assert "cornerRadii: CGSize(width: 32, height: 32)" in sheet
 
 assert "job.profile == profile" in overlay and "case .rom(_, .some(_)) = job.phase" in overlay
-assert "shouldOfferRetroArch()" in overlay and "compatibleROMRetroArchGuests.isEmpty" in launcher
+assert "shouldOfferRetroArch()" in overlay and "visibleRetroArchGuests.isEmpty" in launcher
 assert "No volver a recordar" in overlay and "hideRetroArchSuggestion = true" in overlay
 assert 'Button(downloadText("Usar otro emulador", "Use another emulator")) { reveal = true }' in overlay
 assert "2026-12-16_RetroArch.ipa" in overlay and "openURL(url)" in overlay
-assert "visibleRetroArchGuests.filter { $0.appInfo.version() == BloomBoxRPGLegacyLaunch.testedNightly }" in launcher
+rom_launch = launcher.split("private func testRPGLegacyLaunch", 1)[1].split("private func openRetroArchGuest", 1)[0]
+rom_probe = launcher.split("private func canPlayDownload", 1)[1].split("private func testRPGLegacyLaunch", 1)[0]
+for route in (rom_launch, rom_probe):
+    assert "let hosts = visibleRetroArchGuests" in route
+    assert "testedNightly" not in route and ".version()" not in route
+    assert "container.containerGuardEnabled" in route and "BloomBoxRPGLegacyLaunch.request(" in route
 assert "host.uiContainers.filter { $0.appIdentifier == bundleID }" in launcher
 assert "return owned.count == 1 ? owned.first?.folderName : nil" in launcher
 assert "retroArchScope($0) == pending.scope" in launcher

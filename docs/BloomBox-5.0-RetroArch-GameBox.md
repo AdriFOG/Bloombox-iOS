@@ -43,9 +43,10 @@ archivos descomprimidos dentro de `ROMs` (sin depender del nombre de la carpeta)
 | Game Boy / Game Boy Color | `.gb`, `.gbc` | Gambatte |
 | Nintendo 64 | `.n64`, `.v64`, `.z64` | Mupen64Plus-Next |
 
-Se conserva el requisito de la Nightly invitada y del acceso de lectura y
-escritura ya configurado para RetroArch en ContainerGuard. Un core ausente
-muestra un error; no se descarga ni se cambia de core automáticamente. Se
+Se requiere una sola instalación invitada elegible de RetroArch iOS y acceso
+de lectura y escritura en ContainerGuard. No se filtra por número de versión;
+la Nightly del 16 de diciembre sigue siendo la referencia probada. Si falta
+el core, se muestra un error sin descargar ni cambiar de core automáticamente. Se
 reutiliza el contenedor existente y no se migran partidas ni se activa JIT.
 Las pruebas locales validan el índice y el destino de arranque, no que los
 cores arranquen ni el rendimiento en un iPhone real.

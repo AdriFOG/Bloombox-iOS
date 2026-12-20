@@ -172,7 +172,7 @@ struct BloomDownloadOverlay: View {
         .confirmationDialog(downloadText("¿Con qué quieres abrir esta ROM?", "What do you want to open this ROM with?"),
                             isPresented: $offerRetroArch, titleVisibility: .visible) {
             Button(downloadText("Descargar RetroArch", "Download RetroArch")) {
-                // Link to the upstream build used for in-app launching, never download or install silently.
+                // Offer the tested upstream build; other versions are not rejected by version number.
                 if let url = URL(string: "https://buildbot.libretro.com/nightly/apple/ios-arm64/2026-12-16_RetroArch.ipa") {
                     openURL(url)
                 }
@@ -181,8 +181,8 @@ struct BloomDownloadOverlay: View {
             Button(downloadText("No volver a recordar", "Don’t remind me again")) { hideRetroArchSuggestion = true }
             Button(downloadText("Ahora no", "Not now"), role: .cancel) {}
         } message: {
-            Text(downloadText("La ROM ya está guardada. Puedes descargar la Nightly compatible de RetroArch e importarla como app invitada, o buscar el juego en ROMs desde otro emulador.",
-                              "Your ROM is saved. Download the compatible RetroArch Nightly and import it as a guest app, or find the game in ROMs from another emulator."))
+            Text(downloadText("La ROM ya está guardada. Puedes descargar la Nightly probada de RetroArch e importarla como app invitada, o buscar el juego en ROMs desde otro emulador.",
+                              "Your ROM is saved. Download the tested RetroArch Nightly and import it as a guest app, or find the game in ROMs from another emulator."))
         }
         .onChange(of: profile) { _ in
             expanded = false
