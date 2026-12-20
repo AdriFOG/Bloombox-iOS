@@ -26,6 +26,7 @@
 @property(nonatomic, strong) NSArray<UIButton *> *immersiveMenuButtons;
 @property(nonatomic) NSUInteger immersiveMenuGeneration;
 @property(nonatomic, strong) UIView *immersiveHandleMark;
+@property(nonatomic, strong) UILongPressGestureRecognizer *classicHandleDrag;
 @property(nonatomic, strong) NSLayoutConstraint *immersiveHandleCenterX;
 @property(nonatomic, strong) NSLayoutConstraint *immersiveHandleCenterY;
 @property(nonatomic, strong) NSLayoutConstraint *immersiveHandleWidth;
@@ -151,7 +152,7 @@
     [handle addTarget:self action:@selector(toggleImmersiveMenu) forControlEvents:UIControlEventTouchUpInside];
     UILongPressGestureRecognizer *drag = [[UILongPressGestureRecognizer alloc]
         initWithTarget:self action:@selector(dragImmersiveHandle:)];
-    drag.minimumPressDuration = .38;
+    self.classicHandleDrag = drag;
     drag.allowableMovement = 16;
     drag.cancelsTouchesInView = YES;
     [handle addGestureRecognizer:drag];
@@ -159,7 +160,7 @@
 
     UIView *mark = [UIView new];
     mark.translatesAutoresizingMaskIntoConstraints = NO;
-    mark.backgroundColor = [UIColor colorWithWhite:1 alpha:.58];
+    [BloomClassicBar applyToMark:mark gesture:drag];
     mark.layer.cornerRadius = 3.5;
     mark.userInteractionEnabled = NO;
     self.immersiveHandleMark = mark;
@@ -180,8 +181,14 @@
     ]];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(bloomNotchPreferencesChanged:)
                                                  name:@"BloomBox.GuestNavigationChanged" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(classicHandleChanged:)
+                                                 name:@"BloomBox.ClassicHandleChanged" object:nil];
     [self positionImmersiveHandleAnimated:NO];
     [self updateImmersiveMenuVisibility];
+}
+
+- (void)classicHandleChanged:(NSNotification *)notification {
+    [BloomClassicBar applyToMark:self.immersiveHandleMark gesture:self.classicHandleDrag];
 }
 
 - (void)bloomNotchPreferencesChanged:(NSNotification *)notification {

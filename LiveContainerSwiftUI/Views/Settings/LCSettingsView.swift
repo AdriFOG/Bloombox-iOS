@@ -460,6 +460,11 @@ struct LCSettingsView: View {
                 if appearanceLauncher != "gamebox" || openPersonalization != nil {
                     Section { launcherAppearanceShortcut(inMain: false) }
                 }
+                Section {
+                    NavigationLink { BloomBoxClassicBarSettings() } label: {
+                        Label(BloomBoxL10n.t("Barrita clásica"), systemImage: "capsule")
+                    }.accessibilityIdentifier("bloombox.appearance.classic-bar")
+                }
                 if BloomNotchHostView.isAvailableInRelease {
                     Section {
                         NavigationLink {
