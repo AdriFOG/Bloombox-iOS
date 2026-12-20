@@ -10,6 +10,9 @@ appearance = (views / "Settings/BloomBoxIPhoneAppearanceView.swift").read_text()
 assert "BloomBoxThemeActions()" in appearance and "BloomBoxThemeActions(onSaved: refresh)" in store
 assert "BloomBoxThemeLibrary.save(data, named: title" in store and "try onApply(BloomBoxThemeLibrary.readFile(selected))" in store
 assert "try applyImportedTheme(data)" in home and "try BloomBoxThemePackage.apply(" in home
+assert home.count("currentThemeData(localRecovery: true)") == 1
+assert "kCGImagePropertyGPSDictionary" in store and ".commonKeyLocation" in store
+assert 'if recovery {' in store and 'safe.hasPrefix("Recovery")' in store
 source = store[store.index("enum BloomBoxThemePackage {"):store.index("enum BloomBoxThemeLibrary {")]
 with tempfile.TemporaryDirectory() as folder:
     temp = Path(folder)

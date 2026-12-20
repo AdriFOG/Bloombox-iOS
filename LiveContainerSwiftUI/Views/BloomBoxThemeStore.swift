@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import ImageIO
+import AVFoundation
 import CryptoKit
 
 private struct BloomBoxThemeStoreShare: UIViewControllerRepresentable {
@@ -9,6 +10,27 @@ private struct BloomBoxThemeStoreShare: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: [url], applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// Keep original files intact. Decline export of an asset with location tags.
+private enum BloomBoxThemeMedia {
+    static func includesLocation(_ bytes: Data, url: URL) throws -> Bool {
+        if ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) {
+            let movie = AVURLAsset(url: url)
+            return movie.commonMetadata.contains { $0.commonKey == .commonKeyLocation }
+        }
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              CGImageSourceGetCount(source) > 0 else {
+            throw BloomBoxThemePackage.ThemeError.invalid("Invalid theme image.")
+        }
+        let tags = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
+        if tags?[kCGImagePropertyGPSDictionary as String] != nil { return true }
+        if let iptc = tags?[kCGImagePropertyIPTCDictionary as String] as? [String: Any] {
+            return ["City", "SubLocation", "CountryPrimaryLocationName", "ProvinceState"]
+                .contains { iptc[$0] != nil }
+        }
+        return false
+    }
 }
 
 /// Theme files contain presentation settings and user-supplied pictures only.
@@ -41,7 +63,7 @@ enum BloomBoxThemePackage {
     }
 
     static func capture(defaults: UserDefaults, profileID: String, wallpaperURL: URL,
-                        includeGreeting: Bool = false) throws -> Data {
+                        includeGreeting: Bool = false, localRecovery: Bool = false) throws -> Data {
         let style = BloomBoxLaunchPreferences.HomeAppearance.load(defaults)[profileID] ?? .init()
         let widgets = style.widgets
         let greeting = includeGreeting && widgets.showsGreeting
@@ -79,8 +101,19 @@ enum BloomBoxThemePackage {
                   let count = properties.fileSize, count > 0, count <= (maxBytes * 3 / 4) - total else {
                 throw ThemeError.invalid("Unsupported theme media or theme too large.")
             }
+            let bytes = try Data(contentsOf: url)
+            guard bytes.count == count else { throw ThemeError.invalid("Theme media changed.") }
+            if !localRecovery {
+                // Also check embedded XMP and QuickTime keys before sharing the original bytes.
+                let tagged = ["GPSLatitude", "GPSLongitude", "com.apple.quicktime.location", "location.ISO6709"]
+                    .contains { bytes.range(of: Data($0.utf8)) != nil }
+                let legacyLocation = bytes.range(of: Data([0xa9, 0x78, 0x79, 0x7a])) != nil
+                guard !tagged, !legacyLocation, try !BloomBoxThemeMedia.includesLocation(bytes, url: url) else {
+                    throw ThemeError.invalid(BloomBoxL10n.t("Una imagen o vídeo contiene datos de ubicación. Elige una copia sin ubicación antes de guardar o exportar el tema."))
+                }
+            }
             total += count
-            media[name] = try Data(contentsOf: url).base64EncodedString()
+            media[name] = bytes.base64EncodedString()
         }
         let portablePages = try pages.mapValues { items in
             try items.map { original -> BloomBoxPlacedWidget in
@@ -154,6 +187,21 @@ enum BloomBoxThemePackage {
               let strings = root["mediaBase64"] as? [String: String],
               strings.count <= 150 else {
             throw ThemeError.invalid("Invalid BloomBox theme (v2) or file exceeds 90 MB.")
+        }
+        // Reject non-property-list values before any import, media write or recovery change.
+        let textKeys = ["LiveBoardHiddenPages", "ManzanaPageWidgets", "LiveBoardWallpaperStyle",
+                        "ManzanaIconStyle", "BloomBoxLivingWidgetSettings", "BloomBoxWidgetMissingAppFallbacks",
+                        "LiveBoardHomeLayout", "BloomBoxPlacedWidgetsV2", "ManzanaMotionWallpaper"]
+        let flagKeys = ["LiveBoardLargeIcons", "darkModeIcon", "LiveBoardWallpaperFit",
+                        "BloomBoxAliveEnabled", "BloomBoxAliveIdleEnabled"]
+        guard textKeys.allSatisfy({ settings[$0] == nil || settings[$0] is String }),
+              flagKeys.allSatisfy({ settings[$0] == nil || settings[$0] is Bool }) else {
+            throw ThemeError.invalid("Invalid theme settings.")
+        }
+        if let dim = settings["LiveBoardWallpaperDim"] {
+            guard let number = dim as? NSNumber, (0...1).contains(number.doubleValue) else {
+                throw ThemeError.invalid("Invalid wallpaper dimming.")
+            }
         }
         let permittedKeys: Set<String> = [
             "wallpaper.jpg", "motion-wallpaper"
@@ -322,14 +370,16 @@ enum BloomBoxThemeLibrary {
             .appendingPathComponent("BloomBox/ThemeLibrary", isDirectory: true)
     }
 
-    static func save(_ data: Data, named name: String) throws -> URL {
+    static func save(_ data: Data, named name: String, recovery: Bool = false) throws -> URL {
         let payload = try BloomBoxThemePackage.read(data)
         let folder = directory
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let safe = String(name.prefix(45))
             .replacingOccurrences(of: "[^a-zA-Z0-9 _-]", with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let file = folder.appendingPathComponent((safe.isEmpty ? "Theme" : safe)
+        // A user-chosen name can never be swept up by automatic backup retention.
+        let title = recovery ? "Recovery" : (safe.hasPrefix("Recovery") ? "My " + safe : safe)
+        let file = folder.appendingPathComponent((title.isEmpty ? "Theme" : title)
              + "-" + String(UUID().uuidString.prefix(8)) + ".bbtheme")
         try data.write(to: file, options: .atomic)
         // Small still-image preview, never run or decode full animated GIF frames.
@@ -345,7 +395,7 @@ enum BloomBoxThemeLibrary {
             try? thumbnail.write(to: file.deletingPathExtension().appendingPathExtension("jpg"),
                                  options: .atomic)
         }
-        if name == "Recovery" {
+        if recovery {
             // Keep only the three most recent recovery copies to avoid storage growth.
             let backups = all().filter {
                 $0.deletingPathExtension().lastPathComponent.hasPrefix("Recovery-")
@@ -458,7 +508,7 @@ struct BloomBoxThemeActions: View {
                     let data = try BloomBoxThemePackage.capture(defaults: LiveContainerPreferencesAdapter.defaults,
                         profileID: id, wallpaperURL: wallpaperURL, includeGreeting: include)
                     if !export {
-                        return try BloomBoxThemeLibrary.save(data, named: title == "Recovery" ? "My Recovery" : title)
+                        return try BloomBoxThemeLibrary.save(data, named: title, recovery: false)
                     }
                     let file = FileManager.default.temporaryDirectory
                         .appendingPathComponent("BloomBox-" + UUID().uuidString + ".bbtheme")

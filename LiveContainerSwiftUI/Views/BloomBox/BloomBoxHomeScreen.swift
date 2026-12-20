@@ -2716,9 +2716,10 @@ struct BloomBoxHomeScreen: View {
         alivePlayfulActive = false
     }
 
-    private func currentThemeData() throws -> Data {
+    private func currentThemeData(localRecovery: Bool = false) throws -> Data {
         try BloomBoxThemePackage.capture(defaults: LiveContainerPreferencesAdapter.defaults,
-                                          profileID: themeActiveID, wallpaperURL: wallpaperURL)
+                                          profileID: themeActiveID, wallpaperURL: wallpaperURL,
+                                          localRecovery: localRecovery)
     }
 
     private func exportCurrentTheme() {
@@ -2748,8 +2749,8 @@ struct BloomBoxHomeScreen: View {
     private func applyImportedTheme(_ data: Data) throws {
         // Validate and save a recovery copy before applying any new visual settings.
         _ = try BloomBoxThemePackage.read(data)
-        let old = try currentThemeData()
-        _ = try BloomBoxThemeLibrary.save(old, named: "Recovery")
+        let old = try currentThemeData(localRecovery: true)
+        _ = try BloomBoxThemeLibrary.save(old, named: "Recovery", recovery: true)
         let newLayout = try BloomBoxThemePackage.apply(
             data, defaults: LiveContainerPreferencesAdapter.defaults,
             currentLayout: layout, appKeys: appKeys, favorites: favoriteKeys,

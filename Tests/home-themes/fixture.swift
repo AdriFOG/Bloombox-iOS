@@ -1,4 +1,9 @@
 // Stand-ins for the image codecs only. The test exercises actual file I/O and preferences.
+enum BloomBoxL10n { static func t(_ key: String) -> String { key } }
+enum BloomBoxThemeMedia {
+    // Linux does not have ImageIO or AVFoundation. Simulate a native GPS metadata hit.
+    static func includesLocation(_ bytes: Data, url: URL) throws -> Bool { bytes == Data("tagged".utf8) }
+}
 typealias CFData = Data
 func CGImageSourceCreateWithData(_ d: Data, _ options: Any?) -> Data? { d.isEmpty ? nil : d }
 func CGImageSourceGetCount(_ d: Data) -> Int { 1 }
@@ -74,6 +79,21 @@ precondition(restored.city == "localCity" && restored.novaSearchShortcut == "loc
 precondition(defaults.string(forKey: "BloomBoxPlacedWidgetsV2")!.contains(widget.id))
 _ = try apply(optIn)
 precondition(Style.load(defaults)["to"]?.widgets.greeting == "privateHello" && Style.load(defaults)["from"] == src)
+for raw in [Data("tagged".utf8),Data("exif:GPSLatitude".utf8),Data("com.apple.quicktime.location.ISO6709".utf8),
+            Data([0xa9,0x78,0x79,0x7a])] {
+    try raw.write(to: wallpaper)
+    let blocked = try? BloomBoxThemePackage.capture(defaults: defaults, profileID: "from", wallpaperURL: wallpaper)
+    let original = try Data(contentsOf: wallpaper)
+    precondition(blocked == nil && original == raw)
+    let local = try BloomBoxThemePackage.capture(defaults: defaults, profileID: "from", wallpaperURL: wallpaper,
+                                                 localRecovery: true)
+    precondition(!local.isEmpty)
+}
+try bytes.write(to: wallpaper)
+let invalidFlag = try JSONSerialization.data(withJSONObject: ["format":"bbtheme","version":2,
+    "mediaBase64":[String:String](), "settings":["LiveBoardLargeIcons":NSNull()]])
+precondition((try? apply(invalidFlag)) == nil && Style.load(defaults)["from"] == src)
+print("PASS: location tags blocked for sharing, untouched originals, private recovery and invalid flag rejected")
 print("PASS: capture → .bbtheme → store apply, two profiles, widgets, wallpaper, Dock, drawer and privacy")
 let legacy = #"{"novaDock":true,"novaDrawer":false,"novaTopBar":true,"novaSearchBar":true,"cherryBloom":{"showsPlayer":false,"showsGreeting":true,"greeting":"legacy","showsWeather":false,"showsDate":true}}"#
 func wrapped(_ text: String) throws -> Data {
