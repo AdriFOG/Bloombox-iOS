@@ -31,3 +31,12 @@ check(!fm.fileExists(atPath: oldest.path) && !fm.fileExists(atPath: second.path)
 check(fm.fileExists(atPath: latest.path) && fm.fileExists(atPath: unrelated.path),
       "Pinned news image and unrelated media should survive")
 print("BloomBox News GIF cache: HTTPS validation, eviction, pinned asset and unrelated files passed.")
+
+check(BloomBoxNewsCachePolicy.feedLanguage(preferred: "pt-BR", system: "es-MX") == "pt-BR",
+      "The explicit Brazilian Portuguese choice overrides the device language")
+check(BloomBoxNewsCachePolicy.feedLanguage(preferred: "system", system: "pt_BR") == "pt-BR",
+      "System Brazilian Portuguese loads the Brazilian edition")
+check(BloomBoxNewsCachePolicy.feedLanguage(preferred: "en", system: "pt-BR") == "en",
+      "An explicit English choice still loads the English edition")
+check(BloomBoxNewsCachePolicy.feedLanguage(preferred: "es", system: "en-US") == "es",
+      "The Spanish edition remains selectable")

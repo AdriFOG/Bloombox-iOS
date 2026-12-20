@@ -4,6 +4,13 @@ import Foundation
 enum BloomBoxNewsCachePolicy {
     static let maxBytes = 64 * 1024 * 1024
 
+    static func feedLanguage(preferred: String, system: String) -> String {
+        let effective = (preferred == "system" ? system : preferred)
+            .lowercased().replacingOccurrences(of: "_", with: "-")
+        if effective == "pt" || effective == "pt-br" || effective.hasPrefix("pt-br-") { return "pt-BR" }
+        return effective.hasPrefix("en") ? "en" : "es"
+    }
+
     static func isHTTPS(_ url: URL) -> Bool {
         url.scheme?.lowercased() == "https" &&
         (url.host?.isEmpty == false) &&

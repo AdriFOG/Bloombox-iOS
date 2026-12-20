@@ -473,8 +473,21 @@ private struct BloomBoxRemoteNewsSection: View {
     private var feedAddress = ""
     @AppStorage("BloomBoxPreferredLanguage", store: LCUtils.appGroupUserDefault)
     private var preferredLanguage = "system"
-    private var english: Bool { (preferredLanguage == "system" ? (Locale.preferredLanguages.first ?? "en") : preferredLanguage).lowercased().hasPrefix("en") }
-    private var defaultFeed: String { "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/news/\(english ? "en" : "es").json" }
+    private var feedLanguage: String {
+        BloomBoxNewsCachePolicy.feedLanguage(preferred: preferredLanguage, system: Locale.preferredLanguages.first ?? "en")
+    }
+    private static func officialFeed(_ language: String) -> String {
+        "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/news/\(language).json"
+    }
+    private var defaultFeed: String { Self.officialFeed(feedLanguage) }
+
+    private func newsText(_ spanish: String, _ english: String, _ brazilian: String) -> String {
+        switch feedLanguage {
+        case "pt-BR": return brazilian
+        case "en": return english
+        default: return spanish
+        }
+    }
     // Earlier builds persisted the old built-in feed URL. Treat that legacy
     // default as automatic so upgrades use the AdriFOG remote catalog and its locale feeds.
     // Preserve any genuinely custom HTTPS news source selected by the user.
@@ -487,6 +500,7 @@ private struct BloomBoxRemoteNewsSection: View {
         return saved
     }
     @State private var posts: [BloomBoxNewsPost] = []
+    @State private var displayedSource: String?
     @State private var loading = false
     @State private var error: String?
     @State private var editingFeed = false
@@ -499,7 +513,7 @@ private struct BloomBoxRemoteNewsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
-                Label(BloomBoxL10n.pick("Novedades de BloomBox", "BloomBox News", useEnglish: english),
+                Label(newsText("Novedades de BloomBox", "BloomBox News", "Novidades do BloomBox"),
                       systemImage: "newspaper.fill")
                     .font(.headline)
                 Spacer(minLength: 4)
@@ -510,26 +524,26 @@ private struct BloomBoxRemoteNewsSection: View {
                         Image(systemName: "chevron.left")
                     }
                     .modifier(MinimalOptionalPress(systemTint: true))
-                    .accessibilityLabel(BloomBoxL10n.pick("Noticia anterior", "Previous news", useEnglish: english))
+                    .accessibilityLabel(newsText("Noticia anterior", "Previous news", "Notícia anterior"))
                     Button {
                         currentPostIndex = (currentPostIndex + 1) % posts.count
                     } label: {
                         Image(systemName: "chevron.right")
                     }
                     .modifier(MinimalOptionalPress(systemTint: true))
-                    .accessibilityLabel(BloomBoxL10n.pick("Siguiente noticia", "Next news", useEnglish: english))
+                    .accessibilityLabel(newsText("Siguiente noticia", "Next news", "Próxima notícia"))
                 }
                 Button { refreshRevision &+= 1 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .disabled(loading)
-                .accessibilityLabel(BloomBoxL10n.pick("Actualizar novedades", "Refresh news", useEnglish: english))
+                .accessibilityLabel(newsText("Actualizar novedades", "Refresh news", "Atualizar notícias"))
                 Button { feedDraft = activeFeed; editingFeed = true } label: {
                     Image(systemName: "link")
                 }
-                .accessibilityLabel(BloomBoxL10n.pick("Cambiar fuente de noticias", "Change news source", useEnglish: english))
+                .accessibilityLabel(newsText("Cambiar fuente de noticias", "Change news source", "Alterar fonte de notícias"))
             }
-            if loading && posts.isEmpty { ProgressView(BloomBoxL10n.pick("Cargando novedades…", "Loading news…", useEnglish: english)) }
+            if loading && posts.isEmpty { ProgressView(newsText("Cargando novedades…", "Loading news…", "Carregando notícias…")) }
             if let error, posts.isEmpty {
                 Text(error).font(.caption).foregroundStyle(.secondary)
             }
@@ -567,9 +581,9 @@ private struct BloomBoxRemoteNewsSection: View {
                                 }
                             }
                             .frame(maxWidth: .infinity)
-                            .accessibilityLabel(english
-                                ? "News \(currentPostIndex + 1) of \(posts.count)"
-                                : "Noticia \(currentPostIndex + 1) de \(posts.count)")
+                            .accessibilityLabel(newsText("Noticia \(currentPostIndex + 1) de \(posts.count)",
+                                "News \(currentPostIndex + 1) of \(posts.count)",
+                                "Notícia \(currentPostIndex + 1) de \(posts.count)"))
                         }
                     }
                     .padding(13)
@@ -579,7 +593,7 @@ private struct BloomBoxRemoteNewsSection: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("bloombox.news.article.preview")
-                .accessibilityHint(BloomBoxL10n.pick("Abrir noticia completa", "Open full article", useEnglish: english))
+                .accessibilityHint(newsText("Abrir noticia completa", "Open full article", "Abrir notícia completa"))
             }
         }
         .task(id: "\(refreshRevision)|\(activeFeed)") { await refresh() }
@@ -612,59 +626,75 @@ private struct BloomBoxRemoteNewsSection: View {
                         .padding(16)
                     }
                 }
-                .navigationTitle(BloomBoxL10n.pick("Novedades", "News", useEnglish: english))
+                .navigationTitle(newsText("Novedades", "News", "Novidades"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: english)) { expandedPost = nil }
+                        Button(newsText("Listo", "Done", "Concluído")) { expandedPost = nil }
                     }
                 }
             }
             .navigationViewStyle(.stack)
         }
-        .alert("Fuente de novedades", isPresented: $editingFeed) {
-            TextField("Enlace HTTPS a JSON", text: $feedDraft)
+        .alert(newsText("Fuente de novedades", "News source", "Fonte de notícias"), isPresented: $editingFeed) {
+            TextField(newsText("Enlace HTTPS a JSON", "HTTPS link to JSON", "Link HTTPS para o JSON"), text: $feedDraft)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Guardar") {
+            Button(newsText("Guardar", "Save", "Salvar")) {
                 let input = feedDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard let url = URL(string: input),
                       url.scheme?.lowercased() == "https" else {
-                    error = "Usa un enlace HTTPS válido."
+                    error = newsText("Usa un enlace HTTPS válido.", "Use a valid HTTPS link.", "Use um link HTTPS válido.")
                     return
                 }
                 feedAddress = url.absoluteString
             }
-            Button("Cancelar", role: .cancel) {}
+            Button(newsText("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
         } message: {
-            Text("Puedes modificar las noticias desde cualquier archivo JSON remoto, sin reinstalar BloomBox.")
+            Text(newsText("Puedes modificar las noticias desde cualquier archivo JSON remoto, sin reinstalar BloomBox.",
+                          "You can change the news source without reinstalling BloomBox.",
+                          "Você pode alterar a fonte de notícias sem reinstalar o BloomBox."))
         }
         .accessibilityIdentifier("bloombox.news.remote")
     }
 
     @MainActor private func refresh() async {
         guard let url = URL(string: activeFeed), url.scheme?.lowercased() == "https" else {
-            error = "La fuente debe ser HTTPS."; return
+            error = newsText("La fuente debe ser HTTPS.", "The source must use HTTPS.", "A fonte deve usar HTTPS."); return
         }
         let revision = refreshRevision
         let source = activeFeed
+        if displayedSource != nil && displayedSource != source {
+            posts = []
+            currentPostIndex = 0
+            expandedPost = nil
+        }
         loading = true
         defer { if revision == refreshRevision && source == activeFeed { loading = false } }
         do {
             var request = URLRequest(url: url)
             request.cachePolicy = .reloadIgnoringLocalCacheData
             request.timeoutInterval = 15
-            let (data, response) = try await URLSession.shared.data(for: request)
+            var (data, response) = try await URLSession.shared.data(for: request)
+            // If the Portuguese edition isn't available yet, fall back only for the built-in source.
+            if (response as? HTTPURLResponse)?.statusCode == 404,
+               source == Self.officialFeed("pt-BR"), let fallback = URL(string: Self.officialFeed("en")) {
+                try Task.checkCancellation()
+                var fallbackRequest = request
+                fallbackRequest.url = fallback
+                (data, response) = try await URLSession.shared.data(for: fallbackRequest)
+            }
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   data.count <= 256_000 else { throw BloomBoxMotionMedia.failure("La lista de noticias no está disponible.") }
             let next = try await MinimalNewsLoader.shared.posts(data)
             guard !Task.isCancelled, revision == refreshRevision, source == activeFeed else { return }
             posts = next
+            displayedSource = source
             currentPostIndex = min(currentPostIndex, max(0, posts.count - 1))
             error = nil
         } catch {
             guard !Task.isCancelled, revision == refreshRevision, source == activeFeed else { return }
-            self.error = BloomBoxL10n.pick("No se pudieron cargar las noticias. Desliza o toca actualizar para intentar otra vez.", "Could not load news. Tap refresh to try again.", useEnglish: english)
+            self.error = newsText("No se pudieron cargar las noticias. Desliza o toca actualizar para intentar otra vez.", "Could not load news. Tap refresh to try again.", "Não foi possível carregar as notícias. Toque em atualizar para tentar novamente.")
         }
     }
 }
