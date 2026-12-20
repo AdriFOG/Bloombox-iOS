@@ -1,5 +1,6 @@
 import SwiftUI
 import CryptoKit
+import UniformTypeIdentifiers
 
 // Legacy LiveContainer file-management adapter. This screen belongs alongside
 // the native tweak folder tools, not in the host-independent BloomBox UI layer.
@@ -90,6 +91,19 @@ enum BloomBoxInstalledTweaks {
             }
             throw error
         }
+    }
+
+    /// Accept exactly one reviewed artifact, without modifying a guest or its receipts.
+    static func keepReviewed(_ review: BloomDebInspector.Review, name: String,
+                             catalogue: [BloomBoxTweakEntry]) throws {
+        let normalized = name.lowercased()
+        guard isValidName(name), review.components.contains(where: { $0.name == name }),
+              normalFile(review.folder.appendingPathComponent(name)),
+              !catalogue.contains(where: { $0.assetName.lowercased() == normalized }),
+              !readAssociations().keys.contains(where: { $0.lowercased() == normalized }),
+              !readVersions().keys.contains(where: { $0.lowercased() == normalized })
+        else { throw BloomDebInspector.Problem.conflict }
+        try review.keep(name, in: library)
     }
 
     static func appID(_ app: LCAppModel) -> String {
@@ -469,6 +483,7 @@ struct BloomBoxMyTweaksView: View {
                          : "\(count) tweaks · \(megabytes) MB en total")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
+                BloomDebImportButton(catalogue: catalog.entries, didKeep: reload)
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Buscar por nombre o nivel", text: $search)
@@ -549,6 +564,116 @@ struct BloomBoxMyTweaksView: View {
         .sheet(isPresented: $showStore, onDismiss: reload) {
             BloomBoxTweakStore(apps: apps, focusedApp: nil)
                 .environmentObject(sharedModel)
+        }
+    }
+}
+
+private struct BloomDebImportButton: View {
+    let catalogue: [BloomBoxTweakEntry]
+    let didKeep: () -> Void
+    @State private var picking = false
+    @State private var review: BloomDebInspector.Review?
+    @State private var worker: Task<BloomDebInspector.Review, Error>?
+    @State private var message: String?
+    @State private var chosen = ""
+
+    var body: some View {
+        HStack {
+            Button { picking = true } label: {
+                Label(BloomBoxL10n.t("Importar .deb"), systemImage: "shippingbox")
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(worker != nil)
+            .accessibilityIdentifier("bloombox.my-tweaks.deb")
+            if worker != nil {
+                ProgressView()
+                Button(BloomBoxL10n.t("Cancelar")) { worker?.cancel() }
+            }
+        }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: "deb") ?? .data]) { result in
+            do { inspect(try result.get()) }
+            catch { if (error as NSError).code != NSUserCancelledError { message = error.localizedDescription } }
+        }
+        .sheet(item: $review) { package in
+            NavigationView {
+                Form {
+                    Section {
+                        Text(verbatim: package.package).font(.headline)
+                        Text(verbatim: package.version + " · " + package.architecture)
+                        if let deps = package.dependencies {
+                            Text(BloomBoxL10n.t("Dependencias declaradas"))
+                            Text(verbatim: deps).font(.caption)
+                        }
+                    }
+                    Section {
+                        ForEach(package.components) { item in
+                            Button {
+                                chosen = item.name
+                            } label: {
+                                HStack {
+                                    Image(systemName: chosen == item.name ? "checkmark.circle.fill" : "circle")
+                                    Text(verbatim: item.name)
+                                    Spacer()
+                                    Text(ByteCountFormatter.string(fromByteCount: Int64(item.size), countStyle: .file))
+                                        .font(.caption)
+                                }
+                            }
+                        }
+                    }
+                    Section {
+                        Text(BloomBoxL10n.t("Origen sin verificar. Solo se guardará el componente elegido, inactivo. No se instalarán dependencias ni se aplicarán filtros."))
+                            .font(.footnote)
+                        Button(BloomBoxL10n.t("Guardar en Mis tweaks")) {
+                            do {
+                                try BloomBoxInstalledTweaks.keepReviewed(package, name: chosen, catalogue: catalogue)
+                                review = nil
+                                didKeep()
+                            } catch {
+                                review = nil
+                                message = BloomBoxL10n.t("No se guardó el componente. Comprueba el nombre y el espacio disponible.")
+                            }
+                        }.disabled(chosen.isEmpty)
+                        .accessibilityIdentifier("bloombox.my-tweaks.keep")
+                    }
+                }
+                .navigationTitle(BloomBoxL10n.t("Revisar paquete"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(BloomBoxL10n.t("Cancelar")) { review = nil }
+                    }
+                }
+            }.navigationViewStyle(.stack)
+        }
+        .alert(BloomBoxL10n.t("Importar .deb"), isPresented: Binding(
+            get: { message != nil }, set: { if !$0 { message = nil } }
+        )) {
+            Button("OK") { message = nil }
+        } message: { Text(message ?? "") }
+        .onDisappear { worker?.cancel() }
+    }
+
+    private func inspect(_ file: URL) {
+        guard worker == nil else { return }
+        chosen = ""
+        let task = Task.detached(priority: .userInitiated) {
+            let scoped = file.startAccessingSecurityScopedResource()
+            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+            return try BloomDebInspector.inspect(file)
+        }
+        worker = task
+        Task {
+            defer { worker = nil }
+            do {
+                let result = try await task.value
+                if !task.isCancelled { review = result }
+            } catch is CancellationError {
+                return
+            } catch BloomDebInspector.Problem.limit {
+                message = BloomBoxL10n.t("El paquete supera los límites de tamaño o cantidad de archivos.")
+            } catch {
+                message = BloomBoxL10n.t("Paquete no compatible o inseguro. Solo se admiten bibliotecas y frameworks simples de iOS arm64 sin scripts ni enlaces.")
+            }
         }
     }
 }
