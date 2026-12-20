@@ -115,6 +115,19 @@ enum BloomBoxProfileStore {
         // No filesystem operation touches an installed app or its containers.
         // Keep historical container mappings for possible data recovery.
         removePhoto(for: victim)
+        // Delete this profile's city, greeting and forecast, including prototype settings.
+        var styles = BloomBoxLaunchPreferences.HomeAppearance.load(defaults)
+        styles.removeValue(forKey: id)
+        if let data = BloomBoxLaunchPreferences.HomeAppearance.write(styles) {
+            defaults.set(data, forKey: BloomBoxLaunchPreferences.homeAppearanceKey)
+        }
+        let legacy = BloomBoxLaunchPreferences.LegacyWidgets.key
+        if let data = defaults.data(forKey: legacy),
+           var records = try? JSONDecoder().decode([String: BloomBoxLaunchPreferences.LegacyWidgets].self, from: data),
+           records.removeValue(forKey: id) != nil, let saved = try? JSONEncoder().encode(records) {
+            defaults.set(saved, forKey: legacy)
+        }
+        UserDefaults.standard.removeObject(forKey: BloomBoxHomeWeather.key(id))
         if defaults.string(forKey: activeKey) == id {
             defaults.set(BloomBoxUserProfile.primaryID, forKey: activeKey)
             NotificationCenter.default.post(name: didActivate,

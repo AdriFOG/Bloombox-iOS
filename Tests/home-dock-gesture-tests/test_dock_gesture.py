@@ -12,7 +12,10 @@ assert "private func dock(width: CGFloat, homePageIndex: Int)" in home
 assert "layout.dock.indices.contains(slot)" in home
 assert "ForEach(0..<4, id:" in home
 assert "layout.moveToDock(key, at: slot, fallbackPage: homePageIndex)" in home
-assert "bloomBoxHomeDockGlass(radius: 33)" in home
+composition = (ui / "BloomBoxHomeComposition.swift").read_text()
+assert "BloomBoxHomeDockSurface(compact: novaStyle" in home
+assert "bloomBoxHomeDockGlass(radius: 33)" in composition and "if compact { icons }" in composition
+assert 'style.scrollsGrid(height: size.height' in home and 'value.startLocation.y >= style.topHeight' in home
 assert 'padding(.bottom, -22)' not in home, "Negative Dock padding makes its glass appear truncated"
 assert "let panelWidth = max(240, width - 24)" in home
 assert "let cellWidth = (panelWidth - 16) / 4" in home

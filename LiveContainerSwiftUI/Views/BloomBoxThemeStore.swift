@@ -129,7 +129,7 @@ enum BloomBoxThemePackage {
         style.barPosition = home.position ?? .bottom
         if let old = home.cherryBloom, home.bar == nil {
             // 5.0 wrote a stock illustration into every export, even when unused.
-            if old.showsPlayer || !old.showsGreeting || old.greeting != "Ohayou !!" || !old.showsDate || !old.showsWeather {
+            if !old.isStockExample {
                 style.widgets = old.widgets
                 if old.showsPlayer { style.bar = .media }
             }

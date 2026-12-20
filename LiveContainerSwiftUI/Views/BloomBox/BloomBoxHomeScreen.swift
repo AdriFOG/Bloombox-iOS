@@ -10,7 +10,8 @@ struct BloomBoxHomeScreen: View {
     @AppStorage(BloomBoxLaunchPreferences.homeAppearanceKey, store: LiveContainerPreferencesAdapter.defaults)
     private var iosHomeStyles = Data()
     private var iosHomeAppearance: BloomBoxLaunchPreferences.HomeAppearance {
-        BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles, legacy: LiveContainerPreferencesAdapter.defaults.data(forKey: BloomBoxLaunchPreferences.LegacyWidgets.key))[themeActiveID] ?? .init()
+        let old = LiveContainerPreferencesAdapter.defaults.data(forKey: BloomBoxLaunchPreferences.LegacyWidgets.key)
+        return BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles, legacy: old)[themeActiveID] ?? .init()
     }
     private var homeTopBarStyle: String {
         launcherPreference == "ios" && iosHomeAppearance.novaTopBar ? "nova" : launcherPreference
@@ -839,6 +840,13 @@ struct BloomBoxHomeScreen: View {
                 guard !searching, !editing, !installInProgress, huskStartingGame == nil,
                       openFolder == nil, page > 0, page < libraryPageIndex,
                       abs(value.translation.height) > abs(value.translation.width) * 1.4 else { return }
+                let style = iosHomeAppearance
+                if style.scrollsGrid(height: size.height, large: largeIcons, editing: editing) {
+                    // Vertical drags in the scrolling icon grid belong to the scroll view.
+                    let end = size.height - style.footerHeight(large: largeIcons)
+                    if end - style.topHeight < 136 ||
+                        (value.startLocation.y >= style.topHeight && value.startLocation.y < end) { return }
+                }
                 if value.translation.height > 65 { beginSearch() }
                 else if iosHomeAppearance.novaDrawer && value.translation.height < -65 {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
@@ -1690,7 +1698,7 @@ struct BloomBoxHomeScreen: View {
                     .frame(maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 20) {
+                    BloomBoxHomeDrawerGrid(style: iosHomeAppearance) {
                         ForEach(entries, id: \.self) { key in
                             libraryLaunchIcon(key, size: iconSize, label: true)
                                 .frame(maxWidth: .infinity, minHeight: iconSize + 24, alignment: .top)
@@ -1737,8 +1745,7 @@ struct BloomBoxHomeScreen: View {
                 if libraryQuery.isEmpty {
                     BloomBoxPrivateAppsAccessButton(english: englishUI)
                         .padding(.horizontal, 22)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 2),
-                              alignment: .center, spacing: 26) {
+                    BloomBoxHomeDrawerGrid(style: iosHomeAppearance) {
                         ForEach(librarySections) { section in
                             VStack(spacing: 9) {
                                 librarySectionTile(section)
@@ -3603,7 +3610,7 @@ struct BloomBoxHomeScreen: View {
         let models = appMap
         let panelWidth = max(240, width - 24)
         let novaStyle = iosHomeAppearance.novaDock
-        let panelHeight: CGFloat = novaStyle ? (largeIcons ? 82 : 68) : (largeIcons ? 112 : 102)
+        let panelHeight = BloomBoxLaunchPreferences.HomeAppearance.dockHeight(compact: novaStyle, large: largeIcons)
         let cellWidth = (panelWidth - 16) / 4
         let icons = HStack(spacing: 0) {
             ForEach(0..<4, id: \.self) { slot in
@@ -3630,12 +3637,7 @@ struct BloomBoxHomeScreen: View {
                 .accessibilityIdentifier("home.dock.slot.\(slot)")
             }
         }
-        .padding(.horizontal, 8)
-        .frame(width: panelWidth, height: panelHeight)
-        return Group {
-            if novaStyle { icons }
-            else { icons.bloomBoxHomeDockGlass(radius: 33) }
-        }
+        return BloomBoxHomeDockSurface(compact: novaStyle, large: largeIcons, width: panelWidth) { icons }
         .contentShape(RoundedRectangle(cornerRadius: 33))
         .bloomBoxTourAnchor("dock")
         .accessibilityIdentifier("home.dock")
@@ -3683,7 +3685,7 @@ struct BloomBoxHomeScreen: View {
 
     private func setDockShortcut(_ key: String?, profileID: String) {
         guard profileID == themeActiveID, launcherPreference == "ios" else { return }
-        var styles = BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles, legacy: LiveContainerPreferencesAdapter.defaults.data(forKey: BloomBoxLaunchPreferences.LegacyWidgets.key))
+        var styles = BloomBoxLaunchPreferences.HomeAppearance.load(LiveContainerPreferencesAdapter.defaults)
         guard var style = styles[profileID], style.novaSearchBar else { return }
         if let key, layout.hidden.contains(key) || !appKeys.contains(key) { return }
         style.novaSearchShortcut = key

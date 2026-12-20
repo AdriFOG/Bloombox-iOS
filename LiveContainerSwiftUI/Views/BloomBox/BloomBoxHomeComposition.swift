@@ -17,38 +17,45 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
 
     private var top: Bool { style.bar != .none && style.barPosition == .top }
     private var hasBar: Bool { style.bar != .none }
-    private var headerHeight: CGFloat {
-        let widgets = style.widgets
-        return (widgets.showsGreeting ? 32 : 0) + (widgets.showsDate || widgets.showsWeather ? 48 : 0)
+    var body: some View {
+        let footerHeight = style.footerHeight(large: largeIcons)
+        let space = height - style.topHeight - footerHeight
+        let minimum: CGFloat = editing ? 501 : 471
+        if space < 136 && (style.widgets.visible || hasBar) {
+            // A short landscape viewport cannot fit a fixed footer plus even two rows.
+            ScrollView(.vertical, showsIndicators: false) {
+                page(space: minimum, minimum: minimum, scroll: false)
+            }
+        } else {
+            page(space: space, minimum: minimum,
+                 scroll: style.scrollsGrid(height: height, large: largeIcons, editing: editing))
+                .frame(height: height)
+        }
     }
 
-    var body: some View {
-        let reserved: CGFloat = (largeIcons ? 178 : 164) + (hasBar ? 52 : 0) + headerHeight
-        let space = height - reserved
-        let minimum: CGFloat = editing ? 501 : 471
+    private func page(space: CGFloat, minimum: CGFloat, scroll: Bool) -> some View {
         VStack(spacing: 0) {
             if top { bar.padding(.vertical, 4) }
             if style.widgets.visible {
                 BloomBoxHomeWidgets(style: style, profile: profile, active: active)
-                    .frame(height: headerHeight)
+                    .frame(height: style.headerHeight)
                     .padding(.horizontal, 16)
                     .disabled(editing)
             }
-            if space < minimum && (style.widgets.visible || hasBar) {
+            if scroll {
                 ScrollView(.vertical, showsIndicators: false) {
                     grid(minimum).frame(height: minimum)
                 }
             } else {
-                grid(max(400, space))
+                grid(max(400, space)).frame(height: max(0, space))
             }
             VStack(spacing: 0) {
                 footer()
                 if hasBar && !top { bar.padding(.top, 8) }
             }
             .padding(.bottom, 4)
-            .frame(height: (largeIcons ? 178 : 164) + (hasBar && !top ? 52 : 0), alignment: .bottom)
+            .frame(height: style.footerHeight(large: largeIcons), alignment: .bottom)
         }
-        .frame(height: height)
     }
 
     private var bar: some View {
@@ -80,6 +87,33 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
         .background(Color.white, in: Capsule())
         .padding(.horizontal, 16)
         .disabled(editing)
+    }
+}
+
+struct BloomBoxHomeDrawerGrid<Content: View>: View {
+    let style: BloomBoxLaunchPreferences.HomeAppearance
+    var scale: CGFloat = 1
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let nova = style.novaDrawer
+        let item = GridItem(.flexible(), spacing: (nova ? 6 : 18) * scale)
+        LazyVGrid(columns: Array(repeating: item, count: nova ? 5 : 2),
+                  alignment: .center, spacing: (nova ? 20 : 26) * scale, content: content)
+    }
+}
+
+struct BloomBoxHomeDockSurface<Content: View>: View {
+    let compact: Bool
+    let large: Bool
+    let width: CGFloat
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let icons = content().padding(.horizontal, 8)
+            .frame(width: width, height: BloomBoxLaunchPreferences.HomeAppearance.dockHeight(compact: compact, large: large))
+        if compact { icons }
+        else { icons.bloomBoxHomeDockGlass(radius: 33) }
     }
 }
 

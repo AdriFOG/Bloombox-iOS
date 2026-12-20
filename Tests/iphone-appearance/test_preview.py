@@ -41,6 +41,7 @@ home = (bloom / "BloomBoxHomeScreen.swift").read_text()
 composition = (bloom / "BloomBoxHomeComposition.swift").read_text()
 for host in (preview, home):
     assert "BloomBoxHomeComposition(" in host and "BloomBoxHomeWallpaper(" in host
+    assert "BloomBoxHomeDrawerGrid(" in host and "BloomBoxHomeDockSurface(" in host
 for key in ("showsGreeting", "showsDate", "showsWeather", "greeting", "bar", "barPosition"):
     assert key in preview and key in composition
 assert "preview: true, search: {}" in preview

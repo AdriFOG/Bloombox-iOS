@@ -11,6 +11,7 @@ struct BloomBoxIPhoneAppearanceView: View {
     @State private var showingDrawer = false
 
     private var en: Bool { BloomBoxL10n.isEnglish }
+    @AppStorage("LiveBoardLargeIcons", store: LiveContainerPreferencesAdapter.defaults) private var largeIcons = false
     @State private var draftCity = ""
     @State private var wallpaper: UIImage?
     @AppStorage("LiveBoardWallpaperStyle", store: LiveContainerPreferencesAdapter.defaults) private var wallpaperStyle = "black"
@@ -272,10 +273,10 @@ struct BloomBoxIPhoneAppearanceView: View {
         GeometryReader { frame in
             let scale = min(frame.size.width / 390, frame.size.height / 710)
             BloomBoxHomeComposition(style: style, profile: profileID, height: 710,
-                                    preview: true, search: {}) { _ in
+                                    largeIcons: largeIcons, preview: true, search: {}) { _ in
                 VStack {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 22) {
-                        ForEach(0..<8) { index in tile(index, size: 60, label: true) }
+                        ForEach(0..<8) { index in tile(index, size: largeIcons ? 76 : 64, label: !largeIcons) }
                     }.padding(.top, 20)
                     Spacer(minLength: 0)
                 }
@@ -286,13 +287,13 @@ struct BloomBoxIPhoneAppearanceView: View {
                     Circle().frame(width: 6, height: 6)
                     Image(systemName: "square.grid.2x2.fill")
                 }.font(.footnote).padding(.bottom, 12)
-                let icons = HStack(spacing: 0) {
-                    ForEach(0..<4) { index in
-                        tile(index + 8, size: 60, label: false).frame(maxWidth: .infinity)
+                BloomBoxHomeDockSurface(compact: style.novaDock, large: largeIcons, width: 366) {
+                    HStack(spacing: 0) {
+                        ForEach(0..<4) { index in
+                            tile(index + 8, size: largeIcons ? 76 : 64, label: false).frame(maxWidth: .infinity)
+                        }
                     }
-                }.frame(width: 366, height: style.novaDock ? 68 : 102)
-                if style.novaDock { icons }
-                else { icons.bloomBoxHomeDockGlass(radius: 33) }
+                }
             } shortcut: {
                 Image(systemName: "star.fill").font(.title3).frame(width: 52, height: 44)
             }
@@ -313,11 +314,11 @@ struct BloomBoxIPhoneAppearanceView: View {
             .padding(10)
             .background(.white.opacity(0.12), in: Capsule())
             if style.novaDrawer {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 14) {
+                BloomBoxHomeDrawerGrid(style: style, scale: 0.55) {
                     ForEach(0..<15) { index in tile(index, size: 28, label: true) }
                 }
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 12) {
+                BloomBoxHomeDrawerGrid(style: style, scale: 0.55) {
                     ForEach(0..<4) { group in
                         VStack(spacing: 6) {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 2), spacing: 5) {

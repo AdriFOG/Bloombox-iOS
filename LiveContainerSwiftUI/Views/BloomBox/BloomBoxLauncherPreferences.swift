@@ -46,6 +46,10 @@ enum BloomBoxLaunchPreferences {
         let showsWeather: Bool
         let showsDate: Bool
 
+        var isStockExample: Bool {
+            !showsPlayer && showsGreeting && greeting == "Ohayou !!" && showsWeather && showsDate
+        }
+
         var widgets: HomeWidgets {
             HomeWidgets(showsWeather: showsWeather, showsDate: showsDate,
                         showsGreeting: showsGreeting, greeting: String(greeting.prefix(HomeWidgets.greetingLimit)))
@@ -80,7 +84,8 @@ enum BloomBoxLaunchPreferences {
             self.novaSearchShortcut = novaSearchShortcut
         }
 
-        private enum CodingKeys: String, CodingKey { case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut
+        private enum CodingKeys: String, CodingKey {
+            case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut
             case barPosition, widgets, mediaBar, city
         }
 
@@ -102,7 +107,7 @@ enum BloomBoxLaunchPreferences {
             guard let legacy, let old = try? JSONDecoder().decode([String: LegacyWidgets].self, from: legacy)
             else { return profiles }
             let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Any]]
-            for (id, value) in old where raw?[id]?["widgets"] == nil {
+            for (id, value) in old where raw?[id]?["widgets"] == nil && !value.isStockExample {
                 var style = profiles[id] ?? .init()
                 if value.showsPlayer { style.bar = .media }
                 style.widgets = value.widgets
@@ -114,6 +119,25 @@ enum BloomBoxLaunchPreferences {
         static func load(_ defaults: UserDefaults) -> [String: Self] {
             read(defaults.data(forKey: homeAppearanceKey) ?? Data(),
                  legacy: defaults.data(forKey: LegacyWidgets.key))
+        }
+
+        var headerHeight: CGFloat {
+            (widgets.showsGreeting ? 32 : 0) + (widgets.showsDate || widgets.showsWeather ? 48 : 0)
+        }
+
+        static func dockHeight(compact: Bool, large: Bool) -> CGFloat {
+            compact ? (large ? 82 : 68) : (large ? 112 : 102)
+        }
+
+        func footerHeight(large: Bool) -> CGFloat {
+            (large ? 178 : 164) + (bar != .none && barPosition == .bottom ? 52 : 0)
+        }
+
+        var topHeight: CGFloat { headerHeight + (bar != .none && barPosition == .top ? 52 : 0) }
+
+        func scrollsGrid(height: CGFloat, large: Bool, editing: Bool) -> Bool {
+            let minimum: CGFloat = editing ? 501 : 471
+            return (widgets.visible || bar != .none) && height - topHeight - footerHeight(large: large) < minimum
         }
 
         static func write(_ styles: [String: Self]) -> Data? {

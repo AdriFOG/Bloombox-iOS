@@ -127,7 +127,7 @@ assert 'launcherPreference == "ios" ? iosHomeAppearance : .init()' in standard_h
 assert "BloomBoxHomeComposition(" in standard_home and "dock(width:" in standard_home
 assert "search: { beginSearch() }" in standard_home and "Button(action: search)" in composition
 assert "if top { bar." in composition and "if hasBar && !top { bar." in composition
-assert "(hasBar ? 52 : 0) + headerHeight" in composition
+assert "height - style.topHeight - footerHeight" in composition and "style.footerHeight(large: largeIcons)" in composition
 assert "case .search:" in composition and "shortcut()" in composition
 assert 'if iosHomeAppearance.novaDrawer { novaStyleLibrary' in home and 'else { appLibrary(' in home
 assert "launchLibraryKey(shortcutKey)" in dock_search

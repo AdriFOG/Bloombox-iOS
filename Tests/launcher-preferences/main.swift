@@ -124,3 +124,20 @@ for bar in BloomBoxLaunchPreferences.BarContent.allCases {
     }
 }
 print("PASS: all bar placements, prototype migration and independent Home widgets")
+
+let stock = Data(#"{"before":{"showsPlayer":false,"showsGreeting":true,"greeting":"Ohayou !!","showsWeather":true,"showsDate":true}}"#.utf8)
+precondition(HomeAppearance.read(searchLegacy, legacy: stock)["before"]?.widgets.visible == false)
+for bar in BloomBoxLaunchPreferences.BarContent.allCases {
+    for large in [true, false] {
+        var style = HomeAppearance()
+        style.bar = bar
+        style.widgets = .init(showsWeather: true, showsDate: true, showsGreeting: true)
+        let bottom = style.footerHeight(large: large) + style.topHeight
+        style.barPosition = .top
+        precondition(style.footerHeight(large: large) + style.topHeight == bottom)
+        precondition(bottom == (large ? 178 : 164) + 80 + (bar == .none ? 0 : 52))
+        precondition(style.scrollsGrid(height: 530, large: large, editing: false))
+        precondition(!style.scrollsGrid(height: 900, large: large, editing: true))
+    }
+}
+print("PASS: no prototype defaults, consistent page reservations and compact scroll routing")
