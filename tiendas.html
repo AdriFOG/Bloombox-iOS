@@ -10,6 +10,7 @@
 @keyframes rise{0%,40%{opacity:0;transform:translateY(10px)}60%,100%{opacity:1;transform:none}}
 .play .hit:after{animation:tap 3.8s both}.play .type{animation:type 3.8s steps(10) both}.play .bar{animation:grow 3.8s both}.play :is(.sheet,.raw,.file){animation:rise 3.8s both}.play .scene:has(.type) .hit:after{animation-delay:1s}
 @media(max-width:720px){.card{grid-template-columns:1fr;padding:13px;gap:16px}.art{padding:10px}.scene{min-height:208px;gap:7px;padding:12px}.copy{padding:3px}.tools button,nav button{padding:8px;font-size:13px}.tools{gap:4px}.row{font-size:12px}header{padding:12px 0}h1{margin:10px 0 16px}p{font-size:15px}.scene{font-size:13px}}
+.play .scene .gear.hit:after{animation-delay:0s;animation-duration:1.6s}.play .gear{font-size:22px}.play .scene:has(.gear) .type{animation-delay:1s;animation-fill-mode:backwards}.play .scene:has(.gear) .green.hit:after{animation-delay:2s}
 @media(prefers-reduced-motion:reduce){.play *,.play *:after{animation:none!important}.hit{outline:2px solid #b797ff;outline-offset:2px}#replay{display:none}}
 </style></head><body><main>
 <header><a id="back" href="./#documentacion">← BloomBox</a><select id="lang" aria-label="Idioma / Language"><option value="es">Español</option><option value="en">English</option><option value="pt">Português</option></select></header>
@@ -61,13 +62,18 @@
     "<strong>Commit changes</strong><div class=\"field\"><code class=\"type\">Pixel Club v1</code></div><div>◉　Commit directly to main</div><b class=\"green hit\">Commit changes</b>"
   ],
   [
+    "Agrega el tema bloombox-store|Add the bloombox-store topic|Adicione o tópico bloombox-store",
+    "Para que BloomBox encuentre tu tienda, abre el repositorio y toca ⚙ junto a About. En Topics escribe bloombox-store, presiona Enter y toca Save changes. Comprueba que la etiqueta aparezca en About. La tienda aparecerá en el catálogo público cuando se apruebe.|For BloomBox to find your store, open the repository and tap ⚙ next to About. Under Topics, enter bloombox-store, press Enter and tap Save changes. Check that the topic appears under About. Your store will be listed after approval.|Para que o BloomBox encontre sua loja, abra o repositório e toque em ⚙ ao lado de About. Em Topics, digite bloombox-store, pressione Enter e toque em Save changes. Confira se o tópico aparece em About. A loja aparecerá no catálogo público após a aprovação.",
+    "<div class=\"row\"><strong>About</strong><strong class=\"gear hit\">⚙</strong></div><small>Topics</small><div class=\"field\"><code class=\"type blue\">bloombox-store</code></div><b class=\"green hit\">Save changes</b>"
+  ],
+  [
     "Copia y prueba el enlace|Copy and test the link|Copie e teste o link",
     "Abre bloombox-store.json y toca Raw. Copia la dirección de Safari. Pruébala en una pestaña privada. Debe mostrar o descargar el JSON sin iniciar sesión. Si ves la página de GitHub con sus botones, vuelve a tocar Raw.|Open bloombox-store.json and tap Raw. Copy the address from Safari. Test it in a private tab. It should show or download the JSON without signing in. If you see GitHub’s buttons, tap Raw again.|Abra bloombox-store.json e toque em Raw. Copie o endereço do Safari. Teste em uma aba privada. O JSON deve abrir ou baixar sem login. Se vir os botões do GitHub, toque em Raw novamente.",
     "<small>mi-tienda /</small><strong>bloombox-store.json</strong><div class=\"row\">Code<b class=\"field hit\">Raw</b></div><div class=\"raw\"><code>raw.githubusercontent.com/<br>usuario/mi-tienda/main/<br>bloombox-store.json</code></div>"
   ]
 ]</script><script>
 const $=s=>document.querySelector(s), languages=['es','en','pt'], url=new URL(location.href);
-let lang=url.searchParams.get('lang'), step=0;
+let lang=url.searchParams.get('lang'), step=url.hash==='#tema'?8:0;
 try{lang=lang||localStorage.getItem('bb-home-locale')||JSON.parse(localStorage.getItem('bloom-installer-public-03')||'{}').language}catch{}
 if(!languages.includes(lang))lang='es';
 const t=s=>s.split('|')[languages.indexOf(lang)];
@@ -77,7 +83,7 @@ const notes=[
 ['Actualizar sin cambiar el enlace|Update without changing the link|Atualizar sem mudar o link','En Inicio, toca + → Editar tienda. Exporta de nuevo y repite los pasos 6 a 8 en el mismo repositorio, carpeta y rama. Conserva el nombre del JSON y verifica el enlace Raw después de guardar.|On Home, tap + → Edit store. Export again and repeat steps 6–8 in the same repository, folder and branch. Keep the JSON filename and verify the Raw link after saving.|Na tela inicial, toque em + → Editar loja. Exporte novamente e repita os passos 6 a 8 no mesmo repositório, pasta e ramificação. Mantenha o nome do JSON e confira o link Raw após salvar.'],
 ['Si aparece un error 404|If you get a 404|Se aparecer o erro 404','Comprueba que el repositorio sea público y que la ruta, las mayúsculas y la rama coincidan. Copia Raw desde el archivo. Publica solo contenido que tengas permiso de distribuir y evita enlaces con datos privados.|Check that the repository is public and the path, capitalization and branch match. Copy Raw from the file. Only publish content you may distribute and avoid links containing private data.|Confira se o repositório é público e se o caminho, as maiúsculas e a ramificação coincidem. Copie Raw pelo arquivo. Publique apenas conteúdo autorizado e evite links com dados privados.']
 ];
-const tabs=[...document.querySelectorAll('nav button')],starts=[0,4,8];
+const tabs=[...document.querySelectorAll('nav button')],starts=[0,4,steps.length-1];
 function draw(){
  const [title,body,scene]=steps[step],github=step>=4;
  $('.count').textContent=(github?'GITHUB':'BLOOMBOX')+'  ·  '+(step+1)+' / '+steps.length;
@@ -86,8 +92,8 @@ function draw(){
  $('.art').innerHTML='<div class="window"><div class="chrome"><span>●●●</span>'+(github?'github.com':'BloomBox　/　Minimal')+'</div><div class="scene">'+scene+'</div></div>';
  $('.action').style.display=step===4?'inline-block':'none';
  $('#prev').disabled=step===0;
- $('#next').textContent=step===8?t('Reiniciar|Restart|Reiniciar'):t('Siguiente →|Next →|Avançar →');
- tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===(step<4?0:step<8?1:2))));
+ $('#next').textContent=step===steps.length-1?t('Reiniciar|Restart|Reiniciar'):t('Siguiente →|Next →|Avançar →');
+ tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===(step<4?0:step<starts[2]?1:2))));
 }
 function localize(){
  document.documentElement.lang=lang==='pt'?'pt-BR':lang;$('#lang').value=lang;
