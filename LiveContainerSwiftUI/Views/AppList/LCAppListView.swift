@@ -1288,6 +1288,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             openManagement: { manageLibrary = true },
             openInstall: { openGameBoxTool("install") },
             openTools: openGameBoxTool)
+        .environment(\.bloomBoxGameBoxPrivacyGuest, { key in
+            sharedModel.apps.first { !$0.appInfo.isHidden && liveBoardAppKey($0) == key }
+        })
     }
 
     private func openGameBoxTool(_ destination: String) {

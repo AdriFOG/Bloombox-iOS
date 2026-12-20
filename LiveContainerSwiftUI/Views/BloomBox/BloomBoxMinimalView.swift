@@ -647,6 +647,9 @@ struct BloomBoxMinimalView: View {
                             Button { app.manage() } label: {
                                 Label(english ? "App settings" : "Ajustes de la app", systemImage: "gear")
                             }
+                            if let guest = sharedModel.apps.first(where: { liveBoardAppKey($0) == app.key }) {
+                                BloomBoxGuestPrivacyMenu(app: guest, english: english)
+                            }
                             positions(key, order: order)
                             if let shortcut = app.shortcut {
                                 Button { shortcut() } label: {

@@ -75,6 +75,7 @@ private struct BloomBoxNikaidoControllerSlot: View {
 
 @available(iOS 16.0, *)
 struct BloomBoxGameBoxV2Screen: View {
+    @Environment(\.bloomBoxGameBoxPrivacyGuest) private var privacyGuest
     let entries: [BloomBoxGameBoxEntry]
     let launch: (String) -> Void
     let launchWithJIT: (String) -> Void
@@ -1018,6 +1019,9 @@ struct BloomBoxGameBoxV2Screen: View {
     }
 
     @ViewBuilder private func nativeSwitchTileMenu(_ app: BloomBoxGameBoxEntry) -> some View {
+        if let guest = privacyGuest(key(app)) {
+            BloomBoxGuestPrivacyMenu(app: guest, english: BloomBoxL10n.isEnglish)
+        }
         Button(nativeString("Game options", "Opciones del juego")) {
             nativeFooterFocus = nil
             nativeHeaderFocus = nil
@@ -2673,6 +2677,9 @@ struct BloomBoxGameBoxV2Screen: View {
     }
 
     @ViewBuilder private func appIconItemMenu(_ app: BloomBoxGameBoxEntry) -> some View {
+        if let guest = privacyGuest(key(app)) {
+            BloomBoxGuestPrivacyMenu(app: guest, english: BloomBoxL10n.isEnglish)
+        }
         if let rom = romTiles.game(for: key(app)) { BloomBoxROMRemovalAction(game: rom) }
         if glassTheme {
             Button(nativeString("Game options", "Opciones del juego"), systemImage: "ellipsis.circle") { openGlassGame(app) }

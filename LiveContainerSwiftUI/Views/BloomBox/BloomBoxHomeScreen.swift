@@ -614,6 +614,18 @@ struct BloomBoxHomeScreen: View {
                             } label: {
                                 Label(app.appInfo.displayName(), systemImage: "app")
                             }
+                            .contextMenu {
+                                Button {
+                                    Task { @MainActor in
+                                        guard privateAppsPresented, scenePhase == .active,
+                                              app.appInfo.isHidden,
+                                              sharedModel.hiddenApps.contains(app) else { return }
+                                        await app.toggleHidden()
+                                    }
+                                } label: {
+                                    Label(englishUI ? "Unhide app" : "Mostrar app", systemImage: "eye")
+                                }
+                            }
                         }
                     }
                 } else {
@@ -3620,6 +3632,7 @@ struct BloomBoxHomeScreen: View {
         )
         return Group {
             BloomBoxHomeContextMenu(state: menuState, actions: actions)
+            BloomBoxGuestPrivacyMenu(app: app, english: englishUI)
             if let shortcut, BBGuestShortcut.eligible(app) {
                 Button { shortcut(app) } label: {
                     Label(englishUI ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
@@ -4604,5 +4617,70 @@ struct BloomBoxPrivateAppsAccessButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("bloombox.privateApps.access")
+    }
+}
+
+private struct BloomBoxGameBoxPrivacyGuestKey: EnvironmentKey {
+    static let defaultValue: (String) -> LCAppModel? = { _ in nil }
+}
+
+extension EnvironmentValues {
+    var bloomBoxGameBoxPrivacyGuest: (String) -> LCAppModel? {
+        get { self[BloomBoxGameBoxPrivacyGuestKey.self] }
+        set { self[BloomBoxGameBoxPrivacyGuestKey.self] = newValue }
+    }
+}
+
+struct BloomBoxGuestPrivacyMenu: View {
+    @ObservedObject var app: LCAppModel
+    let english: Bool
+
+    private var deviceAuthenticationAvailable: Bool {
+        LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+    }
+
+    private var canEdit: Bool {
+        !LiveContainerHomeAdapter.isEmbeddedSigner(app) && !app.appInfo.isHidden
+            && !app.isAppRunning && !app.isSigningInProgress
+            && deviceAuthenticationAvailable
+    }
+
+    var body: some View {
+        if !LiveContainerHomeAdapter.isEmbeddedSigner(app) && !app.appInfo.isHidden {
+            let locked = app.appInfo.isLocked
+            Button {
+                Task { @MainActor in
+                    guard canEdit, app.appInfo.isLocked == locked else { return }
+                    await app.setLocked(newLockState: !locked)
+                    if app.uiIsLocked != app.appInfo.isLocked {
+                        app.uiIsLocked = app.appInfo.isLocked
+                    }
+                }
+            } label: {
+                Label(locked
+                    ? (english ? "Remove lock" : "Quitar bloqueo")
+                    : (english ? "Lock app" : "Bloquear app"),
+                    systemImage: locked ? "lock.open" : "lock")
+            }
+            .disabled(!canEdit)
+            Button {
+                Task { @MainActor in
+                    guard canEdit else { return }
+                    if !app.appInfo.isLocked {
+                        await app.setLocked(newLockState: true)
+                        guard app.appInfo.isLocked else { return }
+                        app.uiIsLocked = true
+                    }
+                    guard canEdit, app.appInfo.isLocked else { return }
+                    await app.toggleHidden()
+                }
+            } label: {
+                Label(locked
+                    ? (english ? "Hide in BloomBox" : "Ocultar en BloomBox")
+                    : (english ? "Lock and hide in BloomBox" : "Bloquear y ocultar en BloomBox"),
+                    systemImage: "eye.slash")
+            }
+            .disabled(!canEdit)
+        }
     }
 }
