@@ -194,25 +194,69 @@ struct BloomBoxHomePlayer: View {
     @State private var song: BloomBoxMediaBridgeSnapshot?
     @State private var open = false
     @State private var now = Date()
+    @State private var bridge: GameBoxMusicBridge?
+    @State private var command: GameBoxMusicCommand?
+    @State private var failed = false
+
+    private var subtitle: String {
+        guard let song else { return BloomBoxL10n.t("Sin sesión") }
+        guard song.isFresh(at: now) else { return BloomBoxL10n.t("Última canción") }
+        if failed { return BloomBoxL10n.t("Control no disponible") }
+        if let command, now.timeIntervalSince(command.issuedAt) < 12 {
+            switch command.status(song, at: now) {
+            case .pending: return BloomBoxL10n.t("Esperando al reproductor…")
+            case .expired, .unsupported: return BloomBoxL10n.t("Control no disponible")
+            case .confirmed: break
+            }
+        }
+        if song.action(at: now) == nil && !song.supports("next", at: now) {
+            return BloomBoxL10n.t("Controles no disponibles")
+        }
+        return song.artist
+    }
+
+    private func control(_ verb: String, icon: String, name: String, song: BloomBoxMediaBridgeSnapshot) -> some View {
+        Button {
+            do { failed = try bridge?.submit(verb, displayed: song, at: Date()) != true }
+            catch { failed = true }
+            command = bridge?.command
+        } label: {
+            Image(systemName: icon).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(BloomBoxL10n.t(name))
+        .accessibilityIdentifier("bloombox.home.media." + verb)
+    }
 
     var body: some View {
-        Button { open = true } label: {
-            HStack {
-                Image(systemName: "music.note")
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: song?.title ?? "MediaBloom").font(.subheadline.bold())
-                    Text(verbatim: song?.artist ?? BloomBoxL10n.t("Sin sesión")).font(.caption)
-                    if let duration = song?.duration, duration.isFinite, duration > 0,
-                       let position = song?.reportedPosition(at: now) {
-                        ProgressView(value: position, total: duration).tint(.black)
-                    }
-                }.lineLimit(1)
-                Spacer(minLength: 0)
+        HStack(spacing: 0) {
+            Button { open = true } label: {
+                HStack {
+                    Image(systemName: "music.note")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: song?.title ?? "MediaBloom").font(.subheadline.bold())
+                        Text(verbatim: subtitle).font(.caption)
+                        if let duration = song?.duration, duration.isFinite, duration > 0,
+                           let position = song?.reportedPosition(at: now) {
+                            ProgressView(value: position, total: duration).tint(.black)
+                        }
+                    }.lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 16).frame(height: 44).contentShape(Rectangle())
             }
-            .padding(.horizontal, 16).frame(height: 44).contentShape(Rectangle())
+            .accessibilityIdentifier("bloombox.home.media")
+            if let song {
+                if let verb = song.action(at: now), song.allows(verb, after: command, at: now) {
+                    control(verb, icon: verb == "pause" ? "pause.fill" : "play.fill",
+                            name: verb == "pause" ? "Pausar" : "Reanudar", song: song)
+                }
+                if song.allows("next", after: command, at: now) {
+                    control("next", icon: "forward.end.fill", name: "Siguiente", song: song)
+                }
+            }
         }
+        .padding(.trailing, 8)
         .buttonStyle(.plain)
-        .accessibilityIdentifier("bloombox.home.media")
         .sheet(isPresented: $open) {
             if #available(iOS 16.0, *) {
                 GameBoxMusicCard(folders: [:], controllerInput: 0, controllerConnected: false) { open = false }
@@ -223,10 +267,13 @@ struct BloomBoxHomePlayer: View {
         .task(id: active && scene == .active) {
             guard active, scene == .active, let id = LCSharedUtils.appGroupID(), id != "Unknown", !id.isEmpty,
                   let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) else { return }
-            let bridge = GameBoxMusicBridge(root: root)
+            bridge = GameBoxMusicBridge(root: root)
             while !Task.isCancelled {
                 now = Date()
-                song = bridge.snapshot
+                let latest = bridge?.snapshot
+                if latest?.ticket != song?.ticket { failed = false }
+                song = latest
+                command = bridge?.command
                 if preview { return }
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }

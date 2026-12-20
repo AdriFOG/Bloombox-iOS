@@ -65,7 +65,7 @@ struct GameBoxMusicCard: View {
         savedList = LiveContainerPreferencesAdapter.defaults.string(forKey: listKey).flatMap(listSource.playlistURL)
     }
 
-    private enum Action: Hashable { case close, bridge, transport, companion, volume, lists, paste, openList, source(GameBoxMusicSource) }
+    private enum Action: Hashable { case close, bridge, transport, next, companion, volume, lists, paste, openList, source(GameBoxMusicSource) }
     private func t(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
     private var playback: GameBoxMusicPlayback { song?.playback(at: now) ?? .absent }
     private var result: GameBoxMusicCommand.Status? { command?.status(song, at: now) }
@@ -76,7 +76,10 @@ struct GameBoxMusicCard: View {
             return GameBoxMusicSource.allCases.map(Action.source) + [.paste] + (savedList == nil ? [] : [.openList]) + [.lists, .close]
         }
         var items: [Action] = []
-        if song?.action(at: now) != nil && result != .pending { items.append(.transport) }
+        if let song, let action = song.action(at: now), song.allows(action, after: command, at: now) {
+            items.append(.transport)
+        }
+        if song?.allows("next", after: command, at: now) == true { items.append(.next) }
         if volumeLevel != nil && volumeStatus != .pending { items.append(.volume) }
         if playback.offersCompanion { items.append(.companion) }
         items += sources.map(Action.source)
@@ -118,9 +121,15 @@ struct GameBoxMusicCard: View {
         case .bridge:
             do { try bridge?.setEnabled(!enabled) } catch { issue = t("No se pudo cambiar el puente.", "Couldn’t change the bridge setting.") }
             refresh()
-        case .transport:
-            guard let ticket = song?.ticket, let verb = song?.action(at: Date()) else { return }
-            do { try bridge?.send(verb, ticket: ticket, at: Date()) } catch { issue = t("No se pudo enviar el comando.", "Couldn’t send the command.") }
+        case .transport, .next:
+            let verb = action == .next ? "next" : song?.action(at: now)
+            do {
+                guard let song, let verb, try bridge?.submit(verb, displayed: song, at: Date()) == true else {
+                    issue = t("Control no disponible", "Control unavailable")
+                    refresh()
+                    return
+                }
+            } catch { issue = t("No se pudo enviar el comando.", "Couldn’t send the command.") }
             refresh()
         case .volume:
             if let draft = controllerVolume {
@@ -198,7 +207,7 @@ struct GameBoxMusicCard: View {
         switch recent ? result : nil {
         case .pending: return t("Esperando al reproductor…", "Waiting for the player…")
         case .expired: return t("Comando caducado", "Command expired")
-        case .unsupported: return t("Pausa no compatible", "Pause unsupported")
+        case .unsupported: return t("Control no disponible", "Control unavailable")
         case .confirmed: return t("Confirmado por el reproductor", "Confirmed by player")
         case nil: return nil
         }
@@ -366,6 +375,25 @@ struct GameBoxMusicCard: View {
                 if availableActions.contains(.transport) {
                     if volumeLevel == nil { Spacer(minLength: 0) }
                     mainTransport
+                }
+                if availableActions.contains(.next) {
+                    button(.next, name: t("Siguiente", "Next")) {
+                        Image(systemName: "forward.end.fill").font(.title3)
+                    }
+                }
+            }
+            if let song, song.isFresh(at: now), result != .pending {
+                if !availableActions.contains(.transport) && !availableActions.contains(.next) {
+                    Text(t("Solo metadatos · controles no disponibles", "Metadata only · controls unavailable"))
+                        .font(.caption).foregroundStyle(.secondary)
+                    if song.pauseDiagnostic == .audioDisabled {
+                        Text(t("Activa BloomAudio en MediaBloom.", "Enable BloomAudio in MediaBloom."))
+                            .font(.caption)
+                    }
+                } else if !availableActions.contains(.next) {
+                    Text(t("Siguiente no disponible", "Next unavailable")).font(.caption2).foregroundStyle(.secondary)
+                } else if !availableActions.contains(.transport) {
+                    Text(t("Pausa no disponible", "Pause unavailable")).font(.caption2).foregroundStyle(.secondary)
                 }
             }
             if let message = issue ?? commandText {
