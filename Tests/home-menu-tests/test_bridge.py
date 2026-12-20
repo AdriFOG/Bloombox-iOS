@@ -120,12 +120,16 @@ assert "BloomBoxProfileTheme.color(activeID:" in theme_store
 
 print("BloomBox Home Stage 1 boundary checks passed.")
 
-dock_search = home.split("private var dockSearchBar: some View")[1].split("private var pageControl")[0]
+dock_search = home.split("private var dockShortcutButton: some View")[1].split("private var pageControl")[0]
 standard_home = home.split("private func standardDesktop")[1].split("private func desktopCanvas")[0]
-assert 'launcherPreference == "ios" && iosHomeAppearance.novaSearchBar' in standard_home
-assert standard_home.index("dock(width:") < standard_home.index("if showsSearchBar {")
-assert "Self.dockSearchBarHeight + Self.dockSearchGap" in standard_home
-assert "Button { beginSearch() }" in dock_search
+composition = (ui / "BloomBoxHomeComposition.swift").read_text()
+assert 'launcherPreference == "ios" ? iosHomeAppearance : .init()' in standard_home
+assert "BloomBoxHomeComposition(" in standard_home and "dock(width:" in standard_home
+assert "search: { beginSearch() }" in standard_home and "Button(action: search)" in composition
+assert "if top { bar." in composition and "if hasBar && !top { bar." in composition
+assert "(hasBar ? 52 : 0) + headerHeight" in composition
+assert "case .search:" in composition and "shortcut()" in composition
+assert 'if iosHomeAppearance.novaDrawer { novaStyleLibrary' in home and 'else { appLibrary(' in home
 assert "launchLibraryKey(shortcutKey)" in dock_search
 assert "profileID == themeActiveID" in dock_search
 assert "style.novaSearchShortcut = key" in dock_search

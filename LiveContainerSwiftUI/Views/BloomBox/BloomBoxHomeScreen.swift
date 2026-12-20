@@ -10,7 +10,7 @@ struct BloomBoxHomeScreen: View {
     @AppStorage(BloomBoxLaunchPreferences.homeAppearanceKey, store: LiveContainerPreferencesAdapter.defaults)
     private var iosHomeStyles = Data()
     private var iosHomeAppearance: BloomBoxLaunchPreferences.HomeAppearance {
-        BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles)[themeActiveID] ?? .init()
+        BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles, legacy: LiveContainerPreferencesAdapter.defaults.data(forKey: BloomBoxLaunchPreferences.LegacyWidgets.key))[themeActiveID] ?? .init()
     }
     private var homeTopBarStyle: String {
         launcherPreference == "ios" && iosHomeAppearance.novaTopBar ? "nova" : launcherPreference
@@ -52,8 +52,6 @@ struct BloomBoxHomeScreen: View {
     }
     @State private var dockShortcutSelection: DockShortcutSelection?
     @State private var dockShortcutQuery = ""
-    private static let dockSearchBarHeight: CGFloat = 44
-    private static let dockSearchGap: CGFloat = 8
     @State private var jitSetup = false
     @State private var tweakStorePresented = false
     @State private var myTweaksPresented = false
@@ -382,10 +380,7 @@ struct BloomBoxHomeScreen: View {
         (try? JSONDecoder().decode([String].self, from: Data(libraryRecentsJSON.utf8))) ?? []
     }
     private var favoriteKeys: [String] { BloomBoxHomeAppPolicy.favorites(from: favorites) }
-    private var wallpaperURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("LiveBoard", isDirectory: true).appendingPathComponent("wallpaper.jpg")
-    }
+    private var wallpaperURL: URL { BloomBoxHomeWallpaper.url }
 
     private var newsGameNames: [String: String] {
         var result: [String: String] = [:]
@@ -729,9 +724,7 @@ struct BloomBoxHomeScreen: View {
 
     @ViewBuilder
     private func standardDesktop(size: CGSize) -> some View {
-        let showsSearchBar = launcherPreference == "ios" && iosHomeAppearance.novaSearchBar
-        let reserve: CGFloat = (largeIcons ? 178 : 164)
-            + (showsSearchBar ? Self.dockSearchBarHeight + Self.dockSearchGap : 0)
+        let style = launcherPreference == "ios" ? iosHomeAppearance : .init()
         background
             .blur(radius: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: page == libraryPageIndex)
@@ -741,26 +734,16 @@ struct BloomBoxHomeScreen: View {
             sharedNewsPage
                 .tag(0)
             ForEach(visiblePageIndices, id: \.self) { index in
-                ZStack(alignment: .bottom) {
-                    // Reserve the real height of page controls + Dock. Negative
-                    // Dock padding used to push its glass outside its layout.
-                    homePage(index,
-                             width: size.width,
-                             height: max(400, size.height - reserve))
-                        .padding(.bottom, reserve)
-                    VStack(spacing: 0) {
-                        pageControl
-                            .padding(.bottom, 12)
-                        dock(width: size.width, homePageIndex: index)
-                            .padding(.horizontal, 12)
-                        if showsSearchBar {
-                            dockSearchBar
-                                .padding(.horizontal, 16)
-                                .padding(.top, Self.dockSearchGap)
-                                .disabled(editing)
-                        }
-                    }
-                    .padding(.bottom, 4)
+                BloomBoxHomeComposition(style: style, profile: themeActiveID, height: size.height,
+                    largeIcons: largeIcons, editing: editing,
+                    active: page == index + 1 && !pageManager && !searching && openFolder == nil,
+                    search: { beginSearch() }) { available in
+                    homePage(index, width: size.width, height: available)
+                } footer: {
+                    pageControl.padding(.bottom, 12)
+                    dock(width: size.width, homePageIndex: index).padding(.horizontal, 12)
+                } shortcut: {
+                    dockShortcutButton
                 }
                 .frame(width: size.width, height: size.height)
                 .environment(\.liveBoardPageVisible, page == index + 1 && !pageManager && openFolder == nil && !searching)
@@ -1612,24 +1595,10 @@ struct BloomBoxHomeScreen: View {
     private var background: some View { wallpaperBackground(paused: pageManager) }
 
     private func wallpaperBackground(paused: Bool) -> some View {
-        GeometryReader { geometry in
-            ZStack {
-                Color.black
-                if wallpaperStyle == "motion", let url = BloomBoxMotionMedia.url(motionWallpaper) {
-                    BloomBoxAnimatedWallpaper(url: url, fit: wallpaperFit,
-                        paused: pauseWallpaper || reduceMotion || paused || customizing || wallpaperPreview != nil)
-                        .id(motionWallpaper)
-                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                } else if wallpaperStyle == "photo", let wallpaper {
-                    Image(uiImage: wallpaper).resizable().aspectRatio(contentMode: wallpaperFit ? .fit : .fill)
-                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                }
-                // New installs have no packaged stock wallpaper. Previously
-                // saved red/blue presets fall back to neutral black without
-                // deleting user data; photo/GIF/video remain supported.
-                Color.black.opacity(wallpaperDim)
-            }
-        }.ignoresSafeArea()
+        BloomBoxHomeWallpaper(style: wallpaperStyle, motion: motionWallpaper, image: wallpaper,
+                              fit: wallpaperFit, dim: wallpaperDim,
+                              paused: pauseWallpaper || reduceMotion || paused || customizing || wallpaperPreview != nil)
+            .ignoresSafeArea()
     }
 
     /// Native Home page management shows the wallpaper once, behind floating
@@ -3711,29 +3680,16 @@ struct BloomBoxHomeScreen: View {
         return key
     }
 
-    private var dockSearchBar: some View {
+    private var dockShortcutButton: some View {
         let shortcutKey = dockShortcutKey
-        return HStack(spacing: 0) {
-            Button { beginSearch() } label: {
-                HStack {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 19, weight: .semibold))
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, 15)
-                .frame(maxWidth: .infinity, minHeight: Self.dockSearchBarHeight)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(BloomBoxL10n.pick("Buscar apps", "Search apps", useEnglish: englishUI))
-            .accessibilityIdentifier("bloombox.ios.dockSearch.search")
+        return Group {
             Button {
                 if let shortcutKey { launchLibraryKey(shortcutKey) }
                 else { presentDockShortcutPicker() }
             } label: {
                 Image(systemName: "star.fill")
                     .font(.system(size: 20, weight: .semibold))
-                    .frame(width: 52, height: Self.dockSearchBarHeight)
+                    .frame(width: 52, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -3751,9 +3707,6 @@ struct BloomBoxHomeScreen: View {
                 }
             }
         }
-        .foregroundStyle(Color.black)
-        .background(Color.white, in: Capsule())
-        .accessibilityIdentifier("bloombox.ios.dockSearch")
     }
 
     private func presentDockShortcutPicker() {
@@ -3763,7 +3716,7 @@ struct BloomBoxHomeScreen: View {
 
     private func setDockShortcut(_ key: String?, profileID: String) {
         guard profileID == themeActiveID, launcherPreference == "ios" else { return }
-        var styles = BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles)
+        var styles = BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles, legacy: LiveContainerPreferencesAdapter.defaults.data(forKey: BloomBoxLaunchPreferences.LegacyWidgets.key))
         guard var style = styles[profileID], style.novaSearchBar else { return }
         if let key, layout.hidden.contains(key) || !appKeys.contains(key) { return }
         style.novaSearchShortcut = key
@@ -4183,6 +4136,11 @@ struct BloomBoxHomeScreen: View {
     private var customizeSheet: some View {
         NavigationView {
             Form {
+                NavigationLink {
+                    BloomBoxIPhoneAppearanceView()
+                } label: {
+                    Label(BloomBoxL10n.t("Apariencia del iPhone"), systemImage: "iphone")
+                }
                 Section("Wallpaper") {
                     Button(BloomBoxL10n.pick("Elegir fondo de pantalla", "Choose wallpaper", useEnglish: englishUI)) {
                         customizing = false

@@ -103,3 +103,24 @@ precondition(savedSearchStyles["before"]?.novaDock == true)
 precondition(savedSearchStyles["another"]?.novaSearchBar == false)
 precondition(savedSearchStyles["another"]?.novaSearchShortcut == "Other.app")
 print("PASS: Search bar defaults off and shortcuts stay per profile.")
+
+let prototype = Data(#"{"before":{"showsPlayer":true,"showsGreeting":true,"greeting":"Olà","showsWeather":false,"showsDate":true}}"#.utf8)
+var migratedStyles = HomeAppearance.read(searchLegacy, legacy: prototype)
+precondition(migratedStyles["before"]?.bar == .media && migratedStyles["before"]?.widgets.greeting == "Olà")
+let fresh = HomeAppearance()
+precondition(fresh.bar == .none && fresh.barPosition == .bottom && !fresh.widgets.visible && fresh.city.isEmpty)
+precondition(savedSearchStyles["before"]?.bar == .search)
+for bar in BloomBoxLaunchPreferences.BarContent.allCases {
+    for position in [BloomBoxLaunchPreferences.BarPosition.top, .bottom] {
+        migratedStyles["before"]?.bar = bar
+        migratedStyles["before"]?.barPosition = position
+        migratedStyles["before"]?.widgets.showsDate = false
+        migratedStyles["before"]?.widgets.showsWeather = true
+        migratedStyles["before"]?.widgets.showsGreeting = false
+        migratedStyles["before"]?.city = "Lima"
+        let roundTrip = HomeAppearance.read(HomeAppearance.write(migratedStyles)!, legacy: prototype)
+        precondition(roundTrip == migratedStyles && roundTrip["before"]?.bar == bar)
+        precondition(roundTrip["before"]?.novaSearchBar == (bar == .search))
+    }
+}
+print("PASS: all bar placements, prototype migration and independent Home widgets")

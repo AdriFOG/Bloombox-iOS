@@ -24,7 +24,47 @@ enum BloomBoxLaunchPreferences {
     static let validModes: Set<String> = ["ios", "gamebox", "minimal"]
     static let homeAppearanceKey = "BloomBoxIOSHomeAppearanceByProfileV1"
 
+    enum BarContent: String, Codable, CaseIterable { case search, media, none }
+    enum BarPosition: String, Codable { case top, bottom }
+
+    struct HomeWidgets: Codable, Equatable {
+        static let greetingLimit = 35
+        var showsWeather = false
+        var showsDate = false
+        var showsGreeting = false
+        var greeting = ""
+
+        var visible: Bool { showsWeather || showsDate || showsGreeting }
+    }
+
+    // Read only. A previous prototype wrote a separate dictionary by profile.
+    struct LegacyWidgets: Decodable {
+        static let key = "BloomBoxCherryBloomPreferencesV1"
+        let showsPlayer: Bool
+        let showsGreeting: Bool
+        let greeting: String
+        let showsWeather: Bool
+        let showsDate: Bool
+
+        var widgets: HomeWidgets {
+            HomeWidgets(showsWeather: showsWeather, showsDate: showsDate,
+                        showsGreeting: showsGreeting, greeting: String(greeting.prefix(HomeWidgets.greetingLimit)))
+        }
+    }
+
     struct HomeAppearance: Codable, Equatable {
+        var barPosition: BarPosition = .bottom
+        var widgets = HomeWidgets()
+        var city = ""
+        private var mediaBar = false
+        var bar: BarContent {
+            get { mediaBar ? .media : (novaSearchBar ? .search : .none) }
+            set {
+                novaSearchBar = newValue == .search
+                mediaBar = newValue == .media
+            }
+        }
+
         var novaDock: Bool
         var novaDrawer: Bool
         var novaTopBar: Bool
@@ -40,7 +80,9 @@ enum BloomBoxLaunchPreferences {
             self.novaSearchShortcut = novaSearchShortcut
         }
 
-        private enum CodingKeys: String, CodingKey { case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut }
+        private enum CodingKeys: String, CodingKey { case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut
+            case barPosition, widgets, mediaBar, city
+        }
 
         init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
@@ -49,10 +91,29 @@ enum BloomBoxLaunchPreferences {
             novaTopBar = try fields.decodeIfPresent(Bool.self, forKey: .novaTopBar) ?? false
             novaSearchBar = try fields.decodeIfPresent(Bool.self, forKey: .novaSearchBar) ?? false
             novaSearchShortcut = try fields.decodeIfPresent(String.self, forKey: .novaSearchShortcut)
+            barPosition = (try? fields.decode(BarPosition.self, forKey: .barPosition)) ?? .bottom
+            mediaBar = (try? fields.decode(Bool.self, forKey: .mediaBar)) ?? false
+            widgets = (try? fields.decode(HomeWidgets.self, forKey: .widgets)) ?? .init()
+            city = (try? fields.decode(String.self, forKey: .city)) ?? ""
         }
 
-        static func read(_ data: Data) -> [String: Self] {
-            (try? JSONDecoder().decode([String: Self].self, from: data)) ?? [:]
+        static func read(_ data: Data, legacy: Data? = nil) -> [String: Self] {
+            var profiles = (try? JSONDecoder().decode([String: Self].self, from: data)) ?? [:]
+            guard let legacy, let old = try? JSONDecoder().decode([String: LegacyWidgets].self, from: legacy)
+            else { return profiles }
+            let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Any]]
+            for (id, value) in old where raw?[id]?["widgets"] == nil {
+                var style = profiles[id] ?? .init()
+                if value.showsPlayer { style.bar = .media }
+                style.widgets = value.widgets
+                profiles[id] = style
+            }
+            return profiles
+        }
+
+        static func load(_ defaults: UserDefaults) -> [String: Self] {
+            read(defaults.data(forKey: homeAppearanceKey) ?? Data(),
+                 legacy: defaults.data(forKey: LegacyWidgets.key))
         }
 
         static func write(_ styles: [String: Self]) -> Data? {
@@ -75,7 +136,7 @@ enum BloomBoxLaunchPreferences {
         }
         let novaProfiles = raw.filter { !$0.key.isEmpty && $0.value == "nova" }.keys
         if !novaProfiles.isEmpty {
-            var styles = HomeAppearance.read(defaults.data(forKey: homeAppearanceKey) ?? Data())
+            var styles = HomeAppearance.load(defaults)
             for id in novaProfiles {
                 modes[id] = "ios"
                 if styles[id] == nil { styles[id] = HomeAppearance(novaDock: true, novaDrawer: true, novaTopBar: true) }

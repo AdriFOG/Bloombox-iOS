@@ -31,21 +31,21 @@ for flag in ("novaDock", "novaSearchBar", "novaDrawer", "novaTopBar"):
 assert "ReduceMotion" in preview or "reduceMotion" in preview
 assert "BloomBoxTopBarSettings(launcher: \"nova\")" in preview or "BloomBoxTopBarSettings(launcher: \"nova\")" in personalization
 assert not re.search(r"\b(requestLaunch|launchLibraryKey|openDrawer|launchWithJIT)\s*\(", preview)
-assert "stylesData)[profileID]" in preview
-assert "profiles[profileID] = updated" in preview
+assert 'Style.read(stylesData, legacy:' in preview and 'profiles[profileID]' in preview
+assert "values[profileID] = updated" in preview
 assert "stylesData = encoded" in preview
-assert r'if path == \.novaDrawer { showingDrawer = true }' in preview
-assert r"else if path == \.novaDock || path == \.novaSearchBar { showingDrawer = false }" in preview
+assert r"\Style.novaDrawer" in preview
 assert ".allowsHitTesting(false)" in preview
 assert "sample icons" in preview
-print("PASS: iPhone appearance preview is connected to profile-backed controls and cannot launch apps.")
-
-# CherryBloom controls are not wired to the launcher in 5.0. Keep stored
-# preference compatibility for existing profiles/themes without exposing UI.
-assert 'struct BloomBoxCherryBloomPreferences: Codable, Equatable' in preview
-assert 'static let storageKey = "BloomBoxCherryBloomPreferencesV1"' in preview
-for key in ("showsPlayer", "showsGreeting", "greeting", "showsWeather", "showsDate"):
-    assert f"var {key} =" in preview, key
-assert "cherryBloomOptions" not in preview
-assert "bloombox.appearance.cherrybloom." not in preview
-print("PASS: unfinished CherryBloom controls are hidden without removing saved preferences.")
+home = (bloom / "BloomBoxHomeScreen.swift").read_text()
+composition = (bloom / "BloomBoxHomeComposition.swift").read_text()
+for host in (preview, home):
+    assert "BloomBoxHomeComposition(" in host and "BloomBoxHomeWallpaper(" in host
+for key in ("showsGreeting", "showsDate", "showsWeather", "greeting", "bar", "barPosition"):
+    assert key in preview and key in composition
+assert "preview: true, search: {}" in preview
+assert "BloomBoxHomePlayer(" in composition and ".disabled(editing)" in composition
+assert "cherryBloomOptions" not in preview and "bloombox.appearance.cherrybloom." not in preview
+assert 'CLLocationManager' not in (bloom / "BloomBoxHomeWeather.swift").read_text()
+assert 'BloomBoxIPhoneAppearanceView()' in home
+print("PASS: Settings and Customize use the shared, inert iOS Home preview and manual city.")
