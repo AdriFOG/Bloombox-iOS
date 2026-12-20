@@ -8,12 +8,8 @@ enum MinimalMotion {
     static let pressDown = Animation.easeOut(duration: 0.10)
     static let pressUp = Animation.spring(response: 0.33, dampingFraction: 0.56, blendDuration: 0)
 
-    static func flickSpring(initialVelocity: Double) -> Animation {
-        // Same response (0.23 s) and damping ratio as the original flick.
-        let omega = 2 * Double.pi / 0.23
-        return .interpolatingSpring(mass: 1, stiffness: omega * omega,
-                                    damping: 2 * 0.88 * omega, initialVelocity: initialVelocity)
-    }
+    // Predictable timing with no injected velocity or overshoot on fast release.
+    static let flickSettle = Animation.easeInOut(duration: 0.27)
 
     static func unit(_ value: CGFloat) -> CGFloat { min(1, max(0, value)) }
 
@@ -46,13 +42,6 @@ enum MinimalMotion {
         guard abs(projectedTravel) >= min(84, max(48, range * 0.14)),
               (projectedTravel > 0) == (translation > 0) else { return nil }
         return projectedTravel > 0
-    }
-
-    // interpolatingSpring takes remaining distances per second. Don't inject
-    // outward velocity into an already stretched edge or divide by a tiny gap.
-    static func initialVelocity(pointsPerSecond: CGFloat, remaining: CGFloat) -> Double {
-        guard remaining.isFinite, abs(remaining) > 1, pointsPerSecond.isFinite else { return 0 }
-        return Double(min(24, max(0, pointsPerSecond / remaining)))
     }
 
     static func shouldOpen(wasOpen: Bool, start: CGFloat, range: CGFloat,

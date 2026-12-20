@@ -33,13 +33,6 @@ assert(MinimalMotion.flickDestination(range: 500, translation: 85, predicted: -2
 assert(MinimalMotion.flickDestination(range: 500, translation: -85, predicted: 270, velocity: 720) == true)
 assert(MinimalMotion.flickDestination(range: 500, translation: 0, predicted: -300, velocity: -610) == false)
 assert(MinimalMotion.flickDestination(range: 500, translation: 30, predicted: 32, velocity: 4) == nil)
-assert(MinimalMotion.initialVelocity(pointsPerSecond: 1500, remaining: 300) == 5)
-assert(MinimalMotion.initialVelocity(pointsPerSecond: -1500, remaining: -300) == 5)
-assert(MinimalMotion.initialVelocity(pointsPerSecond: 3000, remaining: 300) == 10)
-assert(MinimalMotion.initialVelocity(pointsPerSecond: 1500, remaining: 2) == 24)
-assert(MinimalMotion.initialVelocity(pointsPerSecond: -1500, remaining: 10) == 0)
-assert(MinimalMotion.initialVelocity(pointsPerSecond: 1500, remaining: 0) == 0)
-assert(MinimalMotion.initialVelocity(pointsPerSecond: .infinity, remaining: 100) == 0)
 
 for height: CGFloat in [135, 260, 430, 630] {
     func alpha(_ index: Int, _ progress: CGFloat) -> CGFloat {

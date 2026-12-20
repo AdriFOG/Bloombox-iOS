@@ -135,11 +135,12 @@ assert ".updating($draggingDrawer)" in home and "drawerMotion.progress = target"
 assert "drag.start * drag.range" in home and "value.predictedEndTranslation.height" in home
 assert "reduceMotion ? nil : settle" in home
 assert "velocity = value.velocity.height" in home and "velocity: velocity" in home
-assert "MinimalMotion.flickSpring(initialVelocity: $0) } ?? MinimalMotion.settleSpring" in home
-assert ".interpolatingSpring(" in motion and "initialVelocity: initialVelocity" in motion
+assert "quickFlick ? MinimalMotion.flickSettle : MinimalMotion.settleSpring" in home
+assert "flickSettle = Animation.easeInOut(duration: 0.27)" in motion
+assert "initialVelocity(" not in home and "flickSpring(" not in motion
 assert "open: drawer && !drawerFollowsGesture && drawerDrag == nil" in home
 assert "drawerFollowsGesture = fromGesture && open" in home
-assert "start: drawerMotion.presentedProgress" in home and "fromGesture: true, flickVelocity:" in home
+assert "start: drawerMotion.presentedProgress" in home and "fromGesture: true, quickFlick: flick != nil" in home
 assert "MinimalMotion.unit(progress)) * 180" in home
 assert "var animatableData: CGFloat" in motion and "iconStagger = 0.065" in motion
 assert "MinimalMotion.resistedTravel" in home and "MinimalDrawerHandleStyle" in home

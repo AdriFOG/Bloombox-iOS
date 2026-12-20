@@ -743,21 +743,20 @@ struct BloomBoxMinimalView: View {
                                                             predicted: predicted, velocity: velocity)
                 let open = flick ?? MinimalMotion.shouldOpen(wasOpen: drawer, start: drag.start, range: drag.range,
                                                              translation: travel, predicted: predicted)
-                // Use the last direct drag sample as the spring's starting point.
-                let remaining = ((open ? 1.0 : 0.0) - drawerMotion.progress) * drag.range
-                let speed = MinimalMotion.initialVelocity(pointsPerSecond: velocity, remaining: remaining)
-                setDrawer(open, fromGesture: true, flickVelocity: flick == nil ? nil : speed)
+                // A flick picks the destination, not the animation velocity.
+                // Start from the last visible drag position with the same timing
+                // for a short flick and a hard swipe.
+                setDrawer(open, fromGesture: true, quickFlick: flick != nil)
             }
     }
 
-    private func setDrawer(_ open: Bool, fromGesture: Bool = false, flickVelocity: Double? = nil) {
+    private func setDrawer(_ open: Bool, fromGesture: Bool = false, quickFlick: Bool = false) {
         let pendingClose = drawerCleanup != nil
         drawerCleanup?.cancel()
         drawerCleanup = nil
         let target: CGFloat = open ? 1 : 0
         let willMove = drawerMotion.progress != target || drawer != open
-        let flick = flickVelocity != nil
-        let settle = flickVelocity.map { MinimalMotion.flickSpring(initialVelocity: $0) } ?? MinimalMotion.settleSpring
+        let settle = quickFlick ? MinimalMotion.flickSettle : MinimalMotion.settleSpring
         withAnimation(reduceMotion ? nil : settle) {
             // Keep the timed tile entrance for taps. Dragged tiles already
             // stagger with the panel and must not start a second animation.
@@ -774,7 +773,7 @@ struct BloomBoxMinimalView: View {
         }
         // Keep the same grid contents during the close, then reset its filter.
         drawerCleanup = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: flick ? 340_000_000 : 520_000_000)
+            try? await Task.sleep(nanoseconds: quickFlick ? 340_000_000 : 520_000_000)
             guard !Task.isCancelled, !drawer, drawerDrag == nil else { return }
             drawerCleanup = nil
             drawerResetRevision &+= 1
