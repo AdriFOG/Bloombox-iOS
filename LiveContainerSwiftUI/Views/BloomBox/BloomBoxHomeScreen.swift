@@ -44,7 +44,10 @@ struct BloomBoxHomeScreen: View {
     @Environment(\.bloomBoxROMTiles) private var romTiles
     @ObservedObject private var appCustomization = LiveBoardAppCustomization.shared
     @State private var appearanceApp: LiveBoardAppearanceSelection?
-    @State private var privateAppsPresented = false
+    @State private var privateAppsSession: PrivateAppsSession?
+    private struct PrivateAppsSession: Identifiable {
+        let id = UUID()
+    }
     @State private var privateAppsAuthentication: LAContext?
     @State private var privateAppsError: String?
     @State private var pendingPrivateApp: LCAppModel?
@@ -450,8 +453,24 @@ struct BloomBoxHomeScreen: View {
     var body: some View {
         launcherContent
         .environment(\.bloomBoxOpenPrivateApps, openPrivateApps)
-        .sheet(isPresented: $privateAppsPresented, onDismiss: openSelectedPrivateApp) {
-            privateAppsSheet
+        .sheet(item: $privateAppsSession, onDismiss: openSelectedPrivateApp) { session in
+            BloomBoxPrivateAppsSheet(
+                english: englishUI,
+                close: closePrivateApps,
+                select: { app in
+                    guard privateAppsSession?.id == session.id, app.appInfo.isHidden,
+                          sharedModel.hiddenApps.contains(app) else { return }
+                    pendingPrivateApp = app
+                    privateAppsSession = nil
+                },
+                unhide: { app in
+                    guard privateAppsSession?.id == session.id,
+                          UIApplication.shared.applicationState == .active, app.appInfo.isHidden,
+                          sharedModel.hiddenApps.contains(app) else { return }
+                    await app.toggleHidden()
+                }
+            )
+            .environmentObject(sharedModel)
         }
         .alert(BloomBoxL10n.pick("Acceso privado", "Private access", useEnglish: englishUI), isPresented: Binding(
             get: { privateAppsError != nil },
@@ -542,7 +561,7 @@ struct BloomBoxHomeScreen: View {
     }
 
     @MainActor private func openPrivateApps() {
-        guard privateAppsAuthentication == nil, !privateAppsPresented,
+        guard privateAppsAuthentication == nil, privateAppsSession == nil,
               scenePhase == .active, !installInProgress else { return }
         let context = LAContext()
         var error: NSError?
@@ -563,7 +582,7 @@ struct BloomBoxHomeScreen: View {
                 let reason = BloomBoxL10n.pick("Abre tus apps ocultas en BloomBox.", "Open your hidden apps in BloomBox.", useEnglish: englishUI)
                 guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason),
                       privateAppsAuthentication === context else { return }
-                privateAppsPresented = true
+                privateAppsSession = PrivateAppsSession()
             } catch let error as LAError {
                 guard privateAppsAuthentication === context else { return }
                 switch error.code {
@@ -582,7 +601,7 @@ struct BloomBoxHomeScreen: View {
         privateAppsAuthentication?.invalidate()
         privateAppsAuthentication = nil
         pendingPrivateApp = nil
-        privateAppsPresented = false
+        privateAppsSession = nil
     }
 
     @MainActor private func openSelectedPrivateApp() {
@@ -591,51 +610,6 @@ struct BloomBoxHomeScreen: View {
         guard scenePhase == .active, app.appInfo.isHidden,
               sharedModel.hiddenApps.contains(app) else { return }
         performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)
-    }
-
-    private var privateAppsSheet: some View {
-        NavigationView {
-            Group {
-                if privateAppsPresented && scenePhase == .active {
-                    let hidden = sharedModel.hiddenApps.filter { $0.appInfo.isHidden }
-                    if hidden.isEmpty {
-                        Text(BloomBoxL10n.pick("No hay apps ocultas.", "No hidden apps.", useEnglish: englishUI))
-                            .foregroundStyle(.secondary)
-                    } else {
-                        List(hidden, id: \.self) { app in
-                            Button {
-                                pendingPrivateApp = app
-                                privateAppsPresented = false
-                            } label: {
-                                Label(app.appInfo.displayName(), systemImage: "app")
-                            }
-                            .contextMenu {
-                                Button {
-                                    Task { @MainActor in
-                                        guard privateAppsPresented, scenePhase == .active,
-                                              app.appInfo.isHidden,
-                                              sharedModel.hiddenApps.contains(app) else { return }
-                                        await app.toggleHidden()
-                                    }
-                                } label: {
-                                    Label(BloomBoxL10n.pick("Mostrar app", "Unhide app", useEnglish: englishUI), systemImage: "eye")
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Color.clear.accessibilityHidden(true)
-                }
-            }
-            .navigationTitle(BloomBoxL10n.pick("Apps ocultas", "Hidden apps", useEnglish: englishUI))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: englishUI)) { closePrivateApps() }
-                }
-            }
-        }
-        .navigationViewStyle(.stack)
     }
 
     @ViewBuilder private var launcherContent: some View {
@@ -4514,6 +4488,61 @@ private struct BloomBoxROMTileDrag: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if key.hasPrefix("rom-easyrpg/") || key.hasPrefix("rom-retroarch/") { content }
         else { content.onDrag { NSItemProvider(object: key as NSString) } }
+    }
+}
+
+// Observe the presented sheet's lifecycle, not the launcher's scene phase
+// during the Face ID dismissal and modal presentation transition.
+private struct BloomBoxPrivateAppsSheet: View {
+    @EnvironmentObject private var sharedModel: SharedModel
+    @Environment(\.scenePhase) private var scenePhase
+
+    let english: Bool
+    let close: @MainActor () -> Void
+    let select: @MainActor (LCAppModel) -> Void
+    let unhide: @MainActor (LCAppModel) async -> Void
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if scenePhase == .active {
+                    let hidden = sharedModel.hiddenApps.filter { $0.appInfo.isHidden }
+                    if hidden.isEmpty {
+                        Text(BloomBoxL10n.pick("No hay apps ocultas.", "No hidden apps.", useEnglish: english))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        List(hidden, id: \.self) { app in
+                            Button { select(app) } label: {
+                                Label(app.appInfo.displayName(), systemImage: "app")
+                            }
+                            .contextMenu {
+                                Button {
+                                    Task { @MainActor in
+                                        guard scenePhase == .active else { return }
+                                        await unhide(app)
+                                    }
+                                } label: {
+                                    Label(BloomBoxL10n.pick("Mostrar app", "Unhide app", useEnglish: english), systemImage: "eye")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Color.clear.accessibilityHidden(true)
+                }
+            }
+            .navigationTitle(BloomBoxL10n.pick("Apps ocultas", "Hidden apps", useEnglish: english))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: english)) { close() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { close() }
+        }
     }
 }
 
