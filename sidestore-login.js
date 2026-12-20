@@ -16,7 +16,7 @@
   }
   root.addEventListener('click',event=>{
     const button=event.target.closest('[data-sd-repeat]');
-    if(button)replay(button.closest('[data-sd-step]'));
+    if(button){const card=button.closest('[data-sd-step]');card.classList.add('sd-visible');replay(card)}
   });
   if('IntersectionObserver' in window){
     const observer=new IntersectionObserver(entries=>{

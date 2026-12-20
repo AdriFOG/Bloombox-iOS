@@ -40,7 +40,7 @@
 #sidestore-login .sd-playing.sd-visible .sd-target:after{content:"";position:absolute;inset:50% auto auto 50%;width:17px;height:17px;border:2px solid #fff;border-radius:100%;box-shadow:0 0 0 4px #d9b9ff55;pointer-events:none;animation:sd-tap 1.6s ease-out 1 both}
 #sidestore-login .sd-playing.sd-visible .sd-scroll-content{animation:sd-scroll 1.7s ease-in-out 1 both}
 @keyframes sd-tap{0%,16%{opacity:0;transform:translate(-50%,-50%) scale(.6)}28%,55%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.6)}}
-@keyframes sd-scroll{0%,15%{transform:translateY(0)}65%,100%{transform:translateY(-25px)}}
+@keyframes sd-scroll{0%,15%{transform:translateY(0)}65%,100%{transform:translateY(-67px)}}
 #sidestore-login .sd-compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:11px;margin-top:15px}
 #sidestore-login .sd-compare>div{padding:14px;border:1px solid #c1a3e650;border-radius:13px;background:#9475cb16}
 #sidestore-login .sd-compare strong{display:block;color:#fff;margin-bottom:7px}
