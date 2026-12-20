@@ -1,26 +1,6 @@
 import SwiftUI
 import Foundation
 
-// Legacy .bbtheme payload.
-struct BloomBoxCherryBloomPreferences: Codable, Equatable {
-    static let storageKey = "BloomBoxCherryBloomPreferencesV1"
-    static let greetingLimit = 35
-
-    var showsPlayer = false
-    var showsGreeting = true
-    var greeting = "Ohayou !!"
-    var showsWeather = true
-    var showsDate = true
-
-    static func profiles(in data: Data) -> [String: BloomBoxCherryBloomPreferences] {
-        (try? JSONDecoder().decode([String: BloomBoxCherryBloomPreferences].self, from: data)) ?? [:]
-    }
-
-    static func forProfile(_ profileID: String, defaults: UserDefaults) -> Self {
-        profiles(in: defaults.data(forKey: storageKey) ?? Data())[profileID] ?? .init()
-    }
-}
-
 /// An inert preview of the profile. Only its icons and system status are examples.
 struct BloomBoxIPhoneAppearanceView: View {
     @AppStorage(BloomBoxLaunchPreferences.homeAppearanceKey, store: LiveContainerPreferencesAdapter.defaults)
@@ -130,6 +110,9 @@ struct BloomBoxIPhoneAppearanceView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 widgets
+                BloomBoxThemeActions()
+                    .padding(16)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
                 VStack(spacing: 0) {
                     option(en ? "Compact Dock" : "Dock compacto",
                            detail: en ? "Icons without a glass background" : "Iconos sin fondo de vidrio",

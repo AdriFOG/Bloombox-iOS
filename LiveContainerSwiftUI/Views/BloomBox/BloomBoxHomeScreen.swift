@@ -893,8 +893,6 @@ struct BloomBoxHomeScreen: View {
             .sheet(isPresented: $themesPresented) {
                 BloomBoxThemeStoreView(onApply: { data in
                     try applyImportedTheme(data)
-                }, onSaveCurrent: {
-                    try currentThemeData()
                 })
             }
     }
@@ -2712,40 +2710,8 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func currentThemeData() throws -> Data {
-        // Export only presentation settings, never installed app data, credentials or private files.
-        let defaults = LiveContainerPreferencesAdapter.defaults
-        let keys = ["LiveBoardHomeLayout", "LiveBoardHiddenPages", "BloomBoxPlacedWidgetsV2",
-                    "ManzanaPageWidgets", "LiveBoardLargeIcons", "darkModeIcon",
-                    "LiveBoardWallpaperStyle", "LiveBoardWallpaperFit", "LiveBoardWallpaperDim",
-                    "ManzanaIconStyle", "BloomBoxAliveEnabled", "BloomBoxAliveIdleEnabled"]
-        var settings: [String: Any] = [:]
-        for key in keys {
-            if let value = defaults.object(forKey: key) { settings[key] = value }
-        }
-        var media: [String: String] = [:]
-        for widget in placedWidgets.values.flatMap({ $0 }) {
-            guard let name = widget.mediaName,
-                  let url = BloomBoxWidgetMedia.url(for: name),
-                  let bytes = try? Data(contentsOf: url) else { continue }
-            media[name] = bytes.base64EncodedString()
-        }
-        if let wallpaper = try? Data(contentsOf: wallpaperURL) {
-            media["wallpaper.jpg"] = wallpaper.base64EncodedString()
-        }
-        if let url = BloomBoxMotionMedia.url(motionWallpaper),
-           let bytes = try? Data(contentsOf: url) {
-            media["motion-wallpaper"] = bytes.base64EncodedString()
-            settings["ManzanaMotionWallpaper"] = motionWallpaper
-        }
-        settings["BloomBoxWidgetMissingAppFallbacks"] = widgetFallbacksJSON
-        settings["BloomBoxLivingWidgetSettings"] = livingWidgetSettingsJSON
-        try BloomBoxThemePackage.addHomeAppearance(to: &settings, style: iosHomeAppearance,
-                                                   profileID: themeActiveID, defaults: defaults)
-        let payload: [String: Any] = ["format": "bbtheme", "version": 2,
-                                      "mediaBase64": media,
-                                      "exportedAt": ISO8601DateFormatter().string(from: Date()),
-                                      "settings": settings]
-        return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+        try BloomBoxThemePackage.capture(defaults: LiveContainerPreferencesAdapter.defaults,
+                                          profileID: themeActiveID, wallpaperURL: wallpaperURL)
     }
 
     private func exportCurrentTheme() {
@@ -2763,6 +2729,7 @@ struct BloomBoxHomeScreen: View {
         // Read imported values synchronously before widget reflow/first render.
         // @AppStorage also observes them on subsequent updates.
         let defaults = LiveContainerPreferencesAdapter.defaults
+        iosHomeStyles = defaults.data(forKey: BloomBoxLaunchPreferences.homeAppearanceKey) ?? Data()
         placedWidgetsJSON = defaults.string(forKey: "BloomBoxPlacedWidgetsV2") ?? "{}"
         livingWidgetSettingsJSON = defaults.string(forKey: "BloomBoxLivingWidgetSettings") ?? "{}"
         widgetFallbacksJSON = defaults.string(forKey: "BloomBoxWidgetMissingAppFallbacks") ?? "{}"

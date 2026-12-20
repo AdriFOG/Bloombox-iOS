@@ -38,7 +38,7 @@ enum BloomBoxLaunchPreferences {
     }
 
     // Read only. A previous prototype wrote a separate dictionary by profile.
-    struct LegacyWidgets: Decodable {
+    struct LegacyWidgets: Codable {
         static let key = "BloomBoxCherryBloomPreferencesV1"
         let showsPlayer: Bool
         let showsGreeting: Bool

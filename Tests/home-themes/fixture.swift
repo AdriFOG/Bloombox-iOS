@@ -1,0 +1,91 @@
+// Stand-ins for the image codecs only. The test exercises actual file I/O and preferences.
+typealias CFData = Data
+func CGImageSourceCreateWithData(_ d: Data, _ options: Any?) -> Data? { d.isEmpty ? nil : d }
+func CGImageSourceGetCount(_ d: Data) -> Int { 1 }
+struct UIImage {
+    var data: Data
+    init?(data: Data) { self.data = data }
+    func jpegData(compressionQuality: Double) -> Data? { data }
+}
+enum BloomBoxProfileStore { static let activeKey = "profileID" }
+enum BloomBoxUserProfile { static let primaryID = "primary" }
+enum BloomBoxWidgetMedia {
+    static func url(for name: String) -> URL? {
+        name.hasPrefix("widget-") && !name.contains("/") ? folder.appendingPathComponent(name) : nil
+    }
+    static func importData(_ data: Data) throws -> String { "widget-in.jpg" }
+}
+enum BloomBoxMotionMedia {
+    static func url(_ name: String) -> URL? { nil }
+    static func importFile(_ url: URL) throws -> String { "motion-test.gif" }
+}
+let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+let suite = "BloomTheme." + UUID().uuidString
+let defaults = UserDefaults(suiteName: suite)!
+defer { defaults.removePersistentDomain(forName: suite) }
+typealias Style = BloomBoxLaunchPreferences.HomeAppearance
+let key = BloomBoxLaunchPreferences.homeAppearanceKey
+let wallpaper = folder.appendingPathComponent("wallpaper.jpg")
+let bytes = Data([255,216,255,217])
+try bytes.write(to: wallpaper)
+var src = Style(novaDock: true, novaDrawer: true, novaTopBar: true, novaSearchShortcut: "privateShortcut")
+src.barPosition = .top
+src.bar = .media
+src.widgets = .init(showsWeather: true, showsDate: true, showsGreeting: true, greeting: "privateHello")
+src.city = "privateCity"
+var receiver = Style(novaSearchShortcut: "local")
+receiver.city = "localCity"
+defaults.set(Style.write(["from": src, "to": receiver]), forKey: key)
+defaults.set("privateHistory", forKey: "ManzanaLibraryRecents")
+defaults.set("photo", forKey: "LiveBoardWallpaperStyle")
+defaults.set(true, forKey: "LiveBoardWallpaperFit")
+defaults.set(0.5, forKey: "LiveBoardWallpaperDim")
+var layout = LiveBoardHomeLayout()
+layout.initialized = true
+layout.dock = ["app"]
+layout.hidden = ["privateHidden"]
+layout.aliases = ["app": "privateAlias"]
+defaults.set(layout.encoded, forKey: "LiveBoardHomeLayout")
+let widget = BloomBoxPlacedWidget(kind: "clock", slot: 2, columns: 2, rows: 2, tapActionKey: "privateShortcut")
+defaults.set(String(decoding: try JSONEncoder().encode([0: [widget]]), as: UTF8.self), forKey: "BloomBoxPlacedWidgetsV2")
+func apply(_ data: Data) throws -> LiveBoardHomeLayout {
+    try BloomBoxThemePackage.apply(data, defaults: defaults, currentLayout: layout,
+        appKeys: ["app", "privateHidden"], favorites: [], wallpaperURL: wallpaper, profileID: "to")
+}
+let data = try BloomBoxThemePackage.capture(defaults: defaults, profileID: "from", wallpaperURL: wallpaper)
+let file = folder.appendingPathComponent("test.bbtheme")
+try data.write(to: file)
+let encoded = String(decoding: data, as: UTF8.self)
+for term in ["privateHello","privateShortcut","privateCity","privateHistory","privateHidden","privateAlias","localCity"] {
+    precondition(!encoded.contains(term))
+}
+let optIn = try BloomBoxThemePackage.capture(defaults: defaults, profileID: "from", wallpaperURL: wallpaper, includeGreeting: true)
+precondition(String(decoding: optIn, as: UTF8.self).contains("privateHello"))
+defaults.set("black", forKey: "LiveBoardWallpaperStyle")
+defaults.set("{}", forKey: "BloomBoxPlacedWidgetsV2")
+try Data().write(to: wallpaper)
+let applied = try apply(Data(contentsOf: file))
+let restored = Style.load(defaults)["to"]!
+let picture = try Data(contentsOf: wallpaper)
+precondition(picture == bytes && defaults.string(forKey: "LiveBoardWallpaperStyle") == "photo")
+precondition(applied.hidden == layout.hidden && applied.dock == layout.dock && restored.novaDrawer && restored.novaDock)
+precondition(restored.bar == .media && restored.barPosition == .top && restored.widgets.showsWeather && restored.widgets.showsDate)
+precondition(restored.city == "localCity" && restored.novaSearchShortcut == "local" && restored.widgets.greeting.isEmpty)
+precondition(defaults.string(forKey: "BloomBoxPlacedWidgetsV2")!.contains(widget.id))
+_ = try apply(optIn)
+precondition(Style.load(defaults)["to"]?.widgets.greeting == "privateHello" && Style.load(defaults)["from"] == src)
+print("PASS: capture → .bbtheme → store apply, two profiles, widgets, wallpaper, Dock, drawer and privacy")
+let legacy = #"{"novaDock":true,"novaDrawer":false,"novaTopBar":true,"novaSearchBar":true,"cherryBloom":{"showsPlayer":false,"showsGreeting":true,"greeting":"legacy","showsWeather":false,"showsDate":true}}"#
+func wrapped(_ text: String) throws -> Data {
+    try JSONSerialization.data(withJSONObject: ["format":"bbtheme", "version":2,
+        "mediaBase64":[String:String](), "settings":["BloomBoxPortableHomeAppearanceV1":text]])
+}
+_ = try apply(wrapped(legacy))
+let existing = Style.load(defaults)
+precondition(existing["to"]!.bar == .search && existing["to"]!.barPosition == .bottom && existing["to"]!.widgets.greeting == "legacy")
+precondition((try? apply(wrapped("not JSON"))) == nil && Style.load(defaults) == existing)
+for path in CommandLine.arguments.dropFirst(2) {
+    _ = try apply(Data(contentsOf: URL(fileURLWithPath: path)))
+    precondition(Style.load(defaults) == existing)
+}
+print("PASS: legacy prototype, malformed settings rejected, Kirby Pink and Yellow Bowser (media codecs stubbed)")
