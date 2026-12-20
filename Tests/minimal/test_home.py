@@ -39,7 +39,7 @@ adapter = (views / 'BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift').read_t
 assert 'embeddedInMinimal: true' in adapter and 'modules(sharedModel, layout.dock + 15)' in home and 'BBStoreManagement()' in home
 assert 'disabled(index == 1)' not in home and 'openTool("install")' in home
 assert 'let create: () -> Void' in home.split('private struct MinimalDock: View')[1]
-assert '"minimal.createStore", english ? "Create store" : "Crear tienda", create' in home and 'create: { creatingStore = true }' in home
+assert '"minimal.createStore", BloomBoxL10n.pick("Crear tienda", "Create store", useEnglish: english), create' in home and 'create: { creatingStore = true }' in home
 assert '.sheet(isPresented: $creatingStore) { BBStoreStudio() }' in home
 studio = (ui / "BloomBoxStoreStudio.swift").read_text()
 assert 'BBStoreEditor(record: editing,' in studio and 'BBStoreDraftLibrary.shared.save(snapshot)' in studio

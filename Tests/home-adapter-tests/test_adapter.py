@@ -89,3 +89,16 @@ for key in (
     assert key in HOME, f"Saved preferences changed unexpectedly: {key}"
 
 print("Home guest adapter boundary passed; persisted preferences remain compatible.")
+
+# Keep owner authentication and exact hidden guest identity across the adapter boundary.
+private = HOME.split("private func openPrivateApps()", 1)[1].split("private var privateAppsSheet:", 1)[0]
+assert "context.canEvaluatePolicy(.deviceOwnerAuthentication" in private
+assert "try await context.evaluatePolicy(.deviceOwnerAuthentication" in private
+assert "privateAppsAuthentication === context" in private and "privateAppsAuthentication?.invalidate()" in private
+selected = private.split("private func openSelectedPrivateApp()", 1)[1]
+assert "guard scenePhase == .active, app.appInfo.isHidden," in selected
+assert selected.index("sharedModel.hiddenApps.contains(app)") < selected.index("performGuest(.open(")
+assert "performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)" in selected
+assert "!guest.isRunning && !guest.isSigning" in HOME and "&& deviceAuthenticationAvailable" in HOME
+assert "isRunning: app.isAppRunning" in GUEST and "isSigning: app.isSigningInProgress" in GUEST
+print("PASS: owner authentication, hidden guest identity, no JIT and privacy editing gates")

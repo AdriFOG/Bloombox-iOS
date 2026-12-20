@@ -589,7 +589,7 @@ struct BloomBoxHomeScreen: View {
         pendingPrivateApp = nil
         guard scenePhase == .active, app.appInfo.isHidden,
               sharedModel.hiddenApps.contains(app) else { return }
-        launch(app)
+        performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)
     }
 
     private var privateAppsSheet: some View {
@@ -4562,8 +4562,8 @@ struct BloomBoxGuestPrivacyMenu: View {
     }
 
     private var canEdit: Bool {
-        !LiveContainerHomeAdapter.isEmbeddedSigner(app) && !app.appInfo.isHidden
-            && !app.isAppRunning && !app.isSigningInProgress
+        let guest = LiveContainerHomeAdapter.snapshot(app, displayName: app.displayName)
+        return !guest.isEmbeddedSigner && !app.appInfo.isHidden && !guest.isRunning && !guest.isSigning
             && deviceAuthenticationAvailable
     }
 
