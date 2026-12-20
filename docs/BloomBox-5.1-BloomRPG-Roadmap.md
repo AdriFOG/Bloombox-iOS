@@ -1,9 +1,23 @@
 # BloomBox 5.1 — Roadmap: BloomRPG
 
-**Estado: pendiente para 5.1.** No implementar en 5.0 ni iniciar compilaciones por este documento.
+**Alcance de 5.1.0 · investigación documental.** EasyRPG sigue a cargo de 2000 y 2003. No se ha integrado, descargado ni probado ningún motor nuevo. Las fases siguientes requieren una decisión posterior.
 
 ## Objetivo
 Ampliar GameBox → RPG Legacy con soporte para RPG Maker XP, VX y VX Ace mediante MKXP-Z para iOS, manteniendo EasyRPG para RPG Maker 2000/2003. Conservar la interfaz de BloomBox y evitar aumentar innecesariamente el peso de la IPA principal.
+
+## Resultado de la revisión técnica
+
+| Proyecto | Evidencia que se debe comprobar en una copia autorizada | Ruta propuesta |
+| --- | --- | --- |
+| 2000 y 2003 | RPG_RT.ldb y RPG_RT.lmt | Conservar la ruta actual de [EasyRPG Player](https://easyrpg.org/player/). |
+| XP | Game.ini, RGSS1 y Data/Scripts.rxdata | Probar aparte con Ruby 1.8 y una partida de referencia. |
+| VX | Game.ini, RGSS2 y Data/Scripts.rvdata | Comparar carga de mapas, fuentes y RTP con la referencia. |
+| VX Ace | Game.ini, RGSS3 y Data/Scripts.rvdata2 | Verificar Ruby 1.9, guardado, reanudación y audio. |
+| Metadatos contradictorios o solo un archivo cifrado | No basta una extensión para acreditar compatibilidad | Conservar intacto y marcar como no verificado. |
+
+[mkxp-z de escritorio](https://github.com/mkxp-z/mkxp-z) declara compatibilidad parcial con esas tres generaciones. El [port para dispositivos Apple](https://github.com/mateo-m/mkxp-z-apple-mobile) documenta un puente C en `src/app_bridge.h`, selección de Ruby por sesión y renderizado ANGLE sobre Metal. El contexto gráfico, el motor de audio y la máquina virtual pueden sobrevivir al cambio de juego. La prueba crítica es abrir A, guardar, pasar a B y volver a A sin compartir el estado de Ruby, rutas, audio ni archivos. Repetir tras suspender y rotar el teléfono.
+
+Antes de elegir un módulo, registrar la revisión exacta del motor y la aplicación invitada, su interfaz pública, las licencias de cada recurso, el consumo máximo y una matriz por juego con resultado reproducible. Detener la prueba si un juego necesita bibliotecas de Windows, archivos fuera del contenedor o más permisos. No distribuir RTP ni juegos. La opción preferida para evaluar es un reproductor invitado separado, pendiente de verificar en el teléfono.
 
 ## Fase 1 — Prueba de viabilidad (prioridad alta)
 - [ ] Probar la IPA oficial de Empo como invitada en BloomBox, sin modificar el motor.
@@ -19,7 +33,7 @@ Ampliar GameBox → RPG Legacy con soporte para RPG Maker XP, VX y VX Ace median
 - [ ] Abrir el juego seleccionado y no solo el menú del reproductor. Preservar guardados por juego; no sustituir archivos existentes sin confirmación.
 
 ## Fase 3 — Módulo opcional
-- [ ] Evaluar un reproductor invitado dedicado que use MkxpCore.framework y el puente GameCore.h, aprovechando dependencias precompiladas y versiones fijadas.
+- [ ] Evaluar un reproductor invitado dedicado que use el puente público documentado por la revisión elegida. Confirmar primero el nombre del framework y los encabezados incluidos en ese paquete.
 - [ ] Probar lanzamiento directo, retorno a GameBox, controles táctiles, orientación y manejo de errores.
 - [ ] Usar el flujo de instalación y firma existente; nunca cargar código remoto sin validar su procedencia, integridad y firma. No desactivar ContainerGuard ni ampliar permisos para resolver incompatibilidades.
 - [ ] Medir tamaño real de la IPA del módulo, memoria, tiempos de arranque y estabilidad. El motor, Ruby y ANGLE deben quedarse fuera de la IPA base si el enfoque invitado resulta viable.
