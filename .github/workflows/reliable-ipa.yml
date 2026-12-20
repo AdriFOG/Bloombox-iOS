@@ -9,6 +9,7 @@ on:
       - integration/bloomsecurity-livecontainer-tools-20261209
       - backup/minimal-fixes-20261214
       - feature/bloombox-5.0-container-guard
+      - feature/bloombox-5.0
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
@@ -29,6 +30,7 @@ concurrency:
 
 jobs:
   source:
+    if: github.ref_name != 'feature/bloombox-5.0' || github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Build verified BloomBox 5.0.0 release IPA'
     name: Pin exact source SHA
     runs-on: ubuntu-latest
     outputs:
@@ -362,6 +364,13 @@ jobs:
               base='Payload/LiveContainer.app/'
               info=plistlib.loads(z.read(base+'Info.plist'))
               assert info['BloomBoxBuildCommit']==os.environ['SOURCE_SHA']
+              if os.environ.get('GITHUB_REF_NAME') == 'feature/bloombox-5.0':
+                  widget = plistlib.loads(z.read(base+'PlugIns/ManzanaExpiryWidget.appex/Info.plist'))
+                  assert info['BloomBoxReleaseTag'] == 'v5.0.0', info.get('BloomBoxReleaseTag')
+                  for bundle in (info, widget):
+                      assert bundle['CFBundleShortVersionString'] == '5.0.0'
+                      assert str(bundle['CFBundleVersion']) == '50000'
+                  print('BloomBox release metadata verified: v5.0.0, host and reminder widget, build 50000')
               signer=base+'Frameworks/SideStoreApp.framework/'
               si=plistlib.loads(z.read(signer+'Info.plist'))
               assert si.get('BloomSignSourceAPIVersion')==1
