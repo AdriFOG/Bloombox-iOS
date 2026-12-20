@@ -39,7 +39,7 @@ struct BloomBoxNewsPage: View {
                             .frame(width: 44, height: 44)
                             .background(.thinMaterial, in: Circle())
                     }
-                    .accessibilityLabel(english ? "Install APK, IPA or TIPA" : "Instalar APK, IPA o TIPA")
+                    .accessibilityLabel(BloomBoxL10n.pick("Instalar APK, IPA o TIPA", "Install APK, IPA or TIPA", useEnglish: english))
                     .bloomBoxTourAnchor("manzana:install")
                     .accessibilityIdentifier("bloombox.news.install")
                     Button(action: openSettings) {
@@ -48,7 +48,7 @@ struct BloomBoxNewsPage: View {
                             .frame(width: 44, height: 44)
                             .background(.thinMaterial, in: Circle())
                     }
-                    .accessibilityLabel(english ? "Customize Home" : "Personalizar escritorio")
+                    .accessibilityLabel(BloomBoxL10n.pick("Personalizar escritorio", "Customize Home", useEnglish: english))
                     .accessibilityIdentifier("bloombox.news.settings")
                     Button {
                         updater.panelReleaseTag = nil
@@ -67,8 +67,8 @@ struct BloomBoxNewsPage: View {
                                 }
                             }
                     }
-                    .accessibilityLabel(english ? "Updates" : "Actualizaciones")
-                    .accessibilityValue(updater.announcedRelease != nil ? (english ? "Update available" : "Actualización disponible") : "")
+                    .accessibilityLabel(BloomBoxL10n.pick("Actualizaciones", "Updates", useEnglish: english))
+                    .accessibilityValue(updater.announcedRelease != nil ? (BloomBoxL10n.pick("Actualización disponible", "Update available", useEnglish: english)) : "")
                     .accessibilityIdentifier("bloombox.news.updater")
                     Button(action: openInterface) {
                         Image(systemName: "square.grid.2x2")
@@ -76,7 +76,7 @@ struct BloomBoxNewsPage: View {
                             .frame(width: 44, height: 44)
                             .background(.thinMaterial, in: Circle())
                     }
-                    .accessibilityLabel(english ? "Interface" : "Interfaz")
+                    .accessibilityLabel(BloomBoxL10n.pick("Interfaz", "Interface", useEnglish: english))
                     .accessibilityIdentifier("bloombox.news.interface")
                 }
                 BloomBoxProfileSwitcherWidget()
@@ -107,14 +107,14 @@ enum BloomBoxNewsShortcut: String, CaseIterable, Identifiable {
         switch self {
         case .apkStore: return "APK Store"
         case .appStore: return "App Store"
-        case .tweakStore: return english ? "Tweak Store" : "Tienda de tweaks"
-        case .myTweaks: return english ? "My tweaks" : "Mis tweaks"
-        case .themes: return english ? "Themes" : "Temas"
-        case .modules: return english ? "Modules" : "Módulos"
+        case .tweakStore: return BloomBoxL10n.pick("Tienda de tweaks", "Tweak Store", useEnglish: english)
+        case .myTweaks: return BloomBoxL10n.pick("Mis tweaks", "My tweaks", useEnglish: english)
+        case .themes: return BloomBoxL10n.pick("Temas", "Themes", useEnglish: english)
+        case .modules: return BloomBoxL10n.pick("Módulos", "Modules", useEnglish: english)
         case .sideStore: return "SideStore"
-        case .files: return english ? "Files" : "Archivos"
+        case .files: return BloomBoxL10n.pick("Archivos", "Files", useEnglish: english)
         case .ramPlus: return "RAM+"
-        case .settings: return english ? "Settings" : "Ajustes"
+        case .settings: return BloomBoxL10n.pick("Ajustes", "Settings", useEnglish: english)
         }
     }
 
@@ -206,14 +206,14 @@ private struct BloomBoxNewsQuickAccess: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
                 Image(systemName: "square.on.square")
-                Text(english ? "BloomBox Apps" : "Aplicaciones de BloomBox")
+                Text(BloomBoxL10n.pick("Aplicaciones de BloomBox", "BloomBox Apps", useEnglish: english))
                     .font(.headline)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
                 Button { showCustomize = true } label: {
                     HStack(spacing: 4) {
-                        Text(english ? "Customize" : "Personalizar")
+                        Text(BloomBoxL10n.pick("Personalizar", "Customize", useEnglish: english))
                         Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                     }
                     .font(.caption.weight(.medium))
@@ -266,24 +266,23 @@ private struct BloomBoxNewsQuickAccess: View {
                             persistOrder(items)
                         }
                     } header: {
-                        Text(english ? "Shortcuts · drag to reorder" : "Accesos · arrastra para ordenar")
+                        Text(BloomBoxL10n.pick("Accesos · arrastra para ordenar", "Shortcuts · drag to reorder", useEnglish: english))
                     } footer: {
-                        Text(english ? "Changes only affect the News desktop." :
-                             "Los cambios solo afectan al inicio de novedades.")
+                        Text(BloomBoxL10n.pick("Los cambios solo afectan al inicio de novedades.", "Changes only affect the News desktop.", useEnglish: english))
                     }
                     Section {
-                        Button(english ? "Restore defaults" : "Restablecer accesos") {
+                        Button(BloomBoxL10n.pick("Restablecer accesos", "Restore defaults", useEnglish: english)) {
                             orderJSON = ""
                             hiddenJSON = "[]"
                         }
                     }
                 }
                 .environment(\.editMode, .constant(.active))
-                .navigationTitle(english ? "Quick Access" : "Accesos rápidos")
+                .navigationTitle(BloomBoxL10n.pick("Accesos rápidos", "Quick Access", useEnglish: english))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(english ? "Done" : "Listo") { showCustomize = false }
+                        Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: english)) { showCustomize = false }
                     }
                 }
             }
@@ -411,7 +410,7 @@ private struct BloomBoxGameBoxNewsWidget: View {
                                     in: RoundedRectangle(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("GameBox").font(.headline)
-                        Text(english ? "Your games, one tap away" : "Tus juegos, a un toque")
+                        Text(BloomBoxL10n.pick("Tus juegos, a un toque", "Your games, one tap away", useEnglish: english))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -426,14 +425,14 @@ private struct BloomBoxGameBoxNewsWidget: View {
                             Label(last, systemImage: "clock.arrow.circlepath")
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityLabel((english ? "Recently played: " : "Último juego: ") + last)
+                                .accessibilityLabel((BloomBoxL10n.pick("Último juego: ", "Recently played: ", useEnglish: english)) + last)
                         }
                         if let first = favorites.first {
                             Label(first, systemImage: "star.fill")
                                 .lineLimit(1)
                                 .foregroundStyle(tint)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityLabel((english ? "Favorite: " : "Favorito: ") + first)
+                                .accessibilityLabel((BloomBoxL10n.pick("Favorito: ", "Favorite: ", useEnglish: english)) + first)
                         }
                     }
                     .font(.caption2)
@@ -450,7 +449,7 @@ private struct BloomBoxGameBoxNewsWidget: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("bloombox.news.gamebox")
-        .accessibilityLabel(english ? "Open GameBox" : "Abrir GameBox")
+        .accessibilityLabel(BloomBoxL10n.pick("Abrir GameBox", "Open GameBox", useEnglish: english))
     }
 }
 
@@ -500,7 +499,7 @@ private struct BloomBoxRemoteNewsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
-                Label(english ? "BloomBox News" : "Novedades de BloomBox",
+                Label(BloomBoxL10n.pick("Novedades de BloomBox", "BloomBox News", useEnglish: english),
                       systemImage: "newspaper.fill")
                     .font(.headline)
                 Spacer(minLength: 4)
@@ -511,26 +510,26 @@ private struct BloomBoxRemoteNewsSection: View {
                         Image(systemName: "chevron.left")
                     }
                     .modifier(MinimalOptionalPress(systemTint: true))
-                    .accessibilityLabel(english ? "Previous news" : "Noticia anterior")
+                    .accessibilityLabel(BloomBoxL10n.pick("Noticia anterior", "Previous news", useEnglish: english))
                     Button {
                         currentPostIndex = (currentPostIndex + 1) % posts.count
                     } label: {
                         Image(systemName: "chevron.right")
                     }
                     .modifier(MinimalOptionalPress(systemTint: true))
-                    .accessibilityLabel(english ? "Next news" : "Siguiente noticia")
+                    .accessibilityLabel(BloomBoxL10n.pick("Siguiente noticia", "Next news", useEnglish: english))
                 }
                 Button { refreshRevision &+= 1 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .disabled(loading)
-                .accessibilityLabel(english ? "Refresh news" : "Actualizar novedades")
+                .accessibilityLabel(BloomBoxL10n.pick("Actualizar novedades", "Refresh news", useEnglish: english))
                 Button { feedDraft = activeFeed; editingFeed = true } label: {
                     Image(systemName: "link")
                 }
-                .accessibilityLabel(english ? "Change news source" : "Cambiar fuente de noticias")
+                .accessibilityLabel(BloomBoxL10n.pick("Cambiar fuente de noticias", "Change news source", useEnglish: english))
             }
-            if loading && posts.isEmpty { ProgressView(english ? "Loading news…" : "Cargando novedades…") }
+            if loading && posts.isEmpty { ProgressView(BloomBoxL10n.pick("Cargando novedades…", "Loading news…", useEnglish: english)) }
             if let error, posts.isEmpty {
                 Text(error).font(.caption).foregroundStyle(.secondary)
             }
@@ -580,7 +579,7 @@ private struct BloomBoxRemoteNewsSection: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("bloombox.news.article.preview")
-                .accessibilityHint(english ? "Open full article" : "Abrir noticia completa")
+                .accessibilityHint(BloomBoxL10n.pick("Abrir noticia completa", "Open full article", useEnglish: english))
             }
         }
         .task(id: "\(refreshRevision)|\(activeFeed)") { await refresh() }
@@ -613,11 +612,11 @@ private struct BloomBoxRemoteNewsSection: View {
                         .padding(16)
                     }
                 }
-                .navigationTitle(english ? "News" : "Novedades")
+                .navigationTitle(BloomBoxL10n.pick("Novedades", "News", useEnglish: english))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(english ? "Done" : "Listo") { expandedPost = nil }
+                        Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: english)) { expandedPost = nil }
                     }
                 }
             }
@@ -665,7 +664,7 @@ private struct BloomBoxRemoteNewsSection: View {
             error = nil
         } catch {
             guard !Task.isCancelled, revision == refreshRevision, source == activeFeed else { return }
-            self.error = english ? "Could not load news. Tap refresh to try again." : "No se pudieron cargar las noticias. Desliza o toca actualizar para intentar otra vez."
+            self.error = BloomBoxL10n.pick("No se pudieron cargar las noticias. Desliza o toca actualizar para intentar otra vez.", "Could not load news. Tap refresh to try again.", useEnglish: english)
         }
     }
 }

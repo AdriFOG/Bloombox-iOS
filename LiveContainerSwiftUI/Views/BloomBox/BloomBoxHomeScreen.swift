@@ -420,12 +420,11 @@ struct BloomBoxHomeScreen: View {
             gameBoxShortcutY = min(0.78, max(0.16, (startY + delta.height) / max(1, height)))
         })
         .contextMenu {
-            Button(englishUI ? "Hide GameBox button" : "Ocultar botón GameBox",
+            Button(BloomBoxL10n.pick("Ocultar botón GameBox", "Hide GameBox button", useEnglish: englishUI),
                    systemImage: "eye.slash") { showGameBoxShortcut = false }
         }
         .accessibilityIdentifier("bloombox.home.gamebox.shortcut")
-        .accessibilityLabel(englishUI ? "Open GameBox, drag to move" :
-                            "Abrir GameBox, arrastra para mover")
+        .accessibilityLabel(BloomBoxL10n.pick("Abrir GameBox, arrastra para mover", "Open GameBox, drag to move", useEnglish: englishUI))
     }
 
     private var sharedNewsPage: some View {
@@ -458,11 +457,11 @@ struct BloomBoxHomeScreen: View {
         .sheet(isPresented: $privateAppsPresented, onDismiss: openSelectedPrivateApp) {
             privateAppsSheet
         }
-        .alert(englishUI ? "Private access" : "Acceso privado", isPresented: Binding(
+        .alert(BloomBoxL10n.pick("Acceso privado", "Private access", useEnglish: englishUI), isPresented: Binding(
             get: { privateAppsError != nil },
             set: { if !$0 { privateAppsError = nil } }
         )) {
-            Button(englishUI ? "OK" : "Aceptar", role: .cancel) { privateAppsError = nil }
+            Button(BloomBoxL10n.pick("Aceptar", "OK", useEnglish: englishUI), role: .cancel) { privateAppsError = nil }
         } message: {
             Text(privateAppsError ?? "")
         }
@@ -497,7 +496,7 @@ struct BloomBoxHomeScreen: View {
                 Text("Se quitará la app de LiveContainer y del escritorio de BloomBox. Sus carpetas de datos se conservarán. Esta acción no se puede deshacer.")
             }
         }
-        .confirmationDialog(englishUI ? "Uninstall Android app" : "Desinstalar app Android", isPresented: Binding(
+        .confirmationDialog(BloomBoxL10n.pick("Desinstalar app Android", "Uninstall Android app", useEnglish: englishUI), isPresented: Binding(
             get: { pendingHuskUninstall != nil },
             set: { if !$0 { pendingHuskUninstall = nil } }
         ), titleVisibility: .visible) {
@@ -507,7 +506,7 @@ struct BloomBoxHomeScreen: View {
                     uninstallHuskGame(game)
                 }
             }
-            Button(englishUI ? "Cancel" : "Cancelar", role: .cancel) {
+            Button(BloomBoxL10n.pick("Cancelar", "Cancel", useEnglish: englishUI), role: .cancel) {
                 pendingHuskUninstall = nil
             }
         } message: {
@@ -528,7 +527,7 @@ struct BloomBoxHomeScreen: View {
             .sheet(item: $orientationGame) { game in
                 VStack(spacing: 18) {
                     Text(game.title).font(.headline)
-                    Text(englishUI ? "Launch orientation" : "Orientación al abrir")
+                    Text(BloomBoxL10n.pick("Orientación al abrir", "Launch orientation", useEnglish: englishUI))
                     ForEach(["portrait", "landscape", "hybrid"], id: \.self) { mode in
                         if mode != "hybrid" || !askForThisLaunch {
                             Button(orientationTitle(mode)) {
@@ -538,7 +537,7 @@ struct BloomBoxHomeScreen: View {
                             }.buttonStyle(.bordered)
                         }
                     }
-                    Button(englishUI ? "Cancel" : "Cancelar") { orientationGame = nil }
+                    Button(BloomBoxL10n.pick("Cancelar", "Cancel", useEnglish: englishUI)) { orientationGame = nil }
                 }.padding()
             }
             .alert("Husk", isPresented: Binding(get: { huskError != nil }, set: { if !$0 { huskError = nil } })) {
@@ -565,7 +564,7 @@ struct BloomBoxHomeScreen: View {
                 if privateAppsAuthentication === context { privateAppsAuthentication = nil }
             }
             do {
-                let reason = englishUI ? "Open your hidden apps in BloomBox." : "Abre tus apps ocultas en BloomBox."
+                let reason = BloomBoxL10n.pick("Abre tus apps ocultas en BloomBox.", "Open your hidden apps in BloomBox.", useEnglish: englishUI)
                 guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason),
                       privateAppsAuthentication === context else { return }
                 privateAppsPresented = true
@@ -574,11 +573,11 @@ struct BloomBoxHomeScreen: View {
                 switch error.code {
                 case .userCancel, .appCancel, .systemCancel: break
                 default:
-                    privateAppsError = englishUI ? "Could not verify your identity." : "No se pudo verificar tu identidad."
+                    privateAppsError = BloomBoxL10n.pick("No se pudo verificar tu identidad.", "Could not verify your identity.", useEnglish: englishUI)
                 }
             } catch {
                 guard privateAppsAuthentication === context else { return }
-                privateAppsError = englishUI ? "Could not verify your identity." : "No se pudo verificar tu identidad."
+                privateAppsError = BloomBoxL10n.pick("No se pudo verificar tu identidad.", "Could not verify your identity.", useEnglish: englishUI)
             }
         }
     }
@@ -604,7 +603,7 @@ struct BloomBoxHomeScreen: View {
                 if privateAppsPresented && scenePhase == .active {
                     let hidden = sharedModel.hiddenApps.filter { $0.appInfo.isHidden }
                     if hidden.isEmpty {
-                        Text(englishUI ? "No hidden apps." : "No hay apps ocultas.")
+                        Text(BloomBoxL10n.pick("No hay apps ocultas.", "No hidden apps.", useEnglish: englishUI))
                             .foregroundStyle(.secondary)
                     } else {
                         List(hidden, id: \.self) { app in
@@ -623,7 +622,7 @@ struct BloomBoxHomeScreen: View {
                                         await app.toggleHidden()
                                     }
                                 } label: {
-                                    Label(englishUI ? "Unhide app" : "Mostrar app", systemImage: "eye")
+                                    Label(BloomBoxL10n.pick("Mostrar app", "Unhide app", useEnglish: englishUI), systemImage: "eye")
                                 }
                             }
                         }
@@ -632,11 +631,11 @@ struct BloomBoxHomeScreen: View {
                     Color.clear.accessibilityHidden(true)
                 }
             }
-            .navigationTitle(englishUI ? "Hidden apps" : "Apps ocultas")
+            .navigationTitle(BloomBoxL10n.pick("Apps ocultas", "Hidden apps", useEnglish: englishUI))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(englishUI ? "Done" : "Listo") { closePrivateApps() }
+                    Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: englishUI)) { closePrivateApps() }
                 }
             }
         }
@@ -712,7 +711,7 @@ struct BloomBoxHomeScreen: View {
                         .font(.subheadline).multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                     if huskJITGateActive {
-                        Text(englishUI ? "This screen will close when JIT is confirmed." : "Esta pantalla se cerrará al confirmar JIT.")
+                        Text(BloomBoxL10n.pick("Esta pantalla se cerrará al confirmar JIT.", "This screen will close when JIT is confirmed.", useEnglish: englishUI))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -1343,7 +1342,7 @@ struct BloomBoxHomeScreen: View {
                 BloomBoxMyTweaksView()
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button(englishUI ? "Done" : "Listo") { myTweaksPresented = false }
+                            Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: englishUI)) { myTweaksPresented = false }
                         }
                     }
             }
@@ -1386,7 +1385,7 @@ struct BloomBoxHomeScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(englishUI ? "Done" : "Listo") { newsRAMPresented = false }
+                        Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: englishUI)) { newsRAMPresented = false }
                     }
                 }
             }
@@ -1491,10 +1490,10 @@ struct BloomBoxHomeScreen: View {
                 }
             }
         }
-        .confirmationDialog(englishUI ? "Choose wallpaper" : "Elegir fondo de pantalla", isPresented: $choosingWallpaperSource, titleVisibility: .visible) {
-            Button(englishUI ? "Photos" : "Fotos") { choosingWallpaper = true }
-            Button(englishUI ? "Files" : "Archivos") { choosingMotionWallpaper = true }
-            Button(englishUI ? "Cancel" : "Cancelar", role: .cancel) {}
+        .confirmationDialog(BloomBoxL10n.pick("Elegir fondo de pantalla", "Choose wallpaper", useEnglish: englishUI), isPresented: $choosingWallpaperSource, titleVisibility: .visible) {
+            Button(BloomBoxL10n.pick("Fotos", "Photos", useEnglish: englishUI)) { choosingWallpaper = true }
+            Button(BloomBoxL10n.pick("Archivos", "Files", useEnglish: englishUI)) { choosingMotionWallpaper = true }
+            Button(BloomBoxL10n.pick("Cancelar", "Cancel", useEnglish: englishUI), role: .cancel) {}
         }
         .fileImporter(isPresented: $choosingMotionWallpaper, allowedContentTypes: [.image, .movie]) { result in
             switch result {
@@ -1508,7 +1507,7 @@ struct BloomBoxHomeScreen: View {
             BloomBoxMediaPhotosPicker { data, picked in
                 choosingWallpaper = false
                 guard let data else {
-                    if picked { wallpaperError = englishUI ? "Unable to load image." : "No se pudo cargar la imagen." }
+                    if picked { wallpaperError = BloomBoxL10n.pick("No se pudo cargar la imagen.", "Unable to load image.", useEnglish: englishUI) }
                     return
                 }
                 prepareWallpaper(afterPhotoPicker: true) { try BloomBoxWallpaperCandidate.fromData(data) }
@@ -1690,10 +1689,10 @@ struct BloomBoxHomeScreen: View {
                 } label: {
                     Image(systemName: "chevron.backward").frame(minWidth: 44, minHeight: 44)
                 }
-                .accessibilityLabel(englishUI ? "Back to Home" : "Volver al inicio")
+                .accessibilityLabel(BloomBoxL10n.pick("Volver al inicio", "Back to Home", useEnglish: englishUI))
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
-                    TextField(englishUI ? "Search apps" : "Buscar apps", text: $libraryQuery)
+                    TextField(BloomBoxL10n.pick("Buscar apps", "Search apps", useEnglish: englishUI), text: $libraryQuery)
                         .textInputAutocapitalization(.never)
                         .disableAutocorrection(true)
                         .focused($librarySearchFocused)
@@ -1702,7 +1701,7 @@ struct BloomBoxHomeScreen: View {
                         Button { libraryQuery = "" } label: {
                             Image(systemName: "xmark.circle.fill").frame(minWidth: 44, minHeight: 44)
                         }
-                        .accessibilityLabel(englishUI ? "Clear search" : "Borrar búsqueda")
+                        .accessibilityLabel(BloomBoxL10n.pick("Borrar búsqueda", "Clear search", useEnglish: englishUI))
                     }
                 }
                 .padding(.horizontal, 12)
@@ -1711,7 +1710,7 @@ struct BloomBoxHomeScreen: View {
                 Button(action: openInstall) {
                     Image(systemName: "plus").frame(minWidth: 44, minHeight: 44)
                 }
-                .accessibilityLabel(englishUI ? "Install app" : "Instalar app")
+                .accessibilityLabel(BloomBoxL10n.pick("Instalar app", "Install app", useEnglish: englishUI))
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 10)
@@ -1719,7 +1718,7 @@ struct BloomBoxHomeScreen: View {
             BloomBoxPrivateAppsAccessButton(english: englishUI)
                 .padding(.horizontal, 14)
             if entries.isEmpty {
-                Text(englishUI ? "No matching apps" : "No se encontraron aplicaciones")
+                Text(BloomBoxL10n.pick("No se encontraron aplicaciones", "No matching apps", useEnglish: englishUI))
                     .foregroundStyle(.secondary)
                     .frame(maxHeight: .infinity)
             } else {
@@ -1930,9 +1929,9 @@ struct BloomBoxHomeScreen: View {
     private func orientationKey(_ game: HuskGame) -> String { "BloomBoxOrientation/" + game.key }
     private func orientationTitle(_ mode: String) -> String {
         switch mode {
-        case "portrait": return englishUI ? "Portrait" : "Vertical"
-        case "landscape": return englishUI ? "Landscape" : "Horizontal"
-        default: return englishUI ? "Hybrid · ask every time" : "Híbrido · preguntar siempre"
+        case "portrait": return BloomBoxL10n.pick("Vertical", "Portrait", useEnglish: englishUI)
+        case "landscape": return BloomBoxL10n.pick("Horizontal", "Landscape", useEnglish: englishUI)
+        default: return BloomBoxL10n.pick("Híbrido · preguntar siempre", "Hybrid · ask every time", useEnglish: englishUI)
         }
     }
     // The JIT helper may be waiting for a breakpoint from the game. Wait for
@@ -1950,9 +1949,7 @@ struct BloomBoxHomeScreen: View {
             if let attempt {
                 switch attempt.status {
                 case "debugger_attached", "awaiting_guest", "completed":
-                    huskStartingNote = englishUI
-                        ? "Debugger connected. Starting the game…"
-                        : "Depurador conectado. Abriendo el juego…"
+                    huskStartingNote = BloomBoxL10n.pick("Depurador conectado. Abriendo el juego…", "Debugger connected. Starting the game…", useEnglish: englishUI)
                     return true
                 case "failed", "interrupted", "timed_out_attached":
                     throw englishUI
@@ -1985,7 +1982,7 @@ struct BloomBoxHomeScreen: View {
             if let attempt {
                 switch attempt.status {
                 case "jit_ready", "completed":
-                    huskStartingNote = englishUI ? "JIT confirmed. Opening your game…" : "JIT confirmado. Abriendo tu juego…"
+                    huskStartingNote = BloomBoxL10n.pick("JIT confirmado. Abriendo tu juego…", "JIT confirmed. Opening your game…", useEnglish: englishUI)
                     return
                 case "failed", "interrupted", "timed_out_attached":
                     throw englishUI
@@ -2041,7 +2038,7 @@ struct BloomBoxHomeScreen: View {
             let started = Date()
             huskStartingGame = game
             huskJITGateActive = false
-            huskStartingNote = englishUI ? "Preparing Husk…" : "Preparando Husk…"
+            huskStartingNote = BloomBoxL10n.pick("Preparando Husk…", "Preparing Husk…", useEnglish: englishUI)
             do {
                 // Husk reads its own settings.json; the enclosing BloomBox scene
                 // needs the same mask or its portrait lock wins on iPhone.
@@ -2085,7 +2082,7 @@ struct BloomBoxHomeScreen: View {
                     }
                 } else if stagedJIT, #available(iOS 16.1, *) {
                     BloomBoxNikaidoRuntime.prepareAndroid(container: game.containerFolder, gameKey: game.key)
-                    huskStartingNote = englishUI ? "Starting the JIT debugger…" : "Activando el depurador JIT…"
+                    huskStartingNote = BloomBoxL10n.pick("Activando el depurador JIT…", "Starting the JIT debugger…", useEnglish: englishUI)
                     // Start Husk WITHOUT the game link so the debugger can
                     // attach first. Then forward the link on the first attach
                     // marker: some Husk JIT scripts finish only after gameplay.
@@ -2114,7 +2111,7 @@ struct BloomBoxHomeScreen: View {
                     }
                     // Husk can finish its executable-memory handshake before the
                     // debugger session ends. Only that real signal clears the UI.
-                    huskStartingNote = englishUI ? "Waiting for JIT confirmation…" : "Esperando confirmación de JIT…"
+                    huskStartingNote = BloomBoxL10n.pick("Esperando confirmación de JIT…", "Waiting for JIT confirmation…", useEnglish: englishUI)
                     try await waitForHuskJITReady(appName: host.appInfo.displayName(), startedAt: started)
                 } else {
                     // External JIT providers do not offer a reliable local
@@ -2192,7 +2189,7 @@ struct BloomBoxHomeScreen: View {
             reconcile()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
-            huskError = (englishUI ? "Uninstall failed: " : "No se pudo desinstalar: ")
+            huskError = (BloomBoxL10n.pick("No se pudo desinstalar: ", "Uninstall failed: ", useEnglish: englishUI))
                 + error.localizedDescription
             refreshHuskGames()
         }
@@ -2202,7 +2199,7 @@ struct BloomBoxHomeScreen: View {
         ForEach(BloomBoxContextMenuPreferences.read(contextMenuOrder, nova: false).visible, id: \.self) { item in
             switch item {
             case "orientation":
-                Menu(englishUI ? "Orientation" : "Orientación", systemImage: "rotate.right") {
+                Menu(BloomBoxL10n.pick("Orientación", "Orientation", useEnglish: englishUI), systemImage: "rotate.right") {
                     ForEach(["portrait", "landscape", "hybrid"], id: \.self) { mode in
                         Button { UserDefaults.standard.set(mode, forKey: orientationKey(game)) } label: {
                             if UserDefaults.standard.string(forKey: orientationKey(game)) == mode {
@@ -2214,7 +2211,7 @@ struct BloomBoxHomeScreen: View {
             case "uninstall":
                 Button(role: .destructive) {
                     pendingHuskUninstall = game
-                } label: { Label(englishUI ? "Uninstall app" : "Desinstalar app", systemImage: "trash") }
+                } label: { Label(BloomBoxL10n.pick("Desinstalar app", "Uninstall app", useEnglish: englishUI), systemImage: "trash") }
             default:
                 if !minimal { placementMenuItem(item, key: game.key) }
             }
@@ -3122,7 +3119,7 @@ struct BloomBoxHomeScreen: View {
                 Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.portStoreKey }
                 } label: { Label("ApkStore", systemImage: "gamecontroller.fill") }
-                Button(englishUI ? "Android Files" : "Archivos Android",
+                Button(BloomBoxL10n.pick("Archivos Android", "Android Files", useEnglish: englishUI),
                        systemImage: "folder.badge.gearshape") {
                     updateWidget(widget.id) { $0.tapActionKey = Self.androidFilesKey }
                 }
@@ -3501,19 +3498,19 @@ struct BloomBoxHomeScreen: View {
         case "edit":
             Button {
                 enterEditMode()
-            } label: { Label(englishUI ? "Edit Home Screen" : "Editar pantalla de inicio", systemImage: "square.grid.3x3") }
+            } label: { Label(BloomBoxL10n.pick("Editar pantalla de inicio", "Edit Home Screen", useEnglish: englishUI), systemImage: "square.grid.3x3") }
         case "dock":
             if layout.dock.contains(key) {
                 Button {
                     layout.place(key, on: max(0, page - 1)); reconcile()
-                } label: { Label(englishUI ? "Remove from Dock" : "Mover al escritorio", systemImage: "rectangle.bottomthird.inset.filled") }
+                } label: { Label(BloomBoxL10n.pick("Mover al escritorio", "Remove from Dock", useEnglish: englishUI), systemImage: "rectangle.bottomthird.inset.filled") }
             } else if layout.dock.count < 4 {
                 Button {
                     layout.putInDock(key); reconcile()
-                } label: { Label(englishUI ? "Add to Dock" : "Añadir al Dock", systemImage: "rectangle.bottomthird.inset.filled") }
+                } label: { Label(BloomBoxL10n.pick("Añadir al Dock", "Add to Dock", useEnglish: englishUI), systemImage: "rectangle.bottomthird.inset.filled") }
             }
         case "page":
-            Menu(englishUI ? "Move to page" : "Mover a página", systemImage: "rectangle.on.rectangle") {
+            Menu(BloomBoxL10n.pick("Mover a página", "Move to page", useEnglish: englishUI), systemImage: "rectangle.on.rectangle") {
                 ForEach(layout.pages.indices, id: \.self) { index in
                     Button(englishUI ? "Page \(index + 1)" : "Página \(index + 1)") {
                         layout.place(key, on: index); page = index + 1; reconcile()
@@ -3521,11 +3518,11 @@ struct BloomBoxHomeScreen: View {
                 }
             }
         case "folder":
-            Menu(englishUI ? "Folder" : "Carpeta", systemImage: "folder") {
+            Menu(BloomBoxL10n.pick("Carpeta", "Folder", useEnglish: englishUI), systemImage: "folder") {
                 Button {
                     newFolderApp = key
                     folderName = "BloomBox"
-                } label: { Label(englishUI ? "New Folder" : "Nueva carpeta", systemImage: "folder.badge.plus") }
+                } label: { Label(BloomBoxL10n.pick("Nueva carpeta", "New Folder", useEnglish: englishUI), systemImage: "folder.badge.plus") }
                 ForEach(layout.folders) { folder in
                     Button {
                         layout.put(key, in: folder.id)
@@ -3536,7 +3533,7 @@ struct BloomBoxHomeScreen: View {
                     Button {
                         layout.place(key, on: max(0, page - 1))
                         reconcile()
-                    } label: { Label(englishUI ? "Move Out of Folder" : "Sacar de carpeta", systemImage: "folder.badge.minus") }
+                    } label: { Label(BloomBoxL10n.pick("Sacar de carpeta", "Move Out of Folder", useEnglish: englishUI), systemImage: "folder.badge.minus") }
                 }
             }
         default: EmptyView()
@@ -3635,7 +3632,7 @@ struct BloomBoxHomeScreen: View {
             BloomBoxGuestPrivacyMenu(app: app, english: englishUI)
             if let shortcut, BBGuestShortcut.eligible(app) {
                 Button { shortcut(app) } label: {
-                    Label(englishUI ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
+                    Label(BloomBoxL10n.pick("Añadir al inicio del iPhone", "Add to iPhone Home Screen", useEnglish: englishUI), systemImage: "plus.app")
                 }
             }
         }
@@ -3728,7 +3725,7 @@ struct BloomBoxHomeScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(englishUI ? "Search apps" : "Buscar apps")
+            .accessibilityLabel(BloomBoxL10n.pick("Buscar apps", "Search apps", useEnglish: englishUI))
             .accessibilityIdentifier("bloombox.ios.dockSearch.search")
             Button {
                 if let shortcutKey { launchLibraryKey(shortcutKey) }
@@ -3741,15 +3738,15 @@ struct BloomBoxHomeScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(shortcutKey.map { title($0) }
-                                ?? (englishUI ? "Choose shortcut app" : "Elegir app de acceso rápido"))
+                                ?? (BloomBoxL10n.pick("Elegir app de acceso rápido", "Choose shortcut app", useEnglish: englishUI)))
             .accessibilityIdentifier("bloombox.ios.dockSearch.shortcut")
             .contextMenu {
                 Button { presentDockShortcutPicker() } label: {
-                    Label(englishUI ? "Change shortcut" : "Cambiar acceso rápido", systemImage: "star")
+                    Label(BloomBoxL10n.pick("Cambiar acceso rápido", "Change shortcut", useEnglish: englishUI), systemImage: "star")
                 }
                 if shortcutKey != nil {
                     Button(role: .destructive) { setDockShortcut(nil, profileID: themeActiveID) } label: {
-                        Label(englishUI ? "Remove shortcut" : "Quitar acceso rápido", systemImage: "xmark")
+                        Label(BloomBoxL10n.pick("Quitar acceso rápido", "Remove shortcut", useEnglish: englishUI), systemImage: "xmark")
                     }
                 }
             }
@@ -3788,11 +3785,11 @@ struct BloomBoxHomeScreen: View {
                         setDockShortcut(nil, profileID: profileID)
                         dockShortcutSelection = nil
                     } label: {
-                        Label(englishUI ? "Remove shortcut" : "Quitar acceso rápido", systemImage: "xmark")
+                        Label(BloomBoxL10n.pick("Quitar acceso rápido", "Remove shortcut", useEnglish: englishUI), systemImage: "xmark")
                     }
                 }
                 if keys.isEmpty {
-                    Text(englishUI ? "No apps found" : "No se encontraron apps")
+                    Text(BloomBoxL10n.pick("No se encontraron apps", "No apps found", useEnglish: englishUI))
                         .foregroundStyle(.secondary)
                 }
                 ForEach(keys, id: \.self) { key in
@@ -3808,12 +3805,12 @@ struct BloomBoxHomeScreen: View {
                     }
                 }
             }
-            .searchable(text: $dockShortcutQuery, prompt: englishUI ? "Search apps" : "Buscar apps")
-            .navigationTitle(englishUI ? "Dock shortcut" : "Acceso rápido del Dock")
+            .searchable(text: $dockShortcutQuery, prompt: BloomBoxL10n.pick("Buscar apps", "Search apps", useEnglish: englishUI))
+            .navigationTitle(BloomBoxL10n.pick("Acceso rápido del Dock", "Dock shortcut", useEnglish: englishUI))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(englishUI ? "Cancel" : "Cancelar") { dockShortcutSelection = nil }
+                    Button(BloomBoxL10n.pick("Cancelar", "Cancel", useEnglish: englishUI)) { dockShortcutSelection = nil }
                 }
             }
         }
@@ -3822,7 +3819,7 @@ struct BloomBoxHomeScreen: View {
     private var pageControl: some View {
         HStack(spacing: 5) {
             Button { page = 1 } label: { Image(systemName: "house.fill").frame(width: 32, height: 32) }
-                .accessibilityLabel(englishUI ? "Home Screen" : "Pantalla de inicio")
+                .accessibilityLabel(BloomBoxL10n.pick("Pantalla de inicio", "Home Screen", useEnglish: englishUI))
             Button { beginSearch() } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 32)
@@ -3994,9 +3991,9 @@ struct BloomBoxHomeScreen: View {
                 VStack(alignment: .leading, spacing: 19) {
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 7) {
-                            Text(englishUI ? "Make it yours" : "A tu estilo")
+                            Text(BloomBoxL10n.pick("A tu estilo", "Make it yours", useEnglish: englishUI))
                                 .font(.system(size: 29, weight: .bold, design: .rounded))
-                            Text(englishUI ? "Your Home Screen, your way." : "Personaliza tu escritorio a tu gusto.")
+                            Text(BloomBoxL10n.pick("Personaliza tu escritorio a tu gusto.", "Your Home Screen, your way.", useEnglish: englishUI))
                                 .font(.subheadline)
                                 .foregroundStyle(.white.opacity(0.67))
                         }
@@ -4007,18 +4004,18 @@ struct BloomBoxHomeScreen: View {
                                 .frame(width: 34, height: 34)
                                 .background(.white.opacity(0.12), in: Circle())
                         }
-                        .accessibilityLabel(englishUI ? "Close" : "Cerrar")
+                        .accessibilityLabel(BloomBoxL10n.pick("Cerrar", "Close", useEnglish: englishUI))
                     }
                     .padding(.top, 25)
 
-                    Text(englishUI ? "What would you like to change?" : "¿Qué quieres cambiar?")
+                    Text(BloomBoxL10n.pick("¿Qué quieres cambiar?", "What would you like to change?", useEnglish: englishUI))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white.opacity(0.72))
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 13) {
                             desktopHubTile(
-                                englishUI ? "Wallpaper" : "Fondos",
+                                BloomBoxL10n.pick("Fondos", "Wallpaper", useEnglish: englishUI),
                                 symbol: "photo.on.rectangle.angled",
                                 tint: Color(red: 1, green: 0.60, blue: 0.76),
                                 action: .customize
@@ -4030,13 +4027,13 @@ struct BloomBoxHomeScreen: View {
                                 action: .widgets
                             )
                             desktopHubTile(
-                                englishUI ? "Pages" : "Páginas",
+                                BloomBoxL10n.pick("Páginas", "Pages", useEnglish: englishUI),
                                 symbol: "square.on.square",
                                 tint: Color(red: 0.78, green: 0.69, blue: 1),
                                 action: .pages
                             )
                             desktopHubTile(
-                                englishUI ? "Icons" : "Iconos",
+                                BloomBoxL10n.pick("Iconos", "Icons", useEnglish: englishUI),
                                 symbol: "app.fill",
                                 tint: Color(red: 0.98, green: 0.84, blue: 0.49),
                                 action: .icons
@@ -4050,7 +4047,7 @@ struct BloomBoxHomeScreen: View {
                     Button { requestDesktopAction(.edit) } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "pencil")
-                            Text(englishUI ? "Edit Home Screen" : "Editar escritorio")
+                            Text(BloomBoxL10n.pick("Editar escritorio", "Edit Home Screen", useEnglish: englishUI))
                                 .fontWeight(.semibold)
                             Spacer()
                             Image(systemName: "arrow.up.right")
@@ -4070,7 +4067,7 @@ struct BloomBoxHomeScreen: View {
 
                     Button { requestDesktopAction(.interface) } label: {
                         HStack {
-                            Label(englishUI ? "Interface options" : "Opciones de interfaz",
+                            Label(BloomBoxL10n.pick("Opciones de interfaz", "Interface options", useEnglish: englishUI),
                                   systemImage: "slider.horizontal.3")
                             Spacer()
                             Image(systemName: "chevron.right")
@@ -4187,12 +4184,12 @@ struct BloomBoxHomeScreen: View {
         NavigationView {
             Form {
                 Section("Wallpaper") {
-                    Button(englishUI ? "Choose wallpaper" : "Elegir fondo de pantalla") {
+                    Button(BloomBoxL10n.pick("Elegir fondo de pantalla", "Choose wallpaper", useEnglish: englishUI)) {
                         customizing = false
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { choosingWallpaperSource = true }
                     }
                     .disabled(importingMotionWallpaper)
-                    Button(englishUI ? "Choose video (Photos)" : "Elegir video (Fotos)") {
+                    Button(BloomBoxL10n.pick("Elegir video (Fotos)", "Choose video (Photos)", useEnglish: englishUI)) {
                         customizing = false
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { choosingMotionWallpaperPhotos = true }
                     }
@@ -4247,7 +4244,7 @@ struct BloomBoxHomeScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 Section("Home Screen") {
-                    Toggle(englishUI ? "Show floating GameBox button" : "Mostrar botón flotante de GameBox",
+                    Toggle(BloomBoxL10n.pick("Mostrar botón flotante de GameBox", "Show floating GameBox button", useEnglish: englishUI),
                            isOn: $showGameBoxShortcut)
                     Button("Edit Home Screen") { customizing = false; editing = true }
                     Button("Add Page") { addPage(); customizing = false; editing = true }
@@ -4408,7 +4405,7 @@ struct BloomBoxHomeScreen: View {
         if key == Self.tweakStoreKey { return "Tweak Store" }
         if key == Self.appStoreKey { return "App Store" }
         if key == Self.portStoreKey { return "ApkStore" }
-        if key == Self.androidFilesKey { return englishUI ? "Files" : "Archivos" }
+        if key == Self.androidFilesKey { return BloomBoxL10n.pick("Archivos", "Files", useEnglish: englishUI) }
         if key == Self.modulesKey { return BloomBoxL10n.t("Módulos") }
         if key == Self.themesKey { return BloomBoxL10n.t("Temas") }
         if let folder = layout.folders.first(where: { $0.id == key }) { return folder.name }
@@ -4610,7 +4607,7 @@ struct BloomBoxPrivateAppsAccessButton: View {
     var body: some View {
         // Always the same control: no badges or visibility tied to hidden inventory.
         Button(action: open) {
-            Label(english ? "Private access" : "Acceso privado", systemImage: "lock")
+            Label(BloomBoxL10n.pick("Acceso privado", "Private access", useEnglish: english), systemImage: "lock")
                 .font(.subheadline.weight(.medium))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
@@ -4658,8 +4655,8 @@ struct BloomBoxGuestPrivacyMenu: View {
                 }
             } label: {
                 Label(locked
-                    ? (english ? "Remove lock" : "Quitar bloqueo")
-                    : (english ? "Lock app" : "Bloquear app"),
+                    ? (BloomBoxL10n.pick("Quitar bloqueo", "Remove lock", useEnglish: english))
+                    : (BloomBoxL10n.pick("Bloquear app", "Lock app", useEnglish: english)),
                     systemImage: locked ? "lock.open" : "lock")
             }
             .disabled(!canEdit)
@@ -4676,8 +4673,8 @@ struct BloomBoxGuestPrivacyMenu: View {
                 }
             } label: {
                 Label(locked
-                    ? (english ? "Hide in BloomBox" : "Ocultar en BloomBox")
-                    : (english ? "Lock and hide in BloomBox" : "Bloquear y ocultar en BloomBox"),
+                    ? (BloomBoxL10n.pick("Ocultar en BloomBox", "Hide in BloomBox", useEnglish: english))
+                    : (BloomBoxL10n.pick("Bloquear y ocultar en BloomBox", "Lock and hide in BloomBox", useEnglish: english)),
                     systemImage: "eye.slash")
             }
             .disabled(!canEdit)

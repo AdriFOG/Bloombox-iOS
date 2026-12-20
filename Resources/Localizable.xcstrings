@@ -5225,6 +5225,12 @@
             "value" : "Dunkel"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escuro"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5308,6 +5314,12 @@
             "value" : "Hell"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claro"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5386,6 +5398,12 @@
           }
         },
         "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original"
+          }
+        },
+        "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Original"
@@ -5472,6 +5490,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bitte wählen Sie einen Icon-Stil aus"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha um estilo de ícone"
           }
         },
         "en" : {
@@ -6971,6 +6995,12 @@
             "value" : "Ungültiges URL-Format für \"itms-services\""
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Formato de URL itms-services inválido"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7054,6 +7084,12 @@
             "value" : "Keine IPA-Download-URL in \"plist\" gefunden"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhuma URL para baixar a IPA foi encontrada no plist"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7135,6 +7171,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fehler beim Analysieren der \"plist\"-Datei"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível ler o arquivo plist"
           }
         },
         "en" : {
@@ -8594,6 +8636,12 @@
             "value" : "Hinzufügen eines nicht-lokalen Containers"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicionar contêiner fora do dispositivo"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8675,6 +8723,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Das Hinzufügen von Containern in einem nicht lokalen Speicher wird von den meisten Apps nicht unterstützt und führt zu unvorhersehbaren Verhaltensweisen, einschließlich Abstürzen. Fortfahren?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A maioria dos apps não é compatível com contêineres armazenados fora do dispositivo. O app pode apresentar falhas ou fechar. Continuar?"
           }
         },
         "en" : {
@@ -8950,6 +9004,12 @@
     "lc.appSettings.classicMode" : {
       "extractionState" : "manual",
       "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo de compatibilidade (experimental)"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8973,6 +9033,12 @@
     "lc.appSettings.classicModeDesc" : {
       "extractionState" : "manual",
       "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orienta o sistema a usar a resolução adequada. No iPadOS, os apps sem suporte nativo ao iPad aparecem no modo iPhone."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11089,6 +11155,12 @@
             "value" : "Anmerkung"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Observação"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11172,6 +11244,12 @@
             "value" : "Anmerkung eingeben..."
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digite uma observação…"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11243,6 +11321,12 @@
     "lc.appSettings.selected32BitEmulator" : {
       "extractionState" : "manual",
       "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emulador de 32 bits"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11264,6 +11348,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Externen Datenordner auswählen"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecionar pasta de dados externa"
           }
         },
         "en" : {
@@ -15384,6 +15474,12 @@
             "value" : "Vorgeschlagen"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sugerido"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15744,6 +15840,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Container-Lesezeichen auflösen..."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Localizando o contêiner…"
           }
         },
         "en" : {
@@ -16334,6 +16436,12 @@
             "value" : "Dieser Container ist momentan nicht verfügbar"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este contêiner não está disponível no momento"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16618,6 +16726,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ungültige IDFV"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IDFV inválido"
           }
         },
         "en" : {
@@ -20215,6 +20329,12 @@
             "value" : "Zertifikat Team-ID"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID da equipe do certificado"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20391,6 +20511,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Erwartete Team-ID"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID da equipe esperado"
           }
         },
         "en" : {
@@ -22343,6 +22469,12 @@
             "value" : "Zwischenspeicher geleert."
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caches limpos."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22408,6 +22540,12 @@
             "value" : "Möchten Sie den Zwischenspeicher leeren?"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deseja limpar o cache?"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22471,6 +22609,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zwischenspeicher leeren"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpar caches"
           }
         },
         "en" : {
@@ -23153,6 +23297,12 @@
             "value" : "Temporäre Dateien löschen"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpar arquivos temporários"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23217,6 +23367,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Temporären Dateien gelöscht."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arquivos temporários removidos."
           }
         },
         "en" : {
@@ -23285,6 +23441,12 @@
             "value" : "Möchten Sie temporäre Dateien löschen?"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deseja excluir os arquivos temporários?"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23348,6 +23510,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Icon Cache leeren"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpar cache de ícones"
           }
         },
         "en" : {
@@ -23434,6 +23602,12 @@
             "value" : "Alle Benachrichtigungen löschen"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpar notificações"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23497,6 +23671,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dunklelmodus Symbol"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ícone do modo escuro"
           }
         },
         "en" : {
@@ -24543,6 +24723,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verstecke eingeklapptes Dock"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar Dock recolhido"
           }
         },
         "en" : {
@@ -28223,6 +28409,12 @@
             "value" : "Startpriorität"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prioridade de inicialização"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -28287,6 +28479,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ziehen Sie die LiveContainer, um festzulegen, welche App zuerst gestartet wird."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arraste as instâncias do LiveContainer para escolher qual será usada primeiro ao abrir apps compartilhados."
           }
         },
         "en" : {
@@ -28848,6 +29046,12 @@
             "value" : "Es gibt keinen Zwischenspeicher zu leeren."
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum cache para limpar."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -29109,6 +29313,12 @@
             "value" : "Keine temporären Dateien zu entfernen."
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum arquivo temporário para remover."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -29172,6 +29382,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Einzelfenster Modus"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo de janela única"
           }
         },
         "en" : {
@@ -29255,6 +29471,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "URL-Schema an Host LiveContainer weiterleiten"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redirecionar esquemas de URL para o LiveContainer principal"
           }
         },
         "en" : {
@@ -29643,6 +29865,12 @@
             "value" : "App nach Beenden automatisch neu starten"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reiniciar o app automaticamente após o encerramento"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -29714,6 +29942,12 @@
     "lc.settings.selected32BitEmulator" : {
       "extractionState" : "manual",
       "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emulador de 32 bits padrão"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -30194,6 +30428,12 @@
             "value" : "Beenden-Bildschirm überspringen"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pular a tela de encerramento"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -30275,6 +30515,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Speicherverwaltung"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerenciar armazenamento"
           }
         },
         "en" : {
@@ -30839,6 +31085,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Für diese App ist kein Container verfügbar."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum contêiner disponível para este app."
           }
         },
         "en" : {
@@ -32230,6 +32482,12 @@
             "value" : "Empfohlene Quellen"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fontes recomendadas"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -32257,6 +32515,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keine empfohlenen Quellen verfügbar."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhuma fonte recomendada disponível."
           }
         },
         "en" : {
@@ -32959,6 +33223,12 @@
             "value" : "Es gibt zu viele Apps in der aktuellen Repository, bitte stattdessen suchen."
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este repositório tem muitos apps. Use a busca para encontrar o que deseja."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33042,6 +33312,12 @@
             "value" : "App-Paket"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pacote do app"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33100,6 +33376,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App-Gruppendaten"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dados do grupo de apps"
           }
         },
         "en" : {
@@ -33168,6 +33450,12 @@
             "value" : "Wird berechnet…"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calculando…"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33231,6 +33519,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Container"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contêineres"
           }
         },
         "en" : {
@@ -33298,6 +33592,12 @@
             "value" : "Installierte Apps"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apps instalados"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33361,6 +33661,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keine App-Daten"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum dado de armazenamento de apps"
           }
         },
         "en" : {
@@ -33429,6 +33735,12 @@
             "value" : "Sonstiges"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outros"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33492,6 +33804,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Temporären Dateien"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arquivos temporários"
           }
         },
         "en" : {
@@ -33559,6 +33877,12 @@
             "value" : "Gesamter Speicher"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Armazenamento total"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33619,6 +33943,12 @@
           }
         },
         "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tweaks"
+          }
+        },
+        "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tweaks"
@@ -34795,6 +35125,12 @@
             "value" : "App installieren"
           }
         },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalar app"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -34876,6 +35212,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diese Webseite möchte eine App installieren. Fortfahren?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta página quer instalar um app. Continuar?"
           }
         },
         "en" : {

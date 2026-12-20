@@ -14,10 +14,10 @@ struct BloomBoxSpecialAppsModule: View {
 
         var label: String {
             switch self {
-            case .missing: return BloomBoxL10n.isEnglish ? "Not installed" : "No instalado"
-            case .locked: return BloomBoxL10n.isEnglish ? "Locked" : "Bloqueado"
+            case .missing: return BloomBoxL10n.pick("No instalado", "Not installed", useEnglish: BloomBoxL10n.isEnglish)
+            case .locked: return BloomBoxL10n.pick("Bloqueado", "Locked", useEnglish: BloomBoxL10n.isEnglish)
             case .duplicate: return BloomBoxL10n.isEnglish ? "Multiple copies" : "Varias copias"
-            case .available: return BloomBoxL10n.isEnglish ? "Detected" : "Detectado"
+            case .available: return BloomBoxL10n.pick("Detectado", "Detected", useEnglish: BloomBoxL10n.isEnglish)
             }
         }
     }
@@ -39,7 +39,7 @@ struct BloomBoxSpecialAppsModule: View {
     @State private var retroArchError: String?
 
     private func retroText(_ spanish: String, _ english: String) -> String {
-        BloomBoxL10n.isEnglish ? english : spanish
+        BloomBoxL10n.pick(spanish, english, useEnglish: BloomBoxL10n.isEnglish)
     }
 
     var body: some View {

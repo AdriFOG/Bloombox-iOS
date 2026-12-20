@@ -84,18 +84,16 @@ struct BloomBoxLauncherRootView: View {
                     .allowsHitTesting(!tourBlocksInput)
                     .accessibilityHidden(tourBlocksInput)
                     .preferredColorScheme(preferredExperience == "minimal" ? nil : .dark)
-                    .alert(BloomBoxL10n.isEnglish ? "Keep this appearance?" : "¿Quieres conservar esta apariencia?",
+                    .alert(BloomBoxL10n.pick("¿Quieres conservar esta apariencia?", "Keep this appearance?", useEnglish: BloomBoxL10n.isEnglish),
                            isPresented: $showMinimalUpdateChoice) {
-                        Button(BloomBoxL10n.isEnglish ? "Keep Minimal" : "Mantener Minimal") {
+                        Button(BloomBoxL10n.pick("Mantener Minimal", "Keep Minimal", useEnglish: BloomBoxL10n.isEnglish)) {
                             finishMinimalUpdatePreview(keep: true)
                         }
-                        Button(BloomBoxL10n.isEnglish ? "Return to previous" : "Volver a la anterior", role: .cancel) {
+                        Button(BloomBoxL10n.pick("Volver a la anterior", "Return to previous", useEnglish: BloomBoxL10n.isEnglish), role: .cancel) {
                             finishMinimalUpdatePreview(keep: false)
                         }
                     } message: {
-                        Text(BloomBoxL10n.isEnglish
-                             ? "You can keep Minimal or go back to the launcher you used before the update."
-                             : "Puedes quedarte en Minimal o volver al launcher que usabas antes de actualizar.")
+                        Text(BloomBoxL10n.pick("Puedes quedarte en Minimal o volver al launcher que usabas antes de actualizar.", "You can keep Minimal or go back to the launcher you used before the update.", useEnglish: BloomBoxL10n.isEnglish))
                     }
             } else {
                 Color.black.ignoresSafeArea()
@@ -196,7 +194,7 @@ struct BloomBoxLauncherRootView: View {
                 if sharedModel.selectedTab != .settings {
                     HStack {
                         Spacer()
-                        Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { showDestination = false }
+                        Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: BloomBoxL10n.isEnglish)) { showDestination = false }
                             .padding(.horizontal, 20).padding(.vertical, 12)
                     }
                 }
@@ -219,7 +217,7 @@ struct BloomBoxLauncherRootView: View {
             NavigationView {
                 BloomBoxUpdateView(focusedTag: updater.panelReleaseTag)
                     .toolbar { ToolbarItem(placement: .confirmationAction) {
-                        Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { updater.showPanel = false }
+                        Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: BloomBoxL10n.isEnglish)) { updater.showPanel = false }
                     } }
             }.navigationViewStyle(.stack)
         }
@@ -234,7 +232,7 @@ struct BloomBoxLauncherRootView: View {
                 BloomBoxProfileManagementView()
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button(BloomBoxL10n.isEnglish ? "Done" : "Listo") { tourProfiles = false }
+                            Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: BloomBoxL10n.isEnglish)) { tourProfiles = false }
                         }
                     }
             }.navigationViewStyle(.stack)
@@ -562,13 +560,13 @@ struct BloomBoxLauncherRootView: View {
                 if let destination = basicVisit { finishBasicVisit(destination) }
                 else { tourVisible = true; tourCenter = false; tourResume = false }
             } label: {
-                Label(BloomBoxL10n.isEnglish ? "Continue guide" : "Continuar guía", systemImage: "graduationcap")
+                Label(BloomBoxL10n.pick("Continuar guía", "Continue guide", useEnglish: BloomBoxL10n.isEnglish), systemImage: "graduationcap")
                     .font(.caption.weight(.semibold))
             }
             if !requiresBasicGuide {
                 Button { tourResume = false } label: {
                     Image(systemName: "xmark.circle.fill").font(.subheadline)
-                }.accessibilityLabel(BloomBoxL10n.isEnglish ? "Hide guide" : "Ocultar guía")
+                }.accessibilityLabel(BloomBoxL10n.pick("Ocultar guía", "Hide guide", useEnglish: BloomBoxL10n.isEnglish))
             }
         }.buttonStyle(.plain).padding(11)
             .background(.regularMaterial, in: Capsule())
@@ -677,12 +675,12 @@ struct BloomBoxLauncherRootView: View {
                 showModeSheet = false
                 openLearningCenter()
             } label: {
-                Label(BloomBoxL10n.isEnglish ? "Learning center" : "Centro de aprendizaje", systemImage: "graduationcap.fill")
+                Label(BloomBoxL10n.pick("Centro de aprendizaje", "Learning center", useEnglish: BloomBoxL10n.isEnglish), systemImage: "graduationcap.fill")
                     .font(.headline).padding(20).frame(maxWidth: .infinity, alignment: .leading)
                     .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 20))
             }.buttonStyle(.plain)
             NavigationLink(destination: BloomBoxDiagnosticsView().navigationBarHidden(false)) {
-                Label(BloomBoxL10n.isEnglish ? "Diagnostics and recovery" : "Diagnósticos y recuperación", systemImage: "waveform.path.ecg")
+                Label(BloomBoxL10n.pick("Diagnósticos y recuperación", "Diagnostics and recovery", useEnglish: BloomBoxL10n.isEnglish), systemImage: "waveform.path.ecg")
                     .font(.headline)
                     .padding(20)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -690,7 +688,7 @@ struct BloomBoxLauncherRootView: View {
             }
             .buttonStyle(.plain)
             Toggle(isOn: $showGameBoxShortcut) {
-                Label(BloomBoxL10n.isEnglish ? "Show GameBox button on Home" : "Mostrar botón GameBox en el escritorio",
+                Label(BloomBoxL10n.pick("Mostrar botón GameBox en el escritorio", "Show GameBox button on Home", useEnglish: BloomBoxL10n.isEnglish),
                       systemImage: "gamecontroller.fill")
             }
             .tint(.cyan)
@@ -698,16 +696,14 @@ struct BloomBoxLauncherRootView: View {
             .background(Color.white.opacity(0.06),
                         in: RoundedRectangle(cornerRadius: 16))
             Toggle(isOn: $protectBottomGestures) {
-                Label(BloomBoxL10n.isEnglish ? "Protect bottom-edge gestures" : "Proteger gestos del borde inferior",
+                Label(BloomBoxL10n.pick("Proteger gestos del borde inferior", "Protect bottom-edge gestures", useEnglish: BloomBoxL10n.isEnglish),
                       systemImage: "hand.draw.fill")
             }
             .tint(.cyan)
             .padding(16)
             .background(Color.white.opacity(0.06),
                         in: RoundedRectangle(cornerRadius: 16))
-            Text(BloomBoxL10n.isEnglish
-                 ? "Reduces accidental exits while using BloomBox. iOS may require a second swipe to go Home. You can turn this off anytime."
-                 : "Evita salidas accidentales del launcher. iOS puede pedir un segundo deslizamiento para ir al inicio. Puedes desactivarlo cuando quieras.")
+            Text(BloomBoxL10n.pick("Evita salidas accidentales del launcher. iOS puede pedir un segundo deslizamiento para ir al inicio. Puedes desactivarlo cuando quieras.", "Reduces accidental exits while using BloomBox. iOS may require a second swipe to go Home. You can turn this off anytime.", useEnglish: BloomBoxL10n.isEnglish))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Toggle(isOn: $autoGameBoxOnController) {

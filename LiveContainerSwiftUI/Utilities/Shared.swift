@@ -165,6 +165,9 @@ extension String: @retroactive LocalizedError {
     private static let esBundle = Bundle.main.path(forResource: "es", ofType: "lproj").flatMap(Bundle.init(path:))
 
     var loc: String {
+        if BloomBoxL10n.isBrazilianPortuguese {
+            return BloomBoxL10n.brazilian(self, fallback: self)
+        }
         let spanish = BloomBoxL10n.isSpanish
         // Explicit choices must never consult the phone's language first.
         // Missing upstream Spanish entries use the catalog's English source.

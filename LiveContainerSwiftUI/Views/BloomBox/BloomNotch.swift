@@ -106,7 +106,7 @@ struct BloomNotchSettingsView: View {
     @GestureState private var previewTravel: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
     private var animation: Animation? {
         reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil :
             .spring(response: MinimalMotion.notchResponse, dampingFraction: MinimalMotion.notchDamping)

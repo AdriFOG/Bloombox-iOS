@@ -168,7 +168,7 @@ import BackgroundTasks
         }
         monitor.start(queue: DispatchQueue(label: "BloomBoxUpdateNetwork"))
     }
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
     func check(force: Bool = false, allowDownload: Bool = true) async {
         guard !busy else { return }
         busy = true
@@ -549,7 +549,7 @@ struct BloomBoxUpdateView: View {
         self.focusedTag = focusedTag
         self.ownsBackdrop = ownsBackdrop
     }
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -695,7 +695,7 @@ struct BloomBoxUpdateNewsCard: View {
     @State private var accentHex = BloomBoxProfileStore.active.accentHex
     @State private var selected: BloomBoxUpdateRelease?
     private var accent: Color { BloomBoxWizardPalette.color(accentHex) }
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
     var body: some View {
         if let release = updater.announcedRelease {
             let ready = updater.isReady(release)

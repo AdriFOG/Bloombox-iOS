@@ -101,13 +101,13 @@ struct LCSettingsView: View {
         var title: String {
             let english = BloomBoxL10n.isEnglish
             switch self {
-            case .appearance: return english ? "Personalization" : "Personalización"
-            case .applications: return english ? "Applications" : "Aplicaciones"
-            case .updates: return english ? "Updates" : "Actualizaciones"
-            case .security: return english ? "Security" : "Seguridad"
-            case .advanced: return english ? "Advanced settings" : "Configuración avanzada"
-            case .diagnostics: return english ? "Diagnostics" : "Diagnóstico"
-            case .about: return english ? "About BloomBox" : "Acerca de BloomBox"
+            case .appearance: return BloomBoxL10n.pick("Personalización", "Personalization", useEnglish: english)
+            case .applications: return BloomBoxL10n.pick("Aplicaciones", "Applications", useEnglish: english)
+            case .updates: return BloomBoxL10n.pick("Actualizaciones", "Updates", useEnglish: english)
+            case .security: return BloomBoxL10n.pick("Seguridad", "Security", useEnglish: english)
+            case .advanced: return BloomBoxL10n.pick("Configuración avanzada", "Advanced settings", useEnglish: english)
+            case .diagnostics: return BloomBoxL10n.pick("Diagnóstico", "Diagnostics", useEnglish: english)
+            case .about: return BloomBoxL10n.pick("Acerca de BloomBox", "About BloomBox", useEnglish: english)
             }
         }
     }
@@ -171,7 +171,7 @@ struct LCSettingsView: View {
         Button {
             settingsCategory = category
         } label: {
-            settingsRow(category.title, icon: icon, subtitle: BloomBoxL10n.isEnglish ? en : es)
+            settingsRow(category.title, icon: icon, subtitle: BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish))
         }.buttonStyle(.plain)
     }
 
@@ -189,8 +189,8 @@ struct LCSettingsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(profile.name).font(.title2.weight(.bold)).foregroundStyle(.primary)
                 Text(accountAvailable
-                     ? (BloomBoxL10n.isEnglish ? "Apple Account, signing and profile" : "Cuenta Apple, firma y perfil")
-                     : (BloomBoxL10n.isEnglish ? "Signing and security" : "Firma y seguridad"))
+                     ? (BloomBoxL10n.pick("Cuenta Apple, firma y perfil", "Apple Account, signing and profile", useEnglish: BloomBoxL10n.isEnglish))
+                     : (BloomBoxL10n.pick("Firma y seguridad", "Signing and security", useEnglish: BloomBoxL10n.isEnglish)))
                     .font(.subheadline).foregroundStyle(.secondary)
             }.fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
@@ -242,7 +242,7 @@ struct LCSettingsView: View {
                         .foregroundStyle(rainbow)
                         .frame(width: 38, height: 38)
                         .accessibilityHidden(true)
-                    Text(BloomBoxL10n.isEnglish ? "Credits" : "Créditos")
+                    Text(BloomBoxL10n.pick("Créditos", "Credits", useEnglish: BloomBoxL10n.isEnglish))
                         .font(.body.weight(.semibold)).foregroundStyle(.primary)
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
@@ -268,8 +268,8 @@ struct LCSettingsView: View {
         let releaseDate = updater.releases.first { $0.id == releaseTag }?.published_at
         let date = releaseDate ?? updater.installedDate
         let dateLabel = releaseDate != nil
-            ? (english ? "Released" : "Lanzamiento")
-            : (english ? "Built" : "Compilación")
+            ? (BloomBoxL10n.pick("Lanzamiento", "Released", useEnglish: english))
+            : (BloomBoxL10n.pick("Compilación", "Built", useEnglish: english))
 
         return VStack(spacing: 4) {
             Text("BloomBox " + version)
@@ -278,7 +278,7 @@ struct LCSettingsView: View {
                 Text(dateLabel + ": " + date.formatted(date: .abbreviated, time: .omitted))
                     .font(.caption)
             } else {
-                Text(english ? "Release date unavailable" : "Fecha de lanzamiento no disponible")
+                Text(BloomBoxL10n.pick("Fecha de lanzamiento no disponible", "Release date unavailable", useEnglish: english))
                     .font(.caption)
             }
         }
@@ -311,19 +311,19 @@ struct LCSettingsView: View {
                 NavigationLink(isActive: $showAccounts) {
                     Form {
                         NavigationLink { BloomBoxProfileManagementView() } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Manage profiles" : "Administrar perfiles", systemImage: "person.2")
+                            Label(BloomBoxL10n.pick("Administrar perfiles", "Manage profiles", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.2")
                         }
                         if accountAvailable {
                             NavigationLink {
                                 BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex, isPreview: false,
                                     onBack: nil, onNext: nil, profile: settingsProfile)
                             } label: {
-                                Label(BloomBoxL10n.isEnglish ? "Apple account" : "Cuenta Apple", systemImage: "person.crop.circle")
+                                Label(BloomBoxL10n.pick("Cuenta Apple", "Apple account", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.crop.circle")
                             }
                         }
-                    }.navigationTitle(BloomBoxL10n.isEnglish ? "Accounts" : "Cuentas")
+                    }.navigationTitle(BloomBoxL10n.pick("Cuentas", "Accounts", useEnglish: BloomBoxL10n.isEnglish))
                 } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Accounts" : "Cuentas", systemImage: "person.2.fill")
+                    Label(BloomBoxL10n.pick("Cuentas", "Accounts", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.2.fill")
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
                 glassCard {
@@ -340,11 +340,9 @@ struct LCSettingsView: View {
                             LCStorageManagementView()
                         } label: {
                             settingsRow(
-                                BloomBoxL10n.isEnglish ? "Storage" : "Almacenamiento",
+                                BloomBoxL10n.pick("Almacenamiento", "Storage", useEnglish: BloomBoxL10n.isEnglish),
                                 icon: "externaldrive.fill",
-                                subtitle: BloomBoxL10n.isEnglish
-                                    ? "BloomBox, SideStore and apps"
-                                    : "BloomBox, SideStore y apps"
+                                subtitle: BloomBoxL10n.pick("BloomBox, SideStore y apps", "BloomBox, SideStore and apps", useEnglish: BloomBoxL10n.isEnglish)
                             )
                         }
                         .buttonStyle(.plain)
@@ -370,7 +368,7 @@ struct LCSettingsView: View {
                         Button {
                             NotificationCenter.default.post(name: BloomBoxTourEvents.center, object: nil)
                         } label: {
-                            settingsRow(BloomBoxL10n.isEnglish ? "Learning center" : "Centro de aprendizaje", icon: "graduationcap.fill")
+                            settingsRow(BloomBoxL10n.pick("Centro de aprendizaje", "Learning center", useEnglish: BloomBoxL10n.isEnglish), icon: "graduationcap.fill")
                         }.buttonStyle(.plain)
                     }
                 }
@@ -397,7 +395,7 @@ struct LCSettingsView: View {
         let en = BloomBoxL10n.isEnglish
         switch appearanceLauncher {
         case "minimal":
-            let title = en ? "Minimal appearance" : "Apariencia de Minimal"
+            let title = BloomBoxL10n.pick("Apariencia de Minimal", "Minimal appearance", useEnglish: en)
             NavigationLink {
                 Form { minimalAppearanceRows }
                     .navigationTitle(title)
@@ -405,7 +403,7 @@ struct LCSettingsView: View {
             } label: {
                 if inMain {
                     settingsRow(title, icon: "rectangle.grid.2x2",
-                                subtitle: en ? "Top bar, Dock and BloomFlow" : "Barra superior, Dock y BloomFlow")
+                                subtitle: BloomBoxL10n.pick("Barra superior, Dock y BloomFlow", "Top bar, Dock and BloomFlow", useEnglish: en))
                 } else {
                     Label(title, systemImage: "rectangle.grid.2x2")
                 }
@@ -414,11 +412,11 @@ struct LCSettingsView: View {
             .accessibilityIdentifier("bloombox.settings.minimal-appearance")
         case "gamebox":
             if let openPersonalization {
-                let title = en ? "GameBox appearance" : "Apariencia de GameBox"
+                let title = BloomBoxL10n.pick("Apariencia de GameBox", "GameBox appearance", useEnglish: en)
                 Button { openPersonalization("gamebox-appearance") } label: {
                     if inMain {
                         settingsRow(title, icon: "gamecontroller",
-                                    subtitle: en ? "GameBox themes and previews" : "Temas y vistas previas de GameBox")
+                                    subtitle: BloomBoxL10n.pick("Temas y vistas previas de GameBox", "GameBox themes and previews", useEnglish: en))
                     } else {
                         Label(title, systemImage: "gamecontroller")
                     }
@@ -427,13 +425,13 @@ struct LCSettingsView: View {
                 .accessibilityIdentifier("bloombox.settings.gamebox-appearance")
             }
         default:
-            let title = en ? "iPhone appearance" : "Apariencia del iPhone"
+            let title = BloomBoxL10n.pick("Apariencia del iPhone", "iPhone appearance", useEnglish: en)
             NavigationLink {
                 BloomBoxIPhoneAppearanceView()
             } label: {
                 if inMain {
                     settingsRow(title, icon: "iphone",
-                                subtitle: en ? "Preview Dock, search and app drawer" : "Previsualiza Dock, búsqueda y cajón")
+                                subtitle: BloomBoxL10n.pick("Previsualiza Dock, búsqueda y cajón", "Preview Dock, search and app drawer", useEnglish: en))
                 } else {
                     Label(title, systemImage: "iphone")
                 }
@@ -445,7 +443,7 @@ struct LCSettingsView: View {
 
     @ViewBuilder private var minimalAppearanceRows: some View {
         NavigationLink { BloomBoxTopBarSettings(launcher: "minimal") } label: {
-            Label(BloomBoxL10n.isEnglish ? "Top bar" : "Barra superior",
+            Label(BloomBoxL10n.pick("Barra superior", "Top bar", useEnglish: BloomBoxL10n.isEnglish),
                   systemImage: "rectangle.topthird.inset.filled")
         }
         .accessibilityIdentifier("bloombox.appearance.topbar")
@@ -467,7 +465,7 @@ struct LCSettingsView: View {
                         NavigationLink {
                             BloomNotchSettingsView()
                         } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Game navigation" : "Navegación en juegos",
+                            Label(BloomBoxL10n.pick("Navegación en juegos", "Game navigation", useEnglish: BloomBoxL10n.isEnglish),
                                   systemImage: "rectangle.topthird.inset.filled")
                         }
                         .accessibilityIdentifier("bloombox.appearance.game-navigation")
@@ -476,7 +474,7 @@ struct LCSettingsView: View {
                 if appearanceLauncher == "ios" {
                     Section {
                         NavigationLink { BloomBoxTopBarSettings(launcher: "ios") } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Top bar" : "Barra superior",
+                            Label(BloomBoxL10n.pick("Barra superior", "Top bar", useEnglish: BloomBoxL10n.isEnglish),
                                   systemImage: "rectangle.topthird.inset.filled")
                         }
                         .accessibilityIdentifier("bloombox.appearance.topbar")
@@ -485,11 +483,11 @@ struct LCSettingsView: View {
                 if let openPersonalization {
                     Section {
                         Button { openPersonalization("interface") } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Interface" : "Interfaz", systemImage: "rectangle.3.group")
+                            Label(BloomBoxL10n.pick("Interfaz", "Interface", useEnglish: BloomBoxL10n.isEnglish), systemImage: "rectangle.3.group")
                         }
                         if canOpenThemes {
                             Button { openPersonalization("themes") } label: {
-                                Label(BloomBoxL10n.isEnglish ? "Theme Store" : "Tienda de temas", systemImage: "paintpalette")
+                                Label(BloomBoxL10n.pick("Tienda de temas", "Theme Store", useEnglish: BloomBoxL10n.isEnglish), systemImage: "paintpalette")
                             }
                         }
                     }
@@ -527,13 +525,13 @@ struct LCSettingsView: View {
                 defer { bloomSignOpening = false }
                 do { try await BloomBoxAppleAccount.open(mode: mode.rawValue) }
                 catch {
-                    errorInfo = BloomBoxL10n.isEnglish ? "Could not open the signing engine." : "No se pudo abrir el motor de firma."
+                    errorInfo = BloomBoxL10n.pick("No se pudo abrir el motor de firma.", "Could not open the signing engine.", useEnglish: BloomBoxL10n.isEnglish)
                     errorShow = true
                 }
             }
         } label: {
             HStack {
-                Label(BloomBoxL10n.isEnglish ? en : es, systemImage: icon)
+                Label(BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish), systemImage: icon)
                 Spacer()
                 Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
             }
@@ -544,13 +542,13 @@ struct LCSettingsView: View {
 
     private var installedBloomBoxApps: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(BloomBoxL10n.isEnglish ? "In BloomBox" : "En BloomBox").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text(BloomBoxL10n.pick("En BloomBox", "In BloomBox", useEnglish: BloomBoxL10n.isEnglish)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
             BloomSignGlassCard(accentHex: settingsProfile.accentHex) {
             let guests = LiveContainerHomeAdapter.eligibleGuests(LiveContainerHomeAdapter.moduleGuests(sharedModel.apps, sharedModel: sharedModel))
                 .filter { !$0.uiIsLocked || sharedModel.isHiddenAppUnlocked }
                 .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
             if guests.isEmpty {
-                Text(BloomBoxL10n.isEnglish ? "No apps installed" : "No hay apps instaladas").foregroundStyle(.secondary)
+                Text(BloomBoxL10n.pick("No hay apps instaladas", "No apps installed", useEnglish: BloomBoxL10n.isEnglish)).foregroundStyle(.secondary)
             }
             ForEach(guests, id: \.self) { app in
                 if app != guests.first { Divider() }
@@ -587,7 +585,7 @@ struct LCSettingsView: View {
                             }.frame(width: 43, height: 43).clipShape(RoundedRectangle(cornerRadius: 10))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(apk.title).font(.body.weight(.medium))
-                                Text(BloomBoxL10n.isEnglish ? "Android · Husk settings" : "Android · Ajustes de Husk")
+                                Text(BloomBoxL10n.pick("Android · Ajustes de Husk", "Android · Husk settings", useEnglish: BloomBoxL10n.isEnglish))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -606,12 +604,12 @@ struct LCSettingsView: View {
                         NavigationLink {
                             BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex, isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
                         } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Apple account and signing status" : "Cuenta Apple y estado de firma", systemImage: "person.crop.circle")
+                            Label(BloomBoxL10n.pick("Cuenta Apple y estado de firma", "Apple account and signing status", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.crop.circle")
                         }
                         NavigationLink {
                             BloomSignManagementView(certificates: true)
                         } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Local certificates" : "Certificados locales", systemImage: "key")
+                            Label(BloomBoxL10n.pick("Certificados locales", "Local certificates", useEnglish: BloomBoxL10n.isEnglish), systemImage: "key")
                         }
                     }
                 }
@@ -694,16 +692,16 @@ struct LCSettingsView: View {
     }
     @ViewBuilder private var advancedSettings: some View {
                 if accountAvailable {
-                    Section(BloomBoxL10n.isEnglish ? "Signing connection" : "Conexión de firma") {
+                    Section(BloomBoxL10n.pick("Conexión de firma", "Signing connection", useEnglish: BloomBoxL10n.isEnglish)) {
                         NavigationLink {
-                            BloomSignNativePreferencesView(keys: [.localVPN], heading: BloomBoxL10n.isEnglish ? "Signing connection" : "Conexión de firma", showPairing: true)
+                            BloomSignNativePreferencesView(keys: [.localVPN], heading: BloomBoxL10n.pick("Conexión de firma", "Signing connection", useEnglish: BloomBoxL10n.isEnglish), showPairing: true)
                         } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Connection and pairing" : "Conexión y emparejamiento", systemImage: "network")
+                            Label(BloomBoxL10n.pick("Conexión y emparejamiento", "Connection and pairing", useEnglish: BloomBoxL10n.isEnglish), systemImage: "network")
                         }
                         NavigationLink {
                             BloomSignManagementView(certificates: false)
                         } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Anisette servers" : "Servidores Anisette", systemImage: "network")
+                            Label(BloomBoxL10n.pick("Servidores Anisette", "Anisette servers", useEnglish: BloomBoxL10n.isEnglish), systemImage: "network")
                         }
                     }
                 }
@@ -799,11 +797,11 @@ struct LCSettingsView: View {
                         Text("lc.settings.dataManagement".loc)
                     }
                 }
-                Section(BloomBoxL10n.isEnglish ? "Experimental" : "Experimental") {
+                Section(BloomBoxL10n.pick("Experimental", "Experimental", useEnglish: BloomBoxL10n.isEnglish)) {
                     Button {
                         showExperimentalSettings = true
                     } label: {
-                        Label(BloomBoxL10n.isEnglish ? "Experimental tools" : "Herramientas experimentales",
+                        Label(BloomBoxL10n.pick("Herramientas experimentales", "Experimental tools", useEnglish: BloomBoxL10n.isEnglish),
                               systemImage: "flask.fill")
                     }
                     .accessibilityIdentifier("bloombox.settings.experimental.open")
@@ -812,38 +810,38 @@ struct LCSettingsView: View {
     // Only injected into the existing BloomBox Lab sheet; never part of normal settings.
     private var bloomSignLabSettings: some View {
         Form {
-            Section(BloomBoxL10n.isEnglish ? "Applications and preferences" : "Aplicaciones y preferencias") {
+            Section(BloomBoxL10n.pick("Aplicaciones y preferencias", "Applications and preferences", useEnglish: BloomBoxL10n.isEnglish)) {
                 NavigationLink {
                     BloomSignNativeAppsView(showAdvancedActions: true)
                 } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Apps, backups and restore" : "Apps, respaldos y restauración", systemImage: "externaldrive")
+                    Label(BloomBoxL10n.pick("Apps, respaldos y restauración", "Apps, backups and restore", useEnglish: BloomBoxL10n.isEnglish), systemImage: "externaldrive")
                 }
                 NavigationLink {
                     BloomSignSourcesView()
                 } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Sources" : "Repositorios", systemImage: "square.grid.2x2")
+                    Label(BloomBoxL10n.pick("Repositorios", "Sources", useEnglish: BloomBoxL10n.isEnglish), systemImage: "square.grid.2x2")
                 }
                 NavigationLink {
-                    BloomSignNativePreferencesView(keys: [.autoLaunch, .customizeAppID, .customizeProfile, .customizeName, .customizeIcon, .reviewEntitlements], heading: BloomBoxL10n.isEnglish ? "Installation" : "Instalación")
+                    BloomSignNativePreferencesView(keys: [.autoLaunch, .customizeAppID, .customizeProfile, .customizeName, .customizeIcon, .reviewEntitlements], heading: BloomBoxL10n.pick("Instalación", "Installation", useEnglish: BloomBoxL10n.isEnglish))
                 } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Installation preferences" : "Preferencias de instalación", systemImage: "slider.horizontal.3")
+                    Label(BloomBoxL10n.pick("Preferencias de instalación", "Installation preferences", useEnglish: BloomBoxL10n.isEnglish), systemImage: "slider.horizontal.3")
                 }
                 NavigationLink {
-                    BloomSignNativePreferencesView(keys: [.backgroundRefresh, .cellularRefresh, .keepScreenAwake], heading: BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación")
+                    BloomSignNativePreferencesView(keys: [.backgroundRefresh, .cellularRefresh, .keepScreenAwake], heading: BloomBoxL10n.pick("Preferencias de renovación", "Refresh preferences", useEnglish: BloomBoxL10n.isEnglish))
                 } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Refresh preferences" : "Preferencias de renovación", systemImage: "slider.horizontal.3")
+                    Label(BloomBoxL10n.pick("Preferencias de renovación", "Refresh preferences", useEnglish: BloomBoxL10n.isEnglish), systemImage: "slider.horizontal.3")
                 }
             }
-            Section(BloomBoxL10n.isEnglish ? "Signing and account" : "Firma y cuenta") {
+            Section(BloomBoxL10n.pick("Firma y cuenta", "Signing and account", useEnglish: BloomBoxL10n.isEnglish)) {
                 NavigationLink {
                     BloomSignSigningAssetsView()
                 } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Manage signing assets" : "Administrar certificados y perfiles", systemImage: "doc.badge.gearshape")
+                    Label(BloomBoxL10n.pick("Administrar certificados y perfiles", "Manage signing assets", useEnglish: BloomBoxL10n.isEnglish), systemImage: "doc.badge.gearshape")
                 }
                 NavigationLink {
                     BloomSignDeveloperInventoryView()
                 } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Certificates, profiles and devices" : "Certificados, perfiles y dispositivos", systemImage: "checkmark.seal")
+                    Label(BloomBoxL10n.pick("Certificados, perfiles y dispositivos", "Certificates, profiles and devices", useEnglish: BloomBoxL10n.isEnglish), systemImage: "checkmark.seal")
                 }
                 Text(BloomBoxL10n.isEnglish ? "Read-only account inventory; changes and backups still require recovery." : "Consulta de cuenta en modo lectura; cambios y respaldos aún requieren recuperación.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -860,7 +858,7 @@ struct LCSettingsView: View {
                             Text(BloomBoxL10n.isEnglish ? "Temporary access to the original embedded engine for operations not yet implemented in BloomBox. These actions will open its interface." : "Acceso temporal al motor integrado para operaciones aún no implementadas en BloomBox. Estas acciones abrirán su interfaz.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
-                        Section(BloomBoxL10n.isEnglish ? "Recovery" : "Recuperación") {
+                        Section(BloomBoxL10n.pick("Recuperación", "Recovery", useEnglish: BloomBoxL10n.isEnglish)) {
                             bloomSignRoute(.manage, "Cuenta y ajustes originales", "Original account and settings", "gearshape")
                             bloomSignRoute(.sources, "Repositorios", "Sources", "square.grid.2x2")
                             bloomSignRoute(.certificates, "Certificados", "Certificates", "checkmark.seal")
@@ -875,9 +873,9 @@ struct LCSettingsView: View {
                             bloomSignRoute(.customizations, "Personalización de firma", "Signing customizations", "slider.horizontal.3")
                             bloomSignRoute(.diagnostics, "Diagnóstico original", "Original diagnostics", "stethoscope")
                         }
-                    }.navigationTitle(BloomBoxL10n.isEnglish ? "Engine recovery" : "Recuperación del motor")
+                    }.navigationTitle(BloomBoxL10n.pick("Recuperación del motor", "Engine recovery", useEnglish: BloomBoxL10n.isEnglish))
                 } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Engine recovery" : "Recuperación del motor", systemImage: "wrench.and.screwdriver")
+                    Label(BloomBoxL10n.pick("Recuperación del motor", "Engine recovery", useEnglish: BloomBoxL10n.isEnglish), systemImage: "wrench.and.screwdriver")
                 }
             }
         }
@@ -889,7 +887,7 @@ struct LCSettingsView: View {
     @ViewBuilder private var diagnosticSettings: some View {
                 if accountAvailable {
                     Section("BloomSign") {
-                        Label(BloomSignSourceAdapter.available ? (BloomBoxL10n.isEnglish ? "Signing engine available" : "Motor de firma disponible") : (BloomBoxL10n.isEnglish ? "Signing engine unavailable" : "Motor de firma no disponible"), systemImage: "shield.lefthalf.filled")
+                        Label(BloomSignSourceAdapter.available ? (BloomBoxL10n.pick("Motor de firma disponible", "Signing engine available", useEnglish: BloomBoxL10n.isEnglish)) : (BloomBoxL10n.pick("Motor de firma no disponible", "Signing engine unavailable", useEnglish: BloomBoxL10n.isEnglish)), systemImage: "shield.lefthalf.filled")
                         Text(BloomBoxL10n.isEnglish ? "Local engine status only. Account and device connection must be checked separately." : "Estado local del motor. La cuenta y la conexión del dispositivo se comprueban por separado.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
@@ -907,7 +905,7 @@ struct LCSettingsView: View {
                     NavigationLink {
                         BloomBoxCreditsView()
                     } label: {
-                        Label(BloomBoxL10n.isEnglish ? "Credits and acknowledgments" : "Créditos y agradecimientos",
+                        Label(BloomBoxL10n.pick("Créditos y agradecimientos", "Credits and acknowledgments", useEnglish: BloomBoxL10n.isEnglish),
                               systemImage: "heart.text.square")
                     }
                     .accessibilityIdentifier("bloombox.settings.about.credits")
@@ -1018,14 +1016,14 @@ struct LCSettingsView: View {
 
     @ViewBuilder private var settingsCloseButton: some View {
         if let onClose {
-            Button(BloomBoxL10n.isEnglish ? "Done" : "Listo", action: onClose)
+            Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: BloomBoxL10n.isEnglish), action: onClose)
         }
     }
 
     @ViewBuilder private var settingsBackButton: some View {
         if settingsCategory != nil {
             Button { settingsCategory = nil } label: {
-                Label(BloomBoxL10n.isEnglish ? "Settings" : "Ajustes", systemImage: "chevron.left")
+                Label(BloomBoxL10n.pick("Ajustes", "Settings", useEnglish: BloomBoxL10n.isEnglish), systemImage: "chevron.left")
             }
         }
     }

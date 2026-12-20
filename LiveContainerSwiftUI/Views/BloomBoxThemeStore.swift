@@ -353,7 +353,7 @@ struct BloomBoxThemeStoreView: View {
          (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("en"))
     }
     private func t(_ english: String, _ spanish: String) -> String {
-        englishUI ? english : spanish
+        BloomBoxL10n.pick(spanish, english, useEnglish: englishUI)
     }
     @State private var library: [URL] = []
     @State private var online: [BloomBoxOnlineTheme] = []

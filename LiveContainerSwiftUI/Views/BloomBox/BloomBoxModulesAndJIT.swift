@@ -119,7 +119,7 @@ struct BloomBoxModulesPanel: View {
             case .jit: return "Setup y proveedores"
             case .desktop: return "Personalización"
             case .connectivity: return "Internet y red"
-            case .specialApps: return BloomBoxL10n.isEnglish ? "SideStore, Husk and RetroArch" : "SideStore, Husk y RetroArch"
+            case .specialApps: return BloomBoxL10n.pick("SideStore, Husk y RetroArch", "SideStore, Husk and RetroArch", useEnglish: BloomBoxL10n.isEnglish)
             case .privacy: return "Aislamiento y permisos"
             case .experimental: return "Funciones avanzadas"
             }
@@ -273,10 +273,10 @@ struct BloomBoxModulesPanel: View {
                                 .frame(width: 45, height: 45)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(englishUI ? "LiveContainer Settings" : "Ajustes de LiveContainer")
+                                Text(BloomBoxL10n.pick("Ajustes de LiveContainer", "LiveContainer Settings", useEnglish: englishUI))
                                     .font(.body.weight(.semibold))
                                     .foregroundStyle(.white)
-                                Text(englishUI ? "Apps and containers" : "Apps y contenedores")
+                                Text(BloomBoxL10n.pick("Apps y contenedores", "Apps and containers", useEnglish: englishUI))
                                     .font(.footnote)
                                     .foregroundStyle(.white.opacity(0.68))
                             }
@@ -292,7 +292,7 @@ struct BloomBoxModulesPanel: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("bloombox.modules.livecontainer.settings")
                     if embeddedInMinimal && classicMinimalModules {
-                        Button(englishUI ? "Use BloomControl" : "Usar BloomControl") {
+                        Button(BloomBoxL10n.pick("Usar BloomControl", "Use BloomControl", useEnglish: englishUI)) {
                             classicMinimalModules = false
                         }
                         .accessibilityIdentifier("bloombox.modules.bloomcontrol.restore")
@@ -324,7 +324,7 @@ struct BloomBoxModulesPanel: View {
                 LCTweakFolderView(baseUrl: LCPath.tweakPath, isRoot: true)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button(englishUI ? "Done" : "Listo") { showNativeTweaks = false }
+                            Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: englishUI)) { showNativeTweaks = false }
                         }
                     }
             }
@@ -414,7 +414,7 @@ struct BloomBoxModulesPanel: View {
                        !guest.uiIsLocked, !guest.appInfo.isLocked {
                         return AnyView(LCAppSettingsView(model: guest))
                     }
-                    return AnyView(Text(englishUI ? "RetroArch isn’t available here." : "RetroArch no está disponible aquí.")
+                    return AnyView(Text(BloomBoxL10n.pick("RetroArch no está disponible aquí.", "RetroArch isn’t available here.", useEnglish: englishUI))
                         .foregroundStyle(.secondary))
                 }
             )
@@ -440,7 +440,7 @@ struct BloomBoxModulesPanel: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("BloomSecurity")
                             .font(.system(.title2, design: .rounded).weight(.bold))
-                        Text(englishUI ? "Privacy and security" : "Privacidad y seguridad")
+                        Text(BloomBoxL10n.pick("Privacidad y seguridad", "Privacy and security", useEnglish: englishUI))
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.72))
                     }
@@ -449,7 +449,7 @@ struct BloomBoxModulesPanel: View {
                 .accessibilityElement(children: .combine)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(englishUI ? "Alpha 1 · In development" : "Alpha 1 · En desarrollo",
+                    Label(BloomBoxL10n.pick("Alpha 1 · En desarrollo", "Alpha 1 · In development", useEnglish: englishUI),
                           systemImage: "wrench.and.screwdriver")
                         .font(.headline)
                         .foregroundStyle(.orange)
@@ -465,10 +465,10 @@ struct BloomBoxModulesPanel: View {
                 .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.orange.opacity(0.30)))
                 .accessibilityIdentifier("bloombox.security.status")
 
-                Text(englishUI ? "Available controls" : "Controles disponibles")
+                Text(BloomBoxL10n.pick("Controles disponibles", "Available controls", useEnglish: englishUI))
                     .font(.headline)
                 Button { onSelect(.apps) } label: {
-                    moduleShortcut(englishUI ? "Manage apps" : "Administrar aplicaciones",
+                    moduleShortcut(BloomBoxL10n.pick("Administrar aplicaciones", "Manage apps", useEnglish: englishUI),
                                    subtitle: englishUI ? "Review existing app and container settings" : "Revisa los ajustes existentes de apps y contenedores",
                                    symbol: "square.grid.2x2", color: .cyan)
                 }
@@ -479,7 +479,7 @@ struct BloomBoxModulesPanel: View {
                         apps: LiveContainerHomeAdapter.moduleGuests(sharedModel.apps, sharedModel: sharedModel)
                     )
                 } label: {
-                    moduleShortcut(englishUI ? "Manage containers" : "Administrar contenedores",
+                    moduleShortcut(BloomBoxL10n.pick("Administrar contenedores", "Manage containers", useEnglish: englishUI),
                                    subtitle: englishUI ? "Open ContainerGuard and shared folders for each app" : "Abre ContainerGuard y las carpetas compartidas de cada app",
                                    symbol: "shippingbox", color: .orange)
                 }
@@ -488,39 +488,39 @@ struct BloomBoxModulesPanel: View {
                 NavigationLink {
                     BloomBoxConnectivityModule(apps: apps)
                 } label: {
-                    moduleShortcut(englishUI ? "Connectivity" : "Conectividad",
-                                   subtitle: englishUI ? "Existing per-app internet settings" : "Ajustes existentes de internet por app",
+                    moduleShortcut(BloomBoxL10n.pick("Conectividad", "Connectivity", useEnglish: englishUI),
+                                   subtitle: BloomBoxL10n.pick("Ajustes existentes de internet por app", "Existing per-app internet settings", useEnglish: englishUI),
                                    symbol: "wifi", color: .green)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("bloombox.security.connectivity")
 
-                Text(englishUI ? "Planned protections" : "Protecciones en desarrollo")
+                Text(BloomBoxL10n.pick("Protecciones en desarrollo", "Planned protections", useEnglish: englishUI))
                     .font(.headline)
                     .padding(.top, 6)
                 VStack(spacing: 0) {
-                    securityPendingRow("permissions", title: englishUI ? "App permissions" : "Permisos por aplicación",
-                                       subtitle: englishUI ? "Review sensitive host permissions" : "Revisión de permisos sensibles del contenedor",
+                    securityPendingRow("permissions", title: BloomBoxL10n.pick("Permisos por aplicación", "App permissions", useEnglish: englishUI),
+                                       subtitle: BloomBoxL10n.pick("Revisión de permisos sensibles del contenedor", "Review sensitive host permissions", useEnglish: englishUI),
                                        symbol: "hand.raised.fill")
                     Divider()
-                    securityPendingRow("credentials", title: englishUI ? "Credentials and backups" : "Credenciales y respaldos",
-                                       subtitle: englishUI ? "Protected storage and encrypted exports" : "Almacenamiento protegido y exportación cifrada",
+                    securityPendingRow("credentials", title: BloomBoxL10n.pick("Credenciales y respaldos", "Credentials and backups", useEnglish: englishUI),
+                                       subtitle: BloomBoxL10n.pick("Almacenamiento protegido y exportación cifrada", "Protected storage and encrypted exports", useEnglish: englishUI),
                                        symbol: "lock.fill")
                     Divider()
-                    securityPendingRow("network", title: englishUI ? "Secure connections" : "Conexiones seguras",
-                                       subtitle: englishUI ? "HTTPS and internal connection validation" : "HTTPS y validación de conexiones internas",
+                    securityPendingRow("network", title: BloomBoxL10n.pick("Conexiones seguras", "Secure connections", useEnglish: englishUI),
+                                       subtitle: BloomBoxL10n.pick("HTTPS y validación de conexiones internas", "HTTPS and internal connection validation", useEnglish: englishUI),
                                        symbol: "network")
                     Divider()
-                    securityPendingRow("pairing", title: englishUI ? "Pairing protection" : "Protección del pairing",
-                                       subtitle: englishUI ? "Safer imports and exports" : "Importaciones y exportaciones más seguras",
+                    securityPendingRow("pairing", title: BloomBoxL10n.pick("Protección del pairing", "Pairing protection", useEnglish: englishUI),
+                                       subtitle: BloomBoxL10n.pick("Importaciones y exportaciones más seguras", "Safer imports and exports", useEnglish: englishUI),
                                        symbol: "key.fill")
                     Divider()
-                    securityPendingRow("isolation", title: englishUI ? "Guest data separation" : "Separación de datos",
-                                       subtitle: englishUI ? "Review guest and profile boundaries" : "Revisión de límites entre apps y perfiles",
+                    securityPendingRow("isolation", title: BloomBoxL10n.pick("Separación de datos", "Guest data separation", useEnglish: englishUI),
+                                       subtitle: BloomBoxL10n.pick("Revisión de límites entre apps y perfiles", "Review guest and profile boundaries", useEnglish: englishUI),
                                        symbol: "square.stack.3d.up")
                     Divider()
-                    securityPendingRow("activity", title: englishUI ? "Security activity" : "Actividad de seguridad",
-                                       subtitle: englishUI ? "Local events without sensitive data" : "Eventos locales sin datos sensibles",
+                    securityPendingRow("activity", title: BloomBoxL10n.pick("Actividad de seguridad", "Security activity", useEnglish: englishUI),
+                                       subtitle: BloomBoxL10n.pick("Eventos locales sin datos sensibles", "Local events without sensitive data", useEnglish: englishUI),
                                        symbol: "list.bullet.rectangle")
                 }
                 .padding(.horizontal, 14)
@@ -537,7 +537,7 @@ struct BloomBoxModulesPanel: View {
         }
         .background(moduleBackdrop)
         .foregroundStyle(.white)
-        .navigationTitle(englishUI ? "Privacy" : "Privacidad")
+        .navigationTitle(BloomBoxL10n.pick("Privacidad", "Privacy", useEnglish: englishUI))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -551,7 +551,7 @@ struct BloomBoxModulesPanel: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline.weight(.semibold))
                 Text(subtitle).font(.footnote).foregroundStyle(.white.opacity(0.68))
-                Text(englishUI ? "Pending" : "Pendiente")
+                Text(BloomBoxL10n.pick("Pendiente", "Pending", useEnglish: englishUI))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.orange)
             }
@@ -569,20 +569,20 @@ struct BloomBoxModulesPanel: View {
     private var desktopDetail: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Label(englishUI ? "Home Screen" : "Escritorio", systemImage: "display")
+                Label(BloomBoxL10n.pick("Escritorio", "Home Screen", useEnglish: englishUI), systemImage: "display")
                     .font(.title2.bold())
                 Text(englishUI
                      ? "Wallpapers, widgets, pages and icons in one place. Apps, stores and JIT have their own shortcuts."
                      : "Fondos, widgets, páginas e iconos reunidos en un solo lugar. Las apps, las tiendas y JIT tienen sus propios accesos.")
                     .font(.subheadline).foregroundStyle(.white.opacity(0.7))
                 Button { onSelect(.desktop) } label: {
-                    moduleShortcut(englishUI ? "Customize Home" : "Personalizar escritorio",
-                                   subtitle: englishUI ? "Wallpapers, widgets, pages & icons" : "Fondos, widgets, páginas e iconos",
+                    moduleShortcut(BloomBoxL10n.pick("Personalizar escritorio", "Customize Home", useEnglish: englishUI),
+                                   subtitle: BloomBoxL10n.pick("Fondos, widgets, páginas e iconos", "Wallpapers, widgets, pages & icons", useEnglish: englishUI),
                                    symbol: "paintbrush.pointed.fill", color: .pink)
                 }
                 Button { onSelect(.interface) } label: {
-                    moduleShortcut(englishUI ? "Interface options" : "Opciones de interfaz",
-                                   subtitle: englishUI ? "Home screen appearance" : "Apariencia del inicio",
+                    moduleShortcut(BloomBoxL10n.pick("Opciones de interfaz", "Interface options", useEnglish: englishUI),
+                                   subtitle: BloomBoxL10n.pick("Apariencia del inicio", "Home screen appearance", useEnglish: englishUI),
                                    symbol: "slider.horizontal.3", color: .cyan)
                 }
             }
@@ -651,6 +651,7 @@ struct BloomBoxModulesPanel: View {
                         Text("Automático (iPhone)").tag("system")
                         Text("Español").tag("es")
                         Text("English").tag("en")
+                        Text(verbatim: "Português (Brasil)").tag("pt-BR")
                     }
                     .accessibilityIdentifier("bloombox.experiments.language.picker")
                     Text("Elige el idioma de BloomBox y sus noticias. Automático usa el idioma del iPhone; no modifica el idioma del sistema.")
@@ -704,14 +705,12 @@ struct BloomBoxModulesPanel: View {
                         jitDemoUnconfigured = true
                         showJITDemo = true
                     } label: {
-                        Label(englishUI ? "Preview JIT first-time setup" : "Simular JIT sin activar",
+                        Label(BloomBoxL10n.pick("Simular JIT sin activar", "Preview JIT first-time setup", useEnglish: englishUI),
                               systemImage: "video.badge.waveform")
                             .font(.subheadline.weight(.semibold))
                     }
                     .accessibilityIdentifier("bloombox.experiments.jit.demo")
-                    Text(englishUI
-                         ? "Opens the new JIT screen as if setup were missing, ready for your tutorial video. Does not change the real pairing, JIT, VPN or app settings. Use 'Exit demo mode' to restore the real view."
-                         : "Abre la nueva pantalla JIT como si todavía no estuviera configurada para grabar tu video. No cambia el pairing, JIT ni VPN reales. Pulsa «Salir de simulación» para volver a la vista normal.")
+                    Text(BloomBoxL10n.pick("Abre la nueva pantalla JIT como si todavía no estuviera configurada para grabar tu video. No cambia el pairing, JIT ni VPN reales. Pulsa «Salir de simulación» para volver a la vista normal.", "Opens the new JIT screen as if setup were missing, ready for your tutorial video. Does not change the real pairing, JIT, VPN or app settings. Use 'Exit demo mode' to restore the real view.", useEnglish: englishUI))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Divider()
@@ -784,7 +783,7 @@ struct BloomBoxModulesPanel: View {
         case .jit: return "Accede a los proveedores JIT y a su configuración existente."
         case .desktop: return "Abre los controles de escritorio: apariencia, widgets, páginas y personalización."
         case .connectivity: return "El acceso a internet se configura por aplicación desde su administración. No se cambia la conectividad de todo el iPhone."
-        case .specialApps: return BloomBoxL10n.isEnglish ? "Open tools for SideStore, Husk and RetroArch." : "Abre las herramientas de SideStore, Husk y RetroArch."
+        case .specialApps: return BloomBoxL10n.pick("Abre las herramientas de SideStore, Husk y RetroArch.", "Open tools for SideStore, Husk and RetroArch.", useEnglish: BloomBoxL10n.isEnglish)
         case .privacy: return "Revisa las opciones de aislamiento disponibles en cada aplicación instalada. Estas funciones no modifican permisos de iOS."
         case .experimental: return "Consulta las herramientas y opciones avanzadas que ya están disponibles en BloomBox."
         case .ram: return ""
@@ -1258,17 +1257,17 @@ private struct BloomBoxManageContainers: View {
         List {
             if visible.isEmpty {
                 Text(query.isEmpty
-                     ? (en ? "No guest apps installed." : "No hay aplicaciones invitadas instaladas.")
-                     : (en ? "No apps found." : "No se encontraron aplicaciones."))
+                     ? (BloomBoxL10n.pick("No hay aplicaciones invitadas instaladas.", "No guest apps installed.", useEnglish: en))
+                     : (BloomBoxL10n.pick("No se encontraron aplicaciones.", "No apps found.", useEnglish: en)))
                     .foregroundStyle(.secondary)
             }
             ForEach(visible, id: \.self) { app in
                 BloomBoxManageContainersRow(app: app)
             }
         }
-        .navigationTitle(en ? "Manage containers" : "Administrar contenedores")
+        .navigationTitle(BloomBoxL10n.pick("Administrar contenedores", "Manage containers", useEnglish: en))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: en ? "Find an app" : "Buscar aplicación")
+        .searchable(text: $search, prompt: BloomBoxL10n.pick("Buscar aplicación", "Find an app", useEnglish: en))
     }
 }
 

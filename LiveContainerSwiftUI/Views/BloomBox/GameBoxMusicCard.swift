@@ -23,7 +23,7 @@ struct GameBoxMusicButton: View {
         .buttonStyle(.plain)
         .anchorPreference(key: GameBoxMusicButtonAnchor.self, value: .bounds) { $0 }
         .accessibilityIdentifier("gamebox.music.open")
-        .accessibilityLabel(BloomBoxL10n.isEnglish ? "Music" : "Música")
+        .accessibilityLabel(BloomBoxL10n.pick("Música", "Music", useEnglish: BloomBoxL10n.isEnglish))
         .accessibilityHint(BloomBoxL10n.isEnglish ? "Controller Y" : "Y en el mando")
     }
 }
@@ -66,7 +66,7 @@ struct GameBoxMusicCard: View {
     }
 
     private enum Action: Hashable { case close, bridge, transport, companion, volume, lists, paste, openList, source(GameBoxMusicSource) }
-    private func t(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func t(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
     private var playback: GameBoxMusicPlayback { song?.playback(at: now) ?? .absent }
     private var result: GameBoxMusicCommand.Status? { command?.status(song, at: now) }
     private var volumeLevel: Double? { song?.controllableVolume(at: now) }

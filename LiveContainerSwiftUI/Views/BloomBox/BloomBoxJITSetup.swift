@@ -79,7 +79,7 @@ struct BloomBoxJITSetup: View {
     }
 
     private func words(_ spanish: String, _ english: String) -> String {
-        englishUI ? english : spanish
+        BloomBoxL10n.pick(spanish, english, useEnglish: englishUI)
     }
     // Only the preview switch is fictional; the real state is never changed
     // during the recording simulation.
@@ -738,7 +738,7 @@ private struct BloomBoxJITRecordingFlow: View {
     @State private var preparationStep = ""
 
     private func tr(_ es: String, _ en: String) -> String {
-        englishUI ? en : es
+        BloomBoxL10n.pick(es, en, useEnglish: englishUI)
     }
 
     private var pairingLabel: String {

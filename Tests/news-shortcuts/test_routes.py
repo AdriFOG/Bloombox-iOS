@@ -21,8 +21,8 @@ assert 'setVisible(item, $0)' in news
 # Two distinct discoverable quick-access destinations, in both languages.
 assert 'case apkStore, appStore, tweakStore, myTweaks, themes' in news
 for text in (
-    'case .tweakStore: return english ? "Tweak Store" : "Tienda de tweaks"',
-    'case .myTweaks: return english ? "My tweaks" : "Mis tweaks"',
+    'case .tweakStore: return BloomBoxL10n.pick("Tienda de tweaks", "Tweak Store", useEnglish: english)',
+    'case .myTweaks: return BloomBoxL10n.pick("Mis tweaks", "My tweaks", useEnglish: english)',
     'case .tweakStore: return "puzzlepiece.extension.fill"',
     'case .myTweaks: return "slider.horizontal.3"',
 ):

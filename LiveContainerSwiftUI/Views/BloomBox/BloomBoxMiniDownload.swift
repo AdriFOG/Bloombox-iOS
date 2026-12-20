@@ -60,7 +60,7 @@ struct BBMiniDownloadSheet: View {
     @State private var pageAllowed = false
     @State private var driveOriginal: URL?
     private var en: Bool { BloomBoxL10n.isEnglish }
-    private func t(_ es: String, _ en: String) -> String { self.en ? en : es }
+    private func t(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: self.en) }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -163,7 +163,7 @@ private struct BBAppDownload: Sendable {
     private var bundle: String? { request.bundle }
     private var digest: String? { request.digest }
     private var en: Bool { BloomBoxL10n.isEnglish }
-    private func t(_ es: String, _ en: String) -> String { self.en ? en : es }
+    private func t(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: self.en) }
 
     private struct Selection: Sendable {
         let apps: BBDownloadArchive.Apps

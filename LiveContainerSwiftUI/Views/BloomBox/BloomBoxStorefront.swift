@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 private func storeLocalized(_ spanish: String, _ english: String) -> String {
-    BloomBoxL10n.isEnglish ? english : spanish
+    BloomBoxL10n.pick(spanish, english, useEnglish: BloomBoxL10n.isEnglish)
 }
 
 private extension BBStoreFilter {

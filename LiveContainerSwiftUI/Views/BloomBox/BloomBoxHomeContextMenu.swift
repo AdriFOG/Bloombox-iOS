@@ -63,87 +63,87 @@ struct BloomBoxHomeContextMenu: View {
     @ViewBuilder private func menuItem(_ item: String) -> some View {
         switch item {
         case "launch":
-            Button(state.englishUI ? "Launch" : "Abrir", systemImage: "play.fill", action: actions.launch)
+            Button(BloomBoxL10n.pick("Abrir", "Launch", useEnglish: state.englishUI), systemImage: "play.fill", action: actions.launch)
                 .disabled(state.isRunning || state.isSigning)
         case "launchJIT":
             if let jit = actions.launchJIT {
-                Button(state.englishUI ? "Launch with JIT" : "Abrir con JIT", systemImage: "bolt.fill", action: jit)
+                Button(BloomBoxL10n.pick("Abrir con JIT", "Launch with JIT", useEnglish: state.englishUI), systemImage: "bolt.fill", action: jit)
                     .disabled(state.isSideStore)
             }
         case "edit":
-            Button(state.englishUI ? "Edit Home Screen" : "Editar escritorio", systemImage: "square.grid.3x3", action: actions.editHome)
+            Button(BloomBoxL10n.pick("Editar escritorio", "Edit Home Screen", useEnglish: state.englishUI), systemImage: "square.grid.3x3", action: actions.editHome)
         case "rename":
-            Button(state.englishUI ? "Rename" : "Renombrar", systemImage: "pencil", action: actions.rename)
+            Button(BloomBoxL10n.pick("Renombrar", "Rename", useEnglish: state.englishUI), systemImage: "pencil", action: actions.rename)
         case "icon":
-            Button(state.englishUI ? "Change app icon" : "Cambiar icono", systemImage: "photo", action: actions.changeIcon)
+            Button(BloomBoxL10n.pick("Cambiar icono", "Change app icon", useEnglish: state.englishUI), systemImage: "photo", action: actions.changeIcon)
         case "favorite":
-            Button(state.isFavorite ? (state.englishUI ? "Unfavorite" : "Quitar favorito") : (state.englishUI ? "Favorite" : "Favorito"), systemImage: "star", action: actions.toggleFavorite)
+            Button(state.isFavorite ? (BloomBoxL10n.pick("Quitar favorito", "Unfavorite", useEnglish: state.englishUI)) : (BloomBoxL10n.pick("Favorito", "Favorite", useEnglish: state.englishUI)), systemImage: "star", action: actions.toggleFavorite)
         case "dock":
             if state.isInDock {
-                Button(state.englishUI ? "Remove from Dock" : "Sacar del Dock", systemImage: "rectangle.bottomthird.inset.filled", action: actions.moveToHome)
+                Button(BloomBoxL10n.pick("Sacar del Dock", "Remove from Dock", useEnglish: state.englishUI), systemImage: "rectangle.bottomthird.inset.filled", action: actions.moveToHome)
             } else if state.dockHasSpace {
-                Button(state.englishUI ? "Add to Dock" : "Añadir al Dock", systemImage: "rectangle.bottomthird.inset.filled", action: actions.moveToDock)
+                Button(BloomBoxL10n.pick("Añadir al Dock", "Add to Dock", useEnglish: state.englishUI), systemImage: "rectangle.bottomthird.inset.filled", action: actions.moveToDock)
             }
         case "page":
-            Menu(state.englishUI ? "Move to Page" : "Mover a página", systemImage: "rectangle.on.rectangle") {
+            Menu(BloomBoxL10n.pick("Mover a página", "Move to Page", useEnglish: state.englishUI), systemImage: "rectangle.on.rectangle") {
                 ForEach(state.pageIndices, id: \.self) { index in
-                    Button("\(state.englishUI ? "Page" : "Página") \(index + 1)") { actions.moveToPage(index) }
+                    Button("\(BloomBoxL10n.pick("Página", "Page", useEnglish: state.englishUI)) \(index + 1)") { actions.moveToPage(index) }
                 }
-                Button(state.englishUI ? "New Page" : "Nueva página", action: actions.newPage)
+                Button(BloomBoxL10n.pick("Nueva página", "New Page", useEnglish: state.englishUI), action: actions.newPage)
             }
         case "folder":
-            Menu(state.englishUI ? "Folder" : "Carpeta", systemImage: "folder") {
-                Button(state.englishUI ? "New Folder" : "Nueva carpeta", action: actions.newFolder)
+            Menu(BloomBoxL10n.pick("Carpeta", "Folder", useEnglish: state.englishUI), systemImage: "folder") {
+                Button(BloomBoxL10n.pick("Nueva carpeta", "New Folder", useEnglish: state.englishUI), action: actions.newFolder)
                 ForEach(state.folders) { folder in
                     Button(folder.name) { actions.moveToFolder(folder.id) }
                 }
                 if state.isInFolder {
-                    Button(state.englishUI ? "Move out of Folder" : "Sacar de carpeta", action: actions.removeFromFolder)
+                    Button(BloomBoxL10n.pick("Sacar de carpeta", "Move out of Folder", useEnglish: state.englishUI), action: actions.removeFromFolder)
                 }
             }
         case "labels":
-            Menu(state.englishUI ? "Labels" : "Etiquetas", systemImage: "tag.fill") {
+            Menu(BloomBoxL10n.pick("Etiquetas", "Labels", useEnglish: state.englishUI), systemImage: "tag.fill") {
                 ForEach(BloomBoxMediaTag.allCases) { tag in
                     Button {
                         actions.setMediaTag(tag)
                     } label: {
-                        Label(tag == .automatic ? (state.englishUI ? "Automatic" : "Automático")
-                              : tag == .music ? (state.englishUI ? "Music" : "Música")
+                        Label(tag == .automatic ? (BloomBoxL10n.pick("Automático", "Automatic", useEnglish: state.englishUI))
+                              : tag == .music ? (BloomBoxL10n.pick("Música", "Music", useEnglish: state.englishUI))
                               : tag == .video ? "Video"
-                              : (state.englishUI ? "Not media" : "No es multimedia"),
+                              : (BloomBoxL10n.pick("No es multimedia", "Not media", useEnglish: state.englishUI)),
                               systemImage: state.mediaTag == tag ? "checkmark.circle.fill" : "circle")
                     }
                 }
             }
         case "category":
-            Menu(state.englishUI ? "Category" : "Categoría", systemImage: "tag") {
+            Menu(BloomBoxL10n.pick("Categoría", "Category", useEnglish: state.englishUI), systemImage: "tag") {
                 ForEach(state.categories, id: \.self) { name in
                     Button(name) { actions.setCategory(name) }
                 }
-                Button(state.englishUI ? "New Category…" : "Nueva categoría…", action: actions.newCategory)
-                Button(state.englishUI ? "Uncategorized" : "Sin categoría") { actions.setCategory(nil) }
+                Button(BloomBoxL10n.pick("Nueva categoría…", "New Category…", useEnglish: state.englishUI), action: actions.newCategory)
+                Button(BloomBoxL10n.pick("Sin categoría", "Uncategorized", useEnglish: state.englishUI)) { actions.setCategory(nil) }
             }
         case "audio":
             Button(state.simultaneousAudioEnabled
-                   ? (state.englishUI ? "Disable simultaneous audio" : "Desactivar audio simultáneo")
-                   : (state.englishUI ? "Allow simultaneous audio" : "Permitir audio simultáneo"),
+                   ? (BloomBoxL10n.pick("Desactivar audio simultáneo", "Disable simultaneous audio", useEnglish: state.englishUI))
+                   : (BloomBoxL10n.pick("Permitir audio simultáneo", "Allow simultaneous audio", useEnglish: state.englishUI)),
                    systemImage: state.simultaneousAudioEnabled ? "speaker.wave.2.fill" : "speaker.wave.2",
                    action: actions.toggleSimultaneousAudio)
                 .disabled(state.isRunning || state.isSigning)
         case "network":
-            Button(state.networkBlocked ? (state.englishUI ? "Allow Internet" : "Permitir Internet") : (state.englishUI ? "Block Internet (experimental)" : "Bloquear Internet (experimental)"),
+            Button(state.networkBlocked ? (BloomBoxL10n.pick("Permitir Internet", "Allow Internet", useEnglish: state.englishUI)) : (BloomBoxL10n.pick("Bloquear Internet (experimental)", "Block Internet (experimental)", useEnglish: state.englishUI)),
                    systemImage: state.networkBlocked ? "wifi" : "wifi.slash", action: actions.toggleNetwork)
                 .disabled(state.isRunning)
         case "tweak":
-            Button(state.englishUI ? "Add Tweak" : "Añadir Tweak", systemImage: "square.and.arrow.down.on.square", action: actions.addTweak)
+            Button(BloomBoxL10n.pick("Añadir Tweak", "Add Tweak", useEnglish: state.englishUI), systemImage: "square.and.arrow.down.on.square", action: actions.addTweak)
                 .disabled(state.isSigning)
         case "settings":
-            Button(state.englishUI ? "LiveContainer Settings" : "Ajustes de LiveContainer", systemImage: "gearshape", action: actions.settings)
+            Button(BloomBoxL10n.pick("Ajustes de LiveContainer", "LiveContainer Settings", useEnglish: state.englishUI), systemImage: "gearshape", action: actions.settings)
         case "uninstall":
-            Button(state.englishUI ? "Uninstall app" : "Desinstalar app", systemImage: "trash", role: .destructive, action: actions.uninstall)
+            Button(BloomBoxL10n.pick("Desinstalar app", "Uninstall app", useEnglish: state.englishUI), systemImage: "trash", role: .destructive, action: actions.uninstall)
                 .disabled(state.isRunning || state.isSigning)
         case "home":
-            Button(state.englishUI ? "Remove from Home Screen" : "Quitar del escritorio", systemImage: "minus.circle", role: .destructive, action: actions.removeFromHome)
+            Button(BloomBoxL10n.pick("Quitar del escritorio", "Remove from Home Screen", useEnglish: state.englishUI), systemImage: "minus.circle", role: .destructive, action: actions.removeFromHome)
         default: EmptyView()
         }
     }
@@ -230,7 +230,7 @@ struct BloomBoxContextMenuSettings: View {
 
     var body: some View {
         Form {
-            Picker(english ? "Launcher" : "Interfaz", selection: $editingNova) {
+            Picker(BloomBoxL10n.pick("Interfaz", "Launcher", useEnglish: english), selection: $editingNova) {
                 Text("iOS Launcher").tag(false)
                 Text("Nova Launcher").tag(true)
             }.pickerStyle(.segmented)
@@ -247,23 +247,23 @@ struct BloomBoxContextMenuSettings: View {
                         Button { move(item, by: -1) } label: { Image(systemName: "chevron.up").padding(5) }
                             .buttonStyle(.borderless)
                             .disabled(preferences.order.first == item)
-                            .accessibilityLabel(english ? "Move up" : "Subir")
+                            .accessibilityLabel(BloomBoxL10n.pick("Subir", "Move up", useEnglish: english))
                         Button { move(item, by: 1) } label: { Image(systemName: "chevron.down").padding(5) }
                             .buttonStyle(.borderless)
                             .disabled(preferences.order.last == item)
-                            .accessibilityLabel(english ? "Move down" : "Bajar")
+                            .accessibilityLabel(BloomBoxL10n.pick("Bajar", "Move down", useEnglish: english))
                     }
                 }
             } header: {
-                Text(english ? "Visible actions and order" : "Opciones visibles y orden")
+                Text(BloomBoxL10n.pick("Opciones visibles y orden", "Visible actions and order", useEnglish: english))
             } footer: {
                 Text(english ? "Only actions available for the selected app are shown." : "Solo aparecen las opciones compatibles con cada aplicación.")
             }
-            Button(english ? "Restore default menu" : "Restaurar menú predeterminado") {
+            Button(BloomBoxL10n.pick("Restaurar menú predeterminado", "Restore default menu", useEnglish: english)) {
                 if editingNova { nova = "" } else { ios = "" }
             }
         }
-        .navigationTitle(english ? "Context menu" : "Menú contextual")
+        .navigationTitle(BloomBoxL10n.pick("Menú contextual", "Context menu", useEnglish: english))
         .navigationBarTitleDisplayMode(.inline)
     }
 }

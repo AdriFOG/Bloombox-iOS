@@ -22,6 +22,16 @@ with zipfile.ZipFile(ipa) as archive:
         plural = plistlib.loads(archive.read(root + lang + ".lproj/Localizable.stringsdict"))
         assert "lc.appList.appCounter %lld" in plural
         assert "lc.settings.moveDanglingFolderComplete %lld %lld" in plural
+    brazil = next(root + name + ".lproj/" for name in ("pt_BR", "pt-BR")
+                  if root + name + ".lproj/Localizable.strings" in files)
+    assert "lc.appList.appCounter %lld" in plistlib.loads(archive.read(brazil + "Localizable.stringsdict"))
+    br_data = archive.read(brazil + "Localizable.strings")
+    try:
+        br_table = plistlib.loads(br_data)
+    except (ValueError, TypeError, UnicodeDecodeError):
+        br_table = br_data.decode("utf-8-sig")
+    for k in ("Idioma de BloomBox", "Mis tweaks", "lc.settings.removeCertificate"):
+        assert k in br_table, k
     data = archive.read(main[0])
     try:
         contents = plistlib.loads(data)

@@ -129,27 +129,27 @@ struct BloomBoxWizardFlowView: View {
                 VStack(spacing: 18) {
                     HStack { Spacer(); Text("07 / 09").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                     Image(systemName: "sparkles").font(.system(size: 52)).foregroundStyle(tint)
-                    Text(en ? "Let BloomBox work for you" : "Haz que BloomBox trabaje por ti")
+                    Text(BloomBoxL10n.pick("Haz que BloomBox trabaje por ti", "Let BloomBox work for you", useEnglish: en))
                         .font(.system(size: 29, weight: .bold, design: .rounded)).multilineTextAlignment(.center)
-                    Text(en ? "Set it up once and enjoy your apps." : "Configúralo una vez y disfruta de tus aplicaciones.")
+                    Text(BloomBoxL10n.pick("Configúralo una vez y disfruta de tus aplicaciones.", "Set it up once and enjoy your apps.", useEnglish: en))
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     VStack(spacing: 16) {
-                        automationToggle(en ? "Automatic renewal" : "Renovación automática", en ? "Refresh BloomBox when its signature needs renewal." : "Renueva BloomBox con la VPN de firma activa.", "arrow.clockwise", $renewal)
+                        automationToggle(BloomBoxL10n.pick("Renovación automática", "Automatic renewal", useEnglish: en), BloomBoxL10n.pick("Renueva BloomBox con la VPN de firma activa.", "Refresh BloomBox when its signature needs renewal.", useEnglish: en), "arrow.clockwise", $renewal)
                         Divider()
-                        automationToggle(en ? "Automatic updates" : "Actualizaciones automáticas", en ? "Download stable updates and request installation." : "Descarga versiones estables y solicita su instalación.", "arrow.down.circle", $automaticUpdates)
+                        automationToggle(BloomBoxL10n.pick("Actualizaciones automáticas", "Automatic updates", useEnglish: en), BloomBoxL10n.pick("Descarga versiones estables y solicita su instalación.", "Download stable updates and request installation.", useEnglish: en), "arrow.down.circle", $automaticUpdates)
                         Divider()
-                        automationToggle(en ? "Wi-Fi only" : "Solo mediante Wi-Fi", en ? "Avoid using mobile data for updates." : "Evita usar datos móviles para actualizar.", "wifi", $wifi)
+                        automationToggle(BloomBoxL10n.pick("Solo mediante Wi-Fi", "Wi-Fi only", useEnglish: en), BloomBoxL10n.pick("Evita usar datos móviles para actualizar.", "Avoid using mobile data for updates.", useEnglish: en), "wifi", $wifi)
                         Divider()
-                        automationToggle(en ? "Important notifications" : "Notificaciones importantes", en ? "Signing and update alerts, with iOS permission." : "Avisos de firma y actualizaciones, con permiso de iOS.", "bell", $importantAlerts)
+                        automationToggle(BloomBoxL10n.pick("Notificaciones importantes", "Important notifications", useEnglish: en), BloomBoxL10n.pick("Avisos de firma y actualizaciones, con permiso de iOS.", "Signing and update alerts, with iOS permission.", useEnglish: en), "bell", $importantAlerts)
                         Divider()
-                        automationToggle(en ? "Automatic cleanup" : "Limpieza automática", en ? "Remove old BloomBox-owned temporary files." : "Elimina temporales antiguos de BloomBox sin tocar apps.", "trash", $safeCleanup)
+                        automationToggle(BloomBoxL10n.pick("Limpieza automática", "Automatic cleanup", useEnglish: en), BloomBoxL10n.pick("Elimina temporales antiguos de BloomBox sin tocar apps.", "Remove old BloomBox-owned temporary files.", useEnglish: en), "trash", $safeCleanup)
                         Divider()
-                        automationToggle(en ? "Experimental versions" : "Versiones experimentales", en ? "Receive Beta and Nightly alerts." : "Recibe avisos de Beta y Nightly.", "flask", $experimental)
+                        automationToggle(BloomBoxL10n.pick("Versiones experimentales", "Experimental versions", useEnglish: en), BloomBoxL10n.pick("Recibe avisos de Beta y Nightly.", "Receive Beta and Nightly alerts.", useEnglish: en), "flask", $experimental)
                     }.padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
                     Button { forward(to: 7) } label: {
-                        Text(en ? "Continue" : "Continuar").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 9)
+                        Text(BloomBoxL10n.pick("Continuar", "Continue", useEnglish: en)).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 9)
                     }.buttonStyle(.borderedProminent).tint(tint)
-                    Button(en ? "Back" : "Atrás") { forward(to: 5) }.font(.footnote)
+                    Button(BloomBoxL10n.pick("Atrás", "Back", useEnglish: en)) { forward(to: 5) }.font(.footnote)
                 }.padding(22)
             }
         }
@@ -251,13 +251,15 @@ struct BloomBoxProfileEditorView: View {
                         .padding(.top, 18)
 
                         VStack(spacing: 8) {
-                            Text(spanish
+                            Text(BloomBoxL10n.isBrazilianPortuguese
+                                 ? (isEditing ? "Edite seu perfil" : "Escolha a foto do perfil e sua cor favorita")
+                                 : spanish
                                  ? (isEditing ? "Edita tu perfil" : "Elige tu foto de perfil y tu color favorito")
                                  : (isEditing ? "Edit your profile" : "Choose your profile photo and favorite color"))
                                 .font(.system(size: 27, weight: .heavy, design: .rounded))
                                 .foregroundStyle(ink)
                                 .multilineTextAlignment(.center)
-                            Text(spanish ? "Tu espacio, tu estilo." : "Your space, your style.")
+                            Text(BloomBoxL10n.pick("Tu espacio, tu estilo.", "Your space, your style.", useEnglish: !spanish))
                                 .font(.system(size: 15, weight: .medium, design: .rounded))
                                 .foregroundStyle(ink.opacity(0.61))
                                 .multilineTextAlignment(.center)
@@ -299,7 +301,7 @@ struct BloomBoxProfileEditorView: View {
                             .frame(width: 178, height: 175)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(spanish ? "Elegir foto de perfil" : "Choose profile photo")
+                        .accessibilityLabel(BloomBoxL10n.pick("Elegir foto de perfil", "Choose profile photo", useEnglish: !spanish))
                         .accessibilityIdentifier("bloombox.wizard.profile.photo")
                         .sheet(isPresented: $photoPickerOpen) {
                             BloomBoxProfilePhotoPicker(image: $photo)
@@ -309,7 +311,7 @@ struct BloomBoxProfileEditorView: View {
                             Button {
                                 photo = nil
                             } label: {
-                                Label(spanish ? "Quitar foto" : "Remove photo", systemImage: "person.crop.circle.badge.xmark")
+                                Label(BloomBoxL10n.pick("Quitar foto", "Remove photo", useEnglish: !spanish), systemImage: "person.crop.circle.badge.xmark")
                                     .font(.system(size: 13, weight: .medium))
                                     .foregroundStyle(ink.opacity(0.70))
                             }
@@ -318,10 +320,10 @@ struct BloomBoxProfileEditorView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(spanish ? "TU NOMBRE" : "YOUR NAME")
+                            Text(BloomBoxL10n.pick("TU NOMBRE", "YOUR NAME", useEnglish: !spanish))
                                 .font(.system(size: 11, weight: .bold, design: .rounded))
                                 .foregroundStyle(ink.opacity(0.55))
-                            TextField(spanish ? "¿Cómo te llamas?" : "What's your name?", text: $name)
+                            TextField(BloomBoxL10n.pick("¿Cómo te llamas?", "What's your name?", useEnglish: !spanish), text: $name)
                                 .font(.system(size: 19, weight: .semibold, design: .rounded))
                                 .foregroundStyle(ink)
                                 .textInputAutocapitalization(.words)
@@ -337,7 +339,7 @@ struct BloomBoxProfileEditorView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 14) {
-                            Text(spanish ? "TU COLOR FAVORITO" : "YOUR FAVORITE COLOR")
+                            Text(BloomBoxL10n.pick("TU COLOR FAVORITO", "YOUR FAVORITE COLOR", useEnglish: !spanish))
                                 .font(.system(size: 11, weight: .bold, design: .rounded))
                                 .foregroundStyle(ink.opacity(0.55))
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
@@ -377,15 +379,13 @@ struct BloomBoxProfileEditorView: View {
                                     .accessibilityIdentifier("bloombox.wizard.profile.color.\(color)")
                                 }
                             }
-                            Text(spanish ? "Este color acompañará tu perfil y el wizard."
-                                         : "This color follows your profile and the wizard.")
+                            Text(BloomBoxL10n.pick("Este color acompañará tu perfil y el wizard.", "This color follows your profile and the wizard.", useEnglish: !spanish))
                                 .font(.system(size: 12, weight: .regular, design: .rounded))
                                 .foregroundStyle(ink.opacity(0.49))
                         }
 
                         if isPreview {
-                            Label(spanish ? "Vista de prueba: no se guardarán perfiles ni fotos."
-                                          : "Preview only: no profile or photo will be saved.",
+                            Label(BloomBoxL10n.pick("Vista de prueba: no se guardarán perfiles ni fotos.", "Preview only: no profile or photo will be saved.", useEnglish: !spanish),
                                   systemImage: "eye")
                                 .font(.system(size: 12))
                                 .foregroundStyle(ink.opacity(0.61))
@@ -408,10 +408,10 @@ struct BloomBoxProfileEditorView: View {
                             } label: {
                                 HStack(spacing: 8) {
                                     Text(isWizardPage
-                                         ? (spanish ? "Continuar" : "Continue")
+                                         ? (BloomBoxL10n.pick("Continuar", "Continue", useEnglish: !spanish))
                                          : (isEditing
-                                             ? (spanish ? "Guardar cambios" : "Save changes")
-                                             : (spanish ? "Crear perfil" : "Create profile")))
+                                             ? (BloomBoxL10n.pick("Guardar cambios", "Save changes", useEnglish: !spanish))
+                                             : (BloomBoxL10n.pick("Crear perfil", "Create profile", useEnglish: !spanish))))
                                     Image(systemName: "arrow.right")
                                 }
                                 .font(.system(size: 16, weight: .bold, design: .rounded))
@@ -513,11 +513,9 @@ struct BloomBoxProfileManagementView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text(spanish ? "Tus perfiles" : "Your profiles")
+                Text(BloomBoxL10n.pick("Tus perfiles", "Your profiles", useEnglish: !spanish))
                     .font(.system(size: 29, weight: .heavy, design: .rounded))
-                Text(spanish
-                     ? "El primer perfil conserva los datos actuales. Los demás tendrán su propio contenedor por app."
-                     : "Your first profile keeps existing app data. Other profiles get a separate container per app.")
+                Text(BloomBoxL10n.pick("El primer perfil conserva los datos actuales. Los demás tendrán su propio contenedor por app.", "Your first profile keeps existing app data. Other profiles get a separate container per app.", useEnglish: !spanish))
                     .foregroundStyle(.secondary)
                     .font(.subheadline)
 
@@ -526,7 +524,7 @@ struct BloomBoxProfileManagementView: View {
                 }
 
                 Button { creating = true } label: {
-                    Label(spanish ? "Crear otro perfil" : "Create another profile",
+                    Label(BloomBoxL10n.pick("Crear otro perfil", "Create another profile", useEnglish: !spanish),
                           systemImage: "person.crop.circle.badge.plus")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
@@ -535,15 +533,13 @@ struct BloomBoxProfileManagementView: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("bloombox.profiles.add")
 
-                Text(spanish
-                     ? "El perfil activo se usa al abrir apps. Si alguna sigue abierta, ciérrala antes de cambiar: no se moverán sus archivos ni se reiniciará por la fuerza."
-                     : "The active profile is used on the next app launch. Close any running apps before switching; their files won't be moved or force-closed.")
+                Text(BloomBoxL10n.pick("El perfil activo se usa al abrir apps. Si alguna sigue abierta, ciérrala antes de cambiar: no se moverán sus archivos ni se reiniciará por la fuerza.", "The active profile is used on the next app launch. Close any running apps before switching; their files won't be moved or force-closed.", useEnglish: !spanish))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
             .padding(20)
         }
-        .navigationTitle(spanish ? "Perfiles" : "Profiles")
+        .navigationTitle(BloomBoxL10n.pick("Perfiles", "Profiles", useEnglish: !spanish))
         .onAppear(perform: reload)
         .overlay(alignment: .top) {
             if let introProfile {
@@ -583,12 +579,14 @@ struct BloomBoxProfileManagementView: View {
         }
         .alert(item: $pendingDeletion) { profile in
             Alert(
-                title: Text(spanish ? "¿Eliminar perfil?" : "Delete profile?"),
-                message: Text(spanish
+                title: Text(BloomBoxL10n.pick("¿Eliminar perfil?", "Delete profile?", useEnglish: !spanish)),
+                message: Text(BloomBoxL10n.isBrazilianPortuguese
+                    ? "O perfil “\(profile.name)” e a foto serão removidos do BloomBox. Os contêineres e os dados dos apps serão mantidos. Não é possível desfazer esta ação aqui."
+                    : spanish
                     ? "Se eliminará «\(profile.name)» de BloomBox y su foto. Los contenedores y datos de sus apps NO se borrarán. Esta acción no se puede deshacer desde aquí."
                     : "«\(profile.name)» and its picture will be removed from BloomBox. Guest app containers and data will NOT be deleted. This action can't be undone here."),
                 primaryButton: .destructive(
-                    Text(spanish ? "Eliminar perfil" : "Delete profile")
+                    Text(BloomBoxL10n.pick("Eliminar perfil", "Delete profile", useEnglish: !spanish))
                 ) {
                     let wasActive = BloomBoxProfileStore.active.id == profile.id
                     if BloomBoxProfileStore.delete(id: profile.id) {
@@ -598,7 +596,7 @@ struct BloomBoxProfileManagementView: View {
                         }
                     }
                 },
-                secondaryButton: .cancel(Text(spanish ? "Cancelar" : "Cancel"))
+                secondaryButton: .cancel(Text(BloomBoxL10n.pick("Cancelar", "Cancel", useEnglish: !spanish)))
             )
         }
     }
@@ -620,8 +618,8 @@ struct BloomBoxProfileManagementView: View {
                             .font(.system(size: 18, weight: .bold, design: .rounded))
                             .lineLimit(1)
                         Text(profile.id == BloomBoxUserProfile.primaryID
-                             ? (spanish ? "Contenedores originales" : "Original containers")
-                             : (spanish ? "Contenedores separados" : "Separate containers"))
+                             ? (BloomBoxL10n.pick("Contenedores originales", "Original containers", useEnglish: !spanish))
+                             : (BloomBoxL10n.pick("Contenedores separados", "Separate containers", useEnglish: !spanish)))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -641,13 +639,13 @@ struct BloomBoxProfileManagementView: View {
                 Button {
                     beginEditing(profile)
                 } label: {
-                    Label(spanish ? "Editar perfil" : "Edit profile", systemImage: "pencil")
+                    Label(BloomBoxL10n.pick("Editar perfil", "Edit profile", useEnglish: !spanish), systemImage: "pencil")
                 }
                 if profile.id != BloomBoxUserProfile.primaryID {
                     Button(role: .destructive) {
                         pendingDeletion = profile
                     } label: {
-                        Label(spanish ? "Eliminar perfil" : "Delete profile",
+                        Label(BloomBoxL10n.pick("Eliminar perfil", "Delete profile", useEnglish: !spanish),
                               systemImage: "trash")
                     }
                 }
@@ -658,7 +656,7 @@ struct BloomBoxProfileManagementView: View {
                     .frame(width: 43, height: 62)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(spanish ? "Opciones de \(profile.name)" : "Options for \(profile.name)")
+            .accessibilityLabel(BloomBoxL10n.isBrazilianPortuguese ? "Opções de \(profile.name)" : spanish ? "Opciones de \(profile.name)" : "Options for \(profile.name)")
             .accessibilityIdentifier("bloombox.profiles.options.\(profile.id)")
         }
         .padding(14)
@@ -722,18 +720,16 @@ struct BloomBoxWizardLauncherChoiceView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 21) {
                     HStack {
-                        Label(english ? "YOUR EXPERIENCE" : "TU EXPERIENCIA", systemImage: "gamecontroller.fill")
+                        Label(BloomBoxL10n.pick("TU EXPERIENCIA", "YOUR EXPERIENCE", useEnglish: english), systemImage: "gamecontroller.fill")
                             .font(.caption.weight(.bold)).foregroundStyle(tint)
                         Spacer()
                         Text("09 / 09").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
-                    Text(english ? "How do you want to use BloomBox?" :
-                         "¿Cómo quieres usar BloomBox?")
+                    Text(BloomBoxL10n.pick("¿Cómo quieres usar BloomBox?", "How do you want to use BloomBox?", useEnglish: english))
                         .font(.system(size: 30, weight: .bold, design: .rounded))
                         .foregroundStyle(ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(english ? "You can change this at any time. Your apps and profiles stay intact." :
-                         "Puedes cambiarlo cuando quieras. Tus apps y perfiles se conservan.")
+                    Text(BloomBoxL10n.pick("Puedes cambiarlo cuando quieras. Tus apps y perfiles se conservan.", "You can change this at any time. Your apps and profiles stay intact.", useEnglish: english))
                         .font(.subheadline)
                         .foregroundStyle(ink.opacity(0.68))
 
@@ -746,7 +742,7 @@ struct BloomBoxWizardLauncherChoiceView: View {
                            detail: "Escritorio, widgets y Dock.",
                            englishDetail: "Home Screen, widgets and Dock.")
                     if selection == "ios" {
-                        Toggle(english ? "Open compatible games in GameBox" : "Abrir juegos compatibles en GameBox",
+                        Toggle(BloomBoxL10n.pick("Abrir juegos compatibles en GameBox", "Open compatible games in GameBox", useEnglish: english),
                                isOn: $autoGameBox)
                             .font(.subheadline.weight(.medium))
                             .tint(tint)
@@ -761,7 +757,7 @@ struct BloomBoxWizardLauncherChoiceView: View {
 
                     HStack(spacing: 12) {
                         Button(action: onBack) {
-                            Label(english ? "Back" : "Atrás", systemImage: "chevron.left")
+                            Label(BloomBoxL10n.pick("Atrás", "Back", useEnglish: english), systemImage: "chevron.left")
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 53)
                                 .background(ink.opacity(0.09),
@@ -769,7 +765,7 @@ struct BloomBoxWizardLauncherChoiceView: View {
                         }
                         Button(action: onFinish) {
                             HStack {
-                                Text(english ? "Start BloomBox" : "Iniciar BloomBox")
+                                Text(BloomBoxL10n.pick("Iniciar BloomBox", "Start BloomBox", useEnglish: english))
                                 Image(systemName: "arrow.right")
                             }
                             .frame(maxWidth: .infinity)
@@ -810,14 +806,14 @@ struct BloomBoxWizardLauncherChoiceView: View {
                         Text(english ? englishTitle : title)
                             .font(.headline)
                         if recommended {
-                            Text(english ? "RECOMMENDED" : "RECOMENDADO")
+                            Text(BloomBoxL10n.pick("RECOMENDADO", "RECOMMENDED", useEnglish: english))
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(BloomBoxProfileTheme.ink(for: accentHex))
                                 .padding(.horizontal, 7).padding(.vertical, 4)
                                 .background(tint, in: Capsule())
                         }
                     }
-                    Text(english ? englishDetail : detail)
+                    Text(BloomBoxL10n.pick(detail, englishDetail, useEnglish: english))
                         .font(.caption)
                         .foregroundStyle(ink.opacity(0.69))
                         .fixedSize(horizontal: false, vertical: true)

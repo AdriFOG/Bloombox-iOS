@@ -44,8 +44,7 @@ enum BloomBoxAppearance: String, Identifiable {
     func detail(english: Bool) -> String {
         switch self {
         case .ios: return english ? "Home screen, apps and widgets." : "Escritorio, apps y widgets."
-        case .minimal: return english ? "Compact home screen with apps, news and recommendations."
-            : "Escritorio compacto con tus apps, noticias y recomendaciones."
+        case .minimal: return BloomBoxL10n.pick("Escritorio compacto con tus apps, noticias y recomendaciones.", "Compact home screen with apps, news and recommendations.", useEnglish: english)
         case .gamebox: return english ? "Console interface with cover art and glass."
             : "Interfaz de consola con carátulas y cristal."
         }
@@ -87,7 +86,7 @@ struct BloomBoxInterfaceView<ContextSettings: View, MoreSettings: View>: View {
         return current
     }
 
-    private func t(_ es: String, _ en: String) -> String { english ? en : es }
+    private func t(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: english) }
 
     var body: some View {
         GeometryReader { geometry in

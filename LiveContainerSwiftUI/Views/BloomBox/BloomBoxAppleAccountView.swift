@@ -20,7 +20,7 @@ struct BloomBoxAppleAccountView: View {
     @State private var otherAccountInfo = false
     @State private var showDevices = false
     private var es: Bool { language == "es" || (language == "system" && (Locale.preferredLanguages.first ?? "en").hasPrefix("es")) }
-    private func t(_ spanish: String, _ english: String) -> String { es ? spanish : english }
+    private func t(_ spanish: String, _ english: String) -> String { BloomBoxL10n.pick(spanish, english, useEnglish: !es) }
     private var tint: Color { BloomBoxWizardPalette.color(accentHex) }
     private var headline: String {
         switch state {
@@ -820,7 +820,7 @@ struct BloomSignRenewalView: View {
     @State private var progress = 0.0
     @State private var completed = false
     private var en: Bool { BloomBoxL10n.isEnglish }
-    private func tr(_ es: String, _ english: String) -> String { en ? english : es }
+    private func tr(_ es: String, _ english: String) -> String { BloomBoxL10n.pick(es, english, useEnglish: en) }
     private var activeApps: [BloomSignPublishedApp] { snapshot?.apps.filter { $0.isActive } ?? [] }
     private var verifiedIDs: Set<String> { receipt?.verifiedIDs(snapshot: snapshot) ?? [] }
     private var locked: Bool { busy || checking }
@@ -1048,7 +1048,7 @@ struct BloomSignNativePreferencesView: View {
     @State private var confirmSync = false
     @State private var applied = false
     @State private var localVPNRepairResult: String?
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
 
     private func label(_ key: BloomSignPreference) -> String {
         switch key {
@@ -1317,7 +1317,7 @@ struct BloomSignDeveloperInventoryView: View {
     @State private var inventory: BloomSignDeveloperInventory?
     @State private var busy = false
     @State private var failed = false
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
     var body: some View {
         List {
             Section {
@@ -1370,7 +1370,7 @@ struct BloomSignSourcesView: View {
     @State private var confirm = false
     @State private var busy = false
     @State private var failed = false
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
     var body: some View {
         Form {
             Section {
@@ -1443,7 +1443,7 @@ struct BloomSignManagementView: View {
     @State private var confirmed = false
     @State private var action = "list"
     @State private var target: BloomSignManagementReply.Row?
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
     var body: some View {
         List {
             Section {
@@ -1524,7 +1524,7 @@ struct BloomSignSigningAssetsView: View {
     @State private var action = ""
     @State private var title = ""
     @State private var confirm = false
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
 
     var body: some View {
         List {

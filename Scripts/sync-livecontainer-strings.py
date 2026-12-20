@@ -37,7 +37,7 @@ def export(language):
                    for case, form in forms.items()},
             }
         plurals[key] = rule
-    folder = resources / (language + ".lproj")
+    folder = resources / (language.replace("-", "_") + ".lproj")
     table = folder / "Localizable.strings"
     prefix = table.read_text().split(marker)[0].rstrip() if table.exists() else ""
     text = (prefix + "\n\n" if prefix else "") + "\n".join([marker, *lines, ""])
@@ -45,7 +45,7 @@ def export(language):
 
 
 if __name__ == "__main__":
-    for lang in ("en", "es"):
+    for lang in ("en", "es", "pt-BR"):
         for path, data in export(lang).items():
             if "--check" in sys.argv:
                 if not path.exists() or path.read_bytes() != data:

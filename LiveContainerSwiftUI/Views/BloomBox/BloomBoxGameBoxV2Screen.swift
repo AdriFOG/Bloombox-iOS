@@ -563,7 +563,7 @@ struct BloomBoxGameBoxV2Screen: View {
         .overlay {
             if importingArtwork || playniteInstallInProgress {
                 ProgressView(playniteInstallInProgress
-                    ? (BloomBoxL10n.isEnglish ? "Installing Nintendo Switch-ish…" : "Instalando Nintendo Switch-ish…")
+                    ? (BloomBoxL10n.pick("Instalando Nintendo Switch-ish…", "Installing Nintendo Switch-ish…", useEnglish: BloomBoxL10n.isEnglish))
                     : "Importando imagen…")
                     .padding(18)
                     .background(.black.opacity(0.85),
@@ -789,7 +789,7 @@ struct BloomBoxGameBoxV2Screen: View {
                     await resolveAutomaticBackground(force: true)
                 }
             }
-            Button(BloomBoxL10n.isEnglish ? "GameBox theme" : "Tema de GameBox",
+            Button(BloomBoxL10n.pick("Tema de GameBox", "GameBox theme", useEnglish: BloomBoxL10n.isEnglish),
                    systemImage: "paintpalette.fill") { openThemeGallery() }
             Button(BloomBoxL10n.isEnglish ? "Switch theme credits · David Griggs (MIT)" : "Créditos tema Switch · David Griggs (MIT)",
                    systemImage: "link") {
@@ -798,23 +798,23 @@ struct BloomBoxGameBoxV2Screen: View {
                 }
             }
             if playniteSwitch.installed {
-                Button(BloomBoxL10n.isEnglish ? "Remove imported Switch theme" : "Eliminar tema Switch importado",
+                Button(BloomBoxL10n.pick("Eliminar tema Switch importado", "Remove imported Switch theme", useEnglish: BloomBoxL10n.isEnglish),
                        systemImage: "trash") {
                     do {
                         try playniteSwitch.uninstall()
                         if isSwitchTheme || selectedThemeID == "switch-ish" { selectedThemeID = "glass" }
-                        playniteNotice = BloomBoxL10n.isEnglish ? "Theme removed." : "Tema eliminado."
+                        playniteNotice = BloomBoxL10n.pick("Tema eliminado.", "Theme removed.", useEnglish: BloomBoxL10n.isEnglish)
                     } catch {
                         playniteNotice = error.localizedDescription
                     }
                 }
             } else {
-                Button(BloomBoxL10n.isEnglish ? "Download original Switch theme (.pthm)" : "Descargar tema Switch original (.pthm)",
+                Button(BloomBoxL10n.pick("Descargar tema Switch original (.pthm)", "Download original Switch theme (.pthm)", useEnglish: BloomBoxL10n.isEnglish),
                        systemImage: "arrow.down.circle") {
                     downloadOriginalPlayniteSwitch()
                 }
                 .disabled(playniteInstallInProgress)
-                Button(BloomBoxL10n.isEnglish ? "Import Nintendo Switch-ish (.pthm)" : "Importar Nintendo Switch-ish (.pthm)",
+                Button(BloomBoxL10n.pick("Importar Nintendo Switch-ish (.pthm)", "Import Nintendo Switch-ish (.pthm)", useEnglish: BloomBoxL10n.isEnglish),
                        systemImage: "doc") {
                     importingPlayniteFile = true
                 }
@@ -823,13 +823,13 @@ struct BloomBoxGameBoxV2Screen: View {
             Button("Diagnósticos y recuperación") { showDiagnostics = true }
             Button("Administrar aplicaciones", action: openManagement)
             Button("Instalar IPA", action: openInstall)
-            Button(BloomBoxL10n.isEnglish ? "MeloNX library" : "Biblioteca de MeloNX") { openTools("melonx") }
-            Button(BloomBoxL10n.isEnglish ? "MeloCafe library" : "Biblioteca de MeloCafe") { openTools("melocafe") }
-            Button(BloomBoxL10n.isEnglish ? "ROM Library" : "Biblioteca de ROMs") { openTools("rpg-legacy") }
+            Button(BloomBoxL10n.pick("Biblioteca de MeloNX", "MeloNX library", useEnglish: BloomBoxL10n.isEnglish)) { openTools("melonx") }
+            Button(BloomBoxL10n.pick("Biblioteca de MeloCafe", "MeloCafe library", useEnglish: BloomBoxL10n.isEnglish)) { openTools("melocafe") }
+            Button(BloomBoxL10n.pick("Biblioteca de ROMs", "ROM Library", useEnglish: BloomBoxL10n.isEnglish)) { openTools("rpg-legacy") }
             Button(nativeString("RetroArch diagnostics", "Diagnóstico de RetroArch")) { openTools("retroarch") }
-            Button(BloomBoxL10n.isEnglish ? "Modules" : "Módulos") { openTools("modules") }
+            Button(BloomBoxL10n.pick("Módulos", "Modules", useEnglish: BloomBoxL10n.isEnglish)) { openTools("modules") }
             Button("JIT") { openTools("jit") }
-            Button(BloomBoxL10n.isEnglish ? "BloomBox settings" : "Ajustes de BloomBox") { openTools("settings") }
+            Button(BloomBoxL10n.pick("Ajustes de BloomBox", "BloomBox settings", useEnglish: BloomBoxL10n.isEnglish)) { openTools("settings") }
             Button("Cambiar interfaz", action: openInterface)
             Button("Volver al escritorio", action: backToHome)
         }
@@ -838,7 +838,7 @@ struct BloomBoxGameBoxV2Screen: View {
                    get: { playniteNotice != nil },
                    set: { if !$0 { playniteNotice = nil } }
                )) {
-            Button(BloomBoxL10n.isEnglish ? "OK" : "Entendido", role: .cancel) {
+            Button(BloomBoxL10n.pick("Entendido", "OK", useEnglish: BloomBoxL10n.isEnglish), role: .cancel) {
                 playniteNotice = nil
             }
         } message: {
@@ -864,7 +864,7 @@ struct BloomBoxGameBoxV2Screen: View {
 
     // Native HOME presentation. No third-party packages, assets or guest changes.
     private func nativeString(_ english: String, _ spanish: String) -> String {
-        BloomBoxL10n.isEnglish ? english : spanish
+        BloomBoxL10n.pick(spanish, english, useEnglish: BloomBoxL10n.isEnglish)
     }
 
     private func nativeSwitchHome(width: CGFloat, height: CGFloat) -> some View {
@@ -1259,7 +1259,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 .init(title: nativeString("Expiry reminders", "Avisos de caducidad"), action: { nativeSettingsLeave { showExpiryReminders = true } }),
                 .init(title: nativeString("MeloNX library", "Biblioteca de MeloNX"), action: { nativeSettingsLeave { openTools("melonx") } }),
                 .init(title: nativeString("MeloCafe library", "Biblioteca de MeloCafe"), action: { nativeSettingsLeave { openTools("melocafe") } }),
-                .init(title: BloomBoxL10n.isEnglish ? "ROM Library" : "Biblioteca de ROMs", action: { nativeSettingsLeave { openTools("rpg-legacy") } }),
+                .init(title: BloomBoxL10n.pick("Biblioteca de ROMs", "ROM Library", useEnglish: BloomBoxL10n.isEnglish), action: { nativeSettingsLeave { openTools("rpg-legacy") } }),
                 .init(title: nativeString("RetroArch diagnostics", "Diagnóstico de RetroArch"), action: { nativeSettingsLeave { openTools("retroarch") } }),
                 .init(title: nativeString("Modules", "Módulos"), action: { nativeSettingsLeave { openTools("modules") } }),
                 .init(title: "JIT", action: { nativeSettingsLeave { openTools("jit") } }),
@@ -2793,7 +2793,7 @@ struct BloomBoxGameBoxV2Screen: View {
                             .foregroundStyle(playniteSwitch.style?.accent ?? .white)
                     }
                 } else {
-                    Text(BloomBoxL10n.isEnglish ? "No games installed" : "No hay juegos instalados")
+                    Text(BloomBoxL10n.pick("No hay juegos instalados", "No games installed", useEnglish: BloomBoxL10n.isEnglish))
                         .font(.system(size: 15, weight: .medium))
                 }
                 Spacer(minLength: 0)
@@ -2830,28 +2830,28 @@ struct BloomBoxGameBoxV2Screen: View {
                     }
 
                     switchAction(favorites.contains(key(app)) ? "heart.fill" : "heart",
-                                 title: BloomBoxL10n.isEnglish ? "Favorite" : "Favorito",
+                                 title: BloomBoxL10n.pick("Favorito", "Favorite", useEnglish: BloomBoxL10n.isEnglish),
                                  compact: compact) {
                         toggleFavorite(app)
                     }
 
                     Menu {
-                        Button(BloomBoxL10n.isEnglish ? "Game settings" : "Ajustes del juego",
+                        Button(BloomBoxL10n.pick("Ajustes del juego", "Game settings", useEnglish: BloomBoxL10n.isEnglish),
                                systemImage: "slider.horizontal.3") { manage(key(app)) }
-                        Button(BloomBoxL10n.isEnglish ? "Cover from Photos" : "Carátula desde Fotos",
+                        Button(BloomBoxL10n.pick("Carátula desde Fotos", "Cover from Photos", useEnglish: BloomBoxL10n.isEnglish),
                                systemImage: "photo") { chooseArtwork(for: app, kind: .cover) }
-                        Button(BloomBoxL10n.isEnglish ? "Background from Photos" : "Fondo desde Fotos",
+                        Button(BloomBoxL10n.pick("Fondo desde Fotos", "Background from Photos", useEnglish: BloomBoxL10n.isEnglish),
                                systemImage: "photo.on.rectangle") { chooseArtwork(for: app, kind: .background) }
-                        Button(BloomBoxL10n.isEnglish ? "Cover from Files" : "Carátula desde Archivos",
+                        Button(BloomBoxL10n.pick("Carátula desde Archivos", "Cover from Files", useEnglish: BloomBoxL10n.isEnglish),
                                systemImage: "folder") { chooseArtworkFromFiles(for: app, kind: .cover) }
-                        Button(BloomBoxL10n.isEnglish ? "Background from Files" : "Fondo desde Archivos",
+                        Button(BloomBoxL10n.pick("Fondo desde Archivos", "Background from Files", useEnglish: BloomBoxL10n.isEnglish),
                                systemImage: "folder.fill") { chooseArtworkFromFiles(for: app, kind: .background) }
                     } label: {
                         switchActionLabel("ellipsis.circle",
-                                          title: BloomBoxL10n.isEnglish ? "Options" : "Opciones",
+                                          title: BloomBoxL10n.pick("Opciones", "Options", useEnglish: BloomBoxL10n.isEnglish),
                                           compact: compact)
                     }
-                    .accessibilityLabel(BloomBoxL10n.isEnglish ? "Game options" : "Opciones del juego")
+                    .accessibilityLabel(BloomBoxL10n.pick("Opciones del juego", "Game options", useEnglish: BloomBoxL10n.isEnglish))
                 }
 
                 Spacer(minLength: 0)
@@ -2866,15 +2866,15 @@ struct BloomBoxGameBoxV2Screen: View {
                     .accessibilityIdentifier("gamebox.music.open")
                     .anchorPreference(key: GameBoxMusicButtonAnchor.self, value: .bounds) { $0 }
                 switchAction("square.grid.2x2.fill",
-                             title: BloomBoxL10n.isEnglish ? "Library" : "Biblioteca",
+                             title: BloomBoxL10n.pick("Biblioteca", "Library", useEnglish: BloomBoxL10n.isEnglish),
                              compact: compact, action: openManagement)
                     .bloomBoxTourAnchor("gamebox:library")
                 switchAction("plus.circle",
-                             title: BloomBoxL10n.isEnglish ? "Install" : "Instalar",
+                             title: BloomBoxL10n.pick("Instalar", "Install", useEnglish: BloomBoxL10n.isEnglish),
                              compact: compact, action: openInstall)
                     .bloomBoxTourAnchor("gamebox:install")
                 switchAction("house",
-                             title: BloomBoxL10n.isEnglish ? "Desktop" : "Escritorio",
+                             title: BloomBoxL10n.pick("Escritorio", "Desktop", useEnglish: BloomBoxL10n.isEnglish),
                              compact: compact, action: backToHome)
             }
             .frame(height: compact ? 45 : 53)
@@ -3410,7 +3410,7 @@ private enum BloomBoxGameBoxTheme: String, CaseIterable, Identifiable {
         case .minimal: return "Minimal"
         case .arcade: return "Arcade"
         case .night: return BloomBoxL10n.isEnglish ? "Night" : "Noche"
-        case .switchLight: return "Switch HOME · " + (BloomBoxL10n.isEnglish ? "Light" : "Claro")
+        case .switchLight: return "Switch HOME · " + (BloomBoxL10n.pick("Claro", "Light", useEnglish: BloomBoxL10n.isEnglish))
         case .imported: return "Switch-ish · Playnite"
         }
     }

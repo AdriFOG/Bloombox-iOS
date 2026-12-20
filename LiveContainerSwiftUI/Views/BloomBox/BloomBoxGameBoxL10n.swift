@@ -12,9 +12,19 @@ enum BloomBoxL10n {
         return Bundle(path: path)
     }()
 
+    private static let brazilianBundle: Bundle? = {
+        for folder in ["pt_BR.lproj", "pt-BR.lproj"] {
+            if let bundle = Bundle(url: Bundle.main.bundleURL.appendingPathComponent(folder)) {
+                return bundle
+            }
+        }
+        return nil
+    }()
+
     static func resolve(_ choice: String, system: String) -> String {
         switch choice {
         case "en", "es": return choice
+        case "pt-BR": return "pt-BR"
         default: return system
         }
     }
@@ -31,9 +41,25 @@ enum BloomBoxL10n {
     static var isEnglish: Bool { language.hasPrefix("en") }
     static var isSpanish: Bool { language.hasPrefix("es") }
 
+    static var isBrazilianPortuguese: Bool {
+        let tag = language.replacingOccurrences(of: "_", with: "-")
+        return tag == "pt" || tag == "pt-br" || tag.hasPrefix("pt-br-")
+    }
+
+    /// Only use for app-owned UI strings. Names and user content stay verbatim.
+    static func brazilian(_ source: String, fallback: String) -> String {
+        brazilianBundle?.localizedString(forKey: source, value: fallback, table: "Localizable") ?? fallback
+    }
+
+    static func pick(_ spanish: String, _ english: String, useEnglish: Bool) -> String {
+        if isBrazilianPortuguese { return brazilian(spanish, fallback: english) }
+        return useEnglish ? english : spanish
+    }
+
     /// Translate a display label without changing its persisted identifier.
     /// Unknown strings are preserved (user-created folder names, app titles).
     static func t(_ source: String) -> String {
+        if isBrazilianPortuguese { return brazilian(source, fallback: source) }
         guard isEnglish, let englishBundle else { return source }
         return englishBundle.localizedString(
             forKey: source, value: source, table: "Localizable")

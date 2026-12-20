@@ -62,7 +62,7 @@ struct BloomControlDashboard: View {
     private var motion: Bool { foreground && !reduceMotion && !lowPower }
     private var ink: Color { scheme == .dark ? .white : Color(red: 0.10, green: 0.08, blue: 0.17) }
     private var secondary: Color { ink.opacity(scheme == .dark ? 0.76 : 0.72) }
-    private func tr(_ es: String, _ en: String) -> String { english ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: english) }
 
     var body: some View {
         ScrollView {

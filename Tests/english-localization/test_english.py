@@ -89,7 +89,7 @@ for expected in [
     "Text(BloomBoxL10n.t(section.title))",
     'if key == Self.installKey { return BloomBoxL10n.t("Instalar app") }',
     "Text(title(key))",
-    'if key == Self.androidFilesKey { return englishUI ? "Files" : "Archivos" }',
+    'if key == Self.androidFilesKey { return BloomBoxL10n.pick("Archivos", "Files", useEnglish: englishUI) }',
     'englishUI ? "Page \\(index + 1)"',
 ]:
     assert expected in home, f"Home English runtime path lost: {expected}"
@@ -133,8 +133,8 @@ subprocess.run([sys.executable, str(root / "Scripts/sync-livecontainer-strings.p
 catalog = json.loads((root / "Resources/Localizable.xcstrings").read_text())["strings"]
 tables = {}
 plural_tables = {}
-for lang in ("en", "es"):
-    folder = root / "Resources" / (lang + ".lproj")
+for lang in ("en", "es", "pt-BR"):
+    folder = root / "Resources" / (lang.replace("-", "_") + ".lproj")
     table = {}
     for line in (folder / "Localizable.strings").read_text().splitlines():
         if not line.startswith('"'):
@@ -174,7 +174,7 @@ security = ["removeCertificate", "jitlessDiagnose", "silentSwitchApp", "silentOp
 for suffix in security:
     key = "lc.settings." + suffix
     assert f'"{key}".loc' in settings
-    for lang in ("en", "es"):
+    for lang in ("en", "es", "pt-BR"):
         assert tables[lang][key] == catalog[key]["localizations"][lang]["stringUnit"]["value"]
     assert tables["en"][key] != tables["es"][key]
 for key in ("Menú de GameBox", "Cerrar cajón", "Abrir apps especiales", "Inactivo",
@@ -186,6 +186,34 @@ assert "String.localizedStringWithFormat(self.loc, arguments)" not in shared
 assert "BloomBoxL10n.isSpanish" in shared and "BloomBoxL10n.isEnglish" in shared
 assert "resolve(preference, system: Locale.preferredLanguages.first" in l10n
 assert 'case "en", "es": return choice' in l10n and 'default: return system' in l10n
+# Both selectors share the app-group setting. Verify the Brazilian resources
+# used by SwiftUI and by the runtime helpers, including all nine setup steps.
+views = root / "LiveContainerSwiftUI/Views/BloomBox"
+welcome = (views / "BloomBoxWizardWelcome.swift").read_text()
+assert 'case brazilian = "pt-BR"' in welcome and 'return "Português (Brasil)"' in welcome
+assert 'Text(verbatim: "Português (Brasil)").tag("pt-BR")' in modules
+assert 'Picker("Idioma de BloomBox", selection: $preferredLanguage)' in modules
+assert 'preferredLanguage = language.rawValue' in welcome
+assert all('@AppStorage("BloomBoxPreferredLanguage"' in screen for screen in (welcome, modules, app))
+assert 'case "pt-BR": return Locale(identifier: "pt_BR")' in app
+assert 'case "pt-BR": return "pt-BR"' in l10n
+pt = tables["pt-BR"]
+for k in catalog:
+    if k.startswith("lc."):
+        assert k in pt or k in plural_tables["pt-BR"], k
+        if k in pt:
+            assert pt[k].count("%@") == k.count("%@"), k
+for k in ("ELIGE TU IDIOMA", "TU NOMBRE", "Vincula tu cuenta Apple", "Todo en un solo lugar",
+          "Prepara BloomBox", "Elige tu tema", "Haz que BloomBox trabaje por ti",
+          "¡Elijamos unas tiendas!", "¿Cómo quieres usar BloomBox?", "Idioma de BloomBox",
+          "Simular primer arranque del wizard", "Aviso de privacidad y riesgos"):
+    assert k in pt and k != pt[k], k
+for path in views.glob("BloomBoxWizard*.swift"):
+    for k in re.findall(r'BloomBoxL10n.pick\("([^"]+)"', path.read_text()):
+        assert k in pt, (path, k)
+assert pt["Mis tweaks"] == "Meus tweaks"
+assert pt["lc.settings.removeCertificate"] == "Remover Certificado"
+print(f"Brazilian Portuguese: {len(pt)} strings, selectors and setup screens OK")
 # The Foundation-only test uses the production resolver, with a fixture in
 # place of the app group and a controlled phone language.
 if shutil.which("swift"):
@@ -195,7 +223,7 @@ if shutil.which("swift"):
         lookup = shared[shared.index("    private static let enBundle"):shared.index("    func sanitizeNonACSII")]
         production = l10n + "\nextension String {\n" + lookup + "}\n"
         program.write_text(production.replace("Locale.preferredLanguages.first", "phoneLanguage")
-                           .replace("Bundle.main.path", "resources.path") + "\n" + fixture)
+                           .replace("Bundle.main.", "resources.") + "\n" + fixture)
         subprocess.run(["swift", str(program), str(root / "Resources")], check=True)
 else:
     print("Swift unavailable: skipped Foundation language matrix")

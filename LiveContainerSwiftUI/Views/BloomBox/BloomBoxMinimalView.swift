@@ -454,18 +454,18 @@ struct BloomBoxMinimalView: View {
                         MinimalProfileAnchor(bounds: $0, compact: contraction, closed: closed)
                     }
                     .accessibilityHidden(true)
-                topButton("rectangle.grid.2x2", label: english ? "Change interface" : "Cambiar interfaz",
+                topButton("rectangle.grid.2x2", label: BloomBoxL10n.pick("Cambiar interfaz", "Change interface", useEnglish: english),
                           action: openInterface)
                     .accessibilityIdentifier("minimal.interface")
-                topButton("slider.horizontal.3", label: english ? "Settings" : "Ajustes") {
+                topButton("slider.horizontal.3", label: BloomBoxL10n.pick("Ajustes", "Settings", useEnglish: english)) {
                     openTool("settings")
                 }
-                topButton("arrow.down.to.line", label: english ? "Updates" : "Actualizaciones") {
+                topButton("arrow.down.to.line", label: BloomBoxL10n.pick("Actualizaciones", "Updates", useEnglish: english)) {
                     BloomBoxUpdater.shared.panelReleaseTag = nil
                     BloomBoxUpdater.shared.showPanel = true
                 }
                 if #available(iOS 16.0, *) {
-                    topButton("gamecontroller", label: english ? "Nikaido controller settings" : "Ajustes de control Nikaido") {
+                    topButton("gamecontroller", label: BloomBoxL10n.pick("Ajustes de control Nikaido", "Nikaido controller settings", useEnglish: english)) {
                         showNikaido = true
                     }
                     .accessibilityIdentifier("minimal.controller")
@@ -531,7 +531,7 @@ struct BloomBoxMinimalView: View {
         let titleOpacity = Double(titleRoom * (1 - contraction) * max(0, 1 - 2 * reveal))
         let searchOpacity = Double(searchRoom * max(0, 2 * reveal - 1))
         return ZStack(alignment: .leading) {
-            Text(verbatim: english ? "Your apps" : "Tus aplicaciones")
+            Text(verbatim: BloomBoxL10n.pick("Tus aplicaciones", "Your apps", useEnglish: english))
                 .padding(.leading, 4)
                 .font(SwiftUI.Font.system(size: 15, weight: .semibold))
                 .scaleEffect(reduceMotion ? 1 : 1 - 0.12 * contraction, anchor: .leading)
@@ -645,7 +645,7 @@ struct BloomBoxMinimalView: View {
                         .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
                         .contextMenu {
                             Button { app.manage() } label: {
-                                Label(english ? "App settings" : "Ajustes de la app", systemImage: "gear")
+                                Label(BloomBoxL10n.pick("Ajustes de la app", "App settings", useEnglish: english), systemImage: "gear")
                             }
                             if let guest = sharedModel.apps.first(where: { liveBoardAppKey($0) == app.key }) {
                                 BloomBoxGuestPrivacyMenu(app: guest, english: english)
@@ -653,12 +653,12 @@ struct BloomBoxMinimalView: View {
                             positions(key, order: order)
                             if let shortcut = app.shortcut {
                                 Button { shortcut() } label: {
-                                    Label(english ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
+                                    Label(BloomBoxL10n.pick("Añadir al inicio del iPhone", "Add to iPhone Home Screen", useEnglish: english), systemImage: "plus.app")
                                 }
                             }
                             if let uninstall = app.uninstall {
                                 Button(role: .destructive) { uninstall() } label: {
-                                    Label(english ? "Uninstall" : "Desinstalar", systemImage: "trash")
+                                    Label(BloomBoxL10n.pick("Desinstalar", "Uninstall", useEnglish: english), systemImage: "trash")
                                 }
                             }
                         }
@@ -702,7 +702,7 @@ struct BloomBoxMinimalView: View {
 
     @ViewBuilder private func positions(_ key: String, order: [String]) -> some View {
         if let index = usage.pins.firstIndex(of: key) {
-            Button(english ? "Unpin" : "Desfijar") {
+            Button(BloomBoxL10n.pick("Desfijar", "Unpin", useEnglish: english)) {
                 var current = MinimalUsage.read(profileID)
                 current.pins[index] = ""
                 current.save(profileID)
@@ -722,7 +722,7 @@ struct BloomBoxMinimalView: View {
                     Text("\(index + 1) · \(name)")
                 }
             }
-        } label: { Label(english ? "Pin on Home" : "Fijar en Inicio", systemImage: "pin") }
+        } label: { Label(BloomBoxL10n.pick("Fijar en Inicio", "Pin on Home", useEnglish: english), systemImage: "pin") }
     }
 
     private func dragDrawer(layout: Metrics, closed: CGFloat) -> some Gesture {
@@ -1028,7 +1028,7 @@ private struct MinimalSplitSearchBar: View {
     private let violet = Color(red: 124/255, green: 58/255, blue: 237/255)
     private let blue = Color(red: 37/255, green: 99/255, blue: 235/255)
     private let buttonShape = MinimalSearchSegmentShape(left: 8, right: 25)
-    private var title: String { english ? "Search apps" : "Buscar aplicaciones" }
+    private var title: String { BloomBoxL10n.pick("Buscar aplicaciones", "Search apps", useEnglish: english) }
 
     var body: some View {
         HStack(spacing: 3) {
@@ -1066,7 +1066,7 @@ private struct MinimalSplitSearchBar: View {
                 .contentShape(buttonShape)
             }
             .buttonStyle(MinimalRocketPress(reduceMotion: reduceMotion))
-            .accessibilityLabel(english ? "Open GameBox" : "Abrir GameBox")
+            .accessibilityLabel(BloomBoxL10n.pick("Abrir GameBox", "Open GameBox", useEnglish: english))
             .accessibilityIdentifier("minimal.open-gamebox")
         }
         .frame(height: 50)
@@ -1310,7 +1310,7 @@ private struct MinimalProfileCard: View {
                                                               style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                                     }
                                     .accessibilityHidden(true)
-                                Text(english ? "Add profile" : "Añadir perfil")
+                                Text(BloomBoxL10n.pick("Añadir perfil", "Add profile", useEnglish: english))
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 14)
@@ -1327,7 +1327,7 @@ private struct MinimalProfileCard: View {
                             .accessibilityHidden(true)
                             .modifier(rowReveal(profiles.count + 1))
                         Button(action: accounts) {
-                            Text(english ? "Account options" : "Opciones de cuenta")
+                            Text(BloomBoxL10n.pick("Opciones de cuenta", "Account options", useEnglish: english))
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(linkColor)
                                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -1395,7 +1395,7 @@ private struct MinimalProfileCard: View {
         }
         .buttonStyle(MinimalElasticPress())
         .accessibilityIdentifier("minimal.profile.switch")
-        .accessibilityValue(expanded ? (english ? "Expanded" : "Abierto") : "")
+        .accessibilityValue(expanded ? (BloomBoxL10n.pick("Abierto", "Expanded", useEnglish: english)) : "")
     }
 
     private func selectionRow(_ item: BloomBoxUserProfile) -> some View {
@@ -1647,8 +1647,8 @@ private struct MinimalDock: View {
             .modifier(ElasticPlus(phase: plusMenu ? 1 : 0))
             .animation(reduceMotion ? nil : .linear(duration: 0.55), value: plusMenu)
             .accessibilityIdentifier("minimal.plus")
-            .accessibilityValue(plusMenu ? (english ? "Expanded" : "Abierto") : (english ? "Collapsed" : "Cerrado"))
-            .accessibilityLabel(english ? "More options" : "Más opciones")
+            .accessibilityValue(plusMenu ? (BloomBoxL10n.pick("Abierto", "Expanded", useEnglish: english)) : (BloomBoxL10n.pick("Cerrado", "Collapsed", useEnglish: english)))
+            .accessibilityLabel(BloomBoxL10n.pick("Más opciones", "More options", useEnglish: english))
             .padding(.bottom, layout.lift)
             if !layout.caption.isEmpty {
                 Text(verbatim: layout.caption).font(.caption2.bold())
@@ -1679,11 +1679,11 @@ private struct MinimalDock: View {
     private func menuSurface(_ layout: Metrics) -> some View {
         let diameter = layout.size + 36
         var actions: [(id: String, title: String, action: () -> Void)] = [
-            ("minimal.install", english ? "Install app" : "Instalar app", install),
-            ("minimal.createStore", english ? "Create store" : "Crear tienda", create),
+            ("minimal.install", BloomBoxL10n.pick("Instalar app", "Install app", useEnglish: english), install),
+            ("minimal.createStore", BloomBoxL10n.pick("Crear tienda", "Create store", useEnglish: english), create),
         ]
-        if let edit { actions.append(("minimal.editStore", english ? "Edit store" : "Editar tienda", edit)) }
-        actions.append(("minimal.manage", english ? "Manage store" : "Administrar tienda", manage))
+        if let edit { actions.append(("minimal.editStore", BloomBoxL10n.pick("Editar tienda", "Edit store", useEnglish: english), edit)) }
+        actions.append(("minimal.manage", BloomBoxL10n.pick("Administrar tienda", "Manage store", useEnglish: english), manage))
         let rowHeight = edit == nil ? CGFloat(52) :
             max(44, min(52, (layout.height - diameter / 2 - layout.lift - 40) / CGFloat(actions.count)))
         let height = 218 + diameter / 2 + CGFloat(actions.count) * rowHeight - 156 + CGFloat(actions.count - 3)
@@ -1744,7 +1744,7 @@ private enum Section: String, CaseIterable {
     case inicio, tiendas, modulos, archivos
     var title: String {
         switch self {
-        case .inicio: return BloomBoxL10n.isEnglish ? "Home" : "Inicio"
+        case .inicio: return BloomBoxL10n.pick("Inicio", "Home", useEnglish: BloomBoxL10n.isEnglish)
         case .tiendas: return "Tiendas"
         case .modulos: return "Módulos"
         case .archivos: return "Archivos"
@@ -1911,13 +1911,13 @@ struct BloomBoxMinimalDockSettings: View {
                 preview.frame(height: 324).allowsHitTesting(false).accessibilityHidden(true)
             }
             SwiftUI.Section {
-                Text(en ? "Size" : "Tamaño")
+                Text(BloomBoxL10n.pick("Tamaño", "Size", useEnglish: en))
                 Slider(value: $size, in: 52...70, step: 1)
-                Text(en ? "Distance from bottom" : "Distancia al borde inferior")
+                Text(BloomBoxL10n.pick("Distancia al borde inferior", "Distance from bottom", useEnglish: en))
                 Slider(value: $lift, in: 0...28, step: 1)
-                TextField(en ? "Optional label or emoji" : "Etiqueta o emoji opcional", text: $caption)
+                TextField(BloomBoxL10n.pick("Etiqueta o emoji opcional", "Optional label or emoji", useEnglish: en), text: $caption)
                     .onChange(of: caption) { if $0.count > 12 { caption = String($0.prefix(12)) } }
-                Button(en ? "Reset Dock" : "Restablecer Dock") { size = 60; lift = 0; caption = "" }
+                Button(BloomBoxL10n.pick("Restablecer Dock", "Reset Dock", useEnglish: en)) { size = 60; lift = 0; caption = "" }
             }
         }
         .navigationTitle("Dock · Minimal")
