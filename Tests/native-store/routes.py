@@ -176,9 +176,16 @@ print("PASS: streaming, disk checks, selected redirect, indeterminate size and c
 focused = native.split("if let focusedListingID {", 1)[1].split(".background {", 1)[0]
 assert "curatedDetail(listing)" in focused and "listingCard(listing)" not in focused
 detail = native.split("private func curatedDetail(", 1)[1].split("private func listingCard", 1)[0]
-assert detail.count("BBInstallationChip(") == 3
-assert "curatedActions(item)" in detail and "BBStoreSave" in detail and "close: closeDetail" in detail
-assert "BBStoreDetailMetric(value: value, label: label, palette: palette)" in store
+assert "BBInstallationPresentation(title: item.name" in detail and "close: closeDetail" in detail
+assert "appHeader: BBAppDetailHeader(category: item.categoryTitle, version:" in detail
+assert "status: installed(item)" in detail and 'source: "BloomBox"' in detail
+assert "curatedActions(item, detailStyle: true)" in detail and 'favoriteID: "bloom:" + item.id' in detail
+app_detail = store.split("private func appDetail(_ header:", 1)[1].split("private func appTitle", 1)[0]
+assert app_detail.count("appMetric(header.") == 3
+for field in ("version", "status", "source"):
+    assert f"appMetric(header.{field}," in app_detail
+assert "BBStoreSave(id: id, installationStyle: true, coverStyle: true)" in app_detail
+assert 'private func appMetric(' in store
 print("PASS: curated details share store metrics and keep publisher integrity checks.")
 
 # Both community entry points carry the selected app, never just its parent store.
@@ -207,8 +214,10 @@ assert 'available.contains(where: { $0.catalogKey == radar.catalogKey })' in car
 assert 'creatorLinks' not in cards and 'row.store.source' not in cards
 assert 'if externalAccepted && !addedStoreShelfItems.isEmpty { addedStoresShelf }' in storefront
 assert 'addedStoreSelection = store' in storefront and 'BBCommunityDetail(item: store, closeSheet:' in storefront
-assert "Tienda externa sin revisar" in cards and "Ver descarga" in cards
-assert "if let page = row.downloadPage" in cards and "BBCommunityCatalog.link(entry.page.absoluteString, feed: false)" in catalog
+assert "Tienda externa sin revisar" in cards and "BBAppDetailWarning(message: detailWarning)" in cards
+assert "openDownload: browserAction" in cards and "return { requestDownload() }" in cards
+assert "isPresented: $confirm, titleVisibility: .visible, presenting: row.downloadPage" in cards
+assert "guard row.downloadPage?.host != nil" in cards and "BBCommunityCatalog.link(entry.page.absoluteString, feed: false)" in catalog
 assert cards.index(".confirmationDialog(") < cards.index("pending = page")
 assert cards.index("guard externalAccepted, let page = pending") < cards.index("BBPublicFetch.address(") < cards.index("miniRequest = .init(page: page")
 assert "openURL(" not in cards and "Link(destination:" not in cards
