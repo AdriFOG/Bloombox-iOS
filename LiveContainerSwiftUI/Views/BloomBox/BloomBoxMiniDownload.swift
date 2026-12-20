@@ -313,8 +313,12 @@ private struct BBAppDownload: Sendable {
             return t("El servidor no entregó un archivo de descarga compatible.", "The server did not return a supported download.")
         case BBPublicFetch.Failure.busy:
             return t("Ya hay otra descarga o revisión en curso.", "Another download or review is in progress.")
-        case BBPackageInspection.Failure.checksum, BBPackageInspection.Failure.bundle:
-            return t("El archivo no coincide con el publicado en la ficha.", "The file does not match the one listed.")
+        case BBPackageInspection.Failure.checksum:
+            return t("La huella SHA-256 de la IPA no coincide con la ficha.",
+                     "The IPA’s SHA-256 checksum does not match the listing.")
+        case BBPackageInspection.Failure.bundle:
+            return t("El identificador de la app en la IPA no coincide con la ficha.",
+                     "The IPA’s app identifier does not match the listing.")
         case BBPackageInspection.Failure.archive:
             return t("La descarga terminó, pero el archivo no es una IPA válida.", "The download completed, but the file is not a valid IPA.")
         default:
