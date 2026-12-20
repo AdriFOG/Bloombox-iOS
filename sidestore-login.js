@@ -1,3 +1,7 @@
+
+function revealCase(){const id=location.hash.slice(1);const el=document.getElementById(id);if(el&&el.matches('#sidestore-login details.sd-case'))el.open=true}
+document.querySelector('#sidestore-login .sd-pick')?.addEventListener('click',e=>{const link=e.target.closest('a');if(!link)return;const el=document.getElementById(link.hash.slice(1));if(el)el.open=true});
+window.addEventListener('hashchange',revealCase);revealCase();
 /* Progressive enhancement: the HTML/details guide works without JavaScript. */
 (function(){
   'use strict';
