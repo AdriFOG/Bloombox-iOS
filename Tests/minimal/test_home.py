@@ -359,8 +359,12 @@ print("PASS: Interface uses existing actions; vector previews, contrast and narr
 # Minimal's split search keeps the existing binding and native GameBox route.
 split = home.split("private struct MinimalSplitSearchBar:", 1)[1].split("private struct MinimalRocketPress:", 1)[0]
 assert 'HStack(spacing: 3)' in split and '.frame(width: 70, height: 50)' in split
-assert 'TextField(title, text: $search' in split and 'Image(systemName: "rocket.fill")' in split
-assert 'animateRocket && !rocketUsed && !reduceMotion && !installing' in split
+assert 'TextField(title, text: $search' in split and 'MinimalGameBoxRocketGlyph()' in split
+assert 'Image(systemName: "rocket.fill")' not in split
+assert '.frame(width: 26, height: 26)' in split and 'StrokeStyle(lineWidth: 2.17' in split
+assert 'case ..<0.60: return (0, 0, 0)' in split and 'mix(third, still, start: 0.90)' in split
+assert 'min(phase / 0.70, 1)' in split
+assert 'animateRocket && !reduceMotion && !installing' in split and 'rocketUsed' not in split
 assert 'dividingBy: 2.4' in split and 'UIImpactFeedbackGenerator(style: .light)' in split
 assert 'Abrir GameBox' in split and 'openGameBox()' in split
 assert 'openGameBox: openGameBox, manage: manage' in (ui / "BloomBoxHomeScreen.swift").read_text()

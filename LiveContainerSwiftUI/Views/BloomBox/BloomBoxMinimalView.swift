@@ -1014,7 +1014,6 @@ private struct MinimalSplitSearchBar: View {
     let openGameBox: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.minimalInstallVisible) private var installing
-    @AppStorage("BloomBox.Minimal.GameBoxRocketUsed") private var rocketUsed = false
 
     private let searchInk = Color(red: 180/255, green: 180/255, blue: 192/255)
     private let violet = Color(red: 124/255, green: 58/255, blue: 237/255)
@@ -1040,14 +1039,13 @@ private struct MinimalSplitSearchBar: View {
             .background(Color(red: 58/255, green: 58/255, blue: 68/255).opacity(0.88),
                         in: MinimalSearchSegmentShape(left: 25, right: 8))
             Button {
-                rocketUsed = true
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 openGameBox()
             } label: {
                 ZStack {
                     buttonShape.fill(LinearGradient(colors: [violet, blue],
                                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                    if animateRocket && !rocketUsed && !reduceMotion && !installing {
+                    if animateRocket && !reduceMotion && !installing {
                         TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
                             animatedRocket(at: frame.date.timeIntervalSinceReferenceDate)
                         }
@@ -1066,19 +1064,16 @@ private struct MinimalSplitSearchBar: View {
     }
 
     private var rocket: some View {
-        Image(systemName: "rocket.fill")
-            .font(.system(size: 24, weight: .semibold))
-            .foregroundStyle(.white)
+        MinimalGameBoxRocketGlyph()
+            .stroke(.white, style: StrokeStyle(lineWidth: 2.17, lineCap: .round, lineJoin: .round))
+            .frame(width: 26, height: 26)
             .accessibilityHidden(true)
     }
 
     private func animatedRocket(at time: Double) -> some View {
         let phase = time.truncatingRemainder(dividingBy: 2.4) / 2.4
-        let pulse = 1 - pow(1 - phase, 3)
-        let shake = min(1, max(0, (phase * 2.4 - 1.44) / 0.5))
-        let envelope = sin(.pi * shake)
-        let drift = CGFloat(2.5 * envelope)
-        let tilt = 5 * envelope * sin(shake * 6 * .pi)
+        let pulse = 1 - pow(1 - min(phase / 0.70, 1), 3)
+        let pose = rocketPose(phase)
         return ZStack {
             buttonShape.stroke(violet.opacity(0.65 * (1 - pulse)), lineWidth: 1.5)
                 .frame(width: 70, height: 50)
@@ -1086,9 +1081,66 @@ private struct MinimalSplitSearchBar: View {
                              y: CGFloat(1 + 28.0 / 50.0 * pulse))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            rocket.rotationEffect(.degrees(tilt)).offset(x: drift, y: -drift)
+            rocket.rotationEffect(.degrees(pose.tilt)).offset(x: pose.x, y: pose.y)
         }
         .allowsHitTesting(false)
+    }
+
+    private func rocketPose(_ phase: Double) -> (x: CGFloat, y: CGFloat, tilt: Double) {
+        func ease(_ amount: Double) -> Double {
+            let t = min(1, max(0, amount))
+            return t * t * (3 - 2 * t)
+        }
+        func mix(_ from: (Double, Double, Double), _ to: (Double, Double, Double),
+                 start: Double) -> (CGFloat, CGFloat, Double) {
+            let t = ease((phase - start) / 0.10)
+            return (CGFloat(from.0 + (to.0 - from.0) * t),
+                    CGFloat(from.1 + (to.1 - from.1) * t),
+                    from.2 + (to.2 - from.2) * t)
+        }
+        let still = (0.0, 0.0, 0.0)
+        let first = (2.0, -3.0, -6.0)
+        let second = (-1.0, 1.0, 5.0)
+        let third = (1.0, -2.0, -3.0)
+        switch phase {
+        case ..<0.60: return (0, 0, 0)
+        case ..<0.70: return mix(still, first, start: 0.60)
+        case ..<0.80: return mix(first, second, start: 0.70)
+        case ..<0.90: return mix(second, third, start: 0.80)
+        default: return mix(third, still, start: 0.90)
+        }
+    }
+}
+
+private struct MinimalGameBoxRocketGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width / 24, y: rect.minY + y * rect.height / 24)
+        }
+        var path = Path()
+        // The four white outlines from the mockup, without a symbol or asset dependency.
+        path.move(to: p(4.5, 16.5))
+        path.addCurve(to: p(2.5, 21.5), control1: p(3, 17.76), control2: p(2.5, 21.5))
+        path.addCurve(to: p(7.5, 19.5), control1: p(2.5, 21.5), control2: p(6.24, 21))
+        path.addCurve(to: p(7.41, 16.59), control1: p(8.21, 18.66), control2: p(8.2, 17.37))
+        path.addQuadCurve(to: p(4.5, 16.5), control: p(6, 15.3))
+        path.closeSubpath()
+        path.move(to: p(12, 15))
+        path.addLine(to: p(9, 12))
+        path.addQuadCurve(to: p(11, 8.05), control: p(9.8, 9.9))
+        path.addCurve(to: p(22, 2), control1: p(13.4, 4.3), control2: p(17.5, 2))
+        path.addCurve(to: p(16, 13), control1: p(22, 4.72), control2: p(21.22, 9.5))
+        path.addQuadCurve(to: p(12, 15), control: p(14.1, 14.2))
+        path.closeSubpath()
+        path.move(to: p(9, 12))
+        path.addLine(to: p(4, 12))
+        path.addCurve(to: p(6, 8), control1: p(4, 12), control2: p(4.55, 8.97))
+        path.addCurve(to: p(11, 8), control1: p(7.62, 6.92), control2: p(11, 8))
+        path.move(to: p(12, 15))
+        path.addLine(to: p(12, 20))
+        path.addCurve(to: p(16, 18), control1: p(12, 20), control2: p(15.03, 19.45))
+        path.addCurve(to: p(16, 13), control1: p(17.08, 16.38), control2: p(16, 13))
+        return path
     }
 }
 
