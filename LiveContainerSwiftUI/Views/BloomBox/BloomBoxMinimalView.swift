@@ -861,7 +861,7 @@ private struct MinimalSearchSegmentShape: Shape {
     let right: CGFloat
 
     func path(in rect: CGRect) -> Path {
-        if #available(iOS 17, *) {
+        if #available(iOS 16, *) {
             return UnevenRoundedRectangle(topLeadingRadius: left, bottomLeadingRadius: left,
                                           bottomTrailingRadius: right, topTrailingRadius: right,
                                           style: .continuous).path(in: rect)
