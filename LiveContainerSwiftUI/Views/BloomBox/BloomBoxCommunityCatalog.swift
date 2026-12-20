@@ -575,6 +575,7 @@ extension Notification.Name {
 }
 
 actor BBCommunityCache {
+    private(set) var localRevision: UInt64 = 0
     static let shared = BBCommunityCache(folder: FileManager.default.urls(for: .applicationSupportDirectory,
         in: .userDomainMask)[0].appendingPathComponent("BloomBoxCommunity-v1", isDirectory: true))
     private var folder: URL
@@ -632,6 +633,7 @@ actor BBCommunityCache {
                                               defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? false,
                                               radarOrigin: subscription.radarOrigin))
         try bytes.write(to: path(subscription.id), options: .atomic)
+        localRevision &+= 1
     }
 
     func addReviewedRadar(_ item: BBSubscription, store: BBVerifiedDirectory.Store) throws {
@@ -648,6 +650,7 @@ actor BBCommunityCache {
     func remove(_ id: UUID) throws {
         guard list().contains(where: { $0.id == id }) else { throw BBPublicFetch.Failure.format }
         try FileManager.default.removeItem(at: path(id))
+        localRevision &+= 1
     }
 
     // Refresh only an existing link and keep the last valid copy on errors.
@@ -700,6 +703,7 @@ struct BBStoredDraft: Codable, Identifiable, Equatable, Sendable {
 }
 
 actor BBStoreDraftLibrary {
+    private(set) var localRevision: UInt64 = 0
     static let shared = BBStoreDraftLibrary(folder: FileManager.default.urls(for: .applicationSupportDirectory,
         in: .userDomainMask)[0].appendingPathComponent("BloomBoxStoreDrafts-v1", isDirectory: true))
     static let limit = 24
@@ -777,6 +781,7 @@ actor BBStoreDraftLibrary {
         let data = try encoder.encode(persisted)
         guard data.count <= 1_048_576 else { throw BBPublicFetch.Failure.size }
         try data.write(to: target, options: .atomic)
+        localRevision &+= 1
     }
 
     func remove(_ id: UUID) throws {
@@ -784,6 +789,7 @@ actor BBStoreDraftLibrary {
             throw BBPublicFetch.Failure.format
         }
         try FileManager.default.removeItem(at: file(id))
+        localRevision &+= 1
     }
 }
 

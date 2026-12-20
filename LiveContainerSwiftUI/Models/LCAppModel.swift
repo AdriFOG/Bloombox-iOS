@@ -26,7 +26,6 @@ class LCAppModel: ObservableObject, Hashable {
     @Published var isDataBackupInProgress = false
     @Published var isSigningInProgress = false
     @Published var signProgress = 0.0
-    private var observer : NSKeyValueObservation?
     
     @Published var uiIsJITNeeded : Bool {
         didSet {
@@ -639,7 +638,9 @@ class LCAppModel: ObservableObject, Hashable {
     func signApp(force: Bool = false) async throws {
         var signError : String? = nil
         var signSuccess = false
+        var observation: NSKeyValueObservation?
         defer {
+            observation?.invalidate()
             Task{ await MainActor.run {
                 self.isSigningInProgress = false
             }}
@@ -655,9 +656,11 @@ class LCAppModel: ObservableObject, Hashable {
                     return
                 }
                 self.isSigningInProgress = true
-                self.observer = signProgress.observe(\.fractionCompleted) { p, v in
-                    DispatchQueue.main.async {
-                        self.signProgress = signProgress.fractionCompleted
+                observation?.invalidate()
+                observation = signProgress.observe(\.fractionCompleted) { [weak self] progress, _ in
+                    let fraction = progress.fractionCompleted
+                    DispatchQueue.main.async { [weak self] in
+                        self?.signProgress = fraction
                     }
                 }
             }, forceSign: force)

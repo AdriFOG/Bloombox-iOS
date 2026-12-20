@@ -453,6 +453,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var showRPGLegacyLibrary = false
     @State private var showRetroArchLibrary = false
     @State private var retroArchOpening = false
+    @State private var guestRefresh = GuestRefresh()
     @State private var localROMGames: [BloomBoxRPGGameLibrary.Game] = []
     @State private var localROMIcons: [String: UIImage] = [:]
     @State private var pendingROMRemoval: BloomBoxRPGGameLibrary.Game?
@@ -484,21 +485,32 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     private func refreshLocalROMs() async {
         guard scenePhase == .active else { return }
         let documents = LCPath.docPath
-        let worker = Task.detached(priority: .utility) {
+        let profile = romArtworkProfile
+        let worker = Task.detached(priority: .utility) { () -> ([BloomBoxRPGGameLibrary.Game], [String: UIImage]) in
             let games = (try? BloomBoxRPGGameLibrary.scan(documents: documents))?.games ?? []
             let local = BloomBoxROMIconReader.thumbnails(documents: documents, games: games)
             let installed = BloomBoxROMStoreArtwork.downloadedIcons(games: games, documents: documents)
-            return (games, local.merging(installed) { _, storeIcon in storeIcon })
+            guard !Task.isCancelled else { return ([], [:]) }
+            let candidates = games.isEmpty ? [] : await BloomBoxROMStoreArtwork.candidates()
+            guard !Task.isCancelled else { return ([], [:]) }
+            let localIcons = local.merging(installed) { _, storeIcon in storeIcon }
+            let icons = BloomBoxROMStoreArtwork.resolved(games: games, local: localIcons,
+                                                         profile: profile, candidates: candidates)
+            var shared: [Data: UIImage] = [:]
+            var images: [String: UIImage] = [:]
+            for (key, bytes) in icons {
+                if Task.isCancelled { return ([], [:]) }
+                guard let image = shared[bytes] ?? UIImage(data: bytes) else { continue }
+                shared[bytes] = image
+                images[key] = image
+            }
+            return (games, images)
         }
-        let (games, localIcons) = await withTaskCancellationHandler(operation: { await worker.value },
-                                                                   onCancel: { worker.cancel() })
-        guard !Task.isCancelled else { return }
-        let candidates = games.isEmpty ? [] : await BloomBoxROMStoreArtwork.candidates()
-        guard !Task.isCancelled else { return }
-        let icons = BloomBoxROMStoreArtwork.resolved(games: games, local: localIcons,
-                                                     profile: romArtworkProfile, candidates: candidates)
+        let (games, images) = await withTaskCancellationHandler(operation: { await worker.value },
+                                                               onCancel: { worker.cancel() })
+        guard !Task.isCancelled, profile == romArtworkProfile else { return }
         localROMGames = games
-        localROMIcons = icons.compactMapValues { UIImage(data: $0) }
+        localROMIcons = images
     }
     @MainActor private func moveROMToTrash(_ game: BloomBoxRPGGameLibrary.Game) {
         guard localROMGames.contains(where: { $0.id == game.id }),
@@ -540,7 +552,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     // ipa installing stuff
     @State var installprogressVisible = false
     @State var installProgressPercentage : Float = 0.0
-    @State var installObserver : NSKeyValueObservation?
     @State private var installationCelebrationVisible = false
     @State private var installationCelebrationFinished = false
     @State private var pendingShortcut: BBGuestShortcut?
@@ -599,7 +610,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     @State private var isViewAppeared = false
     
-    @ObservedObject var searchContext: SearchContext = SearchContext()
+    @StateObject private var searchContext = SearchContext()
     var sortedApps: [LCAppModel] {
         return sharedAppSortManager.sortedApps
     }
@@ -1807,6 +1818,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
             refreshInstalledGuestsFromDisk()
         }
+        .onDisappear { guestRefresh.cancel() }
         // An embedded guest may finish installing after Home's original
         // startup scan, so refresh as soon as the host becomes active.
         .onChange(of: scenePhase) { phase in
@@ -2237,44 +2249,75 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     // already mounted, leaving the in-memory registry stale until a restart.
     // Reconcile only missing folders: never rebuild an existing LCAppModel or
     // overwrite its running state, profile settings, data, or icon placement.
+    private final class GuestRefresh {
+        var job: Task<Void, Never>?
+        var pending = false
+        func cancel() {
+            job?.cancel()
+            job = nil
+            pending = false
+        }
+    }
+
+    private nonisolated static func scanGuestFolders(_ roots: [(URL, Bool)]) async -> [(URL, Bool)] {
+        let fm = FileManager.default
+        let interval = BloomPerformance.begin("MinimalGuestScan")
+        defer { BloomPerformance.end("MinimalGuestScan", interval) }
+        var result: [(URL, Bool)] = []
+        for (root, shared) in roots {
+            guard !Task.isCancelled else { return [] }
+            guard let entries = try? fm.contentsOfDirectory(at: root,
+                includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
+            for entry in entries where entry.pathExtension.lowercased() == "app" {
+                result.append((entry, shared))
+            }
+        }
+        return result
+    }
+
+    // Keep the 1.5 s fallback and lifecycle events, but never overlap scans.
     @MainActor private func refreshInstalledGuestsFromDisk() {
         guard !installprogressVisible else { return }
-        let fm = FileManager.default
+        let refresh = guestRefresh
+        guard refresh.job == nil else { refresh.pending = true; return }
+        var roots: [(URL, Bool)] = [(LCPath.bundlePath, false)]
+        if LCPath.lcGroupDocPath != LCPath.docPath { roots.append((LCPath.lcGroupBundlePath, true)) }
+        refresh.job = Task(priority: .utility) { @MainActor in
+            repeat {
+                refresh.pending = false
+                let candidates = await Self.scanGuestFolders(roots)
+                guard !Task.isCancelled else { return }
+                if !installprogressVisible { reconcileGuestFolders(candidates) }
+            } while refresh.pending
+            refresh.job = nil
+        }
+    }
+
+    @MainActor private func reconcileGuestFolders(_ candidates: [(URL, Bool)]) {
         var knownFolders = Set((sharedModel.apps + sharedModel.hiddenApps).compactMap { model -> String? in
             guard let folder = model.appInfo.relativeBundlePath, folder.hasSuffix(".app") else { return nil }
             return (model.uiIsShared ? "shared/" : "private/") + folder
         })
         var newGuests: [LCAppModel] = []
-        let locations: [(URL, Bool)] = [
-            (LCPath.bundlePath, false),
-            (LCPath.lcGroupBundlePath, true)
-        ]
-        for (root, shared) in locations {
-            if shared && LCPath.lcGroupDocPath == LCPath.docPath { continue }
-            guard let entries = try? fm.contentsOfDirectory(
-                at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
-                options: [.skipsHiddenFiles]
-            ) else { continue }
-            for entry in entries where entry.pathExtension.lowercased() == "app" {
-                let folder = entry.lastPathComponent
-                let key = (shared ? "shared/" : "private/") + folder
-                guard !knownFolders.contains(key),
-                      let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-                      values.isDirectory == true, values.isSymbolicLink != true,
-                      let info = LCAppInfo(bundlePath: entry.path) else { continue }
-                info.relativeBundlePath = folder
-                info.isShared = shared
-                let model = LCAppModel(appInfo: info, delegate: self)
-                knownFolders.insert(key)
-                if info.isHidden {
-                    sharedModel.hiddenApps.append(model)
-                } else {
-                    sharedModel.apps.append(model)
-                    newGuests.append(model)
-                    if let schemes = info.urlSchemes() as? [String], !schemes.isEmpty {
-                        UserDefaults.lcShared().mutableArrayValue(forKey: "LCGuestURLSchemes")
-                            .addObjects(from: schemes)
-                    }
+        for (entry, shared) in candidates {
+            let folder = entry.lastPathComponent
+            let key = (shared ? "shared/" : "private/") + folder
+            guard !knownFolders.contains(key),
+                  let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  values.isDirectory == true, values.isSymbolicLink != true,
+                  let info = LCAppInfo(bundlePath: entry.path) else { continue }
+            info.relativeBundlePath = folder
+            info.isShared = shared
+            let model = LCAppModel(appInfo: info, delegate: self)
+            knownFolders.insert(key)
+            if info.isHidden {
+                sharedModel.hiddenApps.append(model)
+            } else {
+                sharedModel.apps.append(model)
+                newGuests.append(model)
+                if let schemes = info.urlSchemes() as? [String], !schemes.isEmpty {
+                    UserDefaults.lcShared().mutableArrayValue(forKey: "LCGuestURLSchemes")
+                        .addObjects(from: schemes)
                 }
             }
         }
@@ -2640,11 +2683,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         
         let installProgress = Progress.discreteProgress(totalUnitCount: 100)
         self.installProgressPercentage = 0.0
-        self.installObserver = installProgress.observe(\.fractionCompleted) { p, v in
-            DispatchQueue.main.async {
-                self.installProgressPercentage = Float(p.fractionCompleted)
-            }
+        let progressValue = $installProgressPercentage
+        let observation = installProgress.observe(\.fractionCompleted) { progress, _ in
+            let fraction = Float(progress.fractionCompleted)
+            DispatchQueue.main.async { progressValue.wrappedValue = fraction }
         }
+        defer { observation.invalidate() }
         let decompressProgress = Progress.discreteProgress(totalUnitCount: 100)
         installProgress.addChild(decompressProgress, withPendingUnitCount: 80)
         // Extract into a private, uniquely named staging folder. IPA archives may

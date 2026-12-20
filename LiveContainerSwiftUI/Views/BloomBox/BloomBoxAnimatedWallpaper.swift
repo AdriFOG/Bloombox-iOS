@@ -2,6 +2,19 @@ import SwiftUI
 import AVFoundation
 import QuartzCore
 
+// News preview and detail can share immutable frames without sharing playback.
+final class BloomBoxPreparedGIF: @unchecked Sendable {
+    let source: URL
+    let file: URL
+    let frames: ([CGImage], [NSNumber], Double)
+
+    init(source: URL, file: URL, frames: ([CGImage], [NSNumber], Double)) {
+        self.source = source
+        self.file = file
+        self.frames = frames
+    }
+}
+
 /// One BloomBox playback view for wallpapers, GIF widgets and news cards.
 /// Playback suspends in background and when Reduce Motion is requested.
 struct BloomBoxAnimatedWallpaper: View {
@@ -9,6 +22,7 @@ struct BloomBoxAnimatedWallpaper: View {
     let fit: Bool
     let paused: Bool
     var clearBackground = false
+    var preparedGIF: BloomBoxPreparedGIF? = nil
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,7 +33,7 @@ struct BloomBoxAnimatedWallpaper: View {
             url: url,
             fit: fit,
             playing: appeared && scenePhase == .active && !paused && !reduceMotion,
-            transparentGIF: clearBackground
+            transparentGIF: clearBackground, preparedGIF: preparedGIF
         )
         .onAppear { appeared = true }
         .onDisappear { appeared = false }
@@ -33,6 +47,7 @@ private struct BloomBoxMotionPlayer: UIViewRepresentable {
     let fit: Bool
     let playing: Bool
     let transparentGIF: Bool
+    let preparedGIF: BloomBoxPreparedGIF?
 
     func makeUIView(context: Context) -> BloomBoxMotionSurface {
         BloomBoxMotionSurface()
@@ -40,7 +55,7 @@ private struct BloomBoxMotionPlayer: UIViewRepresentable {
 
     func updateUIView(_ surface: BloomBoxMotionSurface, context: Context) {
         surface.configure(url: url, fit: fit, playing: playing,
-                          transparentGIF: transparentGIF)
+                          transparentGIF: transparentGIF, preparedGIF: preparedGIF)
     }
 
     static func dismantleUIView(_ surface: BloomBoxMotionSurface, coordinator: ()) {
@@ -55,6 +70,7 @@ private final class BloomBoxMotionSurface: UIView {
     private var looper: AVPlayerLooper?
     private var framesAnimation: CAKeyframeAnimation?
     private var currentURL: URL?
+    private var prepared: BloomBoxPreparedGIF?
     private var decoding: Progress?
     private var generation = UUID()
     private var shouldPlay = false
@@ -84,7 +100,7 @@ private final class BloomBoxMotionSurface: UIView {
         CATransaction.commit()
     }
 
-    func configure(url: URL, fit: Bool, playing: Bool, transparentGIF: Bool) {
+    func configure(url: URL, fit: Bool, playing: Bool, transparentGIF: Bool, preparedGIF: BloomBoxPreparedGIF?) {
         let isGIF = url.pathExtension.lowercased() == "gif"
         shouldPlay = playing
         let color: UIColor = isGIF && transparentGIF ? .clear : .black
@@ -94,11 +110,14 @@ private final class BloomBoxMotionSurface: UIView {
         let contents: CALayerContentsGravity = fit ? .resizeAspect : .resizeAspectFill
         if gifLayer.contentsGravity != contents { gifLayer.contentsGravity = contents }
 
-        if currentURL != url {
+        if currentURL != url || prepared !== preparedGIF {
             releasePlayback()
             currentURL = url
             shouldPlay = playing
-            if isGIF { prepareGIF(url) } else { prepareVideo(url) }
+            if let preparedGIF {
+                prepared = preparedGIF
+                installGIF(preparedGIF.frames)
+            } else if isGIF { prepareGIF(url) } else { prepareVideo(url) }
         }
         updatePlayback()
     }
@@ -125,17 +144,21 @@ private final class BloomBoxMotionSurface: UIView {
                 guard let self, self.generation == expectedGeneration,
                       self.currentURL == url, let frames else { return }
                 self.decoding = nil
-                self.gifLayer.contents = frames.0.first
-                let animation = CAKeyframeAnimation(keyPath: "contents")
-                animation.values = frames.0
-                animation.keyTimes = frames.1
-                animation.duration = frames.2
-                animation.calculationMode = .discrete
-                animation.repeatCount = .infinity
-                self.framesAnimation = animation
+                self.installGIF(frames)
                 self.updatePlayback()
             }
         }
+    }
+
+    private func installGIF(_ frames: ([CGImage], [NSNumber], Double)) {
+        gifLayer.contents = frames.0.first
+        let animation = CAKeyframeAnimation(keyPath: "contents")
+        animation.values = frames.0
+        animation.keyTimes = frames.1
+        animation.duration = frames.2
+        animation.calculationMode = .discrete
+        animation.repeatCount = .infinity
+        framesAnimation = animation
     }
 
     private func updatePlayback() {
@@ -165,6 +188,7 @@ private final class BloomBoxMotionSurface: UIView {
         gifLayer.removeAllAnimations()
         gifLayer.contents = nil
         framesAnimation = nil
+        prepared = nil
         currentURL = nil
     }
 

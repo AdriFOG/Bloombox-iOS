@@ -263,7 +263,7 @@ struct BloomBoxHomeScreen: View {
     ]
     private enum DesktopAction { case edit, widgets, pages, icons, customize, interface }
 
-    private struct HuskGame: Identifiable {
+    private struct HuskGame: Identifiable, Equatable, Sendable {
         var id: String { key }
         let key: String
         let title: String
@@ -272,6 +272,7 @@ struct BloomBoxHomeScreen: View {
         let launchURL: URL
     }
     @State private var huskGames: [HuskGame] = []
+    @State private var huskScanRevision = 0
     @State private var huskStartingGame: HuskGame?
     @State private var huskLaunchingKey: String?
     @State private var huskStartingNote = ""
@@ -282,8 +283,8 @@ struct BloomBoxHomeScreen: View {
     private var husk: LCAppModel? {
         sharedModel.apps.first { $0.bundleIdentifier == "com.husk.app" && (!$0.appInfo.isLocked || sharedModel.isHiddenAppUnlocked) }
     }
-    private func refreshHuskGames() {
-        guard let host = husk else { huskGames = []; return }
+    private func huskLocation() -> (root: URL, folder: String)? {
+        guard let host = husk else { return nil }
         let profile = BloomBoxProfileStore.active
         let folder: String?
         if profile.id == BloomBoxUserProfile.primaryID {
@@ -293,12 +294,45 @@ struct BloomBoxHomeScreen: View {
             folder = BloomBoxProfileStore.mapping(for: profile.id, appKey: guestKey)
                 ?? host.uiContainers.first(where: { $0.name.hasPrefix("[BloomBox:\(profile.id)]") && $0.appIdentifier == host.bundleIdentifier })?.folderName
         }
-        guard let container = host.uiContainers.first(where: { $0.folderName == folder }) else { huskGames = []; return }
-        let root = container.containerURL.appendingPathComponent("Documents/TranslationLayer")
+        guard let container = host.uiContainers.first(where: { $0.folderName == folder }) else { return nil }
+        return (container.containerURL.appendingPathComponent("Documents/TranslationLayer"), container.folderName)
+    }
+
+    private func refreshHuskGames() {
+        if minimalTools != nil {
+            huskScanRevision &+= 1
+            return
+        }
+        // Desktop reconciliation consumes this inventory synchronously.
+        guard let location = huskLocation() else { huskGames = []; return }
+        huskGames = Self.readHuskGames(root: location.root, folderName: location.folder)
+    }
+
+    private func loadMinimalHuskGames() async {
+        guard !Task.isCancelled else { return }
+        guard let location = huskLocation() else {
+            if !huskGames.isEmpty { huskGames = [] }
+            consumePendingHuskLaunch()
+            return
+        }
+        if huskGames.first.map({ $0.containerFolder != location.folder }) == true { huskGames = [] }
+        let worker = Task.detached(priority: .utility) {
+            Self.readHuskGames(root: location.root, folderName: location.folder)
+        }
+        let result = await withTaskCancellationHandler(operation: { await worker.value },
+                                                       onCancel: { worker.cancel() })
+        guard !Task.isCancelled, huskLocation()?.root == location.root else { return }
+        if huskGames != result { huskGames = result }
+        consumePendingHuskLaunch()
+    }
+
+    private nonisolated static func readHuskGames(root: URL, folderName: String) -> [HuskGame] {
         let fm = FileManager.default
+        let interval = BloomPerformance.begin("MinimalHuskScan")
+        defer { BloomPerformance.end("MinimalHuskScan", interval) }
         let directories = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-        huskGames = directories.compactMap { directory -> HuskGame? in
-            guard let names = try? fm.contentsOfDirectory(atPath: directory.path),
+        return directories.compactMap { directory -> HuskGame? in
+            guard !Task.isCancelled, let names = try? fm.contentsOfDirectory(atPath: directory.path),
                   names.contains(where: { $0.lowercased().hasSuffix(".apk") }) else { return nil }
             let id = directory.lastPathComponent
             var link = URLComponents()
@@ -307,8 +341,8 @@ struct BloomBoxHomeScreen: View {
             link.queryItems = [URLQueryItem(name: "unique_identifier", value: id)]
             guard let url = link.url else { return nil }
             let label = try? String(contentsOf: directory.appendingPathComponent("label.txt"), encoding: .utf8)
-            return HuskGame(key: "husk/" + container.folderName + "/" + id, title: label ?? id,
-                            directory: directory, containerFolder: container.folderName, launchURL: url)
+            return HuskGame(key: "husk/" + folderName + "/" + id, title: label ?? id,
+                            directory: directory, containerFolder: folderName, launchURL: url)
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
@@ -513,7 +547,7 @@ struct BloomBoxHomeScreen: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .onAppear { refreshHuskGames(); consumePendingHuskLaunch() }
+                .task(id: huskScanRevision) { await loadMinimalHuskGames() }
                 .onChange(of: scenePhase) { if $0 == .active { refreshHuskGames() } }
                 .background(LiveBoardOrientationLock(mask: .portrait))
         } else {

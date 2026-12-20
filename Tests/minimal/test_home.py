@@ -25,8 +25,8 @@ assert 'MinimalProfileAvatar(profile: item, size: 44, revision: revision)' in ca
 avatar = home.split('private struct MinimalProfileAvatar: View')[1].split('private struct MinimalProfileCard: View')[0]
 loader = home.split('private actor MinimalArtwork {')[1].split('private struct MinimalAndroidIcon')[0]
 assert 'BloomBoxProfileStore.photo(' in loader and 'preparingThumbnail(' in loader
-assert 'BloomMemory.shared.android(url)' in loader and 'if let icon = game.icon' not in home
-assert 'await MinimalArtwork.shared.android(url)' in home and 'BloomBoxHuskLibraryChanged' in home
+assert 'BloomMemory.shared.android(url, fillSide: pixels)' in loader and 'if let icon = game.icon' not in home
+assert 'await MinimalArtwork.shared.android(url, pixels: request.pixels)' in home and 'BloomBoxHuskLibraryChanged' in home
 assert 'await MinimalArtwork.shared.avatar(' in avatar and 'BloomBoxProfileStore.photo(' not in avatar
 assert '.task(id: key)' in avatar and '!Task.isCancelled' in avatar and 'minimal-avatar/' in avatar
 assert 'Text(profile.name)' in card and 'profilePicker' not in home
@@ -68,7 +68,11 @@ assert 'min(1, max(0, distance / 56))' in feed
 track = feed.split('private func trackFeed')[1].split('private var feedContent')[0]
 assert 'withAnimation' not in track and 'transaction.disablesAnimations = true' in track
 assert 'FeedPosition' not in home
-assert 'let visible = q.isEmpty ? apps : apps.filter' in home
+layout_source = (ui / "BloomBoxMinimalLayout.swift").read_text()
+assert "row.entry.title.localizedCaseInsensitiveContains(query)" in layout_source
+assert "await snapshot.matching(text)" in home and ".task(id: request)" in home
+assert "completed?.request.revision == request.revision" in home
+assert "if matches.isEmpty" in home and "MinimalGridResults(query: drawerQuery" in home
 assert 'grid.scrollDisabled(!drawer)' in home
 assert 'proxy.scrollTo("minimal.apps.origin", anchor: .top)' in home
 assert 'var dock: CGFloat { size + lift }' in home and '.frame(height: layout.dock)' in home
@@ -120,7 +124,10 @@ print("PASS: Minimal launcher, profile, actions, feed bounds, news and store rou
 host = (ui / "BloomBoxHomeScreen.swift").read_text()
 assert "androidApps: minimalAndroidApps" in host and "huskGames.map" in host
 assert "launchAndroid(game.key)" in home and "launchLibraryKey(key)" in host
-assert "androidApps.filter" in home and "visible.isEmpty && android.isEmpty" in home
+assert "for (i, app) in androidApps.enumerated()" in home
+assert "key: app.key, title: app.title, source: .android(i)" in home
+assert "key: app.key, title: app.displayName, source: .guest(i)" in home
+assert "title: rom.title, source: .rom(i)" in home
 assert "openHuskGame(game, mode:" in host and "BloomBoxHuskLibraryChanged" in host
 assert "TranslationLayer" not in home and "importAPK" not in home
 print("PASS: Minimal uses the live Home Android inventory, search, orientation and launch route")

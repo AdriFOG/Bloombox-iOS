@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 
 struct BBMinimalGuest {
@@ -49,6 +50,8 @@ struct BloomBoxMinimalView: View {
     @State private var editingStore: BBStoredDraft?
     @State private var lastExportedStore: BBStoredDraft?
     @State private var draftExportRevision = 0
+    @State private var loadedDraftRevision: UInt64?
+    @State private var loadedSubscriptionRevision: UInt64?
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
@@ -84,7 +87,8 @@ struct BloomBoxMinimalView: View {
     @State private var drawer = false
     @State private var drawerFollowsGesture = false
     @State private var plusMenu = false
-    @State private var search = ""
+    @State private var drawerQuery = MinimalDrawerQuery()
+    @State private var gridIndex = MinimalGridIndex()
     @GestureState private var draggingDrawer = false
     @State private var drawerDrag: MinimalDrawerDrag?
     @State private var drawerMotion = MinimalDrawerMotionState()
@@ -231,7 +235,7 @@ struct BloomBoxMinimalView: View {
             if enabled { entranceFinished = true }
         }
         .onChange(of: profileID) { next in
-            search = ""
+            drawerQuery.clear()
             usage = MinimalUsage.read(next)
         }
         .onChange(of: phase) { state in
@@ -244,7 +248,7 @@ struct BloomBoxMinimalView: View {
         }
         .onDisappear {
             drawerCleanup?.cancel()
-            if !drawer { search = "" }
+            if !drawer { drawerQuery.clear() }
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
             withTransaction(transaction) { entranceFinished = true }
@@ -530,10 +534,12 @@ struct BloomBoxMinimalView: View {
                 .scaleEffect(reduceMotion ? 1 : 1 - 0.12 * contraction, anchor: .leading)
                 .opacity(titleOpacity)
                 .accessibilityHidden(drawer || titleOpacity == 0)
-            MinimalSplitSearchBar(search: $search, english: english,
-                                  animateRocket: homeVisualsActive && drawer && !plusMenu &&
-                                      !profileCardPresented && !draggingDrawer && searchOpacity > 0.99,
-                                  openGameBox: openGameBox)
+            MinimalQueryField(query: drawerQuery) { binding in
+                MinimalSplitSearchBar(search: binding, english: english,
+                    animateRocket: homeVisualsActive && drawer && !plusMenu &&
+                        !profileCardPresented && !draggingDrawer && searchOpacity > 0.99,
+                    openGameBox: openGameBox)
+            }
             .opacity(searchOpacity)
             .disabled(!drawer || searchOpacity < 0.5)
             .accessibilityHidden(!drawer || searchOpacity < 0.5)
@@ -596,20 +602,23 @@ struct BloomBoxMinimalView: View {
     }
 
     private func appsGrid(homeOnly: Bool = false) -> some View {
-        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visible = q.isEmpty ? apps : apps.filter { $0.displayName.localizedCaseInsensitiveContains(q) }
-        let android = q.isEmpty ? androidApps : androidApps.filter { $0.title.localizedCaseInsensitiveContains(q) }
-        let guests = Dictionary(visible.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        let games = Dictionary(android.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        let roms = Dictionary(uniqueKeysWithValues: romTiles.matching(q).map { (BloomBoxROMTiles.key($0), $0) })
-        let order = usage.ordered(apps.map(\.key) + androidApps.map(\.key) + romTiles.games.map(BloomBoxROMTiles.key))
-        let matching = order.filter { guests[$0] != nil || games[$0] != nil || roms[$0] != nil }
-        let filtered = homeOnly ? Array(matching.prefix(4)) : matching
+        let snapshot = gridIndex.snapshot(apps: apps, androidApps: androidApps,
+            roms: romTiles.games, usage: usage, profile: profileID)
+        return MinimalGridResults(query: drawerQuery, snapshot: snapshot) { matches in
+            gridCells(matches, order: snapshot.order, homeOnly: homeOnly)
+        }
+    }
+
+    private func gridCells(_ matches: [MinimalGridRow], order: [String], homeOnly: Bool) -> some View {
+        let filtered = homeOnly ? matches.prefix(4) : matches[...]
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: Metrics.gridRowSpacing) {
-            ForEach(Array(filtered.enumerated()), id: \.element) { item in
-                let (index, key) = item
+            ForEach(filtered) { row in
+                let index = row.index
+                let entry = row.entry
+                let key = entry.key
                 Group {
-                    if let app = guests[key] {
+                    if case let .guest(offset) = entry.source {
+                        let app = apps[offset]
                         Button { app.launch() } label: {
                             VStack(spacing: 6) {
                                 app.icon(isDark)
@@ -641,9 +650,11 @@ struct BloomBoxMinimalView: View {
                                 }
                             }
                         }
-                    } else if let rom = roms[key] {
+                    } else if case let .rom(offset) = entry.source {
+                        let rom = romTiles.games[offset]
                         romGridTile(rom, hidden: !drawer && !order.prefix(4).contains(key))
-                    } else if let game = games[key] {
+                    } else if case let .android(offset) = entry.source {
+                        let game = androidApps[offset]
                         Button { launchAndroid(game.key) } label: {
                             VStack(spacing: 6) {
                                 MinimalAndroidIcon(url: game.iconURL, revision: androidIconRevision, ink: tint.ink)
@@ -670,7 +681,7 @@ struct BloomBoxMinimalView: View {
             }
         }
         .overlay {
-            if visible.isEmpty && android.isEmpty && roms.isEmpty {
+            if matches.isEmpty {
                 Text("Sin resultados").font(.system(size: 14)).foregroundColor(tint.secondary)
                     .frame(maxWidth: .infinity)
             }
@@ -764,7 +775,7 @@ struct BloomBoxMinimalView: View {
         guard !open else { return }
         if reduceMotion || !willMove {
             if willMove || pendingClose { drawerResetRevision &+= 1 }
-            search = ""
+            drawerQuery.clear()
             if willMove { usage = MinimalUsage.read(profileID) }
             return
         }
@@ -774,7 +785,7 @@ struct BloomBoxMinimalView: View {
             guard !Task.isCancelled, !drawer, drawerDrag == nil else { return }
             drawerCleanup = nil
             drawerResetRevision &+= 1
-            search = ""
+            drawerQuery.clear()
             usage = MinimalUsage.read(profileID)
         }
     }
@@ -828,9 +839,15 @@ struct BloomBoxMinimalView: View {
     }
 
     @MainActor private func loadExportedStore() async {
-        let drafts = (try? await BBStoreDraftLibrary.shared.list()) ?? []
+        let draftsVersion = await BBStoreDraftLibrary.shared.localRevision
+        let subscriptionsVersion = await BBCommunityCache.shared.localRevision
+        guard !Task.isCancelled,
+              loadedDraftRevision != draftsVersion || loadedSubscriptionRevision != subscriptionsVersion else { return }
+        guard let drafts = try? await BBStoreDraftLibrary.shared.list(), !Task.isCancelled else { return }
         let stores = await BBCommunityCache.shared.list()
         guard !Task.isCancelled else { return }
+        loadedDraftRevision = draftsVersion
+        loadedSubscriptionRevision = subscriptionsVersion
         let importedIDs = Set(stores.filter { $0.source == nil }.map { $0.catalog.id })
         lastExportedStore = drafts.filter { $0.exportedAt != nil || importedIDs.contains($0.content.id) }
             .max { ($0.exportedAt ?? $0.modified) < ($1.exportedAt ?? $1.modified) }
@@ -853,6 +870,104 @@ struct BloomBoxMinimalView: View {
                 activeTab = section
             }
         }
+    }
+}
+
+// Cache value data only. Row actions always come from the current launcher.
+@MainActor private final class MinimalGridIndex {
+    private var previousROMs: [BloomBoxROMTiles.Game] = []
+    private var previous: [MinimalGridEntry] = []
+    private var previousUsage = MinimalUsage()
+    private var previousProfile = ""
+    private var cached: MinimalGridSnapshot?
+
+    func snapshot(apps: [BBMinimalGuest], androidApps: [LiveContainerHomeAdapter.InstalledAndroidApp],
+                  roms: [BloomBoxROMTiles.Game], usage: MinimalUsage, profile: String) -> MinimalGridSnapshot {
+        if let cached, previousProfile == profile, previousUsage == usage,
+           previousROMs == roms, previous.count == apps.count + androidApps.count,
+           apps.indices.allSatisfy({ i in
+               let entry = previous[i]
+               return entry.source == .guest(i) && entry.key == apps[i].key && entry.title == apps[i].displayName
+           }),
+           androidApps.indices.allSatisfy({ i in
+               let entry = previous[apps.count + i]
+               return entry.source == .android(i) && entry.key == androidApps[i].key && entry.title == androidApps[i].title
+           }) { return cached }
+
+        let interval = BloomPerformance.begin("MinimalGridIndex")
+        defer { BloomPerformance.end("MinimalGridIndex", interval) }
+        var items: [MinimalGridEntry] = []
+        items.reserveCapacity(apps.count + androidApps.count + roms.count)
+        for (i, app) in apps.enumerated() {
+            items.append(.init(key: app.key, title: app.displayName, source: .guest(i)))
+        }
+        for (i, app) in androidApps.enumerated() {
+            items.append(.init(key: app.key, title: app.title, source: .android(i)))
+        }
+        let appCount = items.count
+        for (i, rom) in roms.enumerated() {
+            items.append(.init(key: BloomBoxROMTiles.key(rom), title: rom.title, source: .rom(i)))
+        }
+        let order = usage.ordered(items.map(\.key))
+        let lookup = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let rows = order.enumerated().compactMap { i, key in
+            lookup[key].map { MinimalGridRow(index: i, entry: $0) }
+        }
+        let result = MinimalGridSnapshot(order: order, rows: rows)
+        previous = Array(items.prefix(appCount))
+        previousROMs = roms
+        previousUsage = usage
+        previousProfile = profile
+        cached = result
+        return result
+    }
+}
+
+private final class MinimalDrawerQuery: ObservableObject {
+    @Published var text = ""
+    func clear() { if !text.isEmpty { text = "" } }
+}
+
+private struct MinimalQueryField<Content: View>: View {
+    @ObservedObject var query: MinimalDrawerQuery
+    let content: (Binding<String>) -> Content
+
+    var body: some View { content($query.text) }
+}
+
+private struct MinimalGridResults<Content: View>: View {
+    @ObservedObject var query: MinimalDrawerQuery
+    let snapshot: MinimalGridSnapshot
+    let content: ([MinimalGridRow]) -> Content
+
+    private struct Request: Equatable {
+        let revision: UUID
+        let text: String
+    }
+    @State private var completed: (request: Request, entries: [MinimalGridRow])?
+
+    var body: some View {
+        let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let request = Request(revision: snapshot.revision, text: text)
+        let searching = !text.isEmpty
+        let ready = !searching || completed?.request == request
+        // Never reuse positions from a previous inventory. Preserve the last
+        // visible rows for the short handoff between two keystrokes.
+        let rows = searching && completed?.request.revision == request.revision
+            ? (completed?.entries ?? []) : snapshot.rows
+        content(rows)
+            .allowsHitTesting(ready)
+            .task(id: request) {
+                guard searching else {
+                    if completed != nil { completed = nil }
+                    return
+                }
+                guard completed?.request != request,
+                      let found = try? await snapshot.matching(text),
+                      !Task.isCancelled,
+                      query.text.trimmingCharacters(in: .whitespacesAndNewlines) == text else { return }
+                completed = (request, found)
+            }
     }
 }
 
@@ -996,10 +1111,10 @@ private struct MinimalProfileAnchorKey: PreferenceKey {
 private actor MinimalArtwork {
     static let shared = MinimalArtwork()
 
-    func android(_ url: URL) -> UIImage? {
+    func android(_ url: URL, pixels: Int) -> UIImage? {
         guard !Task.isCancelled else { return nil }
         // BloomMemory also checks the file version on same-path reinstalls.
-        return BloomMemory.shared.android(url)
+        return BloomMemory.shared.android(url, fillSide: pixels)
     }
 
     func avatar(_ profile: BloomBoxUserProfile, key: String) -> UIImage? {
@@ -1018,14 +1133,16 @@ private struct MinimalAndroidIcon: View {
     let revision: Int
     let ink: Color
     @Environment(\.minimalTabVisible) private var visible
+    @Environment(\.displayScale) private var scale
     private struct Request: Equatable {
         let url: URL
+        let pixels: Int
         let revision: Int
     }
     @State private var loaded: (request: Request, image: UIImage?)?
 
     var body: some View {
-        let request = Request(url: url, revision: revision)
+        let request = Request(url: url, pixels: Int(ceil(54 * scale)), revision: revision)
         Group {
             if loaded?.request.url == url, let icon = loaded?.image {
                 Image(uiImage: icon).resizable().scaledToFill()
@@ -1035,7 +1152,7 @@ private struct MinimalAndroidIcon: View {
         }
         .task(id: visible ? request : nil) {
             guard visible, loaded?.request != request else { return }
-            let image = await MinimalArtwork.shared.android(url)
+            let image = await MinimalArtwork.shared.android(url, pixels: request.pixels)
             guard !Task.isCancelled else { return }
             loaded = (request, image)
         }
@@ -1502,8 +1619,7 @@ private struct MinimalDock: View {
             max(44, min(52, (layout.height - diameter / 2 - layout.lift - 40) / CGFloat(actions.count)))
         let height = 218 + diameter / 2 + CGFloat(actions.count) * rowHeight - 156 + CGFloat(actions.count - 3)
         return VStack(spacing: 0) {
-            ForEach(actions.indices, id: \.self) { index in
-                let row = actions[index]
+            ForEach(Array(actions.enumerated()), id: \.element.id) { index, row in
                 Button {
                     setMenu(false)
                     row.action()
@@ -1632,7 +1748,16 @@ private struct MinimalBoundsKey: PreferenceKey {
 // Only the mask observes pixel offsets. The scroll content also stays
 // mounted while the viewport changes height during a drawer gesture.
 private final class MinimalScrollBounds: ObservableObject {
-    @Published var rect = CGRect.zero
+    let objectWillChange = ObservableObjectPublisher()
+    private(set) var rect = CGRect.zero
+
+    func measure(_ next: CGRect, height: CGFloat, enabled: Bool) {
+        let old = MinimalFade(content: rect, height: height, enabled: enabled)
+        let new = MinimalFade(content: next, height: height, enabled: enabled)
+        if old != new { objectWillChange.send() }
+        // A later resize needs the exact bounds, even in the flat part of the fade.
+        rect = next
+    }
 }
 
 private struct MinimalScrollMask: View {
@@ -1662,7 +1787,7 @@ private struct MinimalScrollViewport<Contents: View>: View {
 
     var body: some View {
         GeometryReader { viewport in
-            scroll
+            scroll(height: viewport.size.height)
                 .frame(height: stableScrollHeight ?? viewport.size.height)
                 .frame(height: viewport.size.height, alignment: .top)
                 .mask {
@@ -1671,7 +1796,7 @@ private struct MinimalScrollViewport<Contents: View>: View {
         }
     }
 
-    @ViewBuilder private var scroll: some View {
+    @ViewBuilder private func scroll(height: CGFloat) -> some View {
         if #available(iOS 18.0, *) {
             ScrollView(.vertical, showsIndicators: false) { contents() }
                 .onScrollGeometryChange(for: CGRect.self) { geometry in
@@ -1679,7 +1804,7 @@ private struct MinimalScrollViewport<Contents: View>: View {
                     let height = geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
                     return CGRect(x: 0, y: -offset, width: 0, height: height)
                 } action: { _, next in
-                    measure(next)
+                    measure(next, height: height)
                 }
         } else {
             ScrollView(.vertical, showsIndicators: false) {
@@ -1691,13 +1816,13 @@ private struct MinimalScrollViewport<Contents: View>: View {
             }
             .coordinateSpace(name: space)
             .onPreferenceChange(MinimalBoundsKey.self) { next in
-                if let next { measure(next) }
+                if let next { measure(next, height: height) }
             }
         }
     }
 
-    private func measure(_ next: CGRect) {
-        if bounds.rect != next { bounds.rect = next }
+    private func measure(_ next: CGRect, height: CGFloat) {
+        bounds.measure(next, height: height, enabled: enabled)
         onOffset?(max(0, -next.minY))
     }
 }

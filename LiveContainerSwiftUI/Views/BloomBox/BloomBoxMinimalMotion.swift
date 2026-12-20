@@ -154,10 +154,29 @@ struct MinimalEntrance: ViewModifier {
 }
 
 struct MinimalDrawerTileReveal: ViewModifier {
+    let index: Int
+    let entered: Bool
+    let tileHeight: CGFloat
+    let rowSpacing: CGFloat
+    let topInset: CGFloat
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if index < 4 {
+            // The first row never reveals progressively. Keep its initial stagger
+            // and let the parent scale the row without observing each drag sample.
+            content.modifier(MinimalEntrance(entered: entered,
+                delay: 0.09 + Double(index % 4) * MinimalMotion.iconStagger, distance: 7))
+        } else {
+            content.modifier(MinimalRevealingTile(index: index, tileHeight: tileHeight,
+                rowSpacing: rowSpacing, topInset: topInset))
+        }
+    }
+}
+
+private struct MinimalRevealingTile: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.minimalDrawerMotion) private var drawer
     let index: Int
-    let entered: Bool
     let tileHeight: CGFloat
     let rowSpacing: CGFloat
     let topInset: CGFloat
@@ -167,10 +186,9 @@ struct MinimalDrawerTileReveal: ViewModifier {
             index: index, panelProgress: drawer.progress, gridHeight: drawer.gridHeight,
             tileHeight: tileHeight, rowSpacing: rowSpacing, topInset: topInset)
         let slotDelay = Double(index % 4) * MinimalMotion.iconStagger
-        let opening = drawer.open && !reduceMotion && index >= 4 ?
+        let opening = drawer.open && !reduceMotion ?
             Animation.easeOut(duration: 0.18).delay(slotDelay) : nil
         return content
-            .modifier(MinimalEntrance(entered: entered || index >= 4, delay: 0.09 + slotDelay, distance: 7))
             .scaleEffect(0.93 + 0.07 * reveal, anchor: .top)
             .offset(y: 7 * (1 - reveal))
             .opacity(reveal)

@@ -11,17 +11,17 @@ private struct BloomBoxPortCatalogResponse: Decodable {
     let ports: [BloomBoxCatalogPort]
 }
 
-struct BloomBoxCatalogPort: Decodable, Identifiable {
-    struct Release: Decodable {
+struct BloomBoxCatalogPort: Decodable, Identifiable, Sendable {
+    struct Release: Sendable, Decodable {
         let version: String?
         let date: String?
     }
-    struct Cover: Decodable {
+    struct Cover: Sendable, Decodable {
         let src: String
         let alt: String
         let credit: String
     }
-    struct Download: Decodable, Identifiable {
+    struct Download: Sendable, Decodable, Identifiable {
         let label: String
         let url: String
         let size: String?
@@ -101,7 +101,7 @@ private struct BloomBoxPortVerificationIndex: Decodable {
     let entries: [BloomBoxPortVerification]
 }
 
-struct BloomBoxPortVerification: Decodable {
+struct BloomBoxPortVerification: Sendable, Decodable {
     let id: String
     let version: String
     let status: String
@@ -114,6 +114,72 @@ struct BloomBoxPortVerification: Decodable {
     func details(english: Bool) -> String? {
         english ? (notesEn ?? notes) : (notes ?? notesEn)
     }
+}
+
+private actor BloomBoxPortReader {
+    struct Catalog: Sendable {
+        let ports: [BloomBoxCatalogPort]
+        let iosPorts: [BloomBoxCatalogPort]
+    }
+
+    func cachedCatalog(_ name: String) -> Catalog? {
+        guard let data = readCache(name) else { return nil }
+        return catalog(data)
+    }
+
+    func cachedChecks(_ name: String) -> [String: BloomBoxPortVerification]? {
+        guard let data = readCache(name) else { return nil }
+        return checks(data)
+    }
+
+    private func cacheURL(_ name: String) -> URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent(name)
+    }
+
+    private func readCache(_ name: String) -> Data? {
+        guard let url = cacheURL(name) else { return nil }
+        guard let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              bytes <= 32_000_000 else { return nil }
+        return try? Data(contentsOf: url, options: .mappedIfSafe)
+    }
+
+    func saveCache(_ data: Data, name: String) {
+        guard let url = cacheURL(name), data.count <= 32_000_000 else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    func catalog(_ data: Data) -> Catalog? {
+        let interval = BloomPerformance.begin("MinimalPortDecode")
+        defer { BloomPerformance.end("MinimalPortDecode", interval) }
+        guard data.count <= 32_000_000,
+              let result = try? JSONDecoder().decode(BloomBoxPortCatalogResponse.self, from: data),
+              result.schema == "openportsgames/catalog", result.version == 2,
+              result.ports.count <= 15_000 else { return nil }
+        var seen = Set<String>()
+        let catalog = result.ports.filter {
+            $0.status != "takedown" && !$0.id.isEmpty &&
+            seen.insert($0.id).inserted
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let ports = catalog.filter { $0.platforms?.contains("android") == true }
+        let iosPorts = catalog.filter { $0.platforms?.contains("ios") == true }
+        return Catalog(ports: ports, iosPorts: iosPorts)
+    }
+
+    func checks(_ data: Data) -> [String: BloomBoxPortVerification]? {
+        guard data.count <= 1_000_000,
+              let result = try? JSONDecoder().decode(BloomBoxPortVerificationIndex.self, from: data),
+              result.schemaVersion == 1, result.catalog == "openportsgames/catalog",
+              result.entries.count <= 4_000 else { return nil }
+        var updated: [String: BloomBoxPortVerification] = [:]
+        for entry in result.entries where ["verified", "issues", "incompatible"].contains(entry.status) {
+            if !entry.id.isEmpty && !entry.version.isEmpty {
+                updated[entry.id] = entry
+            }
+        }
+        return updated
+    }
+
 }
 
 @MainActor
@@ -132,56 +198,19 @@ final class BloomBoxPortCatalog: ObservableObject {
     private static let catalogCache = "bloombox-android-ports-v1.json"
     private static let checksCache = "bloombox-android-checks-v1.json"
 
+    private let reader = BloomBoxPortReader()
+    private var warmup: Task<Void, Never>?
+
     init() {
-        if let data = Self.readCache(Self.catalogCache) { acceptCatalog(data) }
-        if let data = Self.readCache(Self.checksCache) { acceptChecks(data) }
-    }
-
-    private static func cacheURL(_ name: String) -> URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent(name)
-    }
-
-    private static func readCache(_ name: String) -> Data? {
-        guard let url = cacheURL(name) else { return nil }
-        return try? Data(contentsOf: url)
-    }
-
-    private static func saveCache(_ data: Data, name: String) {
-        guard let url = cacheURL(name), data.count <= 32_000_000 else { return }
-        try? data.write(to: url, options: .atomic)
-    }
-
-    @discardableResult
-    private func acceptCatalog(_ data: Data) -> Bool {
-        guard data.count <= 32_000_000,
-              let result = try? JSONDecoder().decode(BloomBoxPortCatalogResponse.self, from: data),
-              result.schema == "openportsgames/catalog", result.version == 2,
-              result.ports.count <= 15_000 else { return false }
-        var seen = Set<String>()
-        let catalog = result.ports.filter {
-            $0.status != "takedown" && !$0.id.isEmpty &&
-            seen.insert($0.id).inserted
-        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        ports = catalog.filter { $0.platforms?.contains("android") == true }
-        iosPorts = catalog.filter { $0.platforms?.contains("ios") == true }
-        return true
-    }
-
-    @discardableResult
-    private func acceptChecks(_ data: Data) -> Bool {
-        guard data.count <= 1_000_000,
-              let result = try? JSONDecoder().decode(BloomBoxPortVerificationIndex.self, from: data),
-              result.schemaVersion == 1, result.catalog == "openportsgames/catalog",
-              result.entries.count <= 4_000 else { return false }
-        var updated: [String: BloomBoxPortVerification] = [:]
-        for entry in result.entries where ["verified", "issues", "incompatible"].contains(entry.status) {
-            if !entry.id.isEmpty && !entry.version.isEmpty {
-                updated[entry.id] = entry
+        let worker = reader
+        warmup = Task { [weak self] in
+            if let cached = await worker.cachedCatalog(Self.catalogCache) {
+                self?.ports = cached.ports
+                self?.iosPorts = cached.iosPorts
             }
+            if let cached = await worker.cachedChecks(Self.checksCache) { self?.checks = cached }
+            self?.warmup = nil
         }
-        checks = updated
-        return true
     }
 
     func check(for port: BloomBoxCatalogPort) -> BloomBoxPortVerification? {
@@ -191,10 +220,15 @@ final class BloomBoxPortCatalog: ObservableObject {
     }
 
     func refresh(force: Bool = false) async {
-        if loading { return }
+        // A late cache read must never overwrite a newer network result.
+        await warmup?.value
+        if loading || Task.isCancelled { return }
         if !force, let refreshedAt, Date().timeIntervalSince(refreshedAt) < 300 { return }
         loading = true
-        defer { loading = false; refreshedAt = Date() }
+        defer {
+            loading = false
+            if !Task.isCancelled { refreshedAt = Date() }
+        }
 
         do {
             var request = URLRequest(url: Self.upstream)
@@ -202,13 +236,18 @@ final class BloomBoxPortCatalog: ObservableObject {
             request.cachePolicy = .reloadIgnoringLocalCacheData
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode), acceptCatalog(data) else {
+                  (200...299).contains(http.statusCode), !Task.isCancelled,
+                  let next = await reader.catalog(data) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            Self.saveCache(data, name: Self.catalogCache)
+            guard !Task.isCancelled else { return }
+            ports = next.ports
+            iosPorts = next.iosPorts
+            await reader.saveCache(data, name: Self.catalogCache)
             lastSync = Date()
             errorMessage = nil
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = ports.isEmpty ?
                 (BloomBoxL10n.isEnglish ? "Could not load the Android catalog." : "No se pudo cargar el catálogo Android.") :
                 (BloomBoxL10n.isEnglish ? "Showing previously saved catalog." : "Mostrando el catálogo guardado.")
@@ -221,8 +260,9 @@ final class BloomBoxPortCatalog: ObservableObject {
         if let (data, response) = try? await URLSession.shared.data(for: request),
            let http = response as? HTTPURLResponse,
            (200...299).contains(http.statusCode),
-           acceptChecks(data) {
-            Self.saveCache(data, name: Self.checksCache)
+           !Task.isCancelled, let updated = await reader.checks(data), !Task.isCancelled {
+            checks = updated
+            await reader.saveCache(data, name: Self.checksCache)
         }
     }
 }

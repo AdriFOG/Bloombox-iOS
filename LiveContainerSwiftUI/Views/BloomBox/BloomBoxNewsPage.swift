@@ -493,6 +493,7 @@ private struct BloomBoxRemoteNewsSection: View {
     @State private var editingFeed = false
     @State private var feedDraft = ""
 
+    @State private var refreshRevision = 0
     @State private var currentPostIndex = 0
     @State private var expandedPost: BloomBoxNewsPost?
 
@@ -519,7 +520,7 @@ private struct BloomBoxRemoteNewsSection: View {
                     .modifier(MinimalOptionalPress(systemTint: true))
                     .accessibilityLabel(english ? "Next news" : "Siguiente noticia")
                 }
-                Button { Task { await refresh() } } label: {
+                Button { refreshRevision &+= 1 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .disabled(loading)
@@ -582,7 +583,7 @@ private struct BloomBoxRemoteNewsSection: View {
                 .accessibilityHint(english ? "Open full article" : "Abrir noticia completa")
             }
         }
-        .task(id: activeFeed) { await refresh() }
+        .task(id: "\(refreshRevision)|\(activeFeed)") { await refresh() }
         .sheet(item: $expandedPost) { post in
             NavigationView {
                 GeometryReader { sheetGeometry in
@@ -646,8 +647,10 @@ private struct BloomBoxRemoteNewsSection: View {
         guard let url = URL(string: activeFeed), url.scheme?.lowercased() == "https" else {
             error = "La fuente debe ser HTTPS."; return
         }
+        let revision = refreshRevision
+        let source = activeFeed
         loading = true
-        defer { loading = false }
+        defer { if revision == refreshRevision && source == activeFeed { loading = false } }
         do {
             var request = URLRequest(url: url)
             request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -655,11 +658,13 @@ private struct BloomBoxRemoteNewsSection: View {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   data.count <= 256_000 else { throw BloomBoxMotionMedia.failure("La lista de noticias no está disponible.") }
-            let decoded = try JSONDecoder().decode(BloomBoxNewsFeed.self, from: data)
-            posts = Array(decoded.posts.prefix(12))
+            let next = try await MinimalNewsLoader.shared.posts(data)
+            guard !Task.isCancelled, revision == refreshRevision, source == activeFeed else { return }
+            posts = next
             currentPostIndex = min(currentPostIndex, max(0, posts.count - 1))
             error = nil
         } catch {
+            guard !Task.isCancelled, revision == refreshRevision, source == activeFeed else { return }
             self.error = english ? "Could not load news. Tap refresh to try again." : "No se pudieron cargar las noticias. Desliza o toca actualizar para intentar otra vez."
         }
     }
@@ -668,15 +673,16 @@ private struct BloomBoxRemoteNewsSection: View {
 private struct BloomBoxRemoteNewsImage: View {
     let url: URL
     var fit: Bool = false
-    @State private var gifFile: URL?
+    @State private var prepared: BloomBoxPreparedGIF?
+    @Environment(\.minimalTabVisible) private var tabVisible
     @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         Group {
             if url.pathExtension.lowercased() == "gif" {
-                if let gifFile {
-                    BloomBoxAnimatedWallpaper(url: gifFile, fit: fit,
-                                             paused: scenePhase != .active,
-                                             clearBackground: true)
+                if let prepared, prepared.source == url {
+                    BloomBoxAnimatedWallpaper(url: prepared.file, fit: fit,
+                                             paused: scenePhase != .active || !tabVisible,
+                                             clearBackground: true, preparedGIF: prepared)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -691,45 +697,82 @@ private struct BloomBoxRemoteNewsImage: View {
             }
         }
         .task(id: url) {
-            gifFile = nil
+            if prepared?.source != url { prepared = nil }
             guard url.pathExtension.lowercased() == "gif",
                   BloomBoxNewsCachePolicy.isHTTPS(url) else { return }
-            let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("BloomBoxNewsGIF", isDirectory: true)
-            let filename = SHA256.hash(data: Data(url.absoluteString.utf8))
-                .map { String(format: "%02x", $0) }.joined() + ".gif"
-            let target = directory.appendingPathComponent(filename)
-            var staging: URL?
-            do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                if FileManager.default.fileExists(atPath: target.path) {
-                    if (try? BloomBoxMotionMedia.gifFrames(target)) != nil {
-                        gifFile = target
-                    } else {
-                        try? FileManager.default.removeItem(at: target)
-                    }
-                }
-                let (data, response) = try await URLSession.shared.data(from: url)
-                guard !Task.isCancelled, let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
-                      data.count > 0, data.count <= 10 * 1_024 * 1_024 else { return }
-                let temp = directory.appendingPathComponent(UUID().uuidString + ".gif")
-                staging = temp
-                try data.write(to: temp, options: .atomic)
-                _ = try BloomBoxMotionMedia.gifFrames(temp)
-                guard !Task.isCancelled else { try? FileManager.default.removeItem(at: temp); return }
-                if FileManager.default.fileExists(atPath: target.path) {
-                    try FileManager.default.removeItem(at: target)
-                }
-                try FileManager.default.moveItem(at: temp, to: target)
-                staging = nil
-                gifFile = target
-                _ = try? BloomBoxNewsCachePolicy.prune(in: directory, keeping: target)
-            } catch {
-                if let staging { try? FileManager.default.removeItem(at: staging) }
-                // A previously downloaded valid image remains visible offline.
+            let loader = MinimalNewsLoader.shared
+            if let cached = await loader.cached(url), !Task.isCancelled { prepared = cached }
+            guard !Task.isCancelled else { return }
+            if let updated = try? await loader.refresh(url), !Task.isCancelled, prepared !== updated {
+                prepared = updated
             }
         }
     }
 }
 
+// Serialize GIF validation, publication and cache pruning away from the UI.
+// A weak slot shares preview/detail pixels without keeping an unused player alive.
+private actor MinimalNewsLoader {
+    static let shared = MinimalNewsLoader()
+    private weak var last: BloomBoxPreparedGIF?
+    private let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("BloomBoxNewsGIF", isDirectory: true)
+
+    func posts(_ data: Data) throws -> [BloomBoxNewsPost] {
+        try Task.checkCancellation()
+        let feed = try JSONDecoder().decode(BloomBoxNewsFeed.self, from: data)
+        return Array(feed.posts.prefix(12))
+    }
+
+    private func file(_ url: URL) -> URL {
+        let name = SHA256.hash(data: Data(url.absoluteString.utf8))
+            .map { String(format: "%02x", $0) }.joined() + ".gif"
+        return directory.appendingPathComponent(name)
+    }
+
+    private func decode(_ input: URL, source: URL, target: URL) throws -> BloomBoxPreparedGIF {
+        let interval = BloomPerformance.begin("GIFDecode")
+        defer { BloomPerformance.end("GIFDecode", interval) }
+        let frames = try BloomBoxMotionMedia.gifFrames(input, cancelled: { Task.isCancelled })
+        try Task.checkCancellation()
+        return BloomBoxPreparedGIF(source: source, file: target, frames: frames)
+    }
+
+    func cached(_ url: URL) -> BloomBoxPreparedGIF? {
+        guard !Task.isCancelled else { return nil }
+        if let last, last.source == url { return last }
+        let target = file(url)
+        guard FileManager.default.fileExists(atPath: target.path) else { return nil }
+        guard let image = try? decode(target, source: url, target: target) else {
+            if !Task.isCancelled { try? FileManager.default.removeItem(at: target) }
+            return nil
+        }
+        last = image
+        return image
+    }
+
+    func refresh(_ url: URL) async throws -> BloomBoxPreparedGIF? {
+        try Task.checkCancellation()
+        let (temp, response) = try await URLSession.shared.download(from: url)
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: temp) }
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let bytes = try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              (1...10 * 1_024 * 1_024).contains(bytes) else { return nil }
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = file(url)
+        if let last, last.source == url, fm.contentsEqual(atPath: target.path, andPath: temp.path) {
+            return last
+        }
+        let image = try decode(temp, source: url, target: target)
+        if fm.fileExists(atPath: target.path) {
+            _ = try fm.replaceItemAt(target, withItemAt: temp)
+        } else {
+            try fm.moveItem(at: temp, to: target)
+        }
+        last = image
+        _ = try? BloomBoxNewsCachePolicy.prune(in: directory, keeping: target)
+        return image
+    }
+}

@@ -35,18 +35,25 @@ import CoreImage
         let width = bitmap.width, height = bitmap.height
         // Large user-supplied artwork is rendered by the standard icon mask.
         guard width <= 4096, height <= 4096 else { return false }
-        let stride = width * 4
-        var rgba = [UInt8](repeating: 0, count: stride * height)
-        guard let canvas = CGContext(
-            data: &rgba, width: width, height: height,
-            bitsPerComponent: 8, bytesPerRow: stride,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return false }
-        canvas.draw(bitmap, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        let offsets = [0, width - 1, width * (height - 1), width * height - 1]
-        return offsets.contains { rgba[$0 * 4 + 3] < 240 }
+        switch bitmap.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return false
+        default: break
+        }
+        // Check the same four source pixels without allocating an entire RGBA copy.
+        guard let canvas = CGContext(data: nil, width: 1, height: 1,
+            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+            let data = canvas.data else { return false }
+        canvas.setBlendMode(.copy)
+        canvas.interpolationQuality = .none
+        for y in [0, height - 1] {
+            for x in [0, width - 1] {
+                guard let corner = bitmap.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { continue }
+                canvas.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                if data.load(fromByteOffset: 3, as: UInt8.self) < 240 { return true }
+            }
+        }
+        return false
     }
 }
 
