@@ -135,7 +135,7 @@ for bar in BloomBoxLaunchPreferences.BarContent.allCases {
         let bottom = style.footerHeight(large: large) + style.topHeight
         style.barPosition = .top
         precondition(style.footerHeight(large: large) + style.topHeight == bottom)
-        precondition(bottom == (large ? 178 : 164) + 80 + (bar == .none ? 0 : 52))
+        precondition(bottom == (large ? 178 : 164) + 104 + 36 + 52)
         precondition(style.scrollsGrid(height: 530, large: large, editing: false))
         precondition(!style.scrollsGrid(height: 900, large: large, editing: true))
     }

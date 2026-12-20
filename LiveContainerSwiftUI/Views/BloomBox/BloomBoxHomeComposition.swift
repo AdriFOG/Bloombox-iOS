@@ -15,7 +15,7 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
     @ViewBuilder var footer: () -> Footer
     @ViewBuilder var shortcut: () -> Shortcut
 
-    private var top: Bool { style.bar != .none && style.barPosition == .top }
+    private var top: Bool { style.barPosition == .top }
     private var hasBar: Bool { style.bar != .none }
     var body: some View {
         let footerHeight = style.footerHeight(large: largeIcons)
@@ -35,13 +35,14 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
 
     private func page(space: CGFloat, minimum: CGFloat, scroll: Bool) -> some View {
         VStack(spacing: 0) {
-            if top { bar.padding(.vertical, 4) }
-            if style.widgets.visible {
-                BloomBoxHomeWidgets(style: style, profile: profile, active: active)
+            if style.widgets.showsWeather {
+                BloomBoxHomeWeatherBadge(style: style, profile: profile, active: active, preview: preview)
                     .frame(height: style.headerHeight)
-                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 18)
                     .disabled(editing)
             }
+            if top && style.homeHeroHeight > 0 { hero }
             if scroll {
                 ScrollView(.vertical, showsIndicators: false) {
                     grid(minimum).frame(height: minimum)
@@ -50,12 +51,49 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
                 grid(max(400, space)).frame(height: max(0, space))
             }
             VStack(spacing: 0) {
+                if !top && style.homeHeroHeight > 0 { hero }
                 footer()
-                if hasBar && !top { bar.padding(.top, 8) }
             }
             .padding(.bottom, 4)
             .frame(height: style.footerHeight(large: largeIcons), alignment: .bottom)
         }
+    }
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if style.widgets.showsGreeting {
+                Text(verbatim: style.widgets.greeting.isEmpty ? BloomBoxL10n.t("Mensaje personal") : style.widgets.greeting)
+                    .font(.system(.title, design: .rounded).bold())
+                    .lineLimit(1).minimumScaleFactor(0.55)
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.75), radius: 5, y: 2)
+                    .frame(height: 36, alignment: .center)
+            }
+            if hasBar || style.widgets.showsDate {
+                HStack(spacing: 10) {
+                    if hasBar { bar }
+                    else { Spacer(minLength: 0) }
+                    if style.widgets.showsDate {
+                        TimelineView(.periodic(from: Date(), by: 60)) { tick in
+                            Text(tick.date, format: .dateTime.weekday(.abbreviated).day()
+                                .locale(Locale(identifier: BloomBoxL10n.language)))
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1).minimumScaleFactor(0.65)
+                        }
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 5)
+                        .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.58)).frame(height: 1) }
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.7), radius: 3, y: 1)
+                        .layoutPriority(1)
+                    }
+                }
+                .frame(height: 52)
+            }
+        }
+        .padding(.horizontal, 18)
+        .frame(height: style.homeHeroHeight)
+        .disabled(editing)
     }
 
     private var bar: some View {
@@ -75,18 +113,19 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
                     .accessibilityIdentifier("bloombox.ios.dockSearch.search")
                     shortcut()
                 }
+                .foregroundStyle(.black)
+                .background(.white, in: Capsule())
                 .accessibilityIdentifier("bloombox.ios.dockSearch")
             case .media:
                 BloomBoxHomePlayer(active: active, preview: preview)
+                    .foregroundStyle(.white)
+                    .background(Color(red: 0.094, green: 0.063, blue: 0.102).opacity(0.92), in: Capsule())
+                    .overlay { Capsule().strokeBorder(.white.opacity(0.22)).allowsHitTesting(false) }
             case .none:
                 EmptyView()
             }
         }
         .frame(height: 44)
-        .foregroundStyle(Color.black)
-        .background(Color.white, in: Capsule())
-        .padding(.horizontal, 16)
-        .disabled(editing)
     }
 }
 
@@ -117,67 +156,79 @@ struct BloomBoxHomeDockSurface<Content: View>: View {
     }
 }
 
-private struct BloomBoxHomeWidgets: View {
+private struct BloomBoxHomeWeatherBadge: View {
     let style: BloomBoxLaunchPreferences.HomeAppearance
     let profile: String
     let active: Bool
+    let preview: Bool
     @Environment(\.scenePhase) private var scene
     @State private var forecast: BloomBoxHomeWeather?
     @State private var retry = 0
     @State private var loading = false
 
-    private var weatherLabel: String {
-        guard !style.city.isEmpty else { return BloomBoxL10n.t("Elige una ciudad") }
-        guard let forecast, forecast.usable(for: style.city, at: Date()) else {
-            return loading ? BloomBoxL10n.t("Actualizando…") : BloomBoxL10n.t("Sin datos")
-        }
-        let cached = Date() >= forecast.expires || Date().timeIntervalSince(forecast.forecastTime) >= 3600
-        let age = cached ? " · " + BloomBoxL10n.t("En caché") : ""
-        return "\(style.city) · \(Int(forecast.temperature.rounded())) °C" + age
+    private var current: BloomBoxHomeWeather? {
+        guard let forecast, forecast.usable(for: style.city, at: Date()) else { return nil }
+        return forecast
+    }
+    private var icon: BloomBoxWeatherIcon? {
+        if preview { return .cloudy }
+        return current.flatMap { BloomBoxWeatherIcon.resolve($0.symbolCode, windSpeed: $0.windSpeed) }
+    }
+    private var description: String {
+        if let icon { return icon.title }
+        if current != nil { return style.city }
+        if style.city.isEmpty { return BloomBoxL10n.t("Elige una ciudad") }
+        return loading ? BloomBoxL10n.t("Actualizando…") : BloomBoxL10n.t("Sin datos")
+    }
+    private var temperature: String? {
+        if preview { return "22 °C" }
+        return current.map { "\(Int($0.temperature.rounded())) °C" }
+    }
+    private var cached: Bool {
+        guard !preview, let current else { return false }
+        return Date() >= current.expires || Date().timeIntervalSince(current.forecastTime) >= 3600
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if style.widgets.showsGreeting {
-                Text(verbatim: style.widgets.greeting.isEmpty ? BloomBoxL10n.t("Mensaje personal") : style.widgets.greeting)
-                    .font(.system(.title3, design: .rounded).bold())
-                    .frame(height: 32)
-            }
-            if style.widgets.showsDate || style.widgets.showsWeather {
-                HStack(spacing: 8) {
-                    if style.widgets.showsDate {
-                        TimelineView(.periodic(from: Date(), by: 60)) { tick in
-                            Text(tick.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated)
-                                .locale(Locale(identifier: BloomBoxL10n.language)))
-                                .font(.subheadline.weight(.semibold))
-                        }
-                    }
-                    if style.widgets.showsWeather {
-                        Button { retry += 1 } label: {
-                            VStack(spacing: 1) {
-                                Label(weatherLabel, systemImage: "thermometer")
-                                    .font(.subheadline.weight(.semibold))
-                                Text("MET Norway · CC BY 4.0").font(.caption2)
-                            }
-                            .frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint(BloomBoxL10n.t("Actualizar clima"))
-                        .disabled(style.city.isEmpty || loading)
-                    }
+        Button { retry += 1 } label: {
+            VStack(spacing: 1) {
+                if let icon, let image = icon.image {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .frame(width: 46, height: 46)
+                        .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 14)
-                .background(.ultraThinMaterial, in: Capsule())
-                .frame(height: 48)
+                Text(verbatim: description).font(.caption.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.72)
+                if let temperature {
+                    Text(verbatim: temperature).font(.system(size: 18, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                }
+                if current != nil || preview {
+                    HStack(spacing: 3) {
+                        Text("MET Norway · CC BY 4.0")
+                        if cached { Image(systemName: "clock").accessibilityLabel(BloomBoxL10n.t("En caché")) }
+                    }
+                    .font(.system(size: 9, weight: .medium)).lineLimit(1)
+                }
             }
+            .frame(width: 128, height: 100)
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.70), radius: 3, y: 1)
+            .background {
+                RadialGradient(colors: [.black.opacity(0.42), .clear], center: .center,
+                               startRadius: 2, endRadius: 65)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
         }
-        .lineLimit(1).minimumScaleFactor(0.65)
-        .foregroundStyle(.white)
-        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
-        .task(id: [profile, style.city, "\(retry)", "\(active && style.widgets.showsWeather && scene == .active)"]) {
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(BloomBoxL10n.t("Actualizar clima"))
+        .disabled(preview || style.city.isEmpty || loading)
+        .task(id: [profile, style.city, "\(retry)", "\(active && !preview && scene == .active)"]) {
             loading = false
             forecast = BloomBoxWeatherService.cached(style.city, profile: profile)
-            guard active, style.widgets.showsWeather, scene == .active, !style.city.isEmpty else { return }
+            guard active, !preview, scene == .active, !style.city.isEmpty else { return }
             while !Task.isCancelled {
                 loading = true
                 let value = try? await BloomBoxWeatherService.refresh(style.city, profile: profile)
@@ -226,6 +277,7 @@ struct BloomBoxHomePlayer: View {
     let preview: Bool
     @Environment(\.scenePhase) private var scene
     @State private var song: BloomBoxMediaBridgeSnapshot?
+    @State private var cover: UIImage?
     @State private var open = false
     @State private var now = Date()
     @State private var bridge: GameBoxMusicBridge?
@@ -255,7 +307,10 @@ struct BloomBoxHomePlayer: View {
             catch { failed = true }
             command = bridge?.command
         } label: {
-            Image(systemName: icon).frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                .frame(width: 32, height: 32)
+                .background(.white.opacity(0.12), in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel(BloomBoxL10n.t(name))
         .accessibilityIdentifier("bloombox.home.media." + verb)
@@ -264,33 +319,65 @@ struct BloomBoxHomePlayer: View {
     var body: some View {
         HStack(spacing: 0) {
             Button { open = true } label: {
-                HStack {
-                    Image(systemName: "music.note")
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: song?.title ?? "MediaBloom").font(.subheadline.bold())
-                        Text(verbatim: subtitle).font(.caption)
-                        if let duration = song?.duration, duration.isFinite, duration > 0,
-                           let position = song?.reportedPosition(at: now) {
-                            ProgressView(value: position, total: duration).tint(.black)
+                HStack(spacing: 7) {
+                    ZStack {
+                        AngularGradient(colors: [Color(red: 0.79, green: 0.27, blue: 0.41),
+                                                 Color(red: 0.24, green: 0.10, blue: 0.25),
+                                                 Color(red: 0.97, green: 0.67, blue: 0.53)],
+                                        center: .center)
+                        if let cover {
+                            Image(uiImage: cover).resizable().scaledToFill()
+                        } else if !preview {
+                            Image(systemName: "music.note").font(.system(size: 12, weight: .semibold))
                         }
-                    }.lineLimit(1)
+                    }
+                    .frame(width: 32, height: 32)
+                    .clipShape(Circle()).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: preview ? "Red Lanterns" : (song?.title ?? "MediaBloom"))
+                            .font(.subheadline.weight(.semibold))
+                        Text(verbatim: preview ? "MediaBloom · Demo" : subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(Color(red: 0.93, green: 0.80, blue: 0.85))
+                        if !preview, let song, song.isFresh(at: now),
+                           let duration = song.duration, duration.isFinite, duration > 0,
+                           let position = song.reportedPosition(at: now) {
+                            ProgressView(value: position, total: duration)
+                                .tint(Color(red: 0.93, green: 0.80, blue: 0.85))
+                                .scaleEffect(x: 1, y: 0.60, anchor: .leading)
+                                .accessibilityLabel(BloomBoxL10n.t("Progreso"))
+                        }
+                    }
+                    .lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, 16).frame(height: 44).contentShape(Rectangle())
+                .padding(.leading, 6)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .accessibilityIdentifier("bloombox.home.media")
-            if let song {
-                if let verb = song.action(at: now), song.allows(verb, after: command, at: now) {
-                    control(verb, icon: verb == "pause" ? "pause.fill" : "play.fill",
-                            name: verb == "pause" ? "Pausar" : "Reanudar", song: song)
+            if let song, let verb = song.action(at: now), song.allows(verb, after: command, at: now) {
+                control(verb, icon: verb == "pause" ? "pause.fill" : "play.fill",
+                        name: verb == "pause" ? "Pausar" : "Reanudar", song: song)
+            } else if let song, song.allows("next", after: command, at: now) {
+                control("next", icon: "forward.end.fill", name: "Siguiente", song: song)
+            } else {
+                Button { open = true } label: {
+                    Image(systemName: preview ? "play.fill" : "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                        .background(.white.opacity(0.12), in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                if song.allows("next", after: command, at: now) {
-                    control("next", icon: "forward.end.fill", name: "Siguiente", song: song)
-                }
+                .accessibilityLabel(BloomBoxL10n.t("Abrir MediaBloom"))
             }
         }
-        .padding(.trailing, 8)
+        .padding(.trailing, 2)
         .buttonStyle(.plain)
+        .disabled(preview)
+        .onChange(of: song?.artwork) { artwork in
+            cover = artwork.flatMap { UIImage(data: $0) }
+        }
         .sheet(isPresented: $open) {
             if #available(iOS 16.0, *) {
                 GameBoxMusicCard(folders: [:], controllerInput: 0, controllerConnected: false) { open = false }
@@ -299,7 +386,7 @@ struct BloomBoxHomePlayer: View {
             }
         }
         .task(id: active && scene == .active) {
-            guard active, scene == .active, let id = LCSharedUtils.appGroupID(), id != "Unknown", !id.isEmpty,
+            guard active, !preview, scene == .active, let id = LCSharedUtils.appGroupID(), id != "Unknown", !id.isEmpty,
                   let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) else { return }
             bridge = GameBoxMusicBridge(root: root)
             while !Task.isCancelled {
@@ -308,7 +395,6 @@ struct BloomBoxHomePlayer: View {
                 if latest?.ticket != song?.ticket { failed = false }
                 song = latest
                 command = bridge?.command
-                if preview { return }
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }
         }

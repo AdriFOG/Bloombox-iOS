@@ -7,6 +7,8 @@ struct BloomBoxHomeWeather: Codable, Equatable {
     let forecastTime: Date
     var expires: Date
     var modified: String?
+    var symbolCode: String? = nil
+    var windSpeed: Double? = nil
 
     static func key(_ profile: String) -> String { "BloomBoxManualForecast." + profile }
 
@@ -33,8 +35,15 @@ struct BloomBoxHomeWeather: Codable, Equatable {
                   let details = instant["details"] as? [String: Any],
                   let temperature = details["air_temperature"] as? NSNumber,
                   String(cString: temperature.objCType) != "c" else { continue }
+            let symbol = ["next_1_hours", "next_6_hours", "next_12_hours"].lazy.compactMap { period -> String? in
+                guard let block = sample[period] as? [String: Any],
+                      let summary = block["summary"] as? [String: Any],
+                      let code = summary["symbol_code"] as? String, !code.isEmpty, code.count <= 48 else { return nil }
+                return code
+            }.first
+            let wind = units["wind_speed"] == "m/s" ? (details["wind_speed"] as? Double) : nil
             let reading = Self(city: city, temperature: temperature.doubleValue, forecastTime: date,
-                               expires: expires, modified: modified)
+                               expires: expires, modified: modified, symbolCode: symbol, windSpeed: wind)
             if reading.usable(for: city, at: now) { return reading }
         }
         throw URLError(.cannotParseResponse)

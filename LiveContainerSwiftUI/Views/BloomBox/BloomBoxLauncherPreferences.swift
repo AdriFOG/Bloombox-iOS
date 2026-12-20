@@ -121,8 +121,9 @@ enum BloomBoxLaunchPreferences {
                  legacy: defaults.data(forKey: LegacyWidgets.key))
         }
 
-        var headerHeight: CGFloat {
-            (widgets.showsGreeting ? 32 : 0) + (widgets.showsDate || widgets.showsWeather ? 48 : 0)
+        var headerHeight: CGFloat { widgets.showsWeather ? 104 : 0 }
+        var homeHeroHeight: CGFloat {
+            (widgets.showsGreeting ? 36 : 0) + (bar != .none || widgets.showsDate ? 52 : 0)
         }
 
         static func dockHeight(compact: Bool, large: Bool) -> CGFloat {
@@ -130,10 +131,10 @@ enum BloomBoxLaunchPreferences {
         }
 
         func footerHeight(large: Bool) -> CGFloat {
-            (large ? 178 : 164) + (bar != .none && barPosition == .bottom ? 52 : 0)
+            (large ? 178 : 164) + (barPosition == .bottom ? homeHeroHeight : 0)
         }
 
-        var topHeight: CGFloat { headerHeight + (bar != .none && barPosition == .top ? 52 : 0) }
+        var topHeight: CGFloat { headerHeight + (barPosition == .top ? homeHeroHeight : 0) }
 
         func scrollsGrid(height: CGFloat, large: Bool, editing: Bool) -> Bool {
             let minimum: CGFloat = editing ? 501 : 471

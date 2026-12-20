@@ -16,7 +16,14 @@ for bad in ["{}", fixture.replacingOccurrences(of: "celsius", with: "fahrenheit"
     precondition((try? decode(Data(bad.utf8))) == nil)
 }
 precondition((try? decode(Data(fixture.utf8), now: hour.addingTimeInterval(3600))) == nil)
-print("PASS: current hour, units, bounds, city, offline expiration and invalid responses")
+precondition(item.symbolCode == nil && item.windSpeed == nil)
+let conditions = #"{"properties":{"meta":{"units":{"air_temperature":"celsius","wind_speed":"m/s"}},"timeseries":[{"time":"2026-12-20T20:00:00Z","data":{"instant":{"details":{"air_temperature":19,"wind_speed":12.5}},"next_1_hours":{"summary":{"symbol_code":"rainshowers_day"}},"next_6_hours":{"summary":{"symbol_code":"cloudy"}}}}]}}"#
+let withConditions = try decode(Data(conditions.utf8))
+precondition(withConditions.symbolCode == "rainshowers_day" && withConditions.windSpeed == 12.5)
+let oldCache = try JSONEncoder().encode(item)
+let restored = try JSONDecoder().decode(BloomBoxHomeWeather.self, from: oldCache)
+precondition(restored == item)
+print("PASS: current hour, units, bounds, city, expiration, invalid responses and weather conditions")
 if CommandLine.arguments.count == 3 {
     let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
     let date = ISO8601DateFormatter().date(from: CommandLine.arguments[2])!
