@@ -25,7 +25,7 @@ assert ".opacity(translucent ? 0.82 : 1)" in home and "tint.panel.opacity(usesFl
 assert "MinimalDrawerHandleStyle(tint: tint.panel.opacity(usesFlowGlass ? 0.85 : 1)" in home
 assert view.index(".frame(width: raster.width, height: raster.height)") < view.index(".scaleEffect(x: size.width")
 assert "accessibilityHidden(true)" in view and ".allowsHitTesting(false)" in view
-assert "BloomFlowSettingsView()" in settings.split('if barLauncher == "minimal" {', 1)[1].split("} header:", 1)[0]
+assert "BloomFlowSettingsView()" in settings.split("private var minimalAppearanceRows", 1)[1].split("private var appearanceSettings", 1)[0]
 for name in ("BloomBoxMinimalMotion.swift", "BloomBoxLauncherRoot.swift", "BloomBoxGameBoxV2Screen.swift",
              "BloomBoxNewsPage.swift", "BloomDownload.swift"):
     assert "BloomFlow" not in (bloom / name).read_text(), name

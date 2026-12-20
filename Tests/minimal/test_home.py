@@ -153,7 +153,7 @@ print("PASS: Minimal drawer presentation, spring, gesture prediction, stagger an
 bar = (ui / "BloomBoxTopBar.swift").read_text()
 settings = (views / "Settings/LCSettingsView.swift").read_text()
 assert 'BloomBoxTopBarHost(launcher: homeTopBarStyle)' in host
-assert 'barMode != "gamebox"' in settings and 'BloomBoxTopBarSettings(launcher: barLauncher)' in settings
+assert 'if appearanceLauncher == "ios"' in settings and 'BloomBoxTopBarSettings(launcher: "minimal")' in settings
 assert 'launcher != "minimal" && launcher != "nova"' in bar
 assert "UIDevice.current.batteryLevel" in bar and "NWPathMonitor()" in bar
 assert "usesInterfaceType(.cellular)" in bar and "usesInterfaceType(.wifi)" in bar

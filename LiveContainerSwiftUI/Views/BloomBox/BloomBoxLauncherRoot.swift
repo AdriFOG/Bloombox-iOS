@@ -187,6 +187,8 @@ struct BloomBoxLauncherRootView: View {
                     showModeSheet = true
                 } else if destination == "themes", mode == "ios" {
                     NotificationCenter.default.post(name: BloomBoxTourEvents.explore, object: "themes")
+                } else if destination == "gamebox-appearance", mode == "gamebox" {
+                    NotificationCenter.default.post(name: BloomBoxTourEvents.explore, object: destination)
                 }
             }
         }) {

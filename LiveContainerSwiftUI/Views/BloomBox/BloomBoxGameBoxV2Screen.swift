@@ -736,6 +736,7 @@ struct BloomBoxGameBoxV2Screen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.explore)) { note in
             if note.object as? String == "controller" { showNikaidoPanel = true }
+            if note.object as? String == "gamebox-appearance" { openThemeGallery() }
         }
         .sheet(isPresented: $showNikaidoPanel, onDismiss: {
             NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "controller")

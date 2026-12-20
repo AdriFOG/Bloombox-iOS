@@ -10,9 +10,19 @@ main = settings.split("private var mainSettings", 1)[1].split("private var appea
 personalization = settings.split("private var appearanceSettings", 1)[1].split("private func bloomSignRoute", 1)[0]
 
 assert "Apariencia del iPhone" in settings or "Apariencia del iPhone" in preview
-assert "BloomBoxIPhoneAppearanceView()" in main
-assert "BloomBoxIPhoneAppearanceView()" in personalization
-assert "bloombox.settings.iphone-appearance" in main
+shortcut = settings.split("private func launcherAppearanceShortcut", 1)[1].split("private var minimalAppearanceRows", 1)[0]
+assert "launcherAppearanceShortcut(inMain: true)" in main
+assert "launcherAppearanceShortcut(inMain: false)" in personalization
+assert "BloomBoxIPhoneAppearanceView()" not in personalization
+assert "BloomBoxIPhoneAppearanceView()" in shortcut.split("default:", 1)[1]
+assert "bloombox.settings.iphone-appearance" in shortcut.split("default:", 1)[1]
+assert 'if barMode == "gamebox" { return "gamebox" }' in main
+assert 'return barLauncher == "minimal" ? "minimal" : "ios"' in main
+assert 'Form { minimalAppearanceRows }' in shortcut.split('case "minimal":', 1)[1].split('case "gamebox":', 1)[0]
+assert 'openPersonalization("gamebox-appearance")' in shortcut.split('case "gamebox":', 1)[1].split('default:', 1)[0]
+bloom = settings_dir.parent / "BloomBox"
+assert 'destination == "gamebox-appearance", mode == "gamebox"' in (bloom / "BloomBoxLauncherRoot.swift").read_text()
+assert 'note.object as? String == "gamebox-appearance" { openThemeGallery() }' in (bloom / "BloomBoxGameBoxV2Screen.swift").read_text()
 assert "BloomBoxLaunchPreferences.homeAppearanceKey" in (preview + settings)
 assert "BloomBoxProfileStore.activeKey" in (preview + settings)
 for flag in ("novaDock", "novaSearchBar", "novaDrawer", "novaTopBar"):
