@@ -47,7 +47,7 @@ final class BloomBoxExpiryReminderCenter: ObservableObject {
             demoMessage = "Prueba activa durante 3 minutos. Sal de BloomBox para comprobar la Isla Dinámica; mantén pulsada la isla para expandirla."
         } catch {
             demonstrationActive = false
-            demoMessage = "No se pudo iniciar la prueba: \(error.localizedDescription)"
+            demoMessage = (BloomBoxL10n.isEnglish ? "Could not start the test: \(error.localizedDescription)" : "No se pudo iniciar la prueba: \(error.localizedDescription)")
         }
     }
 
@@ -185,9 +185,15 @@ final class BloomBoxExpiryReminderCenter: ObservableObject {
             guard intended > now else { continue }
             let content = UNMutableNotificationContent()
             content.title = "🍎 BloomBox · SideStore"
-            content.body = identifier == "8h"
-                ? "Quedan 8 horas para que caduque \(appName). Abre SideStore y renueva."
-                : "¡Última hora! Refresca tus aplicaciones en SideStore."
+            if BloomBoxL10n.isEnglish {
+                content.body = identifier == "8h"
+                    ? "\(appName) expires in 8 hours. Open SideStore to renew it."
+                    : "One hour left! Refresh your apps in SideStore."
+            } else {
+                content.body = identifier == "8h"
+                    ? "Quedan 8 horas para que caduque \(appName). Abre SideStore y renueva."
+                    : "¡Última hora! Refresca tus aplicaciones en SideStore."
+            }
             content.sound = .default
             let components = Calendar.current.dateComponents(
                 [.year, .month, .day, .hour, .minute, .second], from: intended

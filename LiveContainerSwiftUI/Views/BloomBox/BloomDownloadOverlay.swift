@@ -160,7 +160,7 @@ struct BloomDownloadOverlay: View {
                     else { center.acknowledge(job); expanded = true }
                 } label: {
                     Label(title(job), systemImage: "arrow.down.circle.fill")
-                        .font(.subheadline.bold()).lineLimit(3).padding(.horizontal, 18).padding(.vertical, 14)
+                        .font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 18).padding(.vertical, 14)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
                         .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
                 }.buttonStyle(.plain).padding(.horizontal).padding(.top, 6)

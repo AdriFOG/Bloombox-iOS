@@ -502,7 +502,7 @@ struct BloomBoxHomeScreen: View {
             set: { if !$0 { pendingHuskUninstall = nil } }
         ), titleVisibility: .visible) {
             if let game = pendingHuskUninstall {
-                Button(englishUI ? "Uninstall \\(game.title)" : "Desinstalar \\(game.title)", role: .destructive) {
+                Button(englishUI ? "Uninstall \(game.title)" : "Desinstalar \(game.title)", role: .destructive) {
                     pendingHuskUninstall = nil
                     uninstallHuskGame(game)
                 }
@@ -1567,7 +1567,7 @@ struct BloomBoxHomeScreen: View {
                                     set: { if !$0 { appTweakError = nil } })) {
             Button("Aceptar") { appTweakError = nil }
         } message: {
-            Text(appTweakError ?? "")
+            Text(BloomBoxL10n.t(appTweakError ?? ""))
         }
     }
 
@@ -1649,7 +1649,7 @@ struct BloomBoxHomeScreen: View {
         return appKeys.map { key in
             BloomBoxAppLibraryPolicy.Entry(
                 key: key,
-                name: BloomBoxL10n.t(title(key, appsByKey: appsByKey)),
+                name: title(key, appsByKey: appsByKey),
                 bundleID: appsByKey[key]?.bundleIdentifier ?? "",
                 isBuiltIn: builtIns.contains(key)
             )
@@ -1800,7 +1800,7 @@ struct BloomBoxHomeScreen: View {
                                 HStack(spacing: 14) {
                                     miniatureIcon(key, size: 43)
                                         .bloomBoxTourAnchor(key)
-                                    Text(BloomBoxL10n.t(title(key)))
+                                    Text(title(key))
                                         .font(.system(size: 17))
                                     Spacer()
                                 }
@@ -1882,7 +1882,7 @@ struct BloomBoxHomeScreen: View {
                     .frame(width: size, height: size)
                     .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
                 if label {
-                    Text(BloomBoxL10n.t(title(key)))
+                    Text(title(key))
                         .font(.system(size: 12))
                         .lineLimit(1)
                         .foregroundStyle(.white)
@@ -1900,7 +1900,7 @@ struct BloomBoxHomeScreen: View {
         }
         .modifier(BloomBoxROMTileDrag(key: key))
         .bloomBoxTourAnchor(key)
-        .accessibilityLabel(BloomBoxL10n.isEnglish ? "Open \(BloomBoxL10n.t(title(key)))" : "Abrir \(title(key))")
+        .accessibilityLabel(BloomBoxL10n.isEnglish ? "Open \(title(key))" : "Abrir \(title(key))")
     }
 
 
@@ -2789,7 +2789,7 @@ struct BloomBoxHomeScreen: View {
             try data.write(to: url, options: .atomic)
             themeExportURL = url
         } catch {
-            themeExportError = "No se pudo exportar el tema: \(error.localizedDescription)"
+            themeExportError = BloomBoxL10n.t("No se pudo exportar el tema") + ": \(error.localizedDescription)"
         }
     }
 
@@ -3163,7 +3163,7 @@ struct BloomBoxHomeScreen: View {
                 ForEach(appKeys.filter { appMap[$0] != nil }.sorted {
                     title($0).localizedCaseInsensitiveCompare(title($1)) == .orderedAscending
                 }, id: \.self) { key in
-                    Button(BloomBoxL10n.t(title(key))) {
+                    Button(title(key)) {
                         updateWidget(widget.id) { $0.tapActionKey = key }
                     }
                 }
@@ -3417,7 +3417,7 @@ struct BloomBoxHomeScreen: View {
                 .offset(x: -7, y: -8)
                 .zIndex(2)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.7).combined(with: .opacity))
-                .accessibilityLabel(BloomBoxL10n.isEnglish ? "Remove options for \(BloomBoxL10n.t(title(key, appsByKey: models)))" : "Opciones para quitar \(title(key, appsByKey: models))")
+                .accessibilityLabel(BloomBoxL10n.isEnglish ? "Remove options for \(title(key, appsByKey: models))" : "Opciones para quitar \(title(key, appsByKey: models))")
             }
         }
         .onDrag { NSItemProvider(object: key as NSString) }
@@ -3475,7 +3475,7 @@ struct BloomBoxHomeScreen: View {
                 .modifier(LiveBoardEditWobble(active: editing && !reduceMotion,
                          phase: isSideStore ? 0.7 : 2.1))
                 if showLabel {
-                    Text(BloomBoxL10n.t(title(key)))
+                    Text(title(key))
                         .font(.system(size: 12))
                         .lineLimit(1)
                         .foregroundStyle(.white)
@@ -3487,7 +3487,7 @@ struct BloomBoxHomeScreen: View {
         .buttonStyle(LiveBoardHomePressStyle(reduceMotion: reduceMotion))
         .contextMenu { placementMenu(key) }
         .bloomBoxTourAnchor(key)
-        .accessibilityLabel(BloomBoxL10n.t(isThemes ? "Temas" : title(key)))
+        .accessibilityLabel(isThemes ? BloomBoxL10n.t("Temas") : title(key))
     }
 
     @ViewBuilder private func placementMenu(_ key: String) -> some View {
@@ -4404,13 +4404,13 @@ struct BloomBoxHomeScreen: View {
         if let rom = romTiles.games.first(where: { BloomBoxROMTiles.key($0) == key }) { return rom.title }
         if key == Self.sideStoreKey { return "SideStore" }
         if let game = huskGames.first(where: { $0.key == key }) { return game.title }
-        if key == Self.installKey { return "Instalar app" }
+        if key == Self.installKey { return BloomBoxL10n.t("Instalar app") }
         if key == Self.tweakStoreKey { return "Tweak Store" }
         if key == Self.appStoreKey { return "App Store" }
         if key == Self.portStoreKey { return "ApkStore" }
         if key == Self.androidFilesKey { return englishUI ? "Files" : "Archivos" }
-        if key == Self.modulesKey { return "Módulos" }
-        if key == Self.themesKey { return "Temas" }
+        if key == Self.modulesKey { return BloomBoxL10n.t("Módulos") }
+        if key == Self.themesKey { return BloomBoxL10n.t("Temas") }
         if let folder = layout.folders.first(where: { $0.id == key }) { return folder.name }
         return (appsByKey ?? appMap)[key]
             .map { LiveContainerHomeAdapter.displayName($0, using: appCustomization) } ?? "App"

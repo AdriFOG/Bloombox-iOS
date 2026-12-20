@@ -1572,7 +1572,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 copyError()
             })
         } message: {
-            Text(errorInfo)
+            Text(BloomBoxL10n.t(errorInfo))
         }
         .betterFileImporter(isPresented: $choosingIPA, types: [.ipa, .tipa, UTType(importedAs: "com.android.package-archive")], multiple: false, callback: { fileUrls in
             guard let file = fileUrls.first else { return }
@@ -2076,7 +2076,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
     @MainActor
     func didFailToLaunchSideStore(_ message: String) {
-        errorInfo = "No se pudo abrir SideStore: " + message
+        errorInfo = BloomBoxL10n.t("No se pudo abrir SideStore") + ": " + message
         errorShow = true
     }
 
@@ -3253,7 +3253,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             // A Home Screen profile or shortcut may still target an old guest
             // folder after a backup, reinstall, or cleanup. Leave all guest
             // files and containers untouched; the user can inspect them here.
-            errorInfo = "No se encontró la app invitada «\(bundleId)». Es posible que el acceso directo apunte a una instalación anterior o que la IPA esté incompleta. Revisa tus apps en BloomBox y, si es necesario, vuelve a crear el acceso directo. No se borraron tus datos."
+            errorInfo = BloomBoxL10n.isEnglish ? "Guest app “\(bundleId)” was not found. The shortcut may point to an earlier installation, or the IPA may be incomplete. Check your apps in BloomBox and recreate the shortcut if needed. Your data was not deleted." : "No se encontró la app invitada «\(bundleId)». Es posible que el acceso directo apunte a una instalación anterior o que la IPA esté incompleta. Revisa tus apps en BloomBox y, si es necesario, vuelve a crear el acceso directo. No se borraron tus datos."
             errorShow = true
             return
         }
@@ -3367,7 +3367,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                 Task { await openWebView(urlString: url.absoluteString) }
                             }
                         } else {
-                            errorInfo = "StosDebug is not found. Please install it first and switch it to shared app."
+                            errorInfo = "StosDebug was not found. Install it and set it as a shared app."
                             errorShow = true
                             return
                         }
@@ -3388,7 +3388,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         }) {
                             Task { await openWebView(urlString: url.absoluteString) }
                         } else {
-                            errorInfo = "StikDebug is not found. Please install it first and switch it to shared app."
+                            errorInfo = "StikDebug was not found. Install it and set it as a shared app."
                             errorShow = true
                             return
                         }

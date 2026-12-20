@@ -983,7 +983,7 @@ private struct BBStoreFront: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                if accretionEnabled { Text("\(index.externalCount) apps").font(.subheadline.bold()) }
+                if accretionEnabled { Text(BloomBoxL10n.isEnglish && index.externalCount == 1 ? "1 app" : "\(index.externalCount) apps").font(.subheadline.bold()) }
                 Text(status).font(.caption).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)

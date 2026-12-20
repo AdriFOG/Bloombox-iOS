@@ -239,11 +239,11 @@ struct BloomBoxModulesPanel: View {
                     }
                     .padding(.top, 16)
                     HStack(spacing: 10) {
-                        Label("\(visibleModules.count) herramientas", systemImage: "list.bullet")
+                        Label(englishUI ? (visibleModules.count == 1 ? "1 tool" : "\(visibleModules.count) tools") : "\(visibleModules.count) herramientas", systemImage: "list.bullet")
                             .foregroundStyle(.white.opacity(0.72))
                         Spacer()
-                        Label(ramPlus.validation.confirmed ? "RAM+ activa" :
-                              (ramPlus.needsAttention ? "Revisar RAM+" : "RAM+ sin confirmar"),
+                        Label(BloomBoxL10n.t(ramPlus.validation.confirmed ? "RAM+ activa" :
+                              (ramPlus.needsAttention ? "Revisar RAM+" : "RAM+ sin confirmar")),
                               systemImage: ramPlus.validation.confirmed ? "checkmark.shield.fill" : "cpu")
                             .foregroundStyle(ramPlus.validation.confirmed ? Color.green : Color.white.opacity(0.78))
                     }

@@ -251,7 +251,7 @@ struct LCAppSettingsView: View {
             
             Section {
                 Toggle(isOn: $model.uiHelperProcessesSupport) {
-                    Text((Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("es")
+                    Text(BloomBoxL10n.isSpanish
                          ? "Permitir procesos auxiliares" : "Helper Process Support")
                 }
                 .disabled(model.uiIs32bit)
@@ -448,7 +448,7 @@ struct LCAppSettingsView: View {
                 }
                 if #available(iOS 26.0, *) {
                     Toggle(isOn: $model.uiFixBackgroundTaskIdentifiers) {
-                        Text((Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("es")
+                        Text(BloomBoxL10n.isSpanish
                              ? "Corregir tareas en segundo plano"
                              : "Fix Background Processing Tasks")
                     }
@@ -588,7 +588,7 @@ struct LCAppSettingsView: View {
                         .foregroundStyle(.gray)
                 }
             } header: {
-                Text("lc.common.statistics")
+                Text("lc.common.statistics".loc)
             }
 
         }

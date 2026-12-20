@@ -2,6 +2,12 @@
 """Presentation readiness: English UI localization and catalog schema contracts."""
 from pathlib import Path
 import re
+import json
+import plistlib
+import subprocess
+import sys
+import shutil
+import tempfile
 
 root = Path(__file__).resolve().parents[2]
 strings_file = root / "Resources/en.lproj/Localizable.strings"
@@ -23,9 +29,9 @@ sources = sorted(
 )
 
 ui_pattern = re.compile(
-    r'(?:Text|Label|Button|Toggle|Section|Picker|TextField|ProgressView|'
-    r'NavigationLink|GroupBox|SecureField|\.alert|\.confirmationDialog|'
-    r'\.navigationTitle|\.accessibilityLabel|\.help)'
+    r'(?<!\w)(?:Text|Label|Button|Toggle|Section|Picker|TextField|ProgressView|'
+    r'NavigationLink|GroupBox|LabeledContent|Menu|SecureField|\.alert|\.confirmationDialog|'
+    r'\.navigationTitle|\.accessibilityLabel|\.accessibilityHint|\.accessibilityValue|\.help)'
     r'\(\s*"((?:[^"\\]|\\.){2,280})"'
 )
 spanish = re.compile(
@@ -81,15 +87,15 @@ ram = (root / "LiveContainerSwiftUI/Views/BloomBoxRAMPlusView.swift").read_text(
 jit = (root / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxJITCoordinator.swift").read_text()
 for expected in [
     "Text(BloomBoxL10n.t(section.title))",
-    "name: BloomBoxL10n.t(title(key, appsByKey: appsByKey))",
-    "Text(BloomBoxL10n.t(title(key)))",
+    'if key == Self.installKey { return BloomBoxL10n.t("Instalar app") }',
+    "Text(title(key))",
     'if key == Self.androidFilesKey { return englishUI ? "Files" : "Archivos" }',
     'englishUI ? "Page \\(index + 1)"',
 ]:
     assert expected in home, f"Home English runtime path lost: {expected}"
 assert "Text(LocalizedStringKey(choice.title))" in gallery
 assert "Text(LocalizedStringKey(choice.description))" in gallery
-assert "Text(BloomBoxL10n.t(entry.title))" in (
+assert "Text(verbatim: entry.title)" in (
     root / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeSearchPanel.swift"
 ).read_text()
 assert "Text(LocalizedStringKey(mode.title))" in modules or "Text(BloomBoxL10n.t(mode.title))" in modules
@@ -118,3 +124,79 @@ for entry in ("Módulos", "Temas", "Juegos", "Sugerencias", "Añadidas recientem
     assert entry in key_set, f"Main launcher translation missing: {entry}"
 print(f"English localization: {len(keys)} unique strings, {len(sources)} UI screens, runtime paths OK.")
 
+
+# "communityText", "retroArchText" and "downloadText" already take two
+# translations. Do not match just the "Text" suffix of these helper names.
+assert not ui_pattern.search('downloadText("Ya puedes instalar ", "Ready to install ")')
+assert ui_pattern.search('Text("Ya puedes instalar")')
+subprocess.run([sys.executable, str(root / "Scripts/sync-livecontainer-strings.py"), "--check"], check=True)
+catalog = json.loads((root / "Resources/Localizable.xcstrings").read_text())["strings"]
+tables = {}
+plural_tables = {}
+for lang in ("en", "es"):
+    folder = root / "Resources" / (lang + ".lproj")
+    table = {}
+    for line in (folder / "Localizable.strings").read_text().splitlines():
+        if not line.startswith('"'):
+            continue
+        match = re.fullmatch(r'("(?:[^"\\]|\\.)*")\s*=\s*("(?:[^"\\]|\\.)*");\s*', line)
+        assert match, line
+        k, v = map(json.loads, match.groups())
+        assert k not in table and v.strip() and not v.startswith("lc."), k
+        table[k] = v
+    tables[lang] = table
+    plural_tables[lang] = plistlib.loads((folder / "Localizable.stringsdict").read_bytes())
+    for k, rule in plural_tables[lang].items():
+        assert len(rule) - 1 == k.count("%lld")
+        for token in re.findall(r"%#@(\w+)@", rule["NSStringLocalizedFormatKey"]):
+            for form in ("one", "other"):
+                assert "%lld" in rule[token][form], (lang, k, token, form)
+
+for k in catalog:
+    if not k.startswith("lc."):
+        continue
+    assert k in tables["en"] or k in plural_tables["en"], k
+    if k in tables["en"]:
+        assert tables["en"][k].count("%@") == k.count("%@"), k
+
+settings = (root / "LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift").read_text()
+assert 'settingsRow(BloomBoxL10n.t("Mis tweaks")' in settings
+assert tables["en"]["Mis tweaks"] == "My tweaks"
+assert 'BloomBoxL10n.t(title(key' not in home, "Do not translate custom app and folder names"
+assert r'\\(game.title)' not in home
+for path in (root / "LiveContainerSwiftUI").rglob("*.swift"):
+    source = path.read_text()
+    for key in re.findall(r'"(lc\.[A-Za-z0-9. _%@]+)"', source):
+        assert key in tables["en"] or key in plural_tables["en"], (path, key)
+    assert not re.search(r'\b\w+\s*=\s*"lc\.[\w.]+"\s*$', source, re.M), path
+
+security = ["removeCertificate", "jitlessDiagnose", "silentSwitchApp", "silentOpenWebPage", "dontSign"]
+for suffix in security:
+    key = "lc.settings." + suffix
+    assert f'"{key}".loc' in settings
+    for lang in ("en", "es"):
+        assert tables[lang][key] == catalog[key]["localizations"][lang]["stringUnit"]["value"]
+    assert tables["en"][key] != tables["es"][key]
+for key in ("Menú de GameBox", "Cerrar cajón", "Abrir apps especiales", "Inactivo",
+            "No se pudo abrir SideStore", "No se pudo exportar el tema"):
+    assert tables["en"][key] != key
+
+shared = (root / "LiveContainerSwiftUI/Utilities/Shared.swift").read_text()
+assert "String.localizedStringWithFormat(self.loc, arguments)" not in shared
+assert "BloomBoxL10n.isSpanish" in shared and "BloomBoxL10n.isEnglish" in shared
+assert "resolve(preference, system: Locale.preferredLanguages.first" in l10n
+assert 'case "en", "es": return choice' in l10n and 'default: return system' in l10n
+# The Foundation-only test uses the production resolver, with a fixture in
+# place of the app group and a controlled phone language.
+if shutil.which("swift"):
+    fixture = (Path(__file__).parent / "LanguageMatrix.swift").read_text()
+    with tempfile.TemporaryDirectory() as tmp:
+        program = Path(tmp) / "main.swift"
+        lookup = shared[shared.index("    private static let enBundle"):shared.index("    func sanitizeNonACSII")]
+        production = l10n + "\nextension String {\n" + lookup + "}\n"
+        program.write_text(production.replace("Locale.preferredLanguages.first", "phoneLanguage")
+                           .replace("Bundle.main.path", "resources.path") + "\n" + fixture)
+        subprocess.run(["swift", str(program), str(root / "Resources")], check=True)
+else:
+    print("Swift unavailable: skipped Foundation language matrix")
+print("LiveContainer lookup, security labels, plural rules and format contracts OK")

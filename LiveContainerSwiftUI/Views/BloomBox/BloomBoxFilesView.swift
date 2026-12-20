@@ -111,7 +111,7 @@ struct BloomBoxFilesView: View {
                 } }
                 if model.busy { ProgressView("Importando archivos…") }
                 if model.entries.isEmpty && !model.busy {
-                    Text(model.isTrash ? "La papelera está vacía." : "Importa documentos o crea tu primera carpeta.").foregroundStyle(.secondary)
+                    Text(BloomBoxL10n.t(model.isTrash ? "La papelera está vacía." : "Importa documentos o crea tu primera carpeta.")).foregroundStyle(.secondary)
                 }
                 ForEach(model.entries.filter { search.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(search) }, id: \.path) { url in
                     fileRow(url)
@@ -162,7 +162,7 @@ struct BloomBoxFilesView: View {
         }
         .alert("Archivos", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("Aceptar") { model.error = nil }
-        } message: { Text(model.error ?? "") }
+        } message: { Text(BloomBoxL10n.t(model.error ?? "")) }
         .sheet(item: $preview) { BloomBoxFilePreview(url: $0.url) }
         .sheet(item: $sharing) { BloomBoxShareFile(url: $0.url) }
         .sheet(item: $transferring) { selection in
@@ -252,14 +252,14 @@ private struct BloomBoxFolderPicker: View {
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
-            .navigationTitle(copying ? "Copiar en" : "Mover a")
+            .navigationTitle(BloomBoxL10n.t(copying ? "Copiar en" : "Mover a"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(copying ? "Copiar aquí" : "Mover aquí") {
+                    Button(BloomBoxL10n.t(copying ? "Copiar aquí" : "Mover aquí")) {
                         if let current { onSelect(current); dismiss() }
                     }
                     .disabled(current == nil || (!copying && current == source.deletingLastPathComponent()))
@@ -706,7 +706,7 @@ private struct BloomBoxHuskFolderView: View {
         .alert((english ? "Files · " : "Archivos · ") + sourceLabel,
                isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK") { message = nil }
-        } message: { Text(message ?? "") }
+        } message: { Text(BloomBoxL10n.t(message ?? "")) }
     }
 
     private func safeURL(_ parts: [String], directory: Bool) throws -> URL {
@@ -806,7 +806,7 @@ private enum BloomBoxHuskDataImport {
             case .invalidPackage: return "Husk no informó el paquete de este juego. No se pueden asignar sus datos."
             case .invalidSource: return "Selecciona archivos, carpetas o un ZIP válido."
             case .invalidTarget(let detail):
-                return "No se pudo preparar el destino: " + detail
+                return BloomBoxL10n.t("No se pudo preparar el destino: ") + BloomBoxL10n.t(detail)
             case .noOBB: return "No se encontraron archivos .obb en la selección."
             case .obbPackageMismatch: return "Este OBB parece pertenecer a otro juego. No se importó."
             case .unsafeLink: return "Hay un enlace o una ruta insegura. No se importó."
@@ -883,7 +883,7 @@ private enum BloomBoxHuskDataImport {
                     var folder: ObjCBool = false
                     guard fm.fileExists(atPath: readable.path, isDirectory: &folder) else {
                         throw ImportError.invalidTarget(
-                            "No se puede leer el archivo seleccionado: " + source.lastPathComponent)
+                            BloomBoxL10n.t("No se puede leer el archivo seleccionado: ") + source.lastPathComponent)
                     }
                     if !folder.boolValue && readable.pathExtension.lowercased() == "zip" {
                         try BloomBoxArchive.unpack(source: readable, destination: contents)
@@ -916,7 +916,7 @@ private enum BloomBoxHuskDataImport {
                             try fm.createDirectory(at: target, withIntermediateDirectories: false)
                         }
                         guard BloomBoxHuskFiles.isDirectory(target) else {
-                            throw ImportError.invalidTarget("No es una carpeta: " + entry.lastPathComponent)
+                            throw ImportError.invalidTarget(BloomBoxL10n.t("No es una carpeta: ") + entry.lastPathComponent)
                         }
                         try copyTree(entry, relative)
                     } else if type.isRegularFile == true {

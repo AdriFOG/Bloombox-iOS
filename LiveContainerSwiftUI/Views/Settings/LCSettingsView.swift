@@ -353,8 +353,8 @@ struct LCSettingsView: View {
                         NavigationLink {
                             BloomBoxMyTweaksView()
                         } label: {
-                            settingsRow("Mis tweaks", icon: "puzzlepiece.extension.fill",
-                                        subtitle: "Administrar tweaks instalados por aplicación")
+                            settingsRow(BloomBoxL10n.t("Mis tweaks"), icon: "puzzlepiece.extension.fill",
+                                        subtitle: BloomBoxL10n.t("Administrar tweaks instalados por aplicación"))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("bloombox.settings.my-tweaks")
@@ -942,16 +942,16 @@ struct LCSettingsView: View {
                             Text("lc.settings.injectLCItself".loc)
                         }
                         Toggle(isOn: $ignoreJITOnLaunch) {
-                            Text("Ignore JIT on Launching App")
+                            Text("Skip JIT When Launching Apps")
                         }
                         Toggle(isOn: $keepSelectedWhenQuit) {
-                            Text("Keep Selected App when Quit")
+                            Text("Keep Selected App on Quit")
                         }
                         Toggle(isOn: $waitForDebugger) {
                             Text("Wait For Debugger")
                         }
                         Toggle(isOn: $sharePrivateDataWithLiveProcess) {
-                            Text("Allow Private Data access from LiveProcess")
+                            Text("Allow LiveProcess to Access Private Data")
                         }
                         Toggle(isOn: $disableLiveProcessWatchdog) {
                             Text("Disable LiveProcess watchdog termination")

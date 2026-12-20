@@ -520,7 +520,7 @@ struct BloomBoxMinimalView: View {
                                                   dragging: draggingDrawer))
             .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
             .offset(y: Metrics.headerHandleOverhang)
-            .accessibilityLabel(drawer ? "Cerrar cajón" : "Abrir cajón")
+            .accessibilityLabel(BloomBoxL10n.t(drawer ? "Cerrar cajón" : "Abrir cajón"))
         }
         .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
     }
@@ -1721,7 +1721,7 @@ private struct MinimalDock: View {
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: section.symbol).font(.system(size: layout.size * 0.367, weight: .light))
-                Text(section.title)
+                Text(BloomBoxL10n.t(section.title))
                     .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
@@ -1744,7 +1744,7 @@ private enum Section: String, CaseIterable {
     case inicio, tiendas, modulos, archivos
     var title: String {
         switch self {
-        case .inicio: return "Inicio"
+        case .inicio: return BloomBoxL10n.isEnglish ? "Home" : "Inicio"
         case .tiendas: return "Tiendas"
         case .modulos: return "Módulos"
         case .archivos: return "Archivos"

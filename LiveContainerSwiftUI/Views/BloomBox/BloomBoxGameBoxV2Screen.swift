@@ -68,7 +68,7 @@ private struct BloomBoxNikaidoControllerSlot: View {
         }
         .accessibilityLabel(BloomBoxGameBoxL10n.t("Nikaido · Ajustes del control") +
                             (batteryPercent.map { BloomBoxGameBoxL10n.t(", batería ") + String($0) + "%" } ?? ""))
-        .accessibilityHint("Luces, gatillos adaptativos y perfiles por juego")
+        .accessibilityHint(BloomBoxL10n.t("Luces, gatillos adaptativos y perfiles por juego"))
         .bloomBoxTourAnchor("gamebox:controller")
     }
 }
@@ -576,7 +576,7 @@ struct BloomBoxGameBoxV2Screen: View {
         )) {
             Button("Entendido", role: .cancel) { artworkError = nil }
         } message: {
-            Text(artworkError ?? "")
+            Text(BloomBoxL10n.t(artworkError ?? ""))
         }
     }
 
@@ -842,7 +842,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 playniteNotice = nil
             }
         } message: {
-            Text(playniteNotice ?? "")
+            Text(BloomBoxL10n.t(playniteNotice ?? ""))
         }
         .alert("Fondos desactivados por seguridad", isPresented: $showSafeGraphicsAlert) {
             Button("Activar fondos") { resumeSafeGraphicsAndLoadArt() }
@@ -2749,7 +2749,7 @@ struct BloomBoxGameBoxV2Screen: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title(app) + (favorites.contains(key(app)) ? BloomBoxGameBoxL10n.t(", favorito") : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint("Toca para seleccionar, dos veces para alternar favorito. Usa Play para abrir.")
+        .accessibilityHint(BloomBoxGameBoxL10n.t("Toca para seleccionar, dos veces para alternar favorito. Usa Play para abrir."))
         .accessibilityAction(named: Text("Alternar favorito")) { toggleFavorite(app) }
         .accessibilityAction(named: Text(nativeString("Game options", "Opciones del juego"))) {
             if glassTheme { openGlassGame(app) }

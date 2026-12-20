@@ -239,7 +239,7 @@ final class BloomBoxTweakCatalog: ObservableObject {
         } catch {
             // Keep the previously verified catalog for offline launches.
             refreshedAt = Date()
-            lastError = error.localizedDescription
+            lastError = BloomBoxL10n.t(error.localizedDescription)
         }
     }
 
@@ -519,7 +519,7 @@ struct BloomBoxTweakStore: View {
                             .font(.footnote).foregroundStyle(.green)
                     }
                     if let errorText {
-                        Label(errorText, systemImage: "exclamationmark.triangle.fill")
+                        Label(BloomBoxL10n.t(errorText), systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote).foregroundStyle(.red)
                     }
                     Picker("Tienda", selection: $selectedSection) {
@@ -670,7 +670,7 @@ struct BloomBoxTweakStore: View {
                                 Button("Activar para esta app") {
                                     match.app.uiDontInjectTweakLoader = false
                                     match.app.uiDontLoadTweakLoader = false
-                                    notice = "Cargador habilitado. Reinicia \(match.app.displayName)."
+                                    notice = (BloomBoxL10n.isEnglish ? "Loader enabled. Restart \(match.app.displayName)." : "Cargador habilitado. Reinicia \(match.app.displayName).")
                                 }.buttonStyle(.borderedProminent)
                             } else {
                                 Button {
@@ -755,7 +755,7 @@ struct BloomBoxTweakStore: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             guard url.lastPathComponent == match.entry.assetName else {
-                throw "Selecciona el archivo original \(match.entry.assetName)."
+                throw (BloomBoxL10n.isEnglish ? "Select the original file, \(match.entry.assetName)." : "Selecciona el archivo original \(match.entry.assetName).")
             }
             // A selected file may reside on a slow provider. Stop one byte past
             // the existing validation ceiling, even if the provider misreports size.
@@ -835,9 +835,9 @@ struct BloomBoxTweakStore: View {
                 // An archive failure must be visible, not silently hidden.
                 do {
                     try BloomBoxInstalledTweaks.recordInstalled(entry, from: dest, for: app)
-                    notice = "\(entry.name) v\(entry.version) instalado para \(app.displayName). Reinicia la app."
+                    notice = (BloomBoxL10n.isEnglish ? "Installed \(entry.name) v\(entry.version) for \(app.displayName). Restart the app." : "\(entry.name) v\(entry.version) instalado para \(app.displayName). Reinicia la app.")
                 } catch {
-                    notice = "\(entry.name) instalado para \(app.displayName). No se pudo guardar una copia para Mis tweaks: \(error.localizedDescription)"
+                    notice = (BloomBoxL10n.isEnglish ? "Installed \(entry.name) for \(app.displayName). Could not save a copy in My tweaks: \(BloomBoxL10n.t(error.localizedDescription))" : "\(entry.name) instalado para \(app.displayName). No se pudo guardar una copia para Mis tweaks: \(error.localizedDescription)")
                 }
             } catch {
                 // No active guest points to the staged directory on failure.
@@ -1068,7 +1068,7 @@ final class BloomBoxAppCatalog: ObservableObject {
         } catch {
             // Keep the last verified catalogue. Do not throttle the next retry
             // after a network failure; the user may have just reconnected.
-            lastError = error.localizedDescription
+            lastError = BloomBoxL10n.t(error.localizedDescription)
         }
     }
 }
