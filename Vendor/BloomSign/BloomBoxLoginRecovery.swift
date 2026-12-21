@@ -1,14 +1,20 @@
 // BloomBox: recovery UI only. Never read the sign-in fields, replay requests,
 // change the selected server, reset ADI, or include error payloads in the alert.
 enum BloomBoxLoginRecovery: Equatable {
-    case serviceUnavailable, reprovision
+    case serviceUnavailable, reprovision, disconnected, timedOut
 
     var engineCode: String {
-        self == .reprovision ? "login-reprovision-45061" : "login-http-503"
+        switch self {
+        case .reprovision: return "login-reprovision-45061"
+        case .serviceUnavailable: return "login-http-503"
+        case .disconnected: return "login-network-disconnected"
+        case .timedOut: return "login-network-timeout"
+        }
     }
 
     static func classify(_ error: NSError) -> Self? {
         var candidate: NSError? = error
+        var networkFailure: Self?
         for _ in 0..<4 {
             guard let current = candidate else { break }
             let details = [current.localizedDescription, current.localizedFailureReason ?? ""]
@@ -22,9 +28,18 @@ enum BloomBoxLoginRecovery: Equatable {
                              options: .regularExpression) != nil {
                 return .serviceUnavailable
             }
+            if current.domain == NSURLErrorDomain {
+                switch current.code {
+                case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost:
+                    networkFailure = .disconnected
+                case NSURLErrorTimedOut:
+                    if networkFailure == nil { networkFailure = .timedOut }
+                default: break
+                }
+            }
             candidate = current.userInfo[NSUnderlyingErrorKey] as? NSError
         }
-        return nil
+        return networkFailure
     }
 }
 
@@ -55,6 +70,14 @@ private extension AuthenticationViewController {
             title = t("Servidor no disponible (503)", "Server unavailable (503)")
             message = t("El servidor no completó el inicio de sesión. Espera unos minutos y vuelve a intentarlo una vez. No necesitas cambiar tu contraseña ni reinstalar BloomBox.",
                         "The server did not complete sign-in. Wait a few minutes and try again once. You do not need to change your password or reinstall BloomBox.")
+        case .disconnected:
+            title = t("Se perdió la conexión", "Connection lost")
+            message = t("Verifica el Wi-Fi o los datos móviles. Vuelve a iniciar sesión cuando regrese la conexión. No se cambió tu cuenta ni el servidor.",
+                        "Check Wi-Fi or mobile data. Sign in once the connection returns. Your account and server were not changed.")
+        case .timedOut:
+            title = t("Se agotó el tiempo de conexión (−1001)", "Connection timed out (−1001)")
+            message = t("La conexión no respondió a tiempo. Revisa la red y vuelve a intentar el inicio de sesión una vez.",
+                        "The connection did not respond in time. Check your network and try signing in once more.")
         case .reprovision:
             title = t("SideStore necesita reparar la sesión (−45061)", "SideStore needs to repair the session (−45061)")
             message = t("Abre Personalizaciones de SideStore y confirma «Reset adi.pb (keep headers)». Después vuelve a iniciar sesión en el mismo servidor. BloomBox no hará el restablecimiento por ti.",

@@ -19,6 +19,8 @@ struct BloomBoxAppleAccountView: View {
     private enum LoginRecovery: String, Identifiable {
         case reprovision = "login-reprovision-45061"
         case unavailable = "login-http-503"
+        case disconnected = "login-network-disconnected"
+        case timedOut = "login-network-timeout"
         var id: String { rawValue }
     }
     @State private var accountVerified = false
@@ -163,10 +165,7 @@ struct BloomBoxAppleAccountView: View {
         }) { recovery in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Label(recovery == .reprovision
-                          ? t("Reparar sesión (−45061)", "Repair sign-in (−45061)")
-                          : t("Servidor no disponible (503)", "Server unavailable (503)"),
-                          systemImage: "exclamationmark.triangle")
+                    Label(loginRecoveryTitle(recovery), systemImage: "exclamationmark.triangle")
                         .font(.title2.bold())
                     if recovery == .reprovision {
                         Text(t("Auto Fix te lleva a Ajustes de SideStore. Entra a User Customizations y confirma «Reset adi.pb (keep headers)». Luego vuelve a iniciar sesión con el mismo servidor.",
@@ -176,8 +175,7 @@ struct BloomBoxAppleAccountView: View {
                             loginRecovery = nil
                         }.buttonStyle(.borderedProminent)
                     } else {
-                        Text(t("Espera unos minutos y vuelve a iniciar sesión una vez. Este error no indica que tu contraseña esté mal; no hace falta reinstalar.",
-                               "Wait a few minutes, then sign in once more. This error does not mean your password is wrong; you do not need to reinstall."))
+                        Text(loginRecoveryMessage(recovery))
                     }
                     loginRecoveryGuide
                     Button(t("Cerrar", "Close")) { loginRecovery = nil }
@@ -399,6 +397,30 @@ struct BloomBoxAppleAccountView: View {
             defer { busy = false; reload() }
             do { accountInfo = try await BloomSignSourceAdapter.accountProfile(verify: false) }
             catch { failure = t("No se pudieron consultar los datos de la cuenta. Valida la sesión o revisa la conexión.", "Account details unavailable. Verify the session or check the connection.") }
+        }
+    }
+
+    private func loginRecoveryTitle(_ recovery: LoginRecovery) -> String {
+        switch recovery {
+        case .reprovision: return t("Reparar sesión (−45061)", "Repair sign-in (−45061)")
+        case .unavailable: return t("Servidor no disponible (503)", "Server unavailable (503)")
+        case .disconnected: return t("Se perdió la conexión", "Connection lost")
+        case .timedOut: return t("Se agotó el tiempo de conexión (−1001)", "Connection timed out (−1001)")
+        }
+    }
+
+    private func loginRecoveryMessage(_ recovery: LoginRecovery) -> String {
+        switch recovery {
+        case .reprovision: return ""
+        case .unavailable:
+            return t("Espera unos minutos y vuelve a iniciar sesión una vez. Este error no indica que tu contraseña esté mal; no hace falta reinstalar.",
+                     "Wait a few minutes, then sign in once more. This error does not mean your password is wrong; you do not need to reinstall.")
+        case .disconnected:
+            return t("Verifica el Wi-Fi o los datos móviles. Vuelve a iniciar sesión cuando regrese la conexión. No se cambió tu cuenta ni el servidor.",
+                     "Check Wi-Fi or mobile data. Sign in once the connection returns. Your account and server were not changed.")
+        case .timedOut:
+            return t("La conexión no respondió a tiempo. Revisa la red y vuelve a intentar el inicio de sesión una vez.",
+                     "The connection did not respond in time. Check your network and try signing in once more.")
         }
     }
 
