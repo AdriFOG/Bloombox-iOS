@@ -128,7 +128,7 @@ enum BloomBoxROMStoreArtwork {
 struct BloomBoxROMArtworkSheet: View {
     let game: BloomBoxRPGGameLibrary.Game
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(BloomBoxProfileStore.activeKey, store: LCUtils.appGroupUserDefault)
+    @AppStorage(BloomBoxProfileStore.activeKey, store: LiveContainerPreferencesAdapter.defaults)
     private var profile = BloomBoxUserProfile.primaryID
     @State private var rows: [BloomBoxROMStoreArtwork.Candidate] = []
     @State private var query = ""

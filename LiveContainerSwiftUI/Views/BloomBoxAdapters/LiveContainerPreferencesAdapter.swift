@@ -24,3 +24,16 @@ enum LiveContainerPreferencesAdapter {
         return defaults
     }
 }
+
+
+/// Keeps the native guest window host behind the launcher boundary.
+@MainActor
+enum LiveContainerLauncherCoverageAdapter {
+    static var current: Bool {
+        MultitaskDockManager.shared.windowHostingView.bloomBoxLauncherCovered
+    }
+
+    static func coverage(from notification: Notification) -> Bool? {
+        (notification.object as? VirtualWindowsHostView)?.bloomBoxLauncherCovered
+    }
+}

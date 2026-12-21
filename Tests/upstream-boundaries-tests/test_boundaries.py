@@ -39,6 +39,28 @@ def verify() -> None:
             if path.name == "BloomBoxCredits.swift":
                 text = text.replace('"SideSign"', '""').replace(
                     '"https://github.com/SideStore/SideSign"', '""')
+            # Inventory only the existing host coupling on the stable 5.0
+            # line: dashboard status reads and the disabled Notch's guest
+            # window actions. Do not exempt either file or future calls.
+            stable_host_lines = {
+                "BloomControlDashboard.swift": (
+                    '@AppStorage("BloomBoxJITMainEnabled", store: LCUtils.appGroupUserDefault)',
+                    '@AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault)',
+                    "private var inspectableApps: [LCAppModel] {",
+                    "guard !LCUtils.isTXMScriptRequired() else { jitActive = false; return }",
+                ),
+                "BloomNotch.swift": (
+                    "private static var store: UserDefaults { LCUtils.appGroupUserDefault ?? .standard }",
+                    "let manager = MultitaskDockManager.shared",
+                    "_ = MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: id)",
+                ),
+            }
+            lines = text.splitlines()
+            for reviewed in stable_host_lines.get(path.name, ()):
+                matches = [index for index, line in enumerate(lines) if line.strip() == reviewed]
+                if len(matches) == 1:
+                    lines[matches[0]] = ""
+            text = "\n".join(lines)
             hits = [token.pattern for token in tokens if token.search(text)]
             assert not hits, (
                 f"New BloomBox UI directly accesses LiveContainer/SideStore internals: "

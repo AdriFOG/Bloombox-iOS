@@ -220,11 +220,11 @@ struct BloomBoxMinimalView: View {
         .environment(\.minimalLauncherCovered, launcherCovered)
         .onAppear {
             usage = MinimalUsage.read(profileID)
-            launcherCovered = MultitaskDockManager.shared.windowHostingView.bloomBoxLauncherCovered
+            launcherCovered = LiveContainerLauncherCoverageAdapter.current
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVirtualGuestCoverageChanged)) { notification in
-            guard let host = notification.object as? VirtualWindowsHostView else { return }
-            launcherCovered = host.bloomBoxLauncherCovered
+            guard let covered = LiveContainerLauncherCoverageAdapter.coverage(from: notification) else { return }
+            launcherCovered = covered
         }
         .task {
             guard !entranceFinished else { return }

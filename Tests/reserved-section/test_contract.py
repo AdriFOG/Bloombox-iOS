@@ -19,13 +19,15 @@ assert not (root / "LiveContainerSwiftUI/Utilities/BloomBoxGameModeGate.swift").
 assert "BloomBoxReservedSection(backToHome:" in host
 assert 'liveBoardMode == "reserved"' in host
 assert '"BloomBoxReservedSection"' in reserved or "struct BloomBoxReservedSection" in reserved
-assert 'value: "hybrid"' not in launcher
-assert 'value: "ios"' in launcher and 'value: "nova"' not in launcher
+interface = (ui / "BloomBoxInterfaceView.swift").read_text()
+assert "BloomBoxInterfaceView(" in launcher and "onSelect: selectInterface" in launcher
+assert "return [.ios, .minimal, .gamebox]" in interface
+assert "return [.ios, .minimal]" in interface
+assert ".nova" not in interface and ".hybrid" not in interface
 assert "BloomBoxLaunchPreferences.setAutoGameBox" in launcher
 assert "BloomBoxLaunchPreferences.shouldAutoGameBox" in host
 assert "BloomBoxRequestGameMode" not in launcher + host
 assert "GameBox" not in reserved
-assert 'value: "gamebox"' in launcher
 assert "BloomBoxGameBoxV2Screen(" in host
 assert "BloomBoxNikaidoControllerSlot" in (ui / "BloomBoxGameBoxV2Screen.swift").read_text()
 gamebox = (ui / "BloomBoxGameBoxV2Screen.swift").read_text()
@@ -244,6 +246,6 @@ assert "approveEmulatorLaunch" in host and "remoteGameProfiles" in host
 assert "LiveBoardOrientation.beginGuest" in host and "landscapeGuest" in host
 assert 'defaults.set(runtime, forKey: sessionKey)' in prefs
 assert 'static let profileModesKey = "BloomBoxProfileLauncherModesV1"' in prefs
-assert 'return preference == "gamebox"' not in prefs  # routing handled by runtimeMode
+assert 'preference == "gamebox" ? "gamebox" : "ios"' in prefs  # runtimeMode owns routing
 assert "LiveBoardHomeLayout" in (ui / "BloomBoxHomeScreen.swift").read_text()
 print("PASS: Original console retired; GameBox v2 glass UI, inert Nikaido slot, Home/JIT/RAM+ preserved.")
