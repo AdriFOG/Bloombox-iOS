@@ -109,7 +109,15 @@ assert selected.index("app.appInfo.isHidden, isInstalledHiddenApp(app)") < selec
 assert selected.index("ProcessInfo.processInfo.systemUptime <= selection.resumeBy") < selected.index("performGuest(.open(")
 close = private.split("private func closePrivateApps()", 1)[1].split("private var privateAppsIsForeground", 1)[0]
 assert "privateAppsAwaitingForeground = nil" in close and "pendingPrivateApp = nil" in close
-assert "if phase == .background { closePrivateApps() }" in HOME
+assert "if phase == .background || (phase != .active && privateAppsInlineSession != nil)" in HOME
+assert "UIApplication.willResignActiveNotification" in HOME
+assert "privateAppsInlineSession = nil" in close
+assert "if session.inline {" in resume
+assert resume.index("guard isCurrentPrivateAppsSession(session)") < resume.index("privateAppsInlineSession = session")
+inline = HOME.split("private var minimalPrivateDrawerAccess:", 1)[1].split("private var launcherContent:", 1)[0]
+assert "apps: permitted ? sharedModel.hiddenApps.filter { $0.appInfo.isHidden } : []" in inline
+assert inline.index("privateAppsInlineSession?.id == session.id") < inline.index("performGuest(.open(")
+assert inline.index("app.appInfo.isHidden, isInstalledHiddenApp(app)") < inline.index("performGuest(.open(")
 assert ".onChange(of: themeActiveID) { _ in closePrivateApps() }" in HOME
 sheet = HOME.split("private struct BloomBoxPrivateAppsSheet", 1)[1].split("private struct BloomBoxOpenPrivateAppsKey", 1)[0]
 assert sheet.index("if scenePhase == .active") < sheet.index("LiveBoardIconImage(app: app, dark: darkIcons)")

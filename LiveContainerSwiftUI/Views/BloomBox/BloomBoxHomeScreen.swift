@@ -49,6 +49,7 @@ struct BloomBoxHomeScreen: View {
         let id = UUID()
         let profileID: String
         let launcher: String
+        let inline: Bool
         let resumeBy: TimeInterval
     }
     private struct PrivateAppSelection {
@@ -58,6 +59,7 @@ struct BloomBoxHomeScreen: View {
         var sheetDismissed = false
     }
     @State private var privateAppsAwaitingForeground: PrivateAppsSession?
+    @State private var privateAppsInlineSession: PrivateAppsSession?
     @State private var privateAppsAuthentication: LAContext?
     @State private var privateAppsError: String?
     @State private var pendingPrivateApp: PrivateAppSelection?
@@ -496,8 +498,13 @@ struct BloomBoxHomeScreen: View {
             Text(privateAppsError ?? "")
         }
         .onChange(of: scenePhase) { phase in
-            if phase == .background { closePrivateApps() }
+            if phase == .background || (phase != .active && privateAppsInlineSession != nil) {
+                closePrivateApps()
+            }
             if phase == .active { resumePrivateAppsIfActive() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            if privateAppsInlineSession != nil { closePrivateApps() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             resumePrivateAppsIfActive()
@@ -580,7 +587,12 @@ struct BloomBoxHomeScreen: View {
     }
 
     @MainActor private func openPrivateApps() {
-        guard privateAppsAuthentication == nil, privateAppsSession == nil,
+        authenticatePrivateApps(inline: false)
+    }
+
+    @MainActor private func authenticatePrivateApps(inline: Bool) {
+        guard privateAppsAuthentication == nil, privateAppsSession == nil, privateAppsInlineSession == nil,
+              !inline || minimalTools != nil,
               privateAppsIsForeground, !installInProgress else { return }
         // A fresh unlock explicitly supersedes unfinished work from the old sheet.
         privateAppsAwaitingForeground = nil
@@ -607,7 +619,7 @@ struct BloomBoxHomeScreen: View {
                 guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason),
                       privateAppsAuthentication === context else { return }
                 privateAppsAwaitingForeground = PrivateAppsSession(
-                    profileID: profileID, launcher: launcher,
+                    profileID: profileID, launcher: launcher, inline: inline,
                     resumeBy: ProcessInfo.processInfo.systemUptime + 3
                 )
                 resumePrivateAppsIfActive()
@@ -630,6 +642,7 @@ struct BloomBoxHomeScreen: View {
         privateAppsAuthentication = nil
         privateAppsAwaitingForeground = nil
         pendingPrivateApp = nil
+        privateAppsInlineSession = nil
         privateAppsSession = nil
     }
 
@@ -652,7 +665,12 @@ struct BloomBoxHomeScreen: View {
             guard isCurrentPrivateAppsSession(session), privateAppsSession == nil,
                   !installInProgress,
                   ProcessInfo.processInfo.systemUptime <= session.resumeBy else { return }
-            privateAppsSession = session
+            if session.inline {
+                guard minimalTools != nil else { return }
+                privateAppsInlineSession = session
+            } else {
+                privateAppsSession = session
+            }
         }
         openSelectedPrivateApp()
     }
@@ -675,6 +693,31 @@ struct BloomBoxHomeScreen: View {
         performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)
     }
 
+    @MainActor private var minimalPrivateDrawerAccess: MinimalPrivateDrawerAccess {
+        let session = privateAppsInlineSession
+        let permitted = privateAppsIsForeground && !installInProgress &&
+            session.map { isCurrentPrivateAppsSession($0) } == true
+        return MinimalPrivateDrawerAccess(
+            unlocked: permitted,
+            apps: permitted ? sharedModel.hiddenApps.filter { $0.appInfo.isHidden } : [],
+            unlock: { authenticatePrivateApps(inline: true) },
+            lock: closePrivateApps,
+            launch: { app in
+                guard let session, privateAppsInlineSession?.id == session.id,
+                      privateAppsIsForeground, !installInProgress, isCurrentPrivateAppsSession(session),
+                      app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
+                closePrivateApps()
+                performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)
+            },
+            unhide: { app in
+                guard let session, privateAppsInlineSession?.id == session.id,
+                      privateAppsIsForeground, !installInProgress, isCurrentPrivateAppsSession(session),
+                      app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
+                await app.toggleHidden()
+            }
+        )
+    }
+
     @ViewBuilder private var launcherContent: some View {
         if let minimalTools {
             BloomBoxMinimalView(apps: apps, launch: launch, openInterface: openInterface,
@@ -689,6 +732,7 @@ struct BloomBoxHomeScreen: View {
                                     launchLibraryKey(key)
                                 })
                 .environment(\.minimalInstallVisible, installInProgress)
+                .environment(\.minimalPrivateDrawerAccess, minimalPrivateDrawerAccess)
                 .allowsHitTesting(!installInProgress && huskStartingGame == nil)
                 .accessibilityHidden(installInProgress)
                 .overlay { huskProgress }

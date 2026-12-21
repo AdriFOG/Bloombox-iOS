@@ -371,3 +371,18 @@ assert 'openGameBox: openGameBox, manage: manage' in (ui / "BloomBoxHomeScreen.s
 assert 'openTool: openTool, openGameBox: openGameBox,' in adapter
 assert 'openGameBox: { liveBoardMode = "gamebox" }' in launcher
 print("PASS: split search, decorative motion limits and native GameBox route")
+
+# The lock shares the drawer's animated progress, not its inventory cache.
+assert "BloomBoxPrivateAppsAccessButton(" not in home
+assert "MinimalDockDrawerSurface(progress: state.progress" in home
+assert "if drawerOpen { privateAction() }" in home and "else { setMenu(!plusMenu) }" in home
+assert "private let cycle = 1.8" in home and "private let cycles = 3" in home
+assert ".task(id: animate && !reduceMotion)" in home
+grid = home.split("private func drawerGrid", 1)[1].split("private func romGridTile", 1)[0]
+assert grid.index("if privateGridVisible") < grid.index("MinimalPrivateGrid(")
+assert ".asymmetric(insertion: .opacity, removal: .identity)" in grid
+private_grid = home.split("private struct MinimalPrivateGrid", 1)[1].split("private final class MinimalGridIndex", 1)[0]
+assert "access.apps.filter" in private_grid and "LiveBoardIconImage(app: app" in private_grid
+assert "access.launch(app)" in private_grid and "gridIndex.snapshot" not in private_grid
+assert "guard !open else { return }\n        privateDrawer.lock()" in home
+print("PASS: Minimal private drawer and bounded Dock lock motion contracts")

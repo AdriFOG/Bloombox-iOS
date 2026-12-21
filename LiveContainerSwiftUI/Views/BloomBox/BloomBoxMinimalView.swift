@@ -12,7 +12,33 @@ struct BBMinimalGuest {
     let uninstall: (() -> Void)?
 }
 
+struct MinimalPrivateDrawerAccess {
+    var unlocked = false
+    var apps: [LCAppModel] = []
+    var unlock: @MainActor () -> Void = {}
+    var lock: @MainActor () -> Void = {}
+    var launch: @MainActor (LCAppModel) -> Void = { _ in }
+    var unhide: @MainActor (LCAppModel) async -> Void = { _ in }
+}
+
+private struct MinimalPrivateDrawerAccessKey: EnvironmentKey {
+    static let defaultValue = MinimalPrivateDrawerAccess()
+}
+
+extension EnvironmentValues {
+    var minimalPrivateDrawerAccess: MinimalPrivateDrawerAccess {
+        get { self[MinimalPrivateDrawerAccessKey.self] }
+        set { self[MinimalPrivateDrawerAccessKey.self] = newValue }
+    }
+}
+
 struct BloomBoxMinimalView: View {
+    @Environment(\.minimalPrivateDrawerAccess) private var privateDrawer
+    @Environment(\.minimalInstallVisible) private var installVisible
+    private var privateGridVisible: Bool {
+        privateDrawer.unlocked && drawer && homeVisualsActive && !installVisible &&
+            !profileCardPresented && !plusMenu
+    }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.bloomBoxROMTiles) private var romTiles
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -236,7 +262,16 @@ struct BloomBoxMinimalView: View {
         .onChange(of: reduceMotion) { enabled in
             if enabled { entranceFinished = true }
         }
+        .onChange(of: privateDrawer.unlocked) { _ in
+            drawerQuery.clear()
+            drawerResetRevision &+= 1
+        }
+        .onChange(of: launcherCovered) { if $0 { privateDrawer.lock() } }
+        .onChange(of: sharedModel.selectedTab) { if $0 != .apps { privateDrawer.lock() } }
+        .onChange(of: installVisible) { if $0 { privateDrawer.lock() } }
+        .onChange(of: profileCardPresented) { if $0 { privateDrawer.lock() } }
         .onChange(of: profileID) { next in
+            privateDrawer.lock()
             drawerQuery.clear()
             usage = MinimalUsage.read(next)
         }
@@ -249,6 +284,7 @@ struct BloomBoxMinimalView: View {
             androidIconRevision &+= 1
         }
         .onDisappear {
+            privateDrawer.lock()
             drawerCleanup?.cancel()
             if !drawer { drawerQuery.clear() }
             var transaction = Transaction(animation: nil)
@@ -569,13 +605,17 @@ struct BloomBoxMinimalView: View {
             MinimalScrollViewport(space: "minimal.apps.viewport", enabled: drawer, stableScrollHeight: stableHeight) {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: Metrics.gridOriginHeight).id("minimal.apps.origin")
-                    fullGrid.padding(.bottom, 26)
-                    if drawer {
-                        BloomBoxPrivateAppsAccessButton(english: english)
-                            .foregroundColor(tint.ink)
-                            .padding(.horizontal, 18)
-                            .padding(.bottom, 16)
+                    Group {
+                        if privateGridVisible {
+                            MinimalPrivateGrid(access: privateDrawer, query: drawerQuery,
+                                               english: english, dark: isDark, ink: tint.ink)
+                                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                        } else {
+                            fullGrid.transition(.identity)
+                        }
                     }
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: privateGridVisible)
+                    .padding(.bottom, 26)
                 }
             }
             .onChange(of: drawerResetRevision) { _ in
@@ -789,6 +829,7 @@ struct BloomBoxMinimalView: View {
             drawer = open
         }
         guard !open else { return }
+        privateDrawer.lock()
         if reduceMotion || !willMove {
             if willMove || pendingClose { drawerResetRevision &+= 1 }
             drawerQuery.clear()
@@ -876,7 +917,14 @@ struct BloomBoxMinimalView: View {
                     create: { creatingStore = true },
                     edit: lastExportedStore.map { draft in { editingStore = draft } },
                     manage: { management = true }, entranceFinished: entranceFinished,
-                    translucent: usesFlowGlass) { section in
+                    translucent: usesFlowGlass,
+                    drawerDock: activeTab == .inicio ? drawerMotion : nil,
+                    drawerOpen: drawer, privateUnlocked: privateGridVisible,
+                    privateAction: {
+                        guard drawer, !draggingDrawer, homeVisualsActive, !installVisible else { return }
+                        if privateDrawer.unlocked { privateDrawer.lock() }
+                        else { privateDrawer.unlock() }
+                    }) { section in
             setMenu(false)
             // A second close would cancel the pending reset mid-spring.
             if drawer { setDrawer(false) }
@@ -887,6 +935,62 @@ struct BloomBoxMinimalView: View {
                 activeTab = section
             }
         }
+    }
+}
+
+// The private inventory never enters MinimalGridIndex, recommendations or usage.
+private struct MinimalPrivateGrid: View {
+    let access: MinimalPrivateDrawerAccess
+    @ObservedObject var query: MinimalDrawerQuery
+    let english: Bool
+    let dark: Bool
+    let ink: Color
+
+    var body: some View {
+        let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = access.apps.filter { text.isEmpty || $0.displayName.localizedCaseInsensitiveContains(text) }
+        VStack(alignment: .leading, spacing: 10) {
+            Text(BloomBoxL10n.pick("Apps ocultas", "Hidden apps", useEnglish: english))
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            if matches.isEmpty {
+                Text(text.isEmpty
+                     ? BloomBoxL10n.pick("No hay apps ocultas.", "No hidden apps.", useEnglish: english)
+                     : BloomBoxL10n.pick("No hay resultados.", "No results.", useEnglish: english))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 72)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4),
+                          spacing: Metrics.gridRowSpacing) {
+                    ForEach(matches, id: \.self) { app in
+                        Button { access.launch(app) } label: {
+                            VStack(spacing: 6) {
+                                LiveBoardIconImage(app: app, dark: dark)
+                                    .frame(width: 54, height: 54)
+                                    .clipShape(RoundedRectangle(cornerRadius: 17))
+                                    .accessibilityHidden(true)
+                                Text(app.displayName)
+                                    .font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity).frame(height: Metrics.tileHeight)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(MinimalElasticPress())
+                        .accessibilityLabel(app.displayName)
+                        .contextMenu {
+                            Button {
+                                Task { @MainActor in await access.unhide(app) }
+                            } label: {
+                                Label(BloomBoxL10n.pick("Mostrar app", "Unhide app", useEnglish: english),
+                                      systemImage: "eye")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .foregroundColor(ink)
+        .padding(.horizontal, 4)
     }
 }
 
@@ -1569,6 +1673,75 @@ private struct ElasticPlus: AnimatableModifier {
     }
 }
 
+private struct MinimalDockDrawerDriver<Content: View>: View {
+    @ObservedObject var state: MinimalDrawerMotionState
+    @ViewBuilder var content: (CGFloat) -> Content
+    var body: some View { MinimalDockDrawerSurface(progress: state.progress, content: content) }
+}
+
+private struct MinimalDockDrawerSurface<Content: View>: View, Animatable {
+    var progress: CGFloat
+    @ViewBuilder var content: (CGFloat) -> Content
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+    var body: some View { content(progress) }
+}
+
+private struct MinimalDockLockFace: View {
+    let size: CGFloat
+    let unlocked: Bool
+    let animate: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var started: Date?
+    private let cycle = 1.8
+    private let cycles = 3
+    private let violet = Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255)
+    private let blue = Color(red: 59 / 255, green: 99 / 255, blue: 224 / 255)
+
+    var body: some View {
+        Group {
+            if animate && !reduceMotion && !unlocked, let started {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                    let elapsed = max(0, frame.date.timeIntervalSince(started))
+                    let phase = elapsed >= cycle * Double(cycles) ? 1 :
+                        elapsed.truncatingRemainder(dividingBy: cycle) / cycle
+                    let halo = min(1, phase / 0.60)
+                    let shake = phase < 0.40 ? sin(phase * 10 * .pi) * 17 * (1 - phase / 0.40) : 0
+                    face(angle: shake, halo: halo)
+                }
+            } else {
+                face(angle: 0, halo: 1)
+            }
+        }
+        .task(id: animate && !reduceMotion) {
+            guard animate && !reduceMotion else { started = nil; return }
+            started = Date()
+            try? await Task.sleep(nanoseconds: UInt64(cycle * Double(cycles) * 1_000_000_000))
+            if !Task.isCancelled { started = nil }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func face(angle: Double, halo: Double) -> some View {
+        ZStack {
+            Circle().strokeBorder(violet, lineWidth: 2)
+                .frame(width: size, height: size)
+                .scaleEffect(1 + 0.56 * (1 - pow(1 - halo, 2)))
+                .opacity(0.65 * (1 - halo))
+            Circle().fill(LinearGradient(colors: [violet, blue], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: size, height: size)
+                .shadow(color: .black.opacity(0.22), radius: 12, y: 7)
+            Image(systemName: unlocked ? "lock.open.fill" : "lock.fill")
+                .font(.system(size: 23, weight: .semibold))
+                .foregroundColor(.white)
+                .rotationEffect(.degrees(angle))
+        }
+    }
+}
+
 private struct MinimalDock: View {
     let layout: Metrics
     let activeTab: Section
@@ -1580,6 +1753,10 @@ private struct MinimalDock: View {
     let manage: () -> Void
     var entranceFinished = true
     var translucent = false
+    var drawerDock: MinimalDrawerMotionState? = nil
+    var drawerOpen = false
+    var privateUnlocked = false
+    var privateAction: () -> Void = {}
     let select: (Section) -> Void
     @Environment(\.scenePhase) private var scene
     @Environment(\.minimalInstallVisible) private var installing
@@ -1620,36 +1797,14 @@ private struct MinimalDock: View {
                 }
                 .shadow(color: .black.opacity(0.09), radius: 14, y: -5)
             }
-            if !reduceMotion && !plusMenu && !installing && !launcherCovered && visible && scene == .active {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
-                    let phase = max(0, frame.date.timeIntervalSince(pulseStart)).truncatingRemainder(dividingBy: 2.6) / 2.6
-                    Circle().stroke(tint.button, lineWidth: 1.5)
-                        .frame(width: layout.size, height: layout.size)
-                        .scaleEffect(1 + 1.1 * phase)
-                        .opacity(0.6 * (1 - phase))
-                }
-                .padding(.bottom, layout.lift)
-                .allowsHitTesting(false).accessibilityHidden(true)
-                .transition(.identity)
-            }
             menuSurface(layout)
-            Button { setMenu(!plusMenu) } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 28, weight: .medium))
-                    .rotationEffect(.degrees(plusMenu ? 45 : 0))
-                    .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.45), value: plusMenu)
-                    .foregroundColor(plusMenu ? .white : tint.buttonInk)
-                    .frame(width: layout.size, height: layout.size)
-                    .background(plusMenu ? Color.black : tint.button, in: Circle())
-                    .shadow(color: .black.opacity(0.22), radius: 12, y: 7)
+            if let drawerDock {
+                MinimalDockDrawerDriver(state: drawerDock) { progress in
+                    centerControl(progress: progress)
+                }
+            } else {
+                centerControl(progress: 0)
             }
-            .buttonStyle(.plain)
-            .modifier(ElasticPlus(phase: plusMenu ? 1 : 0))
-            .animation(reduceMotion ? nil : .linear(duration: 0.55), value: plusMenu)
-            .accessibilityIdentifier("minimal.plus")
-            .accessibilityValue(plusMenu ? (BloomBoxL10n.pick("Abierto", "Expanded", useEnglish: english)) : (BloomBoxL10n.pick("Cerrado", "Collapsed", useEnglish: english)))
-            .accessibilityLabel(BloomBoxL10n.pick("Más opciones", "More options", useEnglish: english))
-            .padding(.bottom, layout.lift)
             if !layout.caption.isEmpty {
                 Text(verbatim: layout.caption).font(.caption2.bold())
                     .lineLimit(1).minimumScaleFactor(0.7)
@@ -1674,6 +1829,70 @@ private struct MinimalDock: View {
         }
         .onDisappear { visible = false }
         .onChange(of: plusMenu) { open in if !open { pulseStart = Date() } }
+    }
+
+    private func centerControl(progress: CGFloat) -> some View {
+        let lockProgress = reduceMotion ? (drawerOpen ? CGFloat(1) : .zero) :
+            min(1, max(0, progress))
+        return ZStack(alignment: .bottom) {
+            if !reduceMotion && !plusMenu && !installing && !launcherCovered && visible && scene == .active && !drawerOpen && lockProgress < 0.99 {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { frame in
+                    let phase = max(0, frame.date.timeIntervalSince(pulseStart)).truncatingRemainder(dividingBy: 2.6) / 2.6
+                    Circle().stroke(tint.button, lineWidth: 1.5)
+                        .frame(width: layout.size, height: layout.size)
+                        .scaleEffect(1 + 1.1 * phase)
+                        .opacity(0.6 * (1 - phase))
+                }
+                .opacity(1 - lockProgress)
+                .padding(.bottom, layout.lift)
+                .allowsHitTesting(false).accessibilityHidden(true)
+                .transition(.identity)
+            }
+            Button {
+                if drawerOpen { privateAction() }
+                else { setMenu(!plusMenu) }
+            } label: {
+                ZStack {
+                    Image(systemName: "plus")
+                        .font(.system(size: 28, weight: .medium))
+                        .rotationEffect(.degrees(plusMenu ? 45 : 0))
+                        .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.45), value: plusMenu)
+                        .foregroundColor(plusMenu ? .white : tint.buttonInk)
+                        .frame(width: layout.size, height: layout.size)
+                        .background(plusMenu ? Color.black : tint.button, in: Circle())
+                        .shadow(color: .black.opacity(0.22), radius: 12, y: 7)
+                    .opacity(1 - lockProgress)
+                    .scaleEffect(reduceMotion ? 1 : 1 - 0.12 * lockProgress)
+                    if lockProgress > 0 {
+                        MinimalDockLockFace(size: layout.size, unlocked: privateUnlocked,
+                            animate: drawerOpen && visible && !installing && !launcherCovered &&
+                                !plusMenu && scene == .active)
+                            .opacity(lockProgress)
+                            .scaleEffect(reduceMotion ? 1 : 0.88 + 0.12 * lockProgress)
+                    }
+                }
+                .frame(width: layout.size, height: layout.size)
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .modifier(ElasticPlus(phase: plusMenu ? 1 : 0))
+            .animation(reduceMotion ? nil : .linear(duration: 0.55), value: plusMenu)
+            .allowsHitTesting(drawerOpen ? lockProgress >= 0.75 : lockProgress <= 0.25)
+            .accessibilityIdentifier(drawerOpen ? "minimal.privateApps.lock" : "minimal.plus")
+            .accessibilityValue(drawerOpen
+                ? (privateUnlocked
+                   ? BloomBoxL10n.pick("Desbloqueado", "Unlocked", useEnglish: english)
+                   : BloomBoxL10n.pick("Bloqueado", "Locked", useEnglish: english))
+                : (plusMenu
+                   ? BloomBoxL10n.pick("Abierto", "Expanded", useEnglish: english)
+                   : BloomBoxL10n.pick("Cerrado", "Collapsed", useEnglish: english)))
+            .accessibilityLabel(drawerOpen
+                ? (privateUnlocked
+                   ? BloomBoxL10n.pick("Bloquear apps ocultas", "Lock hidden apps", useEnglish: english)
+                   : BloomBoxL10n.pick("Desbloquear apps ocultas", "Unlock hidden apps", useEnglish: english))
+                : BloomBoxL10n.pick("Más opciones", "More options", useEnglish: english))
+            .padding(.bottom, layout.lift)
+        }
     }
 
     private func menuSurface(_ layout: Metrics) -> some View {
