@@ -96,10 +96,18 @@ assert "context.canEvaluatePolicy(.deviceOwnerAuthentication" in private
 assert "try await context.evaluatePolicy(.deviceOwnerAuthentication" in private
 assert "privateAppsAuthentication === context" in private and "privateAppsAuthentication?.invalidate()" in private
 selected = private.split("private func openSelectedPrivateApp()", 1)[1]
-assert "scenePhase == .active && UIApplication.shared.applicationState == .active" in private
+assert "privateAppsScenePhase == .active && UIApplication.shared.applicationState == .active" in private
 assert "sharedModel.hiddenApps.contains { $0 === app }" in private
 assert private.index("try await context.evaluatePolicy(.deviceOwnerAuthentication") < private.index("privateAppsAwaitingForeground = PrivateAppsSession(")
-resume = private.split("private func resumePrivateAppsIfActive()", 1)[1]
+resume = private.split("private func resumePrivateAppsIfActive(allowInline: Bool = false)", 1)[1]
+handoff = private.split("private func finishInlinePrivateAppsUnlock", 1)[1].split("private func resumePrivateAppsIfActive", 1)[0]
+assert "privateAppsScenePhase = phase" in HOME
+assert "UIApplication.didEnterBackgroundNotification" in HOME
+assert "privateAppsAwaitingForeground?.id == pending.id" in handoff
+assert "ProcessInfo.processInfo.systemUptime <= pending.resumeBy" in handoff
+assert "if wasActive && activeNow" in handoff
+assert "resumePrivateAppsIfActive(allowInline: true)" in handoff
+assert "guard !session.inline || allowInline else { return }" in resume
 assert resume.index("guard privateAppsIsForeground") < resume.index("privateAppsSession = session")
 assert "onDismiss: privateAppsDidDismiss" in HOME
 assert selected.index("selection.sheetDismissed") < selected.index("pendingPrivateApp = nil")

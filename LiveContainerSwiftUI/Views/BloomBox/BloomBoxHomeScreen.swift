@@ -58,6 +58,9 @@ struct BloomBoxHomeScreen: View {
         let resumeBy: TimeInterval
         var sheetDismissed = false
     }
+    // The authentication callback can outlive the View value that started it.
+    // Read the latest scene phase from persistent state, not that old snapshot.
+    @State private var privateAppsScenePhase: ScenePhase = .inactive
     @State private var privateAppsAwaitingForeground: PrivateAppsSession?
     @State private var privateAppsInlineSession: PrivateAppsSession?
     @State private var privateAppsAuthentication: LAContext?
@@ -497,7 +500,13 @@ struct BloomBoxHomeScreen: View {
         } message: {
             Text(privateAppsError ?? "")
         }
+        .onAppear { privateAppsScenePhase = scenePhase }
+        .task(id: privateAppsAwaitingForeground?.id) {
+            guard let pending = privateAppsAwaitingForeground, pending.inline else { return }
+            await finishInlinePrivateAppsUnlock(pending)
+        }
         .onChange(of: scenePhase) { phase in
+            privateAppsScenePhase = phase
             if phase == .background || (phase != .active && privateAppsInlineSession != nil) {
                 closePrivateApps()
             }
@@ -505,6 +514,9 @@ struct BloomBoxHomeScreen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             if privateAppsInlineSession != nil { closePrivateApps() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            closePrivateApps()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             resumePrivateAppsIfActive()
@@ -647,7 +659,7 @@ struct BloomBoxHomeScreen: View {
     }
 
     @MainActor private var privateAppsIsForeground: Bool {
-        scenePhase == .active && UIApplication.shared.applicationState == .active
+        privateAppsScenePhase == .active && UIApplication.shared.applicationState == .active
     }
 
     private func isCurrentPrivateAppsSession(_ session: PrivateAppsSession) -> Bool {
@@ -658,9 +670,36 @@ struct BloomBoxHomeScreen: View {
         sharedModel.hiddenApps.contains { $0 === app }
     }
 
-    @MainActor private func resumePrivateAppsIfActive() {
+    @MainActor private func finishInlinePrivateAppsUnlock(_ pending: PrivateAppsSession) async {
+        // LocalAuthentication may finish before the system prompt and its two
+        // activation notifications settle. Wait for two foreground samples.
+        var wasActive = false
+        while !Task.isCancelled {
+            do { try await Task.sleep(nanoseconds: 90_000_000) } catch { return }
+            guard !Task.isCancelled, privateAppsAwaitingForeground?.id == pending.id,
+                  isCurrentPrivateAppsSession(pending), !installInProgress else { return }
+            guard ProcessInfo.processInfo.systemUptime <= pending.resumeBy else {
+                privateAppsAwaitingForeground = nil
+                if privateAppsIsForeground {
+                    privateAppsError = BloomBoxL10n.pick(
+                        "No se abrió el acceso privado. Toca el candado para intentar de nuevo.",
+                        "Private access did not open. Tap the lock to try again.", useEnglish: englishUI)
+                }
+                return
+            }
+            let activeNow = privateAppsIsForeground
+            if wasActive && activeNow {
+                resumePrivateAppsIfActive(allowInline: true)
+                return
+            }
+            wasActive = activeNow
+        }
+    }
+
+    @MainActor private func resumePrivateAppsIfActive(allowInline: Bool = false) {
         guard privateAppsIsForeground else { return }
         if let session = privateAppsAwaitingForeground {
+            guard !session.inline || allowInline else { return }
             privateAppsAwaitingForeground = nil
             guard isCurrentPrivateAppsSession(session), privateAppsSession == nil,
                   !installInProgress,
