@@ -15,7 +15,7 @@ struct BloomBoxAppleAccountView: View {
     @State private var busy = false
     @State private var failure: String?
     @State private var loginRecovery: LoginRecovery?
-    @State private var openRecoverySettings = false
+    @State private var recoverySettingsMode: String?
     private enum LoginRecovery: String, Identifiable {
         case reprovision = "login-reprovision-45061"
         case unavailable = "login-http-503"
@@ -158,9 +158,9 @@ struct BloomBoxAppleAccountView: View {
             Text(t("Se eliminará la sesión guardada del motor. Se conservarán los certificados; necesitarás volver a iniciar sesión para firmar.", "The engine's saved session will be removed. Certificates are kept; sign in again to sign apps."))
         }
         .sheet(item: $loginRecovery, onDismiss: {
-            if openRecoverySettings {
-                openRecoverySettings = false
-                launch(mode: "customizations")
+            if let mode = recoverySettingsMode {
+                recoverySettingsMode = nil
+                launch(mode: mode)
             }
         }) { recovery in
             ScrollView {
@@ -171,11 +171,17 @@ struct BloomBoxAppleAccountView: View {
                         Text(t("Auto Fix te lleva a Ajustes de SideStore. Entra a User Customizations y confirma «Reset adi.pb (keep headers)». Luego vuelve a iniciar sesión con el mismo servidor.",
                                "Auto Fix opens SideStore Settings. Open User Customizations and confirm “Reset adi.pb (keep headers)”. Then sign in again on the same server."))
                         Button(t("Auto Fix · Abrir ajustes", "Auto Fix · Open settings")) {
-                            openRecoverySettings = true
+                            recoverySettingsMode = "customizations"
                             loginRecovery = nil
                         }.buttonStyle(.borderedProminent)
                     } else {
                         Text(loginRecoveryMessage(recovery))
+                        if recovery == .unavailable || recovery == .timedOut {
+                            Button(t("Comprobar servidores", "Check servers")) {
+                                recoverySettingsMode = "anisette"
+                                loginRecovery = nil
+                            }.buttonStyle(.borderedProminent)
+                        }
                     }
                     loginRecoveryGuide
                     Button(t("Cerrar", "Close")) { loginRecovery = nil }
@@ -966,197 +972,7 @@ struct BloomSignRenewalView: View {
 
             if busy || checking || receipt != nil || completed || failure != nil {
                 Section(tr("Estado", "Status")) {
-                    if checking { ProgressView(tr("Consultando el motor…", "Checking the engine…")) }
-                    if busy {
-                        if progress > 0 {
-                            ProgressView(value: min(progress, 0.99)) {
-                                Text(progress >= 0.99 ? tr("Confirmando resultado…", "Confirming result…") : tr("Renovando firmas…", "Refreshing signatures…"))
-                            }
-                            Text("\(Int(min(progress, 0.99) * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        } else { ProgressView(tr("Iniciando motor…", "Starting engine…")) }
-                        Text(tr("Mantén BloomBox abierto y la VPN configurada.", "Keep BloomBox open with VPN configured.")).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let receipt, !busy {
-                        Label(resultText, systemImage: receipt.result(snapshot: snapshot) == .verified ? "checkmark.circle.fill" : "info.circle")
-                            .foregroundStyle(receipt.result(snapshot: snapshot) == .verified ? Color.green : Color.secondary)
-                        Text(tr("Fechas comprobadas", "Verified dates") + ": \(verifiedIDs.count)/\(receipt.baseline.count)").font(.subheadline.monospacedDigit())
-                        ProgressView(value: Double(verifiedIDs.count), total: Double(max(1, receipt.baseline.count)))
-                    }
-                    if completed && !busy {
-                        Text(tr("El motor terminó. Las fechas se comprueban por separado.", "Engine finished. Dates are verified separately.")).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if let failure {
-                        Label(errorText(failure), systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
-                        Text(tr("Código", "Code") + ": " + failure).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            Section(tr("Firmas instaladas", "Installed signatures")) {
-                if activeApps.isEmpty {
-                    Text(snapshot == nil ? tr("Registro no disponible", "Snapshot unavailable") : tr("No hay apps activas registradas", "No recorded active apps")).foregroundStyle(.secondary)
-                }
-                ForEach(activeApps) { app in
-                    let health = BloomSignExpiryHealth.classify(app.expiration)
-                    HStack(spacing: 12) {
-                        Image(systemName: "app.fill").font(.title2).foregroundStyle(.tint)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(app.name).font(.body.weight(.medium))
-                            Text(app.expiration, style: .date).font(.caption).foregroundStyle(.secondary)
-                            if verifiedIDs.contains(app.id) {
-                                Label(tr("Fecha extendida", "Date extended"), systemImage: "checkmark.circle.fill").font(.caption2).foregroundStyle(.green)
-                            }
-                        }
-                        Spacer(minLength: 8)
-                        VStack(alignment: .trailing, spacing: 4) {
-                            Group {
-                                if health == .expired { Text(tr("Vencida", "Expired")) }
-                                else { Text(app.expiration, style: .relative) }
-                            }
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(health == .expired || health == .urgent ? Color.red : health == .soon ? Color.orange : Color.green)
-                            Image(systemName: health == .expired || health == .urgent ? "exclamationmark.circle" : "clock").font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }.padding(.vertical, 3)
-                }
-                NavigationLink {
-                    BloomSignNativeAppsView()
-                } label: {
-                    Label(tr("Administrar o renovar una app", "Manage or refresh one app"), systemImage: "square.stack")
-                }.disabled(locked)
-            }
-            Section {
-                if !BloomSignSourceAdapter.available {
-                    Text(tr("El motor de firma no está disponible en esta compilación.", "Signing engine unavailable in this build.")).foregroundStyle(.secondary)
-                }
-                if receipt != nil {
-                    Button(tr("Descartar comprobación anterior", "Clear previous verification")) {
-                        BloomSignRenewalAdapter.clear()
-                        reload()
-                    }.disabled(locked)
-                }
-                Text(tr("Las fechas provienen del registro del motor; no son una comprobación criptográfica ni un inventario en tiempo real de iOS. La renovación utiliza el sistema original de firma.", "Dates come from the engine snapshot; they are not cryptographic verification or a live iOS inventory. Refresh uses the original signing pipeline."))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .navigationTitle(tr("Renovación", "Renewal"))
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(locked)
-        .onAppear { reload() }
-        .onChange(of: scenePhase) { phase in if phase == .active { reload() } }
-        .alert(tr("¿Renovar todas las firmas?", "Refresh all signatures?"), isPresented: $confirm) {
-            Button(tr("Renovar", "Refresh")) { start() }
-            Button(tr("Cancelar", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(tr("El motor decidirá qué apps activas puede renovar. Mantén BloomBox abierto; si se interrumpe, comprueba las fechas antes de reintentar.", "The engine decides which active apps it can refresh. Keep BloomBox open; if interrupted, check dates before retrying."))
-        }
-    }
-
-    private func safeCode(_ error: Error) -> String {
-        let code = (error as NSError).localizedDescription
-        let allowed = ["busy", "account", "shared-container", "source-api-unavailable", "liveprocess-unavailable", "signer-container-unavailable", "listener-unavailable", "interrupted", "launch-failed", "launch-timeout", "operation-timeout", "connection-failed", "refresh-not-confirmed", "engine-error", "unsupported"]
-        return allowed.contains(code) ? code : "not-confirmed"
-    }
-    private func errorText(_ code: String) -> String {
-        switch code {
-        case "busy": return tr("Ya hay una operación de firma en curso.", "A signing operation is already running.")
-        case "account": return tr("Revisa tu sesión de Apple.", "Check your Apple account session.")
-        case "launch-timeout", "launch-failed", "liveprocess-unavailable", "connection-failed", "listener-unavailable":
-            return tr("No se pudo conectar con el motor de firma.", "Could not connect to the signing engine.")
-        case "operation-timeout", "interrupted":
-            return tr("Operación interrumpida o fuera de tiempo. Actualiza la lista antes de reintentar.", "Operation interrupted or timed out. Update the list before retrying.")
-        case "refresh-not-confirmed":
-            return tr("El motor informó un fallo. Algunas apps podrían haberse renovado; revisa las fechas.", "Engine reported a failure. Some apps may have refreshed; check dates.")
-        case "vpn-connection":
-            return tr("Falló la conexión VPN. Auto Fix reintenta una sola vez si ninguna app fue renovada; revisa las fechas y la VPN.", "VPN connection failed. Auto Fix retries once only when no app was renewed; check dates and VPN.")
-        default: return tr("No se confirmó la operación. Revisa la cuenta y la conexión.", "Operation not confirmed. Check account and connection.")
-        }
-    }
-    @MainActor private func reload() {
-        snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps()
-        receipt = BloomSignRenewalAdapter.receipt()
-        if #available(iOS 16.2, *) {
-            Task { await BloomBoxExpiryReminderCenter.shared.synchronize() }
-        }
-    }
-    @MainActor private func check() {
-        guard !locked else { return }
-        checking = true
-        failure = nil
-        Task { @MainActor in
-            defer { checking = false; reload() }
-            do { try await BloomSignSourceAdapter.refreshPublishedApps() }
-            catch { failure = safeCode(error) }
-        }
-    }
-    @MainActor private func start() {
-        guard !locked, BloomSignSourceAdapter.available else { return }
-        busy = true
-        failure = nil
-        progress = 0
-        completed = false
-        Task { @MainActor in
-            defer { busy = false; reload() }
-            do {
-                try await BloomSignRenewalAdapter.renewDirectly { value in
-                    Task { @MainActor in
-                        if busy, value.isFinite { progress = max(progress, min(value, 1)) }
-                    }
-                }
-                completed = true
-            } catch { failure = safeCode(error) }
-        }
-    }
-}
-
-
-/// Native controls; no guest launch from this screen. Changes are acknowledged
-/// by the actual signer at its next cold start, not by an optimistic UI toggle.
-struct BloomSignNativePreferencesView: View {
-    let keys: [BloomSignPreference]
-    let heading: String
-    var showPairing = false
-    var showAutomation = false
-    var accentHex = "8A6CF4"
-    @Environment(\.colorScheme) private var scheme
-    @AppStorage(BloomBoxAutomaticPolicy.renewalKey) private var automaticRenewal = true
-    @AppStorage(BloomBoxAutomaticPolicy.cleanupKey) private var automaticCleanup = true
-    @AppStorage(BloomBoxAutomaticPolicy.alertsKey) private var importantNotifications = true
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var states: [BloomSignPreference: BloomSignPreferenceStatus] = [:]
-    @State private var available = false
-    @State private var pairingHost = false
-    @State private var pairingSigner = false
-    @State private var pairingMatches = false
-    @State private var failed = false
-    @State private var applying = false
-    @State private var choosePairing = false
-    @State private var confirmSync = false
-    @State private var applied = false
-    @State private var localVPNRepairResult: String?
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
-
-    private func label(_ key: BloomSignPreference) -> String {
-        switch key {
-        case .backgroundRefresh: return tr("Renovación en segundo plano", "Background refresh")
-        case .cellularRefresh: return tr("Renovar con datos móviles", "Refresh on cellular")
-        case .keepScreenAwake: return tr("Mantener pantalla activa", "Keep screen awake")
-        case .autoLaunch: return tr("Abrir app después de instalar", "Open app after install")
-        case .customizeAppID: return tr("Elegir identificador al instalar", "Choose identifier during install")
-        case .customizeProfile: return tr("Elegir perfil al instalar", "Choose profile during install")
-        case .customizeName: return tr("Personalizar nombre al instalar", "Customize display name during install")
-        case .reviewEntitlements: return tr("Revisar permisos solicitados", "Review requested entitlements")
-        case .customizeIcon: return tr("Elegir icono al instalar", "Choose icon during install")
-        case .localVPN: return tr("Usar VPN local", "Use local VPN")
-        case .localAnisette: return tr("Anisette en el dispositivo", "On-device Anisette")
-        case .disableAnisetteRotation: return tr("Desactivar rotación de Anisette", "Disable Anisette rotation")
-        }
-    }
-    @ViewBuilder private var preferenceSections: some View {
-            if showAutomation {
-                bloomSignPanel(glass: showAutomation, accentHex: accentHex) {
-                    Group {
+                    if checking { ProgressView(tr("Consultando el motor…", "Checking the e…3147 tokens truncated…roup {
                     Toggle(isOn: $automaticRenewal) {
                         Label(tr("Renovación automática de BloomBox", "Automatic BloomBox renewal"), systemImage: "arrow.clockwise")
                     }

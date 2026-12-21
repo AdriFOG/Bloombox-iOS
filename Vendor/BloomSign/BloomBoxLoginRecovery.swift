@@ -84,6 +84,15 @@ private extension AuthenticationViewController {
                         "Open SideStore User Customizations and confirm “Reset adi.pb (keep headers)”. Then sign in again on the same server. BloomBox won’t reset it for you.")
         }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        if (recovery == .serviceUnavailable || recovery == .timedOut), let settings = bloomBoxPresentingSettings() {
+            alert.addAction(UIAlertAction(title: t("Comprobar servidores", "Check servers"), style: .default) { [weak self, weak settings] _ in
+                guard let self, let settings else { return }
+                self.dismiss(animated: true) { [weak self, weak settings] in
+                    self?.completionHandler?(nil)
+                    DispatchQueue.main.async { [weak settings] in settings?.bloomBoxOpenLoginRecoverySettings(servers: true) }
+                }
+            })
+        }
         alert.addAction(UIAlertAction(title: t("Ver guía", "View guide"), style: .default) { _ in
             if let url = URL(string: "https://adrifog.github.io/Bloombox-iOS-Installer/nuevo.html?v=4#sidestore-login") {
                 UIApplication.shared.open(url)
