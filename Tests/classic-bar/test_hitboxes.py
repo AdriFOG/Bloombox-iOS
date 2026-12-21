@@ -20,8 +20,24 @@ assert "if (!visible)" in guide and "[guide removeFromSuperview]" in guide
 assert "min" not in guide.split("guide.layer.borderColor", 1)[1]
 assert "acceptsTouch ? UIColor.systemGreenColor : UIColor.systemOrangeColor" in guide
 opening = guest.split("- (void)showImmersiveMenu", 1)[1].split("- (void)scheduleImmersiveMenuDismissal", 1)[0]
-assert opening.index("button.userInteractionEnabled = NO") < opening.index("[self refreshClassicHitboxes]")
-assert opening.index("button.userInteractionEnabled = YES") < opening.index("visible:[BloomClassicBar hitboxesEnabled]")
-assert "drag.allowableMovement = 16" in guest and "gesture.minimumPressDuration = values.duration" in settings
+assert "button.userInteractionEnabled = NO" not in opening and "button.transform" not in opening
+assert "UIViewAnimationOptionAllowUserInteraction" in opening
+assert "visual.transform" in opening and "visual.alpha" in opening
+assert "view = view.superview" in guide
+closing = guest.split("- (void)hideImmersiveMenu {", 1)[1].split("- (void)immersiveGoHome", 1)[0]
+assert closing.index("backdrop.userInteractionEnabled = NO") < closing.index("[self refreshClassicHitboxes]")
+assert "drag.allowableMovement = 16" in guest and "drag.cancelsTouchesInView = YES" in guest
+assert "gesture.minimumPressDuration = values.duration" in settings
 assert "pointInside:" not in guide and "addGestureRecognizer:" not in guide
-print("PASS: optional, noninteractive guides use real control bounds and readiness")
+drag = guest.split("- (void)dragImmersiveHandle:", 1)[1].split("- (void)viewDidLayoutSubviews", 1)[0]
+began, moved = drag.split("} else if (gesture.state == UIGestureRecognizerStateChanged)", 1)
+assert "self.immersiveHandleDragging = NO;" in began and "hideImmersiveMenuImmediately" not in began
+assert moved.index("if (travel < moveThreshold) return;") < moved.index("self.immersiveHandleDragging = YES;")
+assert "gesture.state == UIGestureRecognizerStateEnded && travel < moveThreshold" in moved
+assert moved.count("[self toggleImmersiveMenu]") == 1
+assert moved.index("if (gesture.state != UIGestureRecognizerStateEnded)") < moved.index('setInteger:closest forKey:')
+assert "height - safe.bottom - 24" in guest
+assert "minimum:safe.top + halfHeight" in moved and "safe.bottom - halfHeight" in moved
+assert "convertRect:window.safeAreaLayoutGuide.layoutFrame fromView:window" in guest
+assert "CGSizeEqualToSize(self.immersiveMenuSize" in guest and "UIEdgeInsetsEqualToEdgeInsets" in guest
+print("PASS: fixed menu targets, stationary hold-release, drag intent, safe edges and overlay readiness")
