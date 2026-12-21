@@ -4,6 +4,44 @@ import Foundation
 enum BloomBoxNewsCachePolicy {
     static let maxBytes = 64 * 1024 * 1024
 
+    static let maxFeedBytes = 256_000
+    static let maxFeedFiles = 8
+
+    private static func feedFile(in folder: URL, key: String) -> URL? {
+        guard key.utf8.count == 64,
+              key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        return folder.appendingPathComponent(key).appendingPathExtension("json")
+    }
+
+    static func readFeed(in folder: URL, key: String) throws -> Data? {
+        guard let url = feedFile(in: folder, key: key),
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let size = values.fileSize, (1...maxFeedBytes).contains(size) else { return nil }
+        let data = try Data(contentsOf: url)
+        return data.count <= maxFeedBytes ? data : nil
+    }
+
+    static func storeFeed(_ data: Data, in folder: URL, key: String) throws {
+        guard let url = feedFile(in: folder, key: key), (1...maxFeedBytes).contains(data.count) else { return }
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        if (try? readFeed(in: folder, key: key)) == data { return }
+        try data.write(to: url, options: .atomic)
+        let fields: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        let entries = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(fields),
+                                                 options: .skipsHiddenFiles).compactMap { file -> (URL, Date)? in
+            guard file.pathExtension == "json", file != url,
+                  feedFile(in: folder, key: file.deletingPathExtension().lastPathComponent) != nil,
+                  let values = try? file.resourceValues(forKeys: fields),
+                  values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+            return (file, values.contentModificationDate ?? .distantPast)
+        }
+        for (file, _) in entries.sorted(by: { $0.1 > $1.1 }).dropFirst(maxFeedFiles - 1) {
+            try? fm.removeItem(at: file)
+        }
+    }
+
     static func feedLanguage(preferred: String, system: String) -> String {
         let effective = (preferred == "system" ? system : preferred)
             .lowercased().replacingOccurrences(of: "_", with: "-")

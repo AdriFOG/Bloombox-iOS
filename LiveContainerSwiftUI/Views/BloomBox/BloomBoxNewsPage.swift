@@ -457,7 +457,7 @@ private struct BloomBoxGameBoxNewsWidget: View {
 private struct BloomBoxNewsFeed: Decodable {
     let posts: [BloomBoxNewsPost]
 }
-private struct BloomBoxNewsPost: Decodable, Identifiable {
+private struct BloomBoxNewsPost: Decodable, Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let text: String
@@ -465,10 +465,23 @@ private struct BloomBoxNewsPost: Decodable, Identifiable {
 }
 
 struct BloomBoxGameBoxNewsView: View {
-    var body: some View { VStack(spacing: 12) { BloomBoxUpdateNewsCard(); BloomBoxRemoteNewsSection() } }
+    var cacheFirst = false
+    var body: some View {
+        VStack(spacing: 12) {
+            BloomBoxUpdateNewsCard()
+            BloomBoxRemoteNewsSection(cacheFirst: cacheFirst)
+        }
+    }
 }
 
 private struct BloomBoxRemoteNewsSection: View {
+    let cacheFirst: Bool
+    init(cacheFirst: Bool = false) { self.cacheFirst = cacheFirst }
+    @Environment(\.minimalTabVisible) private var tabVisible
+    @AppStorage("BloomBox.Minimal.News.SelectedSource", store: LCUtils.appGroupUserDefault)
+    private var savedSelectionSource = ""
+    @AppStorage("BloomBox.Minimal.News.SelectedID", store: LCUtils.appGroupUserDefault)
+    private var savedSelectionID = ""
     @AppStorage("BloomBoxNewsFeedURL", store: LCUtils.appGroupUserDefault)
     private var feedAddress = ""
     @AppStorage("BloomBoxPreferredLanguage", store: LCUtils.appGroupUserDefault)
@@ -507,6 +520,7 @@ private struct BloomBoxRemoteNewsSection: View {
     @State private var feedDraft = ""
 
     @State private var refreshRevision = 0
+    @State private var lastRequestKey: String?
     @State private var currentPostIndex = 0
     @State private var expandedPost: BloomBoxNewsPost?
 
@@ -520,6 +534,7 @@ private struct BloomBoxRemoteNewsSection: View {
                 if posts.count > 1 {
                     Button {
                         currentPostIndex = (currentPostIndex + posts.count - 1) % posts.count
+                        rememberSelection()
                     } label: {
                         Image(systemName: "chevron.left")
                     }
@@ -527,6 +542,7 @@ private struct BloomBoxRemoteNewsSection: View {
                     .accessibilityLabel(newsText("Noticia anterior", "Previous news", "Notícia anterior"))
                     Button {
                         currentPostIndex = (currentPostIndex + 1) % posts.count
+                        rememberSelection()
                     } label: {
                         Image(systemName: "chevron.right")
                     }
@@ -565,7 +581,7 @@ private struct BloomBoxRemoteNewsSection: View {
                             // Constrain the image to the actual card width. A wide
                             // banner must not define the width of the entire news card.
                             GeometryReader { imageGeometry in
-                                BloomBoxRemoteNewsImage(url: url)
+                                BloomBoxRemoteNewsImage(url: url, cacheFirst: cacheFirst)
                                     .frame(width: imageGeometry.size.width, height: 118)
                                     .clipped()
                             }
@@ -596,7 +612,10 @@ private struct BloomBoxRemoteNewsSection: View {
                 .accessibilityHint(newsText("Abrir noticia completa", "Open full article", "Abrir notícia completa"))
             }
         }
-        .task(id: "\(refreshRevision)|\(activeFeed)") { await refresh() }
+        .task(id: "\(refreshRevision)|\(activeFeed)|\(!cacheFirst || tabVisible)") {
+            guard !cacheFirst || tabVisible else { return }
+            await refresh()
+        }
         .sheet(item: $expandedPost) { post in
             NavigationView {
                 GeometryReader { sheetGeometry in
@@ -658,17 +677,46 @@ private struct BloomBoxRemoteNewsSection: View {
         .accessibilityIdentifier("bloombox.news.remote")
     }
 
+    private func rememberSelection() {
+        guard cacheFirst, posts.indices.contains(currentPostIndex) else { return }
+        savedSelectionSource = activeFeed
+        savedSelectionID = posts[currentPostIndex].id
+    }
+
     @MainActor private func refresh() async {
-        guard let url = URL(string: activeFeed), url.scheme?.lowercased() == "https" else {
+        let source = activeFeed
+        let revision = refreshRevision
+        let requestKey = "\(revision)|\(source)"
+        guard !cacheFirst || lastRequestKey != requestKey else { return }
+        guard let url = URL(string: source), BloomBoxNewsCachePolicy.isHTTPS(url) else {
+            if displayedSource != source { posts = []; currentPostIndex = 0; expandedPost = nil }
             error = newsText("La fuente debe ser HTTPS.", "The source must use HTTPS.", "A fonte deve usar HTTPS."); return
         }
-        let revision = refreshRevision
-        let source = activeFeed
-        if displayedSource != nil && displayedSource != source {
+        let loader = MinimalNewsLoader.shared
+        if displayedSource != source {
             posts = []
             currentPostIndex = 0
             expandedPost = nil
+            error = nil
+            if cacheFirst {
+                let cached = await loader.cachedPosts(source: source)
+                guard !Task.isCancelled, revision == refreshRevision, source == activeFeed else { return }
+                if let cached {
+                    posts = cached
+                    if savedSelectionSource == source, let index = cached.firstIndex(where: { $0.id == savedSelectionID }) {
+                        currentPostIndex = index
+                    }
+                }
+            }
+            displayedSource = source
         }
+        // Initial automatic checks yield to startup. Manual refresh and a
+        // first launch with no matching cache do not wait.
+        if cacheFirst && !posts.isEmpty && revision == 0 {
+            do { try await Task.sleep(nanoseconds: 3_000_000_000) }
+            catch { return }
+        }
+        guard !Task.isCancelled, revision == refreshRevision, source == activeFeed else { return }
         loading = true
         defer { if revision == refreshRevision && source == activeFeed { loading = false } }
         do {
@@ -676,25 +724,47 @@ private struct BloomBoxRemoteNewsSection: View {
             request.cachePolicy = .reloadIgnoringLocalCacheData
             request.timeoutInterval = 15
             var (data, response) = try await URLSession.shared.data(for: request)
-            // If the Portuguese edition isn't available yet, fall back only for the built-in source.
+            // Keep the existing fallback, but never replace cached pt-BR with
+            // fallback English on a transient 404.
+            var usedFallback = false
             if (response as? HTTPURLResponse)?.statusCode == 404,
                source == Self.officialFeed("pt-BR"), let fallback = URL(string: Self.officialFeed("en")) {
+                if cacheFirst && !posts.isEmpty { lastRequestKey = requestKey; return }
                 try Task.checkCancellation()
                 var fallbackRequest = request
                 fallbackRequest.url = fallback
                 (data, response) = try await URLSession.shared.data(for: fallbackRequest)
+                usedFallback = true
             }
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  data.count <= 256_000 else { throw BloomBoxMotionMedia.failure("La lista de noticias no está disponible.") }
-            let next = try await MinimalNewsLoader.shared.posts(data)
+                  data.count <= BloomBoxNewsCachePolicy.maxFeedBytes else {
+                throw BloomBoxMotionMedia.failure("La lista de noticias no está disponible.")
+            }
+            let next = try await loader.posts(data)
             guard !Task.isCancelled, revision == refreshRevision, source == activeFeed else { return }
-            posts = next
-            displayedSource = source
-            currentPostIndex = min(currentPostIndex, max(0, posts.count - 1))
-            error = nil
+            if cacheFirst {
+                lastRequestKey = requestKey
+                guard !next.isEmpty else { return }
+                if next != posts {
+                    let currentID = currentPostIndex > 0 && posts.indices.contains(currentPostIndex)
+                        ? posts[currentPostIndex].id : nil
+                    posts = next
+                    currentPostIndex = currentID.flatMap { id in next.firstIndex { $0.id == id } } ?? 0
+                    rememberSelection()
+                }
+                error = nil
+                if !usedFallback { await loader.storePosts(data, source: source) }
+            } else {
+                posts = next
+                currentPostIndex = min(currentPostIndex, max(0, posts.count - 1))
+                error = nil
+            }
         } catch {
             guard !Task.isCancelled, revision == refreshRevision, source == activeFeed else { return }
-            self.error = newsText("No se pudieron cargar las noticias. Desliza o toca actualizar para intentar otra vez.", "Could not load news. Tap refresh to try again.", "Não foi possível carregar as notícias. Toque em atualizar para tentar novamente.")
+            if cacheFirst { lastRequestKey = requestKey }
+            if posts.isEmpty {
+                self.error = newsText("No se pudieron cargar las noticias. Desliza o toca actualizar para intentar otra vez.", "Could not load news. Tap refresh to try again.", "Não foi possível carregar as notícias. Toque em atualizar para tentar novamente.")
+            }
         }
     }
 }
@@ -702,6 +772,7 @@ private struct BloomBoxRemoteNewsSection: View {
 private struct BloomBoxRemoteNewsImage: View {
     let url: URL
     var fit: Bool = false
+    var cacheFirst = false
     @State private var prepared: BloomBoxPreparedGIF?
     @Environment(\.minimalTabVisible) private var tabVisible
     @Environment(\.scenePhase) private var scenePhase
@@ -713,15 +784,21 @@ private struct BloomBoxRemoteNewsImage: View {
                                              paused: scenePhase != .active || !tabVisible,
                                              clearBackground: true, preparedGIF: prepared)
                 } else {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Group {
+                        if cacheFirst { Color.clear }
+                        else { ProgressView() }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 AsyncImage(url: url) { image in
                     image.resizable().aspectRatio(contentMode: fit ? .fit : .fill)
                 } placeholder: {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .frame(height: fit ? 150 : nil)
+                    Group {
+                        if cacheFirst { Color.clear }
+                        else { ProgressView() }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: fit ? 150 : nil)
                 }
             }
         }
@@ -730,7 +807,10 @@ private struct BloomBoxRemoteNewsImage: View {
             guard url.pathExtension.lowercased() == "gif",
                   BloomBoxNewsCachePolicy.isHTTPS(url) else { return }
             let loader = MinimalNewsLoader.shared
-            if let cached = await loader.cached(url), !Task.isCancelled { prepared = cached }
+            if let cached = await loader.cached(url), !Task.isCancelled {
+                prepared = cached
+                if cacheFirst { return }
+            }
             guard !Task.isCancelled else { return }
             if let updated = try? await loader.refresh(url), !Task.isCancelled, prepared !== updated {
                 prepared = updated
@@ -746,6 +826,24 @@ private actor MinimalNewsLoader {
     private weak var last: BloomBoxPreparedGIF?
     private let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("BloomBoxNewsGIF", isDirectory: true)
+
+    private let feedDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("BloomBoxNewsFeeds", isDirectory: true)
+
+    func cachedPosts(source: String) -> [BloomBoxNewsPost]? {
+        guard !Task.isCancelled,
+              let data = try? BloomBoxNewsCachePolicy.readFeed(in: feedDirectory, key: feedKey(source)) else { return nil }
+        return try? posts(data)
+    }
+
+    func storePosts(_ data: Data, source: String) {
+        guard !Task.isCancelled else { return }
+        try? BloomBoxNewsCachePolicy.storeFeed(data, in: feedDirectory, key: feedKey(source))
+    }
+
+    private func feedKey(_ source: String) -> String {
+        SHA256.hash(data: Data(source.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
 
     func posts(_ data: Data) throws -> [BloomBoxNewsPost] {
         try Task.checkCancellation()

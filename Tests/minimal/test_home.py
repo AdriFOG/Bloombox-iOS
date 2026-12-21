@@ -109,7 +109,7 @@ for height in (548, 647, 759, 818, 932):
             rows.add(int((grid + 13) // 90))
             previous = grid
         assert {1, 2, 3} <= rows
-assert 'BloomBoxGameBoxNewsView()' in feed and 'BloomBoxRemoteNewsSection()' in news
+assert 'BloomBoxGameBoxNewsView(cacheFirst: true)' in feed and 'BloomBoxRemoteNewsSection(cacheFirst: cacheFirst)' in news
 assert 'recommendations(communityPicks)' in feed and 'BloomBoxMinimalRecommendations(apps: apps, community: community)' in adapter
 shelf = store.split('struct BloomBoxMinimalRecommendations')[1]
 assert 'catalog.$listings' in shelf and 'ports.$iosPorts' in shelf
@@ -386,3 +386,19 @@ assert "access.apps.filter" in private_grid and "LiveBoardIconImage(app: app" in
 assert "access.launch(app)" in private_grid and "gridIndex.snapshot" not in private_grid
 assert "guard !open else { return }\n        privateDrawer.lock()" in home
 print("PASS: Minimal private drawer and bounded Dock lock motion contracts")
+
+# Cold startup remains local, bounded and unrelated to the drawer gesture.
+assert "MinimalColdStart.claim()" in home and "guard firstStart && !reduceMotion" in home
+assert "MinimalColdStartSweep(surface:" in home and ".allowsHitTesting(false).accessibilityHidden(true)" in home
+assert "content.modifier(BloomBoxAliveEntrance(" in motion
+warmup = home.split("private func prewarmDrawerIcons()", 1)[1].split("private func appsGrid(", 1)[0]
+assert "snapshot.rows.prefix(8)" in warmup and "16_000_000" in warmup
+assert "guard drawerWarmupID == id, !draggingDrawer, !Task.isCancelled" in warmup
+assert "guest.warmIcon?(isDark)" in warmup and "LiveBoardIconStore.image(app" in adapter
+news_refresh = news.split("private func refresh() async", 1)[1].split("private struct BloomBoxRemoteNewsImage", 1)[0]
+assert news_refresh.index("cachedPosts(source: source)") < news_refresh.index("3_000_000_000") < news_refresh.index("URLSession.shared.data")
+assert "cacheFirst && !posts.isEmpty && revision == 0" in news_refresh
+assert "if next != posts" in news_refresh and "guard !next.isEmpty else { return }" in news_refresh
+assert "revision == refreshRevision, source == activeFeed" in news_refresh
+assert "if !usedFallback { await loader.storePosts(data, source: source) }" in news_refresh
+print("PASS: one-shot startup, cancellable two-row warm-up and cache-first News routing")

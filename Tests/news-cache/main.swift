@@ -40,3 +40,24 @@ check(BloomBoxNewsCachePolicy.feedLanguage(preferred: "en", system: "pt-BR") == 
       "An explicit English choice still loads the English edition")
 check(BloomBoxNewsCachePolicy.feedLanguage(preferred: "es", system: "en-US") == "es",
       "The Spanish edition remains selectable")
+
+let feeds = folder.appendingPathComponent("feeds", isDirectory: true)
+let key1 = String(repeating: "a", count: 64)
+let key2 = String(repeating: "b", count: 64)
+let sample = Data(#"{"posts":[{"id":"notice","title":"Title","text":"Text"}]}"#.utf8)
+try BloomBoxNewsCachePolicy.storeFeed(sample, in: feeds, key: key1)
+let restored = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: key1)
+let other = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: key2)
+check(restored == sample && other == nil, "Feed data is reusable and isolated by source")
+try BloomBoxNewsCachePolicy.storeFeed(Data(repeating: 1, count: BloomBoxNewsCachePolicy.maxFeedBytes + 1), in: feeds, key: key1)
+let afterOversize = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: key1)
+check(afterOversize == sample, "An oversize response must not replace a good cache")
+try BloomBoxNewsCachePolicy.storeFeed(sample, in: feeds, key: "../not-a-key")
+let invalid = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: "../not-a-key")
+check(invalid == nil, "The cache only accepts canonical local names")
+for index in 0..<12 {
+    try BloomBoxNewsCachePolicy.storeFeed(sample, in: feeds, key: String(format: "%064x", index))
+}
+let savedFeeds = try fm.contentsOfDirectory(atPath: feeds.path)
+check(savedFeeds.count == BloomBoxNewsCachePolicy.maxFeedFiles, "The feed file count stays bounded")
+print("BloomBox News feed cache: reuse, source isolation, size and eviction passed.")

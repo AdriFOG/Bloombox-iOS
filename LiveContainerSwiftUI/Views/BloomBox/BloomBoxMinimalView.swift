@@ -10,6 +10,7 @@ struct BBMinimalGuest {
     let manage: () -> Void
     let shortcut: (() -> Void)?
     let uninstall: (() -> Void)?
+    var warmIcon: (@MainActor (Bool) -> Void)? = nil
 }
 
 struct MinimalPrivateDrawerAccess {
@@ -123,6 +124,14 @@ struct BloomBoxMinimalView: View {
     @State private var drawerResetRevision = 0
     @State private var lastDrawerDragEnd = -Double.infinity
     @State private var entranceFinished = false
+    @State private var coldSweep = false
+    @State private var warmDrawerKeys: Set<String> = []
+
+    private var drawerWarmupID: String? {
+        guard homeVisualsActive, !apps.isEmpty, !drawer, !draggingDrawer, !drawerFlickSettle,
+              drawerCleanup == nil, !plusMenu, !installVisible, !profileCardPresented else { return nil }
+        return profileID + (isDark ? ":dark" : ":light")
+    }
 
     @AppStorage(BloomBoxProfileStore.activeKey, store: LiveContainerPreferencesAdapter.defaults)
     private var profileID = BloomBoxUserProfile.primaryID
@@ -242,6 +251,11 @@ struct BloomBoxMinimalView: View {
                 }
             }
             .animation(movement, value: plusMenu)
+            .overlay {
+                if coldSweep && !reduceMotion && homeVisualsActive {
+                    MinimalColdStartSweep(surface: tint.background)
+                }
+            }
         }
         .environment(\.minimalLauncherCovered, launcherCovered)
         .onAppear {
@@ -252,15 +266,25 @@ struct BloomBoxMinimalView: View {
             guard let host = notification.object as? VirtualWindowsHostView else { return }
             launcherCovered = host.bloomBoxLauncherCovered
         }
-        .task {
-            guard !entranceFinished else { return }
-            // Begin after the initial layout, without a permanent feed or timer.
-            if !reduceMotion { try? await Task.sleep(nanoseconds: 24_000_000) }
-            guard !Task.isCancelled else { return }
-            entranceFinished = true
+        .task(id: homeVisualsActive) {
+            guard homeVisualsActive, !entranceFinished else { return }
+            let firstStart = MinimalColdStart.claim()
+            guard firstStart && !reduceMotion else { entranceFinished = true; return }
+            coldSweep = true
+            defer { coldSweep = false }
+            do {
+                // The sweep starts immediately. Give local icons a bounded
+                // head start, without waiting for any feed or disk operation.
+                try await Task.sleep(nanoseconds: 190_000_000)
+                entranceFinished = true
+                try await Task.sleep(nanoseconds: 200_000_000)
+            } catch {
+                entranceFinished = true
+            }
         }
+        .task(id: drawerWarmupID) { await prewarmDrawerIcons() }
         .onChange(of: reduceMotion) { enabled in
-            if enabled { entranceFinished = true }
+            if enabled { coldSweep = false; entranceFinished = true }
         }
         .onChange(of: privateDrawer.unlocked) { _ in
             drawerQuery.clear()
@@ -650,6 +674,31 @@ struct BloomBoxMinimalView: View {
         .contextMenu { BloomBoxROMRemovalAction(game: rom) }
     }
 
+    @MainActor private func prewarmDrawerIcons() async {
+        guard let id = drawerWarmupID else { return }
+        do { try await Task.sleep(nanoseconds: 32_000_000) }
+        catch { return }
+        guard drawerWarmupID == id, !Task.isCancelled else { return }
+        let snapshot = gridIndex.snapshot(apps: apps, androidApps: androidApps,
+                                          roms: romTiles.games, usage: usage, profile: profileID)
+        // Resolve only the first two rows, using the same icon cache and
+        // current visible inventory. Yield between cache misses.
+        let guests = snapshot.rows.prefix(8).compactMap { row -> BBMinimalGuest? in
+            guard case let .guest(index) = row.entry.source, apps.indices.contains(index) else { return nil }
+            return apps[index]
+        }
+        for guest in guests {
+            do { try await Task.sleep(nanoseconds: 16_000_000) }
+            catch { return }
+            guard drawerWarmupID == id, !draggingDrawer, !Task.isCancelled else { return }
+            let key = id + ":" + guest.key
+            guard !warmDrawerKeys.contains(key) else { continue }
+            if warmDrawerKeys.count >= 32 { warmDrawerKeys.removeAll(keepingCapacity: true) }
+            warmDrawerKeys.insert(key)
+            guest.warmIcon?(isDark)
+        }
+    }
+
     private func appsGrid(homeOnly: Bool = false) -> some View {
         let snapshot = gridIndex.snapshot(apps: apps, androidApps: androidApps,
             roms: romTiles.games, usage: usage, profile: profileID)
@@ -812,6 +861,10 @@ struct BloomBoxMinimalView: View {
     }
 
     private func setDrawer(_ open: Bool, fromGesture: Bool = false, quickFlick: Bool = false) {
+        if open && !entranceFinished {
+            coldSweep = false
+            entranceFinished = true
+        }
         let pendingClose = drawerCleanup != nil
         drawerCleanup?.cancel()
         drawerCleanup = nil
@@ -886,7 +939,7 @@ struct BloomBoxMinimalView: View {
             BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHomeKeys, openBloom: openBloomHighlight)
                 .environment(\.minimalMotionControls, true)
                 .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.19))
-            BloomBoxGameBoxNewsView()
+            BloomBoxGameBoxNewsView(cacheFirst: true)
                 .environment(\.minimalMotionControls, true)
             recommendations(communityPicks)
                 .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.24))
@@ -934,6 +987,36 @@ struct BloomBoxMinimalView: View {
                 visited.insert(section)
                 activeTab = section
             }
+        }
+    }
+}
+
+@MainActor private enum MinimalColdStart {
+    private static var claimed = false
+    static func claim() -> Bool {
+        guard !claimed else { return false }
+        claimed = true
+        return true
+    }
+}
+
+private struct MinimalColdStartSweep: View {
+    let surface: Color
+    @State private var moved = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            LinearGradient(colors: [surface, surface, surface.opacity(0)],
+                           startPoint: .trailing, endPoint: .leading)
+                .frame(width: geometry.size.width * 1.25)
+                .offset(x: moved ? geometry.size.width : -geometry.size.width * 0.25)
+        }
+        .clipped().ignoresSafeArea()
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .task {
+            // Wait a frame so SwiftUI commits the initial position.
+            do { try await Task.sleep(nanoseconds: 16_000_000) } catch { return }
+            withAnimation(.easeInOut(duration: 0.36)) { moved = true }
         }
     }
 }
