@@ -37,6 +37,9 @@
 @property(nonatomic) CGPoint immersiveHandleTouchOffset;
 @end
 
+// Tag belongs to a noninteractive visual guide inside each actual control.
+static const NSInteger BloomClassicHitboxTag = 7416;
+
 @implementation DecoratedAppSceneViewController
 - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC {
     return [self initWindowName:windowName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC fullScreen:NO];
@@ -183,8 +186,51 @@
                                                  name:@"BloomBox.GuestNavigationChanged" object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(classicHandleChanged:)
                                                  name:@"BloomBox.ClassicHandleChanged" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(classicHitboxesChanged:)
+                                                 name:@"BloomBox.ClassicHandleHitboxesChanged" object:nil];
+    [self refreshClassicHitboxes];
     [self positionImmersiveHandleAnimated:NO];
     [self updateImmersiveMenuVisibility];
+}
+
+- (void)classicHitboxesChanged:(NSNotification *)notification {
+    [self refreshClassicHitboxes];
+}
+
+// Attach to the real control's bounds, so the guide follows rotation,
+// layout and transforms. Never override pointInside or add a recognizer.
+- (void)setClassicHitboxForControl:(UIButton *)button visible:(BOOL)visible handle:(BOOL)handle {
+    UIView *guide = [button viewWithTag:BloomClassicHitboxTag];
+    if (!visible) {
+        if (guide && !handle) button.layer.masksToBounds = YES;
+        [guide removeFromSuperview];
+        return;
+    }
+    if (!guide) {
+        guide = [[UIView alloc] initWithFrame:button.bounds];
+        guide.tag = BloomClassicHitboxTag;
+        guide.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        guide.userInteractionEnabled = NO;
+        guide.accessibilityElementsHidden = YES;
+        guide.layer.borderWidth = 2;
+        // The bubbles look round, but their UIKit touch bounds are rectangular.
+        // Their glass is clipped separately; let the guide show all four corners.
+        if (!handle) button.layer.masksToBounds = NO;
+        [button addSubview:guide];
+    }
+    BOOL acceptsTouch = button.userInteractionEnabled && button.isEnabled;
+    UIColor *color = handle ? UIColor.systemCyanColor :
+        (acceptsTouch ? UIColor.systemGreenColor : UIColor.systemOrangeColor);
+    guide.layer.borderColor = color.CGColor;
+    guide.backgroundColor = [color colorWithAlphaComponent:.20];
+}
+
+- (void)refreshClassicHitboxes {
+    BOOL enabled = [BloomClassicBar hitboxesEnabled];
+    [self setClassicHitboxForControl:self.immersiveMenuHandle visible:enabled handle:YES];
+    for (UIButton *button in self.immersiveMenuButtons) {
+        [self setClassicHitboxForControl:button visible:enabled handle:NO];
+    }
 }
 
 - (void)classicHandleChanged:(NSNotification *)notification {
@@ -502,6 +548,7 @@
         button.transform = birth;
         button.userInteractionEnabled = NO;
     }
+    [self refreshClassicHitboxes];
     [self.immersiveMenuButtons enumerateObjectsUsingBlock:^(UIButton *button, NSUInteger index, BOOL *stop) {
         [UIView animateWithDuration:reduceMotion ? .18 : .46
                               delay:reduceMotion ? 0 : index * .055
@@ -510,7 +557,10 @@
                             options:UIViewAnimationOptionCurveEaseOut
                          animations:^{ button.transform = CGAffineTransformIdentity; }
                          completion:^(__unused BOOL finished) {
-            if (self.immersiveMenuBackdrop == backdrop) button.userInteractionEnabled = YES;
+            if (self.immersiveMenuBackdrop == backdrop) {
+                button.userInteractionEnabled = YES;
+                [self setClassicHitboxForControl:button visible:[BloomClassicBar hitboxesEnabled] handle:NO];
+            }
         }];
     }];
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];

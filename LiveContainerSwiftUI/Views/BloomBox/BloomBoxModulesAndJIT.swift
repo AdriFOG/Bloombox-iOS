@@ -645,8 +645,7 @@ struct BloomBoxModulesPanel: View {
             .accessibilityIdentifier("bloombox.modules.\(module.rawValue).open")
             if module == .experimental {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("Experimentos · Funciones avanzadas", systemImage: "flask.fill")
-                        .font(.headline)
+                    BloomClassicExperimentsHeading()
                     Picker("Idioma de BloomBox", selection: $preferredLanguage) {
                         Text("Automático (iPhone)").tag("system")
                         Text("Español").tag("es")

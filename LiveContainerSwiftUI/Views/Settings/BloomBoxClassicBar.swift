@@ -52,6 +52,53 @@ public final class BloomClassicBar: NSObject {
     }
 }
 
+enum BloomClassicHitboxDiagnostics {
+    static let key = "BloomBox.ClassicHandle.ShowHitboxes"
+    static let changed = Notification.Name("BloomBox.ClassicHandleHitboxesChanged")
+}
+
+extension BloomClassicBar {
+    @MainActor @objc(hitboxesEnabled)
+    public static func hitboxesEnabled() -> Bool {
+        LiveContainerPreferencesAdapter.defaults.bool(forKey: BloomClassicHitboxDiagnostics.key)
+    }
+}
+
+struct BloomClassicExperimentsHeading: View {
+    @AppStorage(BloomClassicHitboxDiagnostics.key, store: LiveContainerPreferencesAdapter.defaults)
+    private var showHitboxes = false
+    @State private var revealed = false
+
+    private func tr(_ es: String, _ en: String, _ pt: String) -> String {
+        if BloomBoxL10n.isBrazilianPortuguese { return pt }
+        return BloomBoxL10n.isEnglish ? en : es
+    }
+
+    var body: some View {
+        Label("Experimentos · Funciones avanzadas", systemImage: "flask.fill")
+            .font(.headline)
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: 1) { revealed = true }
+            .accessibilityAction(named: Text(tr("Mostrar diagnóstico", "Show diagnostics", "Mostrar diagnóstico"))) {
+                revealed = true
+            }
+        if revealed || showHitboxes {
+            Toggle(tr("Ver zonas táctiles de la barrita", "Show classic bar hitboxes",
+                      "Ver áreas de toque da barra clássica"), isOn: $showHitboxes)
+                .accessibilityIdentifier("bloombox.experiments.classic-bar.hitboxes")
+                .onChange(of: showHitboxes) { _ in
+                    NotificationCenter.default.post(name: BloomClassicHitboxDiagnostics.changed, object: nil)
+                }
+            Text(tr(
+                "Cian: barrita. Verde: botón listo. Ámbar: botón aún inactivo.",
+                "Cyan: handle. Green: button ready. Amber: button not yet active.",
+                "Ciano: barra. Verde: botão pronto. Âmbar: botão ainda inativo."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct BloomBoxClassicBarSettings: View {
     @State private var values = BloomClassicPreferences.load(LiveContainerPreferencesAdapter.defaults)
     @State private var demoOpen = true
