@@ -34,6 +34,16 @@ private extension AuthenticationViewController {
         guard let recovery = BloomBoxLoginRecovery.classify(error),
               isViewLoaded, view.window != nil, presentedViewController == nil else { return false }
 
+        if recovery == .reprovision, let settings = bloomBoxPresentingSettings() {
+            // Return through the original Close path and then open the official
+            // settings screen. No account action is performed on the user's behalf.
+            dismiss(animated: true) { [weak self, weak settings] in
+                self?.completionHandler?(nil)
+                DispatchQueue.main.async { [weak settings] in settings?.bloomBoxOpenLoginRecoverySettings() }
+            }
+            return true
+        }
+
         let isSpanish = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en")
             .lowercased().hasPrefix("es")
         func t(_ es: String, _ en: String) -> String { isSpanish ? es : en }
@@ -51,17 +61,6 @@ private extension AuthenticationViewController {
                         "Open SideStore User Customizations and confirm “Reset adi.pb (keep headers)”. Then sign in again on the same server. BloomBox won’t reset it for you.")
         }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        if recovery == .reprovision, let settings = bloomBoxPresentingSettings() {
-            alert.addAction(UIAlertAction(title: t("Auto Fix · Abrir Personalizaciones", "Auto Fix · Open User Customizations"), style: .default) { [weak self, weak settings] _ in
-                guard let self, let settings else { return }
-                if self.bloomBoxPresentingSettings() !== settings { return }
-                // Match the controller's normal Close behavior; don't submit again.
-                self.dismiss(animated: true) { [weak self, weak settings] in
-                    self?.completionHandler?(nil)
-                    DispatchQueue.main.async { [weak settings] in settings?.bloomBoxOpenLoginRecoverySettings() }
-                }
-            })
-        }
         alert.addAction(UIAlertAction(title: t("Ver guía", "View guide"), style: .default) { _ in
             if let url = URL(string: "https://adrifog.github.io/Bloombox-iOS-Installer/nuevo.html?v=4#sidestore-login") {
                 UIApplication.shared.open(url)

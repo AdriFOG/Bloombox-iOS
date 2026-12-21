@@ -431,7 +431,16 @@ struct BloomBoxAppleAccountView: View {
                 } else { accountVerified = true }
             } catch {
                 let code = (error as NSError).localizedDescription
-                if let recovery = LoginRecovery(rawValue: code) {
+                if code == LoginRecovery.reprovision.rawValue,
+                   scenePhase == .active, UserDefaults.sideStoreExist() {
+                    // Navigate only once for this failed attempt. SideStore still owns
+                    // the reset and its confirmation; do not resubmit credentials.
+                    do {
+                        try await BloomBoxAppleAccount.open(mode: "customizations")
+                    } catch {
+                        loginRecovery = .reprovision
+                    }
+                } else if let recovery = LoginRecovery(rawValue: code) {
                     loginRecovery = recovery
                 } else {
                     failure = t("No se confirmó la configuración completa. Revisa la sesión y el estado de firma; recuperación disponible.", "Full setup was not confirmed. Check session and signing status; recovery is available.")
