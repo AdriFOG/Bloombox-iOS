@@ -100,6 +100,12 @@ enum BloomBoxLaunchPreferences {
         private var translucentDock = false
         static let defaultDockOpacity = 0.38
         var dockOpacity = HomeAppearance.defaultDockOpacity
+        var dockTintRGB: UInt32?
+
+        static func validatedDockTint(_ value: UInt32?) -> UInt32? {
+            guard let value, value <= 0xFFFFFF else { return nil }
+            return value
+        }
 
         static func clampedDockOpacity(_ value: Double) -> Double {
             value.isFinite ? min(1, max(0, value)) : defaultDockOpacity
@@ -139,7 +145,7 @@ enum BloomBoxLaunchPreferences {
 
         private enum CodingKeys: String, CodingKey {
             case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut
-            case barPosition, widgets, mediaBar, city, mediaPosition, translucentDock, dockOpacity
+            case barPosition, widgets, mediaBar, city, mediaPosition, translucentDock, dockOpacity, dockTintRGB
         }
 
         init(from decoder: Decoder) throws {
@@ -155,6 +161,7 @@ enum BloomBoxLaunchPreferences {
             translucentDock = !novaDock && ((try? fields.decode(Bool.self, forKey: .translucentDock)) ?? false)
             dockOpacity = Self.clampedDockOpacity(
                 (try? fields.decode(Double.self, forKey: .dockOpacity)) ?? Self.defaultDockOpacity)
+            dockTintRGB = Self.validatedDockTint(try? fields.decode(UInt32.self, forKey: .dockTintRGB))
             widgets = (try? fields.decode(HomeWidgets.self, forKey: .widgets)) ?? .init()
             city = (try? fields.decode(String.self, forKey: .city)) ?? ""
         }

@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import UIKit
 
 /// An inert preview of the profile. Only its icons and system status are examples.
 struct BloomBoxIPhoneAppearanceView: View {
@@ -8,6 +9,7 @@ struct BloomBoxIPhoneAppearanceView: View {
     @AppStorage(BloomBoxProfileStore.activeKey, store: LiveContainerPreferencesAdapter.defaults)
     private var profileID = BloomBoxUserProfile.primaryID
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showingDrawer = false
 
     private func t(_ spanish: String, _ english: String) -> String {
@@ -162,6 +164,20 @@ struct BloomBoxIPhoneAppearanceView: View {
         }
     }
 
+    private var dockTintSelection: Binding<Color> {
+        Binding {
+            Color.bloomBoxDockTint(style.dockTintRGB, scheme: colorScheme)
+        } set: { color in
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha),
+                  red.isFinite, green.isFinite, blue.isFinite else { return }
+            func channel(_ value: CGFloat) -> UInt32 {
+                UInt32((255 * min(1, max(0, value))).rounded())
+            }
+            binding(\.dockTintRGB).wrappedValue = (channel(red) << 16) | (channel(green) << 8) | channel(blue)
+        }
+    }
+
     private var widgets: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -190,6 +206,14 @@ struct BloomBoxIPhoneAppearanceView: View {
                         .accessibilityValue(Text(verbatim: percent))
                         .accessibilityIdentifier("bloombox.appearance.ios.dockOpacity")
                 }
+                ColorPicker(phrase("Color del Dock", "Dock color", "Cor do Dock"),
+                            selection: dockTintSelection, supportsOpacity: false)
+                    .accessibilityIdentifier("bloombox.appearance.ios.dockTint")
+                if style.dockTintRGB != nil {
+                    Button(phrase("Usar color automático", "Use automatic color", "Usar cor automática")) {
+                        binding(\.dockTintRGB).wrappedValue = nil
+                    }
+                }
             }
             dockControl(BloomBoxL10n.t("Buscar"), enabled: \.novaSearchBar,
                         position: \.barPosition, identifier: "search")
@@ -201,7 +225,12 @@ struct BloomBoxIPhoneAppearanceView: View {
             if style.widgets.showsGreeting {
                 greetingSettings
             }
-            Toggle(BloomBoxL10n.t("Clima"), isOn: binding(\.widgets.showsWeather))
+            Toggle(phrase("Indicador fijo de clima", "Pinned weather indicator", "Indicador fixo de clima"),
+                   isOn: binding(\.widgets.showsWeather))
+            Text(phrase("Para moverlo, entra en edición en el inicio y toca «Mover clima a la cuadrícula».",
+                        "To move it, enter Edit on Home and tap “Move weather to the grid”.",
+                        "Para movê-lo, edite a tela de início e toque em “Mover clima para a grade”."))
+                .font(.caption).foregroundStyle(.secondary)
             DisclosureGroup(phrase("Ciudad para los widgets de clima", "City for weather widgets", "Cidade para os widgets de clima"),
                             isExpanded: $showWeatherCitySettings) {
                 Text(BloomBoxL10n.t("Apple busca la ciudad escrita. MET Norway recibe sus coordenadas aproximadas y tu IP. No se usa el GPS."))

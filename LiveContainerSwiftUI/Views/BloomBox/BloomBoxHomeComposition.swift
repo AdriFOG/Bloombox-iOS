@@ -12,6 +12,7 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
     var active = true
     var preview = false
     var moveGreeting: ((BloomBoxLaunchPreferences.GreetingPosition) -> Void)? = nil
+    var movePinnedWeather: (() -> Void)? = nil
     let search: () -> Void
     @ViewBuilder var grid: (CGFloat) -> Grid
     @ViewBuilder var navigation: () -> Navigation
@@ -63,12 +64,28 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
     private func page(space: CGFloat, minimum: CGFloat, scroll: Bool) -> some View {
         VStack(spacing: 0) {
             if style.widgets.showsWeather {
-                BloomBoxHomeWeatherBadge(style: style, profile: profile, active: active, preview: preview)
-                    .frame(height: style.headerHeight)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, 18)
-                    .padding(sides)
-                    .disabled(editing)
+                Group {
+                    if editing, let movePinnedWeather {
+                        Button(action: movePinnedWeather) {
+                            Label(BloomBoxL10n.homePhraseUI("Mover clima a la cuadrícula",
+                                "Move weather to the grid", "Mover clima para a grade"),
+                                systemImage: "arrow.down.right.square")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(.ultraThinMaterial, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("home.weather.movePinnedToGrid")
+                    } else {
+                        BloomBoxHomeWeatherBadge(style: style, profile: profile, active: active, preview: preview)
+                            .disabled(editing)
+                    }
+                }
+                .frame(height: style.headerHeight)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 18)
+                .padding(sides)
             }
             if scroll {
                 ScrollView(.vertical, showsIndicators: false) {
@@ -101,7 +118,7 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
                 // With a bar above the icons, start the fade just before it
                 // so the whole player (or search) sits over the same tint.
                 let fadeLead: CGFloat = style.rows(at: .top).contains(where: { $0 != .date }) ? 14 : 0
-                BloomBoxDockStrip(opacity: style.dockOpacity)
+                BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)
                     .frame(height: style.stripHeight(large: largeIcons) + dockInsets.bottom + fadeLead)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -173,14 +190,13 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
 /// host can sample the host's dark backing instead of the wallpaper.
 private struct BloomBoxDockStrip: View {
     let opacity: Double
+    let tintRGB: UInt32?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { frame in
-            let tint = scheme == .dark
-                ? Color(red: 0.12, green: 0.12, blue: 0.16)
-                : Color(red: 0.85, green: 0.87, blue: 0.93)
+            let tint = Color.bloomBoxDockTint(tintRGB, scheme: scheme)
             let strength = reduceTransparency ? 1 : opacity
             LinearGradient(stops: [
                 .init(color: tint.opacity(0), location: 0),
@@ -188,6 +204,19 @@ private struct BloomBoxDockStrip: View {
                 .init(color: tint.opacity(strength), location: 1)
             ], startPoint: .top, endPoint: .bottom)
         }
+    }
+}
+
+extension Color {
+    static func bloomBoxDockTint(_ rgb: UInt32?, scheme: ColorScheme) -> Color {
+        guard let rgb else {
+            return scheme == .dark
+                ? Color(red: 0.12, green: 0.12, blue: 0.16)
+                : Color(red: 0.85, green: 0.87, blue: 0.93)
+        }
+        return Color(red: Double((rgb >> 16) & 255) / 255,
+                     green: Double((rgb >> 8) & 255) / 255,
+                     blue: Double(rgb & 255) / 255)
     }
 }
 

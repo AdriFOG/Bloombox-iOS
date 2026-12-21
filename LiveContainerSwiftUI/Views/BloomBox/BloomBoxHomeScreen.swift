@@ -876,6 +876,7 @@ struct BloomBoxHomeScreen: View {
                 BloomBoxHomeComposition(style: pageAppearance(style, index: index), profile: themeActiveID, height: size.height,
                     dockInsets: edges, largeIcons: largeIcons, editing: editing,
                     active: page == index + 1 && !pageManager && !searching && openFolder == nil,
+                    movePinnedWeather: { movePinnedWeatherToGrid(on: index) },
                     search: { beginSearch() }) { available in
                     homePage(index, width: size.width, height: available)
                 } navigation: {
@@ -2646,6 +2647,23 @@ struct BloomBoxHomeScreen: View {
         savePlacedWidgets(all)
         placedWidgetsMigrated = true
     }
+    private func movePinnedWeatherToGrid(on index: Int) {
+        guard editing, launcherPreference == "ios", page == index + 1 else { return }
+        var styles = BloomBoxLaunchPreferences.HomeAppearance.load(LiveContainerPreferencesAdapter.defaults)
+        guard var style = styles[themeActiveID], style.widgets.showsWeather,
+              !widgets(on: index).contains(where: { $0.kind == "weather" }) else { return }
+        style.widgets.showsWeather = false
+        styles[themeActiveID] = style
+        guard let updatedAppearance = BloomBoxLaunchPreferences.HomeAppearance.write(styles) else { return }
+
+        let existing = Set(placedWidgets.values.joined().filter { $0.kind == "weather" }.map { $0.id })
+        addPlacedWidget("weather")
+        // Do not remove the pinned indicator if the placement failed.
+        guard let added = widgets(on: page - 1).first(where: { $0.kind == "weather" && !existing.contains($0.id) }) else { return }
+        iosHomeStyles = updatedAppearance
+        selectedWidgetID = added.id
+    }
+
     private func addPlacedWidget(_ kind: String, columns: Int = 2, rows: Int = 2, clockStyle: String? = nil) {
         guard page > 0, layout.pages.indices.contains(page - 1) else { return }
         var all = placedWidgets

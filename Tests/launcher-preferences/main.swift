@@ -176,6 +176,11 @@ precondition(opacities["left"]?.dockOpacity == 0 && opacities["right"]?.dockOpac
 precondition(opacities["center"]?.dockOpacity == 0.17 && opacities["old"]?.dockOpacity == HomeAppearance.defaultDockOpacity)
 precondition(HomeAppearance.read(HomeAppearance.write(opacities)!) == opacities)
 
+let tints = HomeAppearance.read(Data(#"{"custom":{"dockTintRGB":65535},"invalid":{"dockTintRGB":16777216},"old":{}}"#.utf8))
+precondition(tints["custom"]?.dockTintRGB == 0x00FFFF)
+precondition(tints["invalid"]?.dockTintRGB == nil && tints["old"]?.dockTintRGB == nil)
+precondition(HomeAppearance.read(HomeAppearance.write(tints)!) == tints)
+
 typealias Position = BloomBoxLaunchPreferences.BarPosition
 let settings: [Position?] = [nil, .top, .bottom]
 var checked = 0
