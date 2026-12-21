@@ -62,6 +62,9 @@ enum BloomBoxThemePackage {
         var greetingPosition: BloomBoxLaunchPreferences.GreetingPosition?
         var greetingInterval: Int?
         var extraGreetings: [String]?
+        var dockStyle: BloomBoxLaunchPreferences.DockStyle?
+        var mediaBar: Bool?
+        var mediaPosition: BloomBoxLaunchPreferences.BarPosition?
         var cherryBloom: BloomBoxLaunchPreferences.LegacyWidgets?
     }
 
@@ -80,7 +83,8 @@ enum BloomBoxThemePackage {
                                 date: widgets.showsDate, message: widgets.showsGreeting, greeting: greeting,
                                 greetingPosition: widgets.greetingPosition?.clamped,
                                 greetingInterval: widgets.greetingInterval == nil ? nil : widgets.rotation,
-                                extraGreetings: extras)
+                                extraGreetings: extras, dockStyle: style.dockStyle,
+                                mediaBar: style.mediaBar, mediaPosition: style.mediaPosition)
         var settings: [String: Any] = [
             portableHomeKey: String(decoding: try JSONEncoder().encode(home), as: UTF8.self),
             "LiveBoardWallpaperStyle": defaults.string(forKey: "LiveBoardWallpaperStyle") ?? "black",
@@ -164,11 +168,17 @@ enum BloomBoxThemePackage {
                                                 defaults: UserDefaults) throws -> Data {
         var styles = BloomBoxLaunchPreferences.HomeAppearance.load(defaults)
         var style = styles[profileID] ?? .init()
-        style.novaDock = home.novaDock
+        style.dockStyle = home.dockStyle ?? (home.novaDock ? .compact : .glass)
         style.novaDrawer = home.novaDrawer
         style.novaTopBar = home.novaTopBar
-        style.bar = home.bar ?? (home.novaSearchBar ? .search : .none)
         style.barPosition = home.position ?? .bottom
+        if let mediaBar = home.mediaBar {
+            style.novaSearchBar = home.novaSearchBar
+            style.mediaBar = mediaBar
+            style.mediaPosition = home.mediaPosition ?? style.barPosition
+        } else {
+            style.bar = home.bar ?? (home.novaSearchBar ? .search : .none)
+        }
         if let old = home.cherryBloom, home.bar == nil {
             // 5.0 wrote a stock illustration into every export, even when unused.
             if !old.isStockExample {
@@ -181,7 +191,7 @@ enum BloomBoxThemePackage {
                     style.widgets.extraGreetings = nil
                     style.widgets.greetingInterval = nil
                 }
-                if old.showsPlayer { style.bar = .media }
+                if old.showsPlayer { style.mediaBar = true }
             }
         } else {
             style.widgets.showsWeather = home.weather ?? false

@@ -157,3 +157,72 @@ let oldMessage = Data(#"{"showsWeather":false,"showsDate":false,"showsGreeting":
 let decoded = try JSONDecoder().decode(BloomBoxLaunchPreferences.HomeWidgets.self, from: oldMessage)
 precondition(decoded.phrases == ["Original"] && decoded.greetingPosition == nil && decoded.rotation == 0)
 print("PASS: bounded rotating phrases, normalized free placement and migration")
+
+// Old profiles used mediaBar and barPosition as a mutually exclusive choice.
+let legacyMusic = Data(#"{"left":{"mediaBar":true,"barPosition":"top","novaDock":true},"right":{"novaSearchBar":true,"barPosition":"bottom"}}"#.utf8)
+let converted = HomeAppearance.read(legacyMusic)
+precondition(converted["left"]?.mediaPosition == .top && converted["left"]?.dockStyle == .compact)
+precondition(converted["left"]?.rows(at: .top) == [.media] && converted["right"]?.rows(at: .bottom) == [.search])
+precondition(converted["right"]?.dockStyle == .glass)
+let dualLegacy = HomeAppearance.read(Data(#"{"before":{"novaSearchBar":true,"barPosition":"top"}}"#.utf8), legacy: prototype)
+precondition(dualLegacy["before"]?.rows(at: .top) == [.search, .media])
+let malformed = HomeAppearance.read(Data(#"{"left":{"mediaPosition":"north","barPosition":"top","mediaBar":true,"translucentDock":"invalid"}}"#.utf8))
+precondition(malformed["left"]?.mediaPosition == .top && malformed["left"]?.dockStyle == .glass)
+
+typealias Position = BloomBoxLaunchPreferences.BarPosition
+let settings: [Position?] = [nil, .top, .bottom]
+var checked = 0
+for dock in BloomBoxLaunchPreferences.DockStyle.allCases {
+    for search in settings {
+        for player in settings {
+            for date in [false, true] {
+                for large in [false, true] {
+                    var style = HomeAppearance(novaSearchBar: search != nil, novaSearchShortcut: "kept")
+                    style.dockStyle = dock
+                    style.barPosition = search ?? .top
+                    style.mediaBar = player != nil
+                    style.mediaPosition = player ?? .bottom
+                    style.widgets.showsDate = date
+                    let above = style.rows(at: .top)
+                    let below = style.rows(at: .bottom)
+                    let rows = above + below
+                    precondition(Set(rows).count == rows.count)
+                    precondition(above.contains(.search) == (search == .top))
+                    precondition(below.contains(.search) == (search == .bottom))
+                    precondition(above.contains(.media) == (player == .top))
+                    precondition(below.contains(.media) == (player == .bottom))
+                    if search == player && search != nil { precondition(rows == [.search, .media]) }
+                    let dates = rows.filter { style.showsDate(in: $0) }
+                    precondition(dates.count == (date ? 1 : 0))
+                    if date && search != nil { precondition(dates == [.search]) }
+                    if date && search == nil && player == nil { precondition(dates == [.date]) }
+                    let height = style.footerHeight(large: large)
+                    let icons = style.dockHeight(large: large)
+                    let rowSpace = CGFloat(rows.count) * 52
+                    precondition(height >= 52 + icons + 4 + rowSpace)
+                    let strip = style.stripHeight(large: large)
+                    if dock == .translucent {
+                        let beforeIcons = strip - icons - 4 - CGFloat(below.count) * 52
+                        precondition(beforeIcons == CGFloat(above.filter { $0 != .date }.count) * 52)
+                        precondition(strip <= height - 52)
+                    } else { precondition(strip == 0) }
+                    precondition(style.topHeight == 0)
+                    for editing in [false, true] {
+                        let limit = height + (editing ? 501 : 471)
+                        precondition(style.scrollsGrid(height: limit - 1, large: large, editing: editing))
+                        precondition(!style.scrollsGrid(height: limit, large: large, editing: editing))
+                    }
+                    style.widgets.showsWeather = true
+                    precondition(style.topHeight == 104 && style.footerHeight(large: large) == height)
+                    precondition(style.scrollsGrid(height: 320, large: large, editing: false))
+                    precondition(!style.scrollsGrid(height: 920, large: large, editing: true))
+                    let saved = ["one": style, "two": fresh]
+                    precondition(HomeAppearance.read(HomeAppearance.write(saved)!) == saved)
+                    checked += 1
+                }
+            }
+        }
+    }
+}
+precondition(checked == 108)
+print("PASS: legacy migration and \(checked) Dock layouts, position, order, date, strip bounds and profiles")

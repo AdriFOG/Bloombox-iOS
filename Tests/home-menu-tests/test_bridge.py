@@ -104,7 +104,7 @@ assert '"experimentalNova"' not in launcher_root
 assert "BloomBoxNovaV2View(" not in home
 assert 'launcherPreference == "ios" && iosHomeAppearance.novaTopBar' in home
 assert "if iosHomeAppearance.novaDrawer { novaStyleLibrary" in home
-assert "let novaStyle = iosHomeAppearance.novaDock" in home
+assert "let panelHeight = style.dockHeight(large: largeIcons)" in home
 assert "profileModesKey" in launcher_prefs
 assert 'value: "hybrid"' not in launcher_root
 assert 'if preferredExperience != "gamebox" { liveBoardMode = "ios" }' in host
@@ -120,13 +120,17 @@ assert "BloomBoxProfileTheme.color(activeID:" in theme_store
 
 print("BloomBox Home Stage 1 boundary checks passed.")
 
-dock_search = home.split("private var dockShortcutButton: some View")[1].split("private var pageControl")[0]
+dock_search = home.split("private var dockShortcutButton: some View")[1].split("private func pageControl")[0]
 standard_home = home.split("private func standardDesktop")[1].split("private func desktopCanvas")[0]
 composition = (ui / "BloomBoxHomeComposition.swift").read_text()
 assert 'launcherPreference == "ios" ? iosHomeAppearance : .init()' in standard_home
 assert "BloomBoxHomeComposition(" in standard_home and "dock(width:" in standard_home
 assert "search: { beginSearch() }" in standard_home and "Button(action: search)" in composition
-assert "if top { bar." in composition and "if hasBar && !top { bar." in composition
+stack = composition.split("private var dockStack:", 1)[1].split("private func rows(", 1)[0]
+assert stack.index("rows(.top)") < stack.index("dock()") < stack.index("rows(.bottom)")
+assert composition.count("rows(.top)") == 1 and composition.count("rows(.bottom)") == 1
+assert composition.count("BloomBoxHomePlayer(") == 1 and composition.count("Button(action: search)") == 1
+assert "if !style.novaSearchBar" in home and "if style.showsDate(in: row)" in composition
 assert "height - style.topHeight - footerHeight" in composition and "style.footerHeight(large: largeIcons)" in composition
 assert "case .search:" in composition and "shortcut()" in composition
 assert 'if iosHomeAppearance.novaDrawer { novaStyleLibrary' in home and 'else { appLibrary(' in home

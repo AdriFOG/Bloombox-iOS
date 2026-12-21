@@ -18,7 +18,11 @@ enum BloomBoxWidgetMedia {
     static func url(for name: String) -> URL? {
         name.hasPrefix("widget-") && !name.contains("/") ? folder.appendingPathComponent(name) : nil
     }
-    static func importData(_ data: Data) throws -> String { "widget-in.jpg" }
+    static func importData(_ data: Data) throws -> String {
+        let name = "widget-in.jpg"
+        try data.write(to: folder.appendingPathComponent(name))
+        return name
+    }
 }
 enum BloomBoxMotionMedia {
     static func url(_ name: String) -> URL? { nil }
@@ -120,4 +124,30 @@ for path in CommandLine.arguments.dropFirst(2) {
     _ = try apply(Data(contentsOf: URL(fileURLWithPath: path)))
     precondition(Style.load(defaults) == existing)
 }
+// Old single-media themes inherit the previous position. The extended theme
+// must round-trip both controls without copying the sender's local fields.
+let oldPlayer = #"{"novaDock":false,"novaDrawer":true,"novaTopBar":false,"novaSearchBar":false,"bar":"media","position":"top"}"#
+_ = try apply(wrapped(oldPlayer))
+let inherited = Style.load(defaults)["to"]!
+precondition(inherited.rows(at: .top) == [.media] && inherited.dockStyle == .glass)
+for dock in BloomBoxLaunchPreferences.DockStyle.allCases {
+    var from = src
+    from.dockStyle = dock
+    from.novaSearchBar = true
+    from.barPosition = .top
+    from.mediaBar = true
+    from.mediaPosition = .bottom
+    defaults.set(Style.write(["from": from, "to": receiver]), forKey: key)
+    let transfer = try BloomBoxThemePackage.capture(defaults: defaults, profileID: "from", wallpaperURL: wallpaper)
+    let payload = String(decoding: transfer, as: UTF8.self)
+    for term in ["privateCity", "privateHello", "privateSecondPhrase", "privateHistory", "privateShortcut"] {
+        precondition(!payload.contains(term))
+    }
+    _ = try apply(transfer)
+    let result = Style.load(defaults)["to"]!
+    precondition(result.dockStyle == dock && result.rows(at: .top) == [.search] && result.rows(at: .bottom) == [.media])
+    precondition(result.city == receiver.city && result.novaSearchShortcut == receiver.novaSearchShortcut)
+    precondition(!result.widgets.showsGreeting && result.widgets.greeting == receiver.widgets.greeting)
+}
+print("PASS: single and dual controls, all three Dock styles and recipient privacy")
 print("PASS: legacy prototype, malformed settings rejected, Kirby Pink and Yellow Bowser (media codecs stubbed)")

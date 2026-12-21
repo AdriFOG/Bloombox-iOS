@@ -127,20 +127,59 @@ struct BloomBoxIPhoneAppearanceView: View {
         draftCity = city
     }
 
+    private var dockTitle: String {
+        phrase("Estilo del Dock", "Dock style", "Estilo do Dock")
+    }
+
+    private func dockName(_ choice: BloomBoxLaunchPreferences.DockStyle) -> String {
+        switch choice {
+        case .glass: return "Liquid Glass"
+        case .translucent: return phrase("Translúcido", "Translucent", "Translúcido")
+        case .compact: return phrase("Compacto", "Compact", "Compacto")
+        }
+    }
+
+    private func dockPosition(_ position: BloomBoxLaunchPreferences.BarPosition) -> String {
+        position == .top
+            ? phrase("Encima del Dock", "Above Dock", "Acima do Dock")
+            : phrase("Debajo del Dock", "Below Dock", "Abaixo do Dock")
+    }
+
+    private func dockControl(_ title: String, enabled: WritableKeyPath<Style, Bool>,
+                             position: WritableKeyPath<Style, BloomBoxLaunchPreferences.BarPosition>,
+                             identifier: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(title, isOn: binding(enabled))
+                .accessibilityIdentifier("bloombox.appearance.ios." + identifier)
+            if style[keyPath: enabled] {
+                Picker(title + " · " + BloomBoxL10n.t("Posición"), selection: binding(position)) {
+                    Text(dockPosition(.top)).tag(BloomBoxLaunchPreferences.BarPosition.top)
+                    Text(dockPosition(.bottom)).tag(BloomBoxLaunchPreferences.BarPosition.bottom)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("bloombox.appearance.ios." + identifier + ".position")
+            }
+        }
+    }
+
     private var widgets: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(BloomBoxL10n.t("Barra blanca"), systemImage: "capsule").font(.headline)
-            Picker(BloomBoxL10n.t("Contenido"), selection: binding(\.bar)) {
-                Text(BloomBoxL10n.t("Buscar")).tag(BloomBoxLaunchPreferences.BarContent.search)
-                Text("MediaBloom").tag(BloomBoxLaunchPreferences.BarContent.media)
-                Text(BloomBoxL10n.t("Nada")).tag(BloomBoxLaunchPreferences.BarContent.none)
-            }.pickerStyle(.segmented).accessibilityIdentifier("bloombox.appearance.ios.bar")
-            if style.bar != .none {
-                Picker(BloomBoxL10n.t("Posición"), selection: binding(\.barPosition)) {
-                    Text(BloomBoxL10n.t("Arriba")).tag(BloomBoxLaunchPreferences.BarPosition.top)
-                    Text(BloomBoxL10n.t("Abajo")).tag(BloomBoxLaunchPreferences.BarPosition.bottom)
-                }.pickerStyle(.segmented).accessibilityIdentifier("bloombox.appearance.ios.position")
+            HStack {
+                Label(dockTitle, systemImage: "dock.rectangle").font(.headline)
+                Spacer(minLength: 4)
+                Picker(dockTitle, selection: binding(\.dockStyle)) {
+                    ForEach(BloomBoxLaunchPreferences.DockStyle.allCases, id: \.self) { choice in
+                        Text(dockName(choice)).tag(choice)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("bloombox.appearance.ios.dockStyle")
             }
+            dockControl(BloomBoxL10n.t("Buscar"), enabled: \.novaSearchBar,
+                        position: \.barPosition, identifier: "search")
+            dockControl("MediaBloom", enabled: \.mediaBar,
+                        position: \.mediaPosition, identifier: "media")
             Divider()
             Toggle(BloomBoxL10n.t("Fecha"), isOn: binding(\.widgets.showsDate))
             Toggle(BloomBoxL10n.t("Mensaje personal"), isOn: binding(\.widgets.showsGreeting))
@@ -188,10 +227,6 @@ struct BloomBoxIPhoneAppearanceView: View {
                     .padding(16)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
                 VStack(spacing: 0) {
-                    option(t("Dock compacto", "Compact Dock"),
-                           detail: t("Iconos sin fondo de vidrio", "Icons without a glass background"),
-                           icon: "dock.rectangle", path: \.novaDock, identifier: "novaDock")
-                    Divider().padding(.leading, 54)
                     option(t("Cajón estilo Nova", "Nova-style drawer"),
                            detail: t("Cuadrícula de cinco columnas y buscador", "Five-column grid with search"),
                            icon: "square.grid.3x3", path: \.novaDrawer, identifier: "novaDrawer")
@@ -272,13 +307,13 @@ struct BloomBoxIPhoneAppearanceView: View {
 
     private var previewSummary: String {
         let values = [
-            style.novaDock ? (t("Dock compacto", "Compact Dock")) : (t("Dock de vidrio", "Glass Dock")),
-            style.bar == .media ? "MediaBloom" : (style.novaSearchBar ? BloomBoxL10n.t("Buscar") : BloomBoxL10n.t("Nada")),
-            style.barPosition == .top ? BloomBoxL10n.t("Arriba") : BloomBoxL10n.t("Abajo"),
+            dockName(style.dockStyle),
+            style.novaSearchBar ? BloomBoxL10n.t("Buscar") + " · " + dockPosition(style.barPosition) : "",
+            style.mediaBar ? "MediaBloom · " + dockPosition(style.mediaPosition) : "",
             style.novaDrawer ? (t("Cajón en cuadrícula", "Grid drawer")) : (t("Biblioteca por grupos", "Grouped library")),
             style.novaTopBar ? (t("Barra superior personalizada", "Custom top bar")) : (t("Barra de iOS", "iOS top bar"))
         ]
-        return values.joined(separator: ", ")
+        return values.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private func option(_ title: String, detail: String, icon: String,
@@ -303,15 +338,18 @@ struct BloomBoxIPhoneAppearanceView: View {
     }
 
     private var phonePreview: some View {
-        VStack(spacing: 14) {
-            statusPreview.allowsHitTesting(false)
-            if showingDrawer { drawerPreview.allowsHitTesting(false) }
+        // The outer glass and wallpaper meet the exact scaled page edges.
+        // Simulate a 34-point home indicator inset, including on the preview.
+        VStack(spacing: 0) {
+            statusPreview.padding(.horizontal, 12).frame(height: 44).allowsHitTesting(false)
+            if showingDrawer { drawerPreview.padding(.horizontal, 16).padding(.bottom, 22).allowsHitTesting(false) }
             else { homePreview }
-            Capsule().fill(.white.opacity(0.8)).frame(width: 72, height: 3)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity)
-        .frame(height: 390)
+        .frame(width: 200, height: 44 + 744 * (200.0 / 390.0))
+        .overlay(alignment: .bottom) {
+            Capsule().fill(.white.opacity(0.8)).frame(width: 72, height: 3)
+                .padding(.bottom, 6).allowsHitTesting(false)
+        }
         .background {
             BloomBoxHomeWallpaper(style: wallpaperStyle, motion: motion, image: wallpaper, fit: fit,
                                   dim: dim, paused: true)
@@ -348,8 +386,9 @@ struct BloomBoxIPhoneAppearanceView: View {
 
     private var homePreview: some View {
         GeometryReader { frame in
-            let scale = min(frame.size.width / 390, frame.size.height / 710)
+            let scale = min(frame.size.width / 390, frame.size.height / 744)
             BloomBoxHomeComposition(style: style, profile: profileID, height: 710,
+                                    dockInsets: EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 0),
                                     largeIcons: largeIcons, preview: true, moveGreeting: { position in
                 binding(\.widgets.greetingPosition).wrappedValue = position
             }, search: {}) { _ in
@@ -359,14 +398,15 @@ struct BloomBoxIPhoneAppearanceView: View {
                     }.padding(.top, 20)
                     Spacer(minLength: 0)
                 }
-            } footer: {
+            } navigation: {
                 HStack {
                     Image(systemName: "house.fill")
-                    Image(systemName: "magnifyingglass")
+                    if !style.novaSearchBar { Image(systemName: "magnifyingglass") }
                     Circle().frame(width: 6, height: 6)
                     Image(systemName: "square.grid.2x2.fill")
-                }.font(.footnote).padding(.bottom, 12)
-                BloomBoxHomeDockSurface(compact: style.novaDock, large: largeIcons, width: 366) {
+                }.font(.footnote).frame(height: 40)
+            } dock: {
+                BloomBoxHomeDockSurface(style: style, large: largeIcons, width: 366) {
                     HStack(spacing: 0) {
                         ForEach(0..<4) { index in
                             tile(index + 8, size: largeIcons ? 76 : 64, label: false).frame(maxWidth: .infinity)
@@ -376,7 +416,7 @@ struct BloomBoxIPhoneAppearanceView: View {
             } shortcut: {
                 Image(systemName: "star.fill").font(.title3).frame(width: 52, height: 44)
             }
-            .frame(width: 390, height: 710)
+            .frame(width: 390, height: 744)
             .scaleEffect(scale)
             .position(x: frame.size.width / 2, y: frame.size.height / 2)
         }

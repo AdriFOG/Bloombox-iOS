@@ -26,6 +26,8 @@ enum BloomBoxLaunchPreferences {
 
     enum BarContent: String, Codable, CaseIterable { case search, media, none }
     enum BarPosition: String, Codable { case top, bottom }
+    enum DockStyle: String, Codable, CaseIterable { case glass, translucent, compact }
+    enum DockRow: Hashable { case search, media, date }
 
     struct GreetingPosition: Codable, Equatable {
         var x: Double = 0
@@ -91,12 +93,26 @@ enum BloomBoxLaunchPreferences {
         var barPosition: BarPosition = .bottom
         var widgets = HomeWidgets()
         var city = ""
-        private var mediaBar = false
+        // Keep the original keys so older profiles need no destructive migration.
+        // barPosition belongs to Search. An old single bar supplies both positions.
+        var mediaBar = false
+        var mediaPosition: BarPosition = .bottom
+        private var translucentDock = false
+        var dockStyle: DockStyle {
+            get { novaDock ? .compact : (translucentDock ? .translucent : .glass) }
+            set {
+                novaDock = newValue == .compact
+                translucentDock = newValue == .translucent
+            }
+        }
+
+        // Single-bar projection for legacy themes. New UI edits the flags separately.
         var bar: BarContent {
             get { mediaBar ? .media : (novaSearchBar ? .search : .none) }
             set {
                 novaSearchBar = newValue == .search
                 mediaBar = newValue == .media
+                mediaPosition = barPosition
             }
         }
 
@@ -117,7 +133,7 @@ enum BloomBoxLaunchPreferences {
 
         private enum CodingKeys: String, CodingKey {
             case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut
-            case barPosition, widgets, mediaBar, city
+            case barPosition, widgets, mediaBar, city, mediaPosition, translucentDock
         }
 
         init(from decoder: Decoder) throws {
@@ -129,6 +145,8 @@ enum BloomBoxLaunchPreferences {
             novaSearchShortcut = try fields.decodeIfPresent(String.self, forKey: .novaSearchShortcut)
             barPosition = (try? fields.decode(BarPosition.self, forKey: .barPosition)) ?? .bottom
             mediaBar = (try? fields.decode(Bool.self, forKey: .mediaBar)) ?? false
+            mediaPosition = (try? fields.decode(BarPosition.self, forKey: .mediaPosition)) ?? barPosition
+            translucentDock = !novaDock && ((try? fields.decode(Bool.self, forKey: .translucentDock)) ?? false)
             widgets = (try? fields.decode(HomeWidgets.self, forKey: .widgets)) ?? .init()
             city = (try? fields.decode(String.self, forKey: .city)) ?? ""
         }
@@ -140,7 +158,7 @@ enum BloomBoxLaunchPreferences {
             let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Any]]
             for (id, value) in old where raw?[id]?["widgets"] == nil && !value.isStockExample {
                 var style = profiles[id] ?? .init()
-                if value.showsPlayer { style.bar = .media }
+                if value.showsPlayer { style.mediaBar = true }
                 style.widgets = value.widgets
                 profiles[id] = style
             }
@@ -153,23 +171,58 @@ enum BloomBoxLaunchPreferences {
         }
 
         var headerHeight: CGFloat { widgets.showsWeather ? 104 : 0 }
-        var homeHeroHeight: CGFloat {
-            bar != .none || widgets.showsDate ? 52 : 0
+        var topHeight: CGFloat { headerHeight }
+        static let rowHeight: CGFloat = 52
+        static let pageControlHeight: CGFloat = 52
+        static let shortGridHeight: CGFloat = 136
+
+        // The page controls sit outside the Dock. Within it, both positions
+        // are relative to the four icons, never to the top of the screen.
+        func rows(at position: BarPosition) -> [DockRow] {
+            var result: [DockRow] = []
+            if novaSearchBar && barPosition == position { result.append(.search) }
+            if mediaBar && mediaPosition == position { result.append(.media) }
+            if widgets.showsDate && !novaSearchBar && !mediaBar && position == .top {
+                result.append(.date)
+            }
+            return result
         }
 
-        static func dockHeight(compact: Bool, large: Bool) -> CGFloat {
-            compact ? (large ? 82 : 68) : (large ? 112 : 102)
+        func showsDate(in row: DockRow) -> Bool {
+            widgets.showsDate && row == (novaSearchBar ? .search : (mediaBar ? .media : .date))
+        }
+
+        func dockHeight(large: Bool) -> CGFloat {
+            switch dockStyle {
+            case .glass: return large ? 112 : 102
+            case .compact: return large ? 82 : 68
+            case .translucent: return large ? 96 : 84
+            }
         }
 
         func footerHeight(large: Bool) -> CGFloat {
-            (large ? 178 : 164) + (barPosition == .bottom ? homeHeroHeight : 0)
+            let count = rows(at: .top).count + rows(at: .bottom).count
+            // Preserve the established desktop grid for glass and compact profiles.
+            let base: CGFloat = dockStyle == .translucent
+                ? Self.pageControlHeight + dockHeight(large: large) + 4
+                : (large ? 178 : 164)
+            return base + CGFloat(count) * Self.rowHeight
         }
 
-        var topHeight: CGFloat { headerHeight + (barPosition == .top ? homeHeroHeight : 0) }
+        // A standalone date never extends the tint above the icons.
+        func stripHeight(large: Bool) -> CGFloat {
+            guard dockStyle == .translucent else { return 0 }
+            let bars = (novaSearchBar ? 1 : 0) + (mediaBar ? 1 : 0)
+            return dockHeight(large: large) + 4 + CGFloat(bars) * Self.rowHeight
+        }
+
+        static func minimumGridHeight(editing: Bool) -> CGFloat {
+            // Match homePage's six rows with a minimum pitch of 72 points.
+            6 * 72 + (editing ? 69 : 39)
+        }
 
         func scrollsGrid(height: CGFloat, large: Bool, editing: Bool) -> Bool {
-            let minimum: CGFloat = editing ? 501 : 471
-            return (widgets.reservesSpace || bar != .none) && height - topHeight - footerHeight(large: large) < minimum
+            height - topHeight - footerHeight(large: large) < Self.minimumGridHeight(editing: editing)
         }
 
         static func write(_ styles: [String: Self]) -> Data? {

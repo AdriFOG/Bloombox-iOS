@@ -25,7 +25,7 @@ assert 'destination == "gamebox-appearance", mode == "gamebox"' in (bloom / "Blo
 assert 'note.object as? String == "gamebox-appearance" { openThemeGallery() }' in (bloom / "BloomBoxGameBoxV2Screen.swift").read_text()
 assert "BloomBoxLaunchPreferences.homeAppearanceKey" in (preview + settings)
 assert "BloomBoxProfileStore.activeKey" in (preview + settings)
-for flag in ("novaDock", "novaSearchBar", "novaDrawer", "novaTopBar"):
+for flag in ("dockStyle", "novaSearchBar", "novaDrawer", "novaTopBar", "mediaBar", "mediaPosition", "barPosition"):
     assert flag in preview, flag
     assert flag not in personalization, f"{flag} still has duplicated controls"
 assert "ReduceMotion" in preview or "reduceMotion" in preview
@@ -48,8 +48,14 @@ composition = (bloom / "BloomBoxHomeComposition.swift").read_text()
 for host in (preview, home):
     assert "BloomBoxHomeComposition(" in host and "BloomBoxHomeWallpaper(" in host
     assert "BloomBoxHomeDrawerGrid(" in host and "BloomBoxHomeDockSurface(" in host
-for key in ("showsGreeting", "showsDate", "showsWeather", "greeting", "bar", "barPosition"):
+for key in ("showsGreeting", "showsDate", "showsWeather", "greeting", "dockStyle"):
     assert key in preview and key in composition
+assert r"position: \.barPosition" in preview and r"position: \.mediaPosition" in preview
+assert r"enabled: \.novaSearchBar" in preview and r"enabled: \.mediaBar" in preview
+assert r"selection: binding(\.dockStyle)" in preview
+assert 'phrase("Translúcido", "Translucent", "Translúcido")' in preview
+assert 'phrase("Encima del Dock", "Above Dock", "Acima do Dock")' in preview
+assert 'phrase("Debajo del Dock", "Below Dock", "Abaixo do Dock")' in preview
 assert "preview: true, moveGreeting:" in preview and "}, search: {})" in preview
 assert "binding(\\.widgets.greetingPosition).wrappedValue = position" in preview
 assert "extraPhrase(at: index)" in preview and "Widgets.rotationOptions" in preview

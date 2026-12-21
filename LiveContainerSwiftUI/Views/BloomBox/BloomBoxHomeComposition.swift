@@ -2,10 +2,11 @@ import SwiftUI
 
 /// Both the inert settings preview and each live Home page use this layout.
 /// Only the icon data, page controls and actions are supplied by the caller.
-struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
+struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcut: View>: View {
     let style: BloomBoxLaunchPreferences.HomeAppearance
     let profile: String
     let height: CGFloat
+    var dockInsets = EdgeInsets()
     var largeIcons = false
     var editing = false
     var active = true
@@ -13,21 +14,26 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
     var moveGreeting: ((BloomBoxLaunchPreferences.GreetingPosition) -> Void)? = nil
     let search: () -> Void
     @ViewBuilder var grid: (CGFloat) -> Grid
-    @ViewBuilder var footer: () -> Footer
+    @ViewBuilder var navigation: () -> Navigation
+    @ViewBuilder var dock: () -> Dock
     @ViewBuilder var shortcut: () -> Shortcut
 
-    private var top: Bool { style.barPosition == .top }
-    private var hasBar: Bool { style.bar != .none }
+    private typealias Style = BloomBoxLaunchPreferences.HomeAppearance
+    private var sides: EdgeInsets {
+        EdgeInsets(top: 0, leading: dockInsets.leading, bottom: 0, trailing: dockInsets.trailing)
+    }
+
     var body: some View {
         let footerHeight = style.footerHeight(large: largeIcons)
         let space = height - style.topHeight - footerHeight
-        let minimum: CGFloat = editing ? 501 : 471
+        let minimum = Style.minimumGridHeight(editing: editing)
         pageContent(space: space, minimum: minimum)
             .allowsHitTesting(!preview)
             .background {
                 if style.widgets.showsGreeting && !preview {
                     BloomBoxGreetingLayer(widgets: style.widgets, active: active, move: nil)
                         .id(profile)
+                        .padding(dockInsets)
                         .allowsHitTesting(false)
                 }
             }
@@ -35,13 +41,14 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
                 if style.widgets.showsGreeting && preview, let moveGreeting {
                     BloomBoxGreetingLayer(widgets: style.widgets, active: false, move: moveGreeting)
                         .id(profile)
+                        .padding(dockInsets)
                 }
             }
     }
 
     @ViewBuilder
     private func pageContent(space: CGFloat, minimum: CGFloat) -> some View {
-        if space < 136 && (style.widgets.reservesSpace || hasBar) {
+        if space < Style.shortGridHeight {
             // A short landscape viewport cannot fit a fixed footer plus even two rows.
             ScrollView(.vertical, showsIndicators: false) {
                 page(space: minimum, minimum: minimum, scroll: false)
@@ -49,7 +56,7 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
         } else {
             page(space: space, minimum: minimum,
                  scroll: style.scrollsGrid(height: height, large: largeIcons, editing: editing))
-                .frame(height: height)
+                .frame(height: height + dockInsets.bottom)
         }
     }
 
@@ -60,84 +67,124 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
                     .frame(height: style.headerHeight)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.horizontal, 18)
+                    .padding(sides)
                     .disabled(editing)
             }
-            if top && style.homeHeroHeight > 0 { hero }
             if scroll {
                 ScrollView(.vertical, showsIndicators: false) {
-                    grid(minimum).frame(height: minimum)
+                    grid(minimum).frame(height: minimum).padding(sides)
                 }
             } else {
-                grid(max(400, space)).frame(height: max(0, space))
+                grid(space).frame(height: space).padding(sides)
             }
             VStack(spacing: 0) {
-                if !top && style.homeHeroHeight > 0 { hero }
-                footer()
+                navigation()
+                    .frame(height: Style.pageControlHeight, alignment: .top)
+                    .padding(sides)
+                dockStack
             }
-            .padding(.bottom, 4)
-            .frame(height: style.footerHeight(large: largeIcons), alignment: .bottom)
+            .frame(height: style.footerHeight(large: largeIcons) + dockInsets.bottom, alignment: .bottom)
         }
     }
 
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if hasBar || style.widgets.showsDate {
-                HStack(spacing: 10) {
-                    if hasBar { bar }
-                    else { Spacer(minLength: 0) }
-                    if style.widgets.showsDate {
-                        TimelineView(.periodic(from: Date(), by: 60)) { tick in
-                            Text(tick.date, format: .dateTime.weekday(.abbreviated).day()
-                                .locale(Locale(identifier: BloomBoxL10n.language)))
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1).minimumScaleFactor(0.65)
-                        }
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 5)
-                        .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.58)).frame(height: 1) }
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.7), radius: 3, y: 1)
-                        .layoutPriority(1)
-                    }
-                }
-                .frame(height: 52)
+    private var dockStack: some View {
+        VStack(spacing: 0) {
+            rows(.top)
+            dock()
+            rows(.bottom)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(sides)
+        .padding(.bottom, 4 + dockInsets.bottom)
+        .background(alignment: .bottom) {
+            if style.dockStyle == .translucent {
+                BloomBoxDockStrip()
+                    .frame(height: style.stripHeight(large: largeIcons) + dockInsets.bottom)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 18)
-        .frame(height: style.homeHeroHeight)
-        .disabled(editing)
     }
 
-    private var bar: some View {
-        Group {
-            switch style.bar {
-            case .search:
-                HStack(spacing: 0) {
-                    Button(action: search) {
-                        Label(BloomBoxL10n.t("Buscar"), systemImage: "magnifyingglass")
-                            .font(.system(size: 17, weight: .medium))
-                            .padding(.leading, 15)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(BloomBoxL10n.t("Buscar apps"))
-                    .accessibilityIdentifier("bloombox.ios.dockSearch.search")
-                    shortcut()
+    private func rows(_ position: BloomBoxLaunchPreferences.BarPosition) -> some View {
+        ForEach(style.rows(at: position), id: \.self) { row in
+            HStack(spacing: 10) {
+                switch row {
+                case .search: searchBar
+                case .media: player
+                case .date: Spacer(minLength: 0)
                 }
-                .foregroundStyle(.black)
-                .background(.white, in: Capsule())
-                .accessibilityIdentifier("bloombox.ios.dockSearch")
-            case .media:
-                BloomBoxHomePlayer(active: active, preview: preview)
-                    .foregroundStyle(.white)
-                    .background(Color(red: 0.094, green: 0.063, blue: 0.102).opacity(0.92), in: Capsule())
-                    .overlay { Capsule().strokeBorder(.white.opacity(0.22)).allowsHitTesting(false) }
-            case .none:
-                EmptyView()
+                if style.showsDate(in: row) { date }
             }
+            .padding(.horizontal, 18)
+            .frame(height: Style.rowHeight)
+            .disabled(editing)
         }
+    }
+
+    private var date: some View {
+        TimelineView(.periodic(from: Date(), by: 60)) { tick in
+            Text(tick.date, format: .dateTime.weekday(.abbreviated).day()
+                .locale(Locale(identifier: BloomBoxL10n.language)))
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.65)
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 5)
+        .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.58)).frame(height: 1) }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.7), radius: 3, y: 1)
+        .layoutPriority(1)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 0) {
+            Button(action: search) {
+                Label(BloomBoxL10n.t("Buscar"), systemImage: "magnifyingglass")
+                    .font(.system(size: 17, weight: .medium))
+                    .padding(.leading, 15)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(BloomBoxL10n.t("Buscar apps"))
+            .accessibilityIdentifier("bloombox.ios.dockSearch.search")
+            shortcut()
+        }
+        .foregroundStyle(.black)
+        .background(.white, in: Capsule())
+        .accessibilityIdentifier("bloombox.ios.dockSearch")
         .frame(height: 44)
+    }
+
+    private var player: some View {
+        BloomBoxHomePlayer(active: active, preview: preview)
+            .foregroundStyle(.white)
+            .frame(height: 44)
+            .background(Color(red: 0.094, green: 0.063, blue: 0.102).opacity(0.92), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.22)).allowsHitTesting(false) }
+    }
+}
+
+/// One noninteractive backdrop. Only the top edge of the material fades.
+private struct BloomBoxDockStrip: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if reduceTransparency {
+            Color(red: 0.105, green: 0.105, blue: 0.13)
+        } else {
+            GeometryReader { frame in
+                Rectangle().fill(.ultraThinMaterial)
+                    .overlay(Color.black.opacity(0.24))
+                    .mask(
+                        LinearGradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: min(1, 32 / max(1, frame.size.height)))
+                        ], startPoint: .top, endPoint: .bottom)
+                    )
+            }
+        }
     }
 }
 
@@ -155,16 +202,16 @@ struct BloomBoxHomeDrawerGrid<Content: View>: View {
 }
 
 struct BloomBoxHomeDockSurface<Content: View>: View {
-    let compact: Bool
+    let style: BloomBoxLaunchPreferences.HomeAppearance
     let large: Bool
     let width: CGFloat
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         let icons = content().padding(.horizontal, 8)
-            .frame(width: width, height: BloomBoxLaunchPreferences.HomeAppearance.dockHeight(compact: compact, large: large))
-        if compact { icons }
-        else { icons.bloomBoxHomeDockGlass(radius: 33) }
+            .frame(width: width, height: style.dockHeight(large: large))
+        if style.dockStyle == .glass { icons.bloomBoxHomeDockGlass(radius: 33) }
+        else { icons }
     }
 }
 

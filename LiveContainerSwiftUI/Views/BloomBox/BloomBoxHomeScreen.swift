@@ -805,29 +805,44 @@ struct BloomBoxHomeScreen: View {
     }
 
     @ViewBuilder
-    private func standardDesktop(size: CGSize) -> some View {
+    private func standardDesktop(size: CGSize, safe: EdgeInsets) -> some View {
         let style = launcherPreference == "ios" ? iosHomeAppearance : .init()
         background
             .blur(radius: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: page == libraryPageIndex)
+        // A page-style TabView clips backgrounds at its viewport. Expand the
+        // viewport for the strip only, then inset all interactive content.
+        let edges = style.dockStyle == .translucent
+            ? EdgeInsets(top: 0, leading: safe.leading, bottom: safe.bottom, trailing: safe.trailing)
+            : EdgeInsets()
+        desktopPages(size: size, style: style, edges: edges)
+            .frame(width: size.width + edges.leading + edges.trailing,
+                   height: size.height + edges.bottom)
+            .padding(EdgeInsets(top: 0, leading: -edges.leading, bottom: -edges.bottom, trailing: -edges.trailing))
+    }
+
+    private func desktopPages(size: CGSize, style: BloomBoxLaunchPreferences.HomeAppearance,
+                              edges: EdgeInsets) -> some View {
         // Dock belongs to each Home page, not a floating overlay.
         // Swiping to News or App Library moves the Dock away with Home.
         TabView(selection: $page) {
             sharedNewsPage
+                .padding(edges)
                 .tag(0)
             ForEach(visiblePageIndices, id: \.self) { index in
                 BloomBoxHomeComposition(style: pageAppearance(style, index: index), profile: themeActiveID, height: size.height,
-                    largeIcons: largeIcons, editing: editing,
+                    dockInsets: edges, largeIcons: largeIcons, editing: editing,
                     active: page == index + 1 && !pageManager && !searching && openFolder == nil,
                     search: { beginSearch() }) { available in
                     homePage(index, width: size.width, height: available)
-                } footer: {
-                    pageControl.padding(.bottom, 12)
-                    dock(width: size.width, homePageIndex: index).padding(.horizontal, 12)
+                } navigation: {
+                    pageControl(style: style)
+                } dock: {
+                    dock(width: size.width, homePageIndex: index, style: style).padding(.horizontal, 12)
                 } shortcut: {
                     dockShortcutButton
                 }
-                .frame(width: size.width, height: size.height)
+                .frame(width: size.width + edges.leading + edges.trailing, height: size.height + edges.bottom)
                 .environment(\.liveBoardPageVisible, page == index + 1 && !pageManager && openFolder == nil && !searching)
                 .tag(index + 1)
             }
@@ -835,9 +850,9 @@ struct BloomBoxHomeScreen: View {
                 if iosHomeAppearance.novaDrawer { novaStyleLibrary(width: size.width) }
                 else { appLibrary(width: size.width) }
             }
+            .padding(edges)
             .tag(libraryPageIndex)
         }
-        .frame(width: size.width, height: size.height)
         .tabViewStyle(.page(indexDisplayMode: .never))
         .blur(radius: openFolder == nil ? 0 : 18)
         .blur(radius: searching ? 14 : 0)
@@ -854,9 +869,9 @@ struct BloomBoxHomeScreen: View {
         return visible
     }
 
-    private func desktopCanvas(size: CGSize) -> some View {
+    private func desktopCanvas(size: CGSize, safe: EdgeInsets) -> some View {
         ZStack(alignment: .top) {
-            standardDesktop(size: size)
+            standardDesktop(size: size, safe: safe)
             if installInProgress {
                 BloomBoxHomeInstallationNotice(progress: installProgress,
                                                 completed: installCompleted,
@@ -907,8 +922,8 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    private func desktopViewport(size: CGSize) -> some View {
-        desktopCanvas(size: size)
+    private func desktopViewport(size: CGSize, safe: EdgeInsets) -> some View {
+        desktopCanvas(size: size, safe: safe)
             .foregroundColor(.white)
             .frame(width: size.width, height: size.height)
             .coordinateSpace(name: "bloombox.alive.viewport")
@@ -930,11 +945,12 @@ struct BloomBoxHomeScreen: View {
                 guard !searching, !editing, !installInProgress, huskStartingGame == nil,
                       openFolder == nil, page > 0, page < libraryPageIndex,
                       abs(value.translation.height) > abs(value.translation.width) * 1.4 else { return }
-                let style = iosHomeAppearance
+                let profileStyle = launcherPreference == "ios" ? iosHomeAppearance : .init()
+                let style = pageAppearance(profileStyle, index: page - 1)
                 if style.scrollsGrid(height: size.height, large: largeIcons, editing: editing) {
                     // Vertical drags in the scrolling icon grid belong to the scroll view.
                     let end = size.height - style.footerHeight(large: largeIcons)
-                    if end - style.topHeight < 136 ||
+                    if end - style.topHeight < BloomBoxLaunchPreferences.HomeAppearance.shortGridHeight ||
                         (value.startLocation.y >= style.topHeight && value.startLocation.y < end) { return }
                 }
                 if value.translation.height > 65 { beginSearch() }
@@ -946,8 +962,8 @@ struct BloomBoxHomeScreen: View {
             })
     }
 
-    private func desktopInteraction(size: CGSize) -> some View {
-        desktopViewport(size: size)
+    private func desktopInteraction(size: CGSize, safe: EdgeInsets) -> some View {
+        desktopViewport(size: size, safe: safe)
             .onChange(of: scenePhase) { phase in
                 stopAlivePlayfulness()
                 if phase == .active { ramPlus.refresh(); refreshHuskGames() }
@@ -969,8 +985,8 @@ struct BloomBoxHomeScreen: View {
             }
     }
 
-    private func desktopLibrary(size: CGSize) -> some View {
-        desktopInteraction(size: size)
+    private func desktopLibrary(size: CGSize, safe: EdgeInsets) -> some View {
+        desktopInteraction(size: size, safe: safe)
             .onReceive(NotificationCenter.default.publisher(for:
                 Notification.Name("BloomBoxNewInstallGiftCreated"))) { notification in
                 refreshNewInstallGift(notification)
@@ -1065,8 +1081,8 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    private func desktopLifecycle(size: CGSize) -> some View {
-        desktopLibrary(size: size)
+    private func desktopLifecycle(size: CGSize, safe: EdgeInsets) -> some View {
+        desktopLibrary(size: size, safe: safe)
             .onAppear(perform: desktopDidAppear)
             .task { await desktopStartupNotices() }
             .task(id: scenePhase) { await desktopIdleLoop() }
@@ -1213,7 +1229,7 @@ struct BloomBoxHomeScreen: View {
 
     private var desktopGeometry: some View {
         GeometryReader { geometry in
-            desktopLifecycle(size: geometry.size)
+            desktopLifecycle(size: geometry.size, safe: geometry.safeAreaInsets)
         }
     }
 
@@ -3731,11 +3747,11 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    private func dock(width: CGFloat, homePageIndex: Int) -> some View {
+    private func dock(width: CGFloat, homePageIndex: Int,
+                      style: BloomBoxLaunchPreferences.HomeAppearance) -> some View {
         let models = appMap
         let panelWidth = max(240, width - 24)
-        let novaStyle = iosHomeAppearance.novaDock
-        let panelHeight = BloomBoxLaunchPreferences.HomeAppearance.dockHeight(compact: novaStyle, large: largeIcons)
+        let panelHeight = style.dockHeight(large: largeIcons)
         let cellWidth = (panelWidth - 16) / 4
         let icons = HStack(spacing: 0) {
             ForEach(0..<4, id: \.self) { slot in
@@ -3762,7 +3778,7 @@ struct BloomBoxHomeScreen: View {
                 .accessibilityIdentifier("home.dock.slot.\(slot)")
             }
         }
-        return BloomBoxHomeDockSurface(compact: novaStyle, large: largeIcons, width: panelWidth) { icons }
+        return BloomBoxHomeDockSurface(style: style, large: largeIcons, width: panelWidth) { icons }
         .contentShape(RoundedRectangle(cornerRadius: 33))
         .bloomBoxTourAnchor("dock")
         .accessibilityIdentifier("home.dock")
@@ -3863,14 +3879,16 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    private var pageControl: some View {
+    private func pageControl(style: BloomBoxLaunchPreferences.HomeAppearance) -> some View {
         HStack(spacing: 5) {
             Button { page = 1 } label: { Image(systemName: "house.fill").frame(width: 32, height: 32) }
                 .accessibilityLabel(BloomBoxL10n.pick("Pantalla de inicio", "Home Screen", useEnglish: englishUI))
-            Button { beginSearch() } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 32)
-            }.accessibilityLabel("Search")
+            if !style.novaSearchBar {
+                Button { beginSearch() } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 32)
+                }.accessibilityLabel(BloomBoxL10n.t("Buscar apps"))
+            }
             Rectangle().fill(.white.opacity(0.22)).frame(width: 0.5, height: 12).padding(.trailing, 3)
             ForEach([0] + visiblePageIndices.map { $0 + 1 }, id: \.self) { index in
                 Button {
