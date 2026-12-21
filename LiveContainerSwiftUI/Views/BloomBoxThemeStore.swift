@@ -63,6 +63,7 @@ enum BloomBoxThemePackage {
         var greetingInterval: Int?
         var extraGreetings: [String]?
         var dockStyle: BloomBoxLaunchPreferences.DockStyle?
+        var dockOpacity: Double?
         var mediaBar: Bool?
         var mediaPosition: BloomBoxLaunchPreferences.BarPosition?
         var cherryBloom: BloomBoxLaunchPreferences.LegacyWidgets?
@@ -84,6 +85,7 @@ enum BloomBoxThemePackage {
                                 greetingPosition: widgets.greetingPosition?.clamped,
                                 greetingInterval: widgets.greetingInterval == nil ? nil : widgets.rotation,
                                 extraGreetings: extras, dockStyle: style.dockStyle,
+                                dockOpacity: style.dockOpacity,
                                 mediaBar: style.mediaBar, mediaPosition: style.mediaPosition)
         var settings: [String: Any] = [
             portableHomeKey: String(decoding: try JSONEncoder().encode(home), as: UTF8.self),
@@ -169,6 +171,9 @@ enum BloomBoxThemePackage {
         var styles = BloomBoxLaunchPreferences.HomeAppearance.load(defaults)
         var style = styles[profileID] ?? .init()
         style.dockStyle = home.dockStyle ?? (home.novaDock ? .compact : .glass)
+        if let opacity = home.dockOpacity {
+            style.dockOpacity = BloomBoxLaunchPreferences.HomeAppearance.clampedDockOpacity(opacity)
+        }
         style.novaDrawer = home.novaDrawer
         style.novaTopBar = home.novaTopBar
         style.barPosition = home.position ?? .bottom

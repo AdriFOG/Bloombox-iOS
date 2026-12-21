@@ -169,6 +169,13 @@ precondition(dualLegacy["before"]?.rows(at: .top) == [.search, .media])
 let malformed = HomeAppearance.read(Data(#"{"left":{"mediaPosition":"north","barPosition":"top","mediaBar":true,"translucentDock":"invalid"}}"#.utf8))
 precondition(malformed["left"]?.mediaPosition == .top && malformed["left"]?.dockStyle == .glass)
 
+precondition(malformed["left"]?.dockOpacity == HomeAppearance.defaultDockOpacity)
+let opacityProfiles = Data(#"{"left":{"dockOpacity":-0.1},"right":{"dockOpacity":1.2},"center":{"dockOpacity":0.17},"old":{"dockOpacity":"bad"}}"#.utf8)
+let opacities = HomeAppearance.read(opacityProfiles)
+precondition(opacities["left"]?.dockOpacity == 0 && opacities["right"]?.dockOpacity == 1)
+precondition(opacities["center"]?.dockOpacity == 0.17 && opacities["old"]?.dockOpacity == HomeAppearance.defaultDockOpacity)
+precondition(HomeAppearance.read(HomeAppearance.write(opacities)!) == opacities)
+
 typealias Position = BloomBoxLaunchPreferences.BarPosition
 let settings: [Position?] = [nil, .top, .bottom]
 var checked = 0

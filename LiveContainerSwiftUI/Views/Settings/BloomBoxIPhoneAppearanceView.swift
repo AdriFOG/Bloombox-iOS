@@ -176,6 +176,21 @@ struct BloomBoxIPhoneAppearanceView: View {
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("bloombox.appearance.ios.dockStyle")
             }
+            if style.dockStyle == .translucent {
+                let title = phrase("Opacidad del Dock", "Dock opacity", "Opacidade do Dock")
+                let percent = style.dockOpacity.formatted(.percent.precision(.fractionLength(0)))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(title)
+                        Spacer()
+                        Text(verbatim: percent).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .accessibilityHidden(true)
+                    Slider(value: binding(\.dockOpacity), in: 0...1, step: 0.01) { Text(title) }
+                        .accessibilityValue(Text(verbatim: percent))
+                        .accessibilityIdentifier("bloombox.appearance.ios.dockOpacity")
+                }
+            }
             dockControl(BloomBoxL10n.t("Buscar"), enabled: \.novaSearchBar,
                         position: \.barPosition, identifier: "search")
             dockControl("MediaBloom", enabled: \.mediaBar,

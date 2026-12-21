@@ -98,6 +98,12 @@ enum BloomBoxLaunchPreferences {
         var mediaBar = false
         var mediaPosition: BarPosition = .bottom
         private var translucentDock = false
+        static let defaultDockOpacity = 0.38
+        var dockOpacity = HomeAppearance.defaultDockOpacity
+
+        static func clampedDockOpacity(_ value: Double) -> Double {
+            value.isFinite ? min(1, max(0, value)) : defaultDockOpacity
+        }
         var dockStyle: DockStyle {
             get { novaDock ? .compact : (translucentDock ? .translucent : .glass) }
             set {
@@ -133,7 +139,7 @@ enum BloomBoxLaunchPreferences {
 
         private enum CodingKeys: String, CodingKey {
             case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut
-            case barPosition, widgets, mediaBar, city, mediaPosition, translucentDock
+            case barPosition, widgets, mediaBar, city, mediaPosition, translucentDock, dockOpacity
         }
 
         init(from decoder: Decoder) throws {
@@ -147,6 +153,8 @@ enum BloomBoxLaunchPreferences {
             mediaBar = (try? fields.decode(Bool.self, forKey: .mediaBar)) ?? false
             mediaPosition = (try? fields.decode(BarPosition.self, forKey: .mediaPosition)) ?? barPosition
             translucentDock = !novaDock && ((try? fields.decode(Bool.self, forKey: .translucentDock)) ?? false)
+            dockOpacity = Self.clampedDockOpacity(
+                (try? fields.decode(Double.self, forKey: .dockOpacity)) ?? Self.defaultDockOpacity)
             widgets = (try? fields.decode(HomeWidgets.self, forKey: .widgets)) ?? .init()
             city = (try? fields.decode(String.self, forKey: .city)) ?? ""
         }

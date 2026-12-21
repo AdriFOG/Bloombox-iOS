@@ -98,8 +98,11 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
         .padding(.bottom, 4 + dockInsets.bottom)
         .background(alignment: .bottom) {
             if style.dockStyle == .translucent {
-                BloomBoxDockStrip()
-                    .frame(height: style.stripHeight(large: largeIcons) + dockInsets.bottom)
+                // With a bar above the icons, start the fade just before it
+                // so the whole player (or search) sits over the same tint.
+                let fadeLead: CGFloat = style.rows(at: .top).contains(where: { $0 != .date }) ? 14 : 0
+                BloomBoxDockStrip(opacity: style.dockOpacity)
+                    .frame(height: style.stripHeight(large: largeIcons) + dockInsets.bottom + fadeLead)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -166,24 +169,24 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
     }
 }
 
-/// One noninteractive backdrop. Only the top edge of the material fades.
+/// A see-through tint over the wallpaper. System material inside a paging
+/// host can sample the host's dark backing instead of the wallpaper.
 private struct BloomBoxDockStrip: View {
+    let opacity: Double
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if reduceTransparency {
-            Color(red: 0.105, green: 0.105, blue: 0.13)
-        } else {
-            GeometryReader { frame in
-                Rectangle().fill(.ultraThinMaterial)
-                    .overlay(Color.black.opacity(0.24))
-                    .mask(
-                        LinearGradient(stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .black, location: min(1, 32 / max(1, frame.size.height)))
-                        ], startPoint: .top, endPoint: .bottom)
-                    )
-            }
+        GeometryReader { frame in
+            let tint = scheme == .dark
+                ? Color(red: 0.12, green: 0.12, blue: 0.16)
+                : Color(red: 0.85, green: 0.87, blue: 0.93)
+            let strength = reduceTransparency ? 1 : opacity
+            LinearGradient(stops: [
+                .init(color: tint.opacity(0), location: 0),
+                .init(color: tint.opacity(strength), location: min(1, 18 / max(1, frame.size.height))),
+                .init(color: tint.opacity(strength), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
         }
     }
 }

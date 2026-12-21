@@ -849,15 +849,19 @@ struct BloomBoxHomeScreen: View {
         background
             .blur(radius: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: page == libraryPageIndex)
-        // A page-style TabView clips backgrounds at its viewport. Expand the
-        // viewport for the strip only, then inset all interactive content.
-        let edges = style.dockStyle == .translucent
-            ? EdgeInsets(top: 0, leading: safe.leading, bottom: safe.bottom, trailing: safe.trailing)
-            : EdgeInsets()
-        desktopPages(size: size, style: style, edges: edges)
-            .frame(width: size.width + edges.leading + edges.trailing,
-                   height: size.height + edges.bottom)
-            .padding(EdgeInsets(top: 0, leading: -edges.leading, bottom: -edges.bottom, trailing: -edges.trailing))
+        if style.dockStyle == .translucent {
+            // A paging TabView clips at its own bounds. Expand its actual
+            // viewport, not just its child's frame, and keep controls inset.
+            GeometryReader { full in
+                let edges = EdgeInsets(top: 0, leading: safe.leading,
+                                       bottom: max(0, full.size.height - size.height),
+                                       trailing: safe.trailing)
+                desktopPages(size: size, style: style, edges: edges)
+            }
+            .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+        } else {
+            desktopPages(size: size, style: style, edges: EdgeInsets())
+        }
     }
 
     private func desktopPages(size: CGSize, style: BloomBoxLaunchPreferences.HomeAppearance,

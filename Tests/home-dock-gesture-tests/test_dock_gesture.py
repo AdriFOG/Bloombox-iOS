@@ -16,8 +16,16 @@ composition = (ui / "BloomBoxHomeComposition.swift").read_text()
 assert "BloomBoxHomeDockSurface(style: style" in home
 assert "bloomBoxHomeDockGlass(radius: 33)" in composition and "if style.dockStyle == .glass" in composition
 assert 'if style.dockStyle == .translucent' in composition
-assert 'BloomBoxDockStrip()' in composition and 'accessibilityReduceTransparency' in composition
-assert 'style.stripHeight(large: largeIcons) + dockInsets.bottom' in composition
+assert 'BloomBoxDockStrip(opacity: style.dockOpacity)' in composition
+strip = composition.split("private struct BloomBoxDockStrip:", 1)[1].split("struct BloomBoxHomeDrawerGrid", 1)[0]
+assert ".ultraThinMaterial" not in strip and "let strength = reduceTransparency ? 1 : opacity" in strip
+assert 'style.stripHeight(large: largeIcons) + dockInsets.bottom + fadeLead' in composition
+assert 'rows(.top)\n            dock()\n            rows(.bottom)' in composition
+assert 'full.size.height - size.height' in home and 'edges: [.horizontal, .bottom]' in home
+settings = (root / "LiveContainerSwiftUI/Views/Settings/BloomBoxIPhoneAppearanceView.swift").read_text()
+assert 'Slider(value: binding(\\.dockOpacity), in: 0...1, step: 0.01)' in settings
+themes = (root / "LiveContainerSwiftUI/Views/BloomBoxThemeStore.swift").read_text()
+assert 'dockOpacity: style.dockOpacity' in themes and 'clampedDockOpacity(opacity)' in themes
 assert 'safe: geometry.safeAreaInsets' in home and 'dockInsets: edges' in home
 assert 'pageAppearance(profileStyle, index: page - 1)' in home
 assert 'if space < Style.shortGridHeight' in composition
