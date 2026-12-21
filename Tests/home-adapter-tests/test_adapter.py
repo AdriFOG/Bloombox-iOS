@@ -91,13 +91,30 @@ for key in (
 print("Home guest adapter boundary passed; persisted preferences remain compatible.")
 
 # Keep owner authentication and exact hidden guest identity across the adapter boundary.
-private = HOME.split("private func openPrivateApps()", 1)[1].split("private var privateAppsSheet:", 1)[0]
+private = HOME.split("private func openPrivateApps()", 1)[1].split("private var launcherContent:", 1)[0]
 assert "context.canEvaluatePolicy(.deviceOwnerAuthentication" in private
 assert "try await context.evaluatePolicy(.deviceOwnerAuthentication" in private
 assert "privateAppsAuthentication === context" in private and "privateAppsAuthentication?.invalidate()" in private
 selected = private.split("private func openSelectedPrivateApp()", 1)[1]
-assert "guard scenePhase == .active, app.appInfo.isHidden," in selected
-assert selected.index("sharedModel.hiddenApps.contains(app)") < selected.index("performGuest(.open(")
+assert "scenePhase == .active && UIApplication.shared.applicationState == .active" in private
+assert "sharedModel.hiddenApps.contains { $0 === app }" in private
+assert private.index("try await context.evaluatePolicy(.deviceOwnerAuthentication") < private.index("privateAppsAwaitingForeground = PrivateAppsSession(")
+resume = private.split("private func resumePrivateAppsIfActive()", 1)[1]
+assert resume.index("guard privateAppsIsForeground") < resume.index("privateAppsSession = session")
+assert "onDismiss: privateAppsDidDismiss" in HOME
+assert selected.index("selection.sheetDismissed") < selected.index("pendingPrivateApp = nil")
+assert selected.index("pendingPrivateApp = nil") < selected.index("performGuest(.open(")
+assert selected.index("isCurrentPrivateAppsSession(selection.session)") < selected.index("performGuest(.open(")
+assert selected.index("app.appInfo.isHidden, isInstalledHiddenApp(app)") < selected.index("performGuest(.open(")
+assert selected.index("ProcessInfo.processInfo.systemUptime <= selection.resumeBy") < selected.index("performGuest(.open(")
+close = private.split("private func closePrivateApps()", 1)[1].split("private var privateAppsIsForeground", 1)[0]
+assert "privateAppsAwaitingForeground = nil" in close and "pendingPrivateApp = nil" in close
+assert "if phase == .background { closePrivateApps() }" in HOME
+assert ".onChange(of: themeActiveID) { _ in closePrivateApps() }" in HOME
+sheet = HOME.split("private struct BloomBoxPrivateAppsSheet", 1)[1].split("private struct BloomBoxOpenPrivateAppsKey", 1)[0]
+assert sheet.index("if scenePhase == .active") < sheet.index("LiveBoardIconImage(app: app, dark: darkIcons)")
+assert "minHeight: 44" in sheet and ".contentShape(Rectangle())" in sheet and ".contextMenu" in sheet
+assert 'Label(app.appInfo.displayName(), systemImage: "app")' not in sheet
 assert "performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)" in selected
 assert "!guest.isRunning && !guest.isSigning" in HOME and "&& deviceAuthenticationAvailable" in HOME
 assert "isRunning: app.isAppRunning" in GUEST and "isSigning: app.isSigningInProgress" in GUEST

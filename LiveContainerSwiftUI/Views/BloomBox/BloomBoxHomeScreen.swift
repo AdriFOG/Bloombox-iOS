@@ -47,10 +47,20 @@ struct BloomBoxHomeScreen: View {
     @State private var privateAppsSession: PrivateAppsSession?
     private struct PrivateAppsSession: Identifiable {
         let id = UUID()
+        let profileID: String
+        let launcher: String
+        let resumeBy: TimeInterval
     }
+    private struct PrivateAppSelection {
+        let app: LCAppModel
+        let session: PrivateAppsSession
+        let resumeBy: TimeInterval
+        var sheetDismissed = false
+    }
+    @State private var privateAppsAwaitingForeground: PrivateAppsSession?
     @State private var privateAppsAuthentication: LAContext?
     @State private var privateAppsError: String?
-    @State private var pendingPrivateApp: LCAppModel?
+    @State private var pendingPrivateApp: PrivateAppSelection?
     private struct DockShortcutSelection: Identifiable {
         let id: String
     }
@@ -453,20 +463,25 @@ struct BloomBoxHomeScreen: View {
     var body: some View {
         launcherContent
         .environment(\.bloomBoxOpenPrivateApps, openPrivateApps)
-        .sheet(item: $privateAppsSession, onDismiss: openSelectedPrivateApp) { session in
+        .sheet(item: $privateAppsSession, onDismiss: privateAppsDidDismiss) { session in
             BloomBoxPrivateAppsSheet(
                 english: englishUI,
+                darkIcons: darkIcons,
                 close: closePrivateApps,
                 select: { app in
-                    guard privateAppsSession?.id == session.id, app.appInfo.isHidden,
-                          sharedModel.hiddenApps.contains(app) else { return }
-                    pendingPrivateApp = app
+                    guard privateAppsSession?.id == session.id,
+                          privateAppsIsForeground, isCurrentPrivateAppsSession(session),
+                          app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
+                    pendingPrivateApp = PrivateAppSelection(
+                        app: app, session: session,
+                        resumeBy: ProcessInfo.processInfo.systemUptime + 3
+                    )
                     privateAppsSession = nil
                 },
                 unhide: { app in
                     guard privateAppsSession?.id == session.id,
-                          UIApplication.shared.applicationState == .active, app.appInfo.isHidden,
-                          sharedModel.hiddenApps.contains(app) else { return }
+                          privateAppsIsForeground, isCurrentPrivateAppsSession(session),
+                          app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
                     await app.toggleHidden()
                 }
             )
@@ -482,6 +497,10 @@ struct BloomBoxHomeScreen: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .background { closePrivateApps() }
+            if phase == .active { resumePrivateAppsIfActive() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            resumePrivateAppsIfActive()
         }
         .onChange(of: themeActiveID) { _ in closePrivateApps() }
         .onChange(of: launcherPreference) { _ in closePrivateApps() }
@@ -562,7 +581,12 @@ struct BloomBoxHomeScreen: View {
 
     @MainActor private func openPrivateApps() {
         guard privateAppsAuthentication == nil, privateAppsSession == nil,
-              scenePhase == .active, !installInProgress else { return }
+              privateAppsIsForeground, !installInProgress else { return }
+        // A fresh unlock explicitly supersedes unfinished work from the old sheet.
+        privateAppsAwaitingForeground = nil
+        pendingPrivateApp = nil
+        let profileID = themeActiveID
+        let launcher = launcherPreference
         let context = LAContext()
         var error: NSError?
         // Require device-owner authentication every time this private sheet opens.
@@ -582,7 +606,11 @@ struct BloomBoxHomeScreen: View {
                 let reason = BloomBoxL10n.pick("Abre tus apps ocultas en BloomBox.", "Open your hidden apps in BloomBox.", useEnglish: englishUI)
                 guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason),
                       privateAppsAuthentication === context else { return }
-                privateAppsSession = PrivateAppsSession()
+                privateAppsAwaitingForeground = PrivateAppsSession(
+                    profileID: profileID, launcher: launcher,
+                    resumeBy: ProcessInfo.processInfo.systemUptime + 3
+                )
+                resumePrivateAppsIfActive()
             } catch let error as LAError {
                 guard privateAppsAuthentication === context else { return }
                 switch error.code {
@@ -600,15 +628,50 @@ struct BloomBoxHomeScreen: View {
     @MainActor private func closePrivateApps() {
         privateAppsAuthentication?.invalidate()
         privateAppsAuthentication = nil
+        privateAppsAwaitingForeground = nil
         pendingPrivateApp = nil
         privateAppsSession = nil
     }
 
+    @MainActor private var privateAppsIsForeground: Bool {
+        scenePhase == .active && UIApplication.shared.applicationState == .active
+    }
+
+    private func isCurrentPrivateAppsSession(_ session: PrivateAppsSession) -> Bool {
+        session.profileID == themeActiveID && session.launcher == launcherPreference
+    }
+
+    private func isInstalledHiddenApp(_ app: LCAppModel) -> Bool {
+        sharedModel.hiddenApps.contains { $0 === app }
+    }
+
+    @MainActor private func resumePrivateAppsIfActive() {
+        guard privateAppsIsForeground else { return }
+        if let session = privateAppsAwaitingForeground {
+            privateAppsAwaitingForeground = nil
+            guard isCurrentPrivateAppsSession(session), privateAppsSession == nil,
+                  !installInProgress,
+                  ProcessInfo.processInfo.systemUptime <= session.resumeBy else { return }
+            privateAppsSession = session
+        }
+        openSelectedPrivateApp()
+    }
+
+    @MainActor private func privateAppsDidDismiss() {
+        // Manual dismissal never stages a selection. Only launch after the
+        // system sheet has finished closing and the launcher is active again.
+        pendingPrivateApp?.sheetDismissed = true
+        openSelectedPrivateApp()
+    }
+
     @MainActor private func openSelectedPrivateApp() {
-        guard let app = pendingPrivateApp else { return }
+        guard privateAppsIsForeground, privateAppsSession == nil,
+              let selection = pendingPrivateApp, selection.sheetDismissed else { return }
         pendingPrivateApp = nil
-        guard scenePhase == .active, app.appInfo.isHidden,
-              sharedModel.hiddenApps.contains(app) else { return }
+        let app = selection.app
+        guard isCurrentPrivateAppsSession(selection.session), !installInProgress,
+              ProcessInfo.processInfo.systemUptime <= selection.resumeBy,
+              app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
         performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)
     }
 
@@ -4498,6 +4561,7 @@ private struct BloomBoxPrivateAppsSheet: View {
     @Environment(\.scenePhase) private var scenePhase
 
     let english: Bool
+    let darkIcons: Bool
     let close: @MainActor () -> Void
     let select: @MainActor (LCAppModel) -> Void
     let unhide: @MainActor (LCAppModel) async -> Void
@@ -4513,8 +4577,22 @@ private struct BloomBoxPrivateAppsSheet: View {
                     } else {
                         List(hidden, id: \.self) { app in
                             Button { select(app) } label: {
-                                Label(app.appInfo.displayName(), systemImage: "app")
+                                HStack(spacing: 12) {
+                                    LiveBoardIconImage(app: app, dark: darkIcons)
+                                        .frame(width: 38, height: 38)
+                                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                        .accessibilityHidden(true)
+                                    Text(app.appInfo.displayName())
+                                        .foregroundStyle(.primary)
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "arrow.up.right")
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityHidden(true)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
+                            .accessibilityHint(Text(BloomBoxL10n.pick("Abrir app", "Open app", useEnglish: english)))
                             .contextMenu {
                                 Button {
                                     Task { @MainActor in
@@ -4528,7 +4606,8 @@ private struct BloomBoxPrivateAppsSheet: View {
                         }
                     }
                 } else {
-                    Color.clear.accessibilityHidden(true)
+                    // Never show private artwork while the scene is inactive.
+                    ProgressView().accessibilityHidden(true)
                 }
             }
             .navigationTitle(BloomBoxL10n.pick("Apps ocultas", "Hidden apps", useEnglish: english))
