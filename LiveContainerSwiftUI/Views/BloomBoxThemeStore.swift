@@ -172,22 +172,35 @@ enum BloomBoxThemePackage {
         if let old = home.cherryBloom, home.bar == nil {
             // 5.0 wrote a stock illustration into every export, even when unused.
             if !old.isStockExample {
-                style.widgets = old.widgets
+                let legacy = old.widgets
+                style.widgets.showsWeather = legacy.showsWeather
+                style.widgets.showsDate = legacy.showsDate
+                if legacy.showsGreeting && !legacy.phrases.isEmpty {
+                    style.widgets.showsGreeting = true
+                    style.widgets.greeting = legacy.greeting
+                    style.widgets.extraGreetings = nil
+                    style.widgets.greetingInterval = nil
+                }
                 if old.showsPlayer { style.bar = .media }
             }
         } else {
             style.widgets.showsWeather = home.weather ?? false
             style.widgets.showsDate = home.date ?? false
-            style.widgets.showsGreeting = home.message ?? false
             style.widgets.greetingPosition = home.greetingPosition?.clamped
-            style.widgets.greetingInterval = home.greetingInterval.flatMap {
-                BloomBoxLaunchPreferences.HomeWidgets.rotationOptions.contains($0) ? $0 : nil
-            }
-            if let text = home.greeting, home.message == true {
-                style.widgets.greeting = BloomBoxLaunchPreferences.HomeWidgets.boundedGreeting(text)
-                style.widgets.extraGreetings = home.extraGreetings.map {
-                    $0.prefix(BloomBoxLaunchPreferences.HomeWidgets.extraGreetingLimit)
-                        .map(BloomBoxLaunchPreferences.HomeWidgets.boundedGreeting)
+            // An appearance-only theme cannot reveal or rotate saved local text.
+            // Only apply visibility and timing together with actual shared phrases.
+            if home.message == true {
+                typealias Widgets = BloomBoxLaunchPreferences.HomeWidgets
+                let text = Widgets.boundedGreeting(home.greeting ?? "")
+                let extras = (home.extraGreetings ?? []).prefix(Widgets.extraGreetingLimit)
+                    .map(Widgets.boundedGreeting)
+                if ([text] + extras).contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                    style.widgets.showsGreeting = true
+                    style.widgets.greeting = text
+                    style.widgets.extraGreetings = extras.isEmpty ? nil : extras
+                    style.widgets.greetingInterval = home.greetingInterval.flatMap {
+                        Widgets.rotationOptions.contains($0) ? $0 : nil
+                    }
                 }
             }
         }

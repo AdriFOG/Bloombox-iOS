@@ -27,12 +27,14 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
             .background {
                 if style.widgets.showsGreeting && !preview {
                     BloomBoxGreetingLayer(widgets: style.widgets, active: active, move: nil)
+                        .id(profile)
                         .allowsHitTesting(false)
                 }
             }
             .overlay {
                 if style.widgets.showsGreeting && preview, let moveGreeting {
                     BloomBoxGreetingLayer(widgets: style.widgets, active: false, move: moveGreeting)
+                        .id(profile)
                 }
             }
     }
@@ -217,8 +219,12 @@ private struct BloomBoxGreetingLayer: View {
                                 .strokeBorder(.white.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
                                 .allowsHitTesting(false)
                         }
-                        .highPriorityGesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("bloombox.greeting.preview"))
-                            .updating($drag) { value, state, _ in state = value.translation }
+                        .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("bloombox.greeting.preview"))
+                            .updating($drag) { value, state, transaction in
+                                transaction.animation = nil
+                                transaction.disablesAnimations = true
+                                state = value.translation
+                            }
                             .onEnded { value in move(offset(position, by: value.translation, xRange: xRange, yRange: yRange)) })
                         .accessibilityAdjustableAction { direction in
                             let delta = direction == .increment ? 0.1 : -0.1
@@ -236,6 +242,7 @@ private struct BloomBoxGreetingLayer: View {
                       y: padding + height / 2 + CGFloat(placed.y) * yRange)
         }
         .coordinateSpace(name: "bloombox.greeting.preview")
+        .onChange(of: phrases) { _ in index = 0 }
         .task(id: rotation) {
             guard rotation.running, phrases.count > 1, rotation.interval > 0 else { return }
             while !Task.isCancelled {
@@ -295,8 +302,17 @@ struct BloomBoxHomeWeatherBadge: View {
     var body: some View {
         Button { retry += 1 } label: {
             VStack(spacing: 1) {
-                if let image = (icon ?? .cloudy).image {
-                    Image(uiImage: image).resizable().scaledToFit()
+                if let icon, let artwork = icon.image {
+                    Image(uiImage: artwork).resizable().scaledToFit()
+                        .frame(width: 46, height: 46)
+                        .accessibilityHidden(true)
+                } else if loading {
+                    ProgressView().tint(.white)
+                        .frame(width: 46, height: 46)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: style.city.isEmpty ? "location.slash" : "minus.circle")
+                        .font(.title2)
                         .frame(width: 46, height: 46)
                         .accessibilityHidden(true)
                 }
@@ -316,6 +332,7 @@ struct BloomBoxHomeWeatherBadge: View {
             }
             .frame(maxWidth: placed ? .infinity : 128)
             .frame(height: placed ? nil : 100)
+            .frame(maxHeight: placed ? .infinity : nil)
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.70), radius: 3, y: 1)
             .background {

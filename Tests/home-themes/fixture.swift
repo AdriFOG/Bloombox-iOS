@@ -43,6 +43,10 @@ src.widgets.greetingInterval = 60
 src.city = "privateCity"
 var receiver = Style(novaSearchShortcut: "local")
 receiver.city = "localCity"
+receiver.widgets.showsGreeting = false
+receiver.widgets.greeting = "receiverPrivate"
+receiver.widgets.extraGreetings = ["receiverSecond"]
+receiver.widgets.greetingInterval = 300
 defaults.set(Style.write(["from": src, "to": receiver]), forKey: key)
 defaults.set("privateHistory", forKey: "ManzanaLibraryRecents")
 defaults.set("photo", forKey: "LiveBoardWallpaperStyle")
@@ -79,11 +83,14 @@ let picture = try Data(contentsOf: wallpaper)
 precondition(picture == bytes && defaults.string(forKey: "LiveBoardWallpaperStyle") == "photo")
 precondition(applied.hidden == layout.hidden && applied.dock == layout.dock && restored.novaDrawer && restored.novaDock)
 precondition(restored.bar == .media && restored.barPosition == .top && restored.widgets.showsWeather && restored.widgets.showsDate)
-precondition(restored.widgets.greetingPosition == src.widgets.greetingPosition && restored.widgets.rotation == 60)
-precondition(restored.city == "localCity" && restored.novaSearchShortcut == "local" && restored.widgets.greeting.isEmpty)
+precondition(restored.widgets.greetingPosition == src.widgets.greetingPosition && restored.widgets.rotation == 300
+    && !restored.widgets.showsGreeting && restored.widgets.extraGreetings == ["receiverSecond"])
+precondition(restored.city == "localCity" && restored.novaSearchShortcut == "local" && restored.widgets.greeting == "receiverPrivate")
 precondition(defaults.string(forKey: "BloomBoxPlacedWidgetsV2")!.contains(widget.id))
 _ = try apply(optIn)
-precondition(Style.load(defaults)["to"]?.widgets.greeting == "privateHello" && Style.load(defaults)["from"] == src)
+let optedIn = Style.load(defaults)["to"]?.widgets
+precondition(optedIn?.greeting == "privateHello" && optedIn?.extraGreetings == ["privateSecondPhrase"]
+    && optedIn?.showsGreeting == true && optedIn?.rotation == 60 && Style.load(defaults)["from"] == src)
 for raw in [Data("tagged".utf8),Data("exif:GPSLatitude".utf8),Data("com.apple.quicktime.location.ISO6709".utf8),
             Data([0xa9,0x78,0x79,0x7a])] {
     try raw.write(to: wallpaper)

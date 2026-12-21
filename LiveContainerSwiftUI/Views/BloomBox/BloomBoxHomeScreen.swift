@@ -3030,6 +3030,7 @@ struct BloomBoxHomeScreen: View {
             ? accent : nil
         let delay = Double(widget.slot % 4) * 0.145
             + Double(widget.slot / 4) * 0.026
+        let refreshesWeather = widget.kind == "weather" && !editing && widget.tapActionKey == nil
         return Group {
             if widget.kind == "weather" {
                 BloomBoxHomeWeatherBadge(style: iosHomeAppearance, profile: themeActiveID,
@@ -3044,21 +3045,24 @@ struct BloomBoxHomeScreen: View {
                                        active: page == index + 1, clockAccentColor: pixelAccent)
             }
         }
-            .allowsHitTesting(false)
+            .allowsHitTesting(refreshesWeather)
             .frame(width: w, height: h)
             .overlay {
-                // SwiftUI owns input, independently of transparent GIF pixels.
-                Rectangle().fill(Color.clear).contentShape(Rectangle())
-                    .onTapGesture {
-                        if selectedWidgetID != widget.id { selectedWidgetID = widget.id }
-                        if !editing, widget.tapActionKey != nil {
-                            runWidgetTapAction(widget)
-                        } else if !editing && widget.kind == "media" && widget.mediaName == nil {
-                            requestWidgetMedia(for: widget.id)
-                        } else if !editing {
-                            enterEditMode()
+                // Weather owns its refresh button while browsing. Editing and
+                // explicit shortcuts use the same surface as the other widgets.
+                if !refreshesWeather {
+                    Rectangle().fill(Color.clear).contentShape(Rectangle())
+                        .onTapGesture {
+                            if selectedWidgetID != widget.id { selectedWidgetID = widget.id }
+                            if !editing, widget.tapActionKey != nil {
+                                runWidgetTapAction(widget)
+                            } else if !editing && widget.kind == "media" && widget.mediaName == nil {
+                                requestWidgetMedia(for: widget.id)
+                            } else if !editing {
+                                enterEditMode()
+                            }
                         }
-                    }
+                }
             }
             .overlay {
                 if editing {

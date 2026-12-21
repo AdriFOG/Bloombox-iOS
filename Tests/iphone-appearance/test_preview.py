@@ -58,7 +58,12 @@ assert ".highPriorityGesture(DragGesture" in composition and ".accessibilityAdju
 assert "running: active && scene == .active && move == nil" in composition
 assert 'addPlacedWidget("weather")' in home
 assert 'if widget.kind == "weather"' in home and "BloomBoxHomeWeatherBadge" in home
-assert "(icon ?? .cloudy).image" in composition
+assert "if let icon, let artwork = icon.image" in composition
+assert 'style.city.isEmpty ? "location.slash" : "minus.circle"' in composition
+assert "let refreshesWeather = widget.kind == \"weather\" && !editing && widget.tapActionKey == nil" in home
+assert ".allowsHitTesting(refreshesWeather)" in home and "if !refreshesWeather {" in home
+assert composition.count(".id(profile)") == 2
+assert ".onChange(of: phrases) { _ in index = 0 }" in composition
 assert "if kind == \"weather\" { widget.glass = false }" in home
 assert "BloomBoxHomePlayer(" in composition and ".disabled(editing)" in composition
 assert "cherryBloomOptions" not in preview and "bloombox.appearance.cherrybloom." not in preview
