@@ -14,6 +14,13 @@ struct BloomBoxAppleAccountView: View {
     @State private var signerSnapshot: BloomSignSnapshot?
     @State private var busy = false
     @State private var failure: String?
+    @State private var loginRecovery: LoginRecovery?
+    @State private var openRecoverySettings = false
+    private enum LoginRecovery: String, Identifiable {
+        case reprovision = "login-reprovision-45061"
+        case unavailable = "login-http-503"
+        var id: String { rawValue }
+    }
     @State private var accountVerified = false
     @State private var signOutConfirm = false
     @State private var accountInfo: BloomSignAccountProfile?
@@ -103,6 +110,7 @@ struct BloomBoxAppleAccountView: View {
                             }
                             .disabled(busy || isPreview)
                             .accessibilityIdentifier("bloombox.account.repair")
+                            loginRecoveryGuide
                         }
                         if BloomSignSourceAdapter.available && state == .saved {
                             if accountVerified { Label(t("Sesión validada con Apple", "Apple session verified"), systemImage: "checkmark.circle").foregroundStyle(.green) }
@@ -146,6 +154,35 @@ struct BloomBoxAppleAccountView: View {
             Button(t("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
             Text(t("Se eliminará la sesión guardada del motor. Se conservarán los certificados; necesitarás volver a iniciar sesión para firmar.", "The engine's saved session will be removed. Certificates are kept; sign in again to sign apps."))
+        }
+        .sheet(item: $loginRecovery, onDismiss: {
+            if openRecoverySettings {
+                openRecoverySettings = false
+                launch(mode: "customizations")
+            }
+        }) { recovery in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Label(recovery == .reprovision
+                          ? t("Reparar sesión (−45061)", "Repair sign-in (−45061)")
+                          : t("Servidor no disponible (503)", "Server unavailable (503)"),
+                          systemImage: "exclamationmark.triangle")
+                        .font(.title2.bold())
+                    if recovery == .reprovision {
+                        Text(t("Auto Fix te lleva a Ajustes de SideStore. Entra a User Customizations y confirma «Reset adi.pb (keep headers)». Luego vuelve a iniciar sesión con el mismo servidor.",
+                               "Auto Fix opens SideStore Settings. Open User Customizations and confirm “Reset adi.pb (keep headers)”. Then sign in again on the same server."))
+                        Button(t("Auto Fix · Abrir ajustes", "Auto Fix · Open settings")) {
+                            openRecoverySettings = true
+                            loginRecovery = nil
+                        }.buttonStyle(.borderedProminent)
+                    } else {
+                        Text(t("Espera unos minutos y vuelve a iniciar sesión una vez. Este error no indica que tu contraseña esté mal; no hace falta reinstalar.",
+                               "Wait a few minutes, then sign in once more. This error does not mean your password is wrong; you do not need to reinstall."))
+                    }
+                    loginRecoveryGuide
+                    Button(t("Cerrar", "Close")) { loginRecovery = nil }
+                }.padding(24)
+            }
         }
     }
 
@@ -197,6 +234,7 @@ struct BloomBoxAppleAccountView: View {
             }
             if busy { ProgressView(t("Consultando BloomSign…", "Checking BloomSign…")).font(.footnote) }
             if let failure { Label(failure, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }
+            if state != .saved && state != .unavailable { loginRecoveryGuide }
 
             accountCard {
                 Label(t("Información de la cuenta", "Account information"), systemImage: "info.circle.fill")
@@ -364,6 +402,17 @@ struct BloomBoxAppleAccountView: View {
         }
     }
 
+    private var loginRecoveryGuide: some View {
+        Link(destination: URL(string: "https://adrifog.github.io/Bloombox-iOS-Installer/nuevo.html?v=4#sidestore-login")!) {
+            Label(t("Ayuda para iniciar sesión: 503 o −45061", "Sign-in help: 503 or −45061"),
+                  systemImage: "questionmark.circle")
+                .font(.footnote.weight(.medium))
+                .padding(.vertical, 10)
+        }
+        .disabled(isPreview || busy)
+        .accessibilityIdentifier("bloombox.account.login-recovery-guide")
+    }
+
     @MainActor private func nativeLogin() {
         guard !busy, !isPreview else { return }
         busy = true
@@ -380,7 +429,14 @@ struct BloomBoxAppleAccountView: View {
                     accountInfo = try? await BloomSignSourceAdapter.accountProfile(verify: false)
                     accountVerified = false
                 } else { accountVerified = true }
-            } catch { failure = t("No se confirmó la configuración completa. Revisa la sesión y el estado de firma; recuperación disponible.", "Full setup was not confirmed. Check session and signing status; recovery is available.") }
+            } catch {
+                let code = (error as NSError).localizedDescription
+                if let recovery = LoginRecovery(rawValue: code) {
+                    loginRecovery = recovery
+                } else {
+                    failure = t("No se confirmó la configuración completa. Revisa la sesión y el estado de firma; recuperación disponible.", "Full setup was not confirmed. Check session and signing status; recovery is available.")
+                }
+            }
         }
     }
 
