@@ -10,6 +10,7 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
     var editing = false
     var active = true
     var preview = false
+    var moveGreeting: ((BloomBoxLaunchPreferences.GreetingPosition) -> Void)? = nil
     let search: () -> Void
     @ViewBuilder var grid: (CGFloat) -> Grid
     @ViewBuilder var footer: () -> Footer
@@ -21,7 +22,24 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
         let footerHeight = style.footerHeight(large: largeIcons)
         let space = height - style.topHeight - footerHeight
         let minimum: CGFloat = editing ? 501 : 471
-        if space < 136 && (style.widgets.visible || hasBar) {
+        pageContent(space: space, minimum: minimum)
+            .allowsHitTesting(!preview)
+            .background {
+                if style.widgets.showsGreeting && !preview {
+                    BloomBoxGreetingLayer(widgets: style.widgets, active: active, move: nil)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay {
+                if style.widgets.showsGreeting && preview, let moveGreeting {
+                    BloomBoxGreetingLayer(widgets: style.widgets, active: false, move: moveGreeting)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func pageContent(space: CGFloat, minimum: CGFloat) -> some View {
+        if space < 136 && (style.widgets.reservesSpace || hasBar) {
             // A short landscape viewport cannot fit a fixed footer plus even two rows.
             ScrollView(.vertical, showsIndicators: false) {
                 page(space: minimum, minimum: minimum, scroll: false)
@@ -61,14 +79,6 @@ struct BloomBoxHomeComposition<Grid: View, Footer: View, Shortcut: View>: View {
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if style.widgets.showsGreeting {
-                Text(verbatim: style.widgets.greeting.isEmpty ? BloomBoxL10n.t("Mensaje personal") : style.widgets.greeting)
-                    .font(.system(.title, design: .rounded).bold())
-                    .lineLimit(1).minimumScaleFactor(0.55)
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.75), radius: 5, y: 2)
-                    .frame(height: 36, alignment: .center)
-            }
             if hasBar || style.widgets.showsDate {
                 HStack(spacing: 10) {
                     if hasBar { bar }
@@ -156,11 +166,104 @@ struct BloomBoxHomeDockSurface<Content: View>: View {
     }
 }
 
-private struct BloomBoxHomeWeatherBadge: View {
+private struct BloomBoxGreetingLayer: View {
+    typealias Position = BloomBoxLaunchPreferences.GreetingPosition
+    let widgets: BloomBoxLaunchPreferences.HomeWidgets
+    let active: Bool
+    let move: ((Position) -> Void)?
+    @Environment(\.scenePhase) private var scene
+    @ScaledMetric(relativeTo: .title) private var size: CGFloat = 28
+    @GestureState private var drag: CGSize = .zero
+    @State private var index = 0
+
+    private var request: RotationRequest {
+        RotationRequest(phrases: widgets.phrases, interval: widgets.rotation,
+                        running: active && scene == .active && move == nil)
+    }
+
+    private struct RotationRequest: Equatable {
+        let phrases: [String]
+        let interval: Int
+        let running: Bool
+    }
+
+    var body: some View {
+        let rotation = request
+        let phrases = rotation.phrases
+        let text = phrases.isEmpty ? BloomBoxL10n.t("Mensaje personal") : phrases[rotation.interval > 0 ? index % phrases.count : 0]
+        let position = (widgets.greetingPosition ?? .init()).clamped
+        GeometryReader { geometry in
+            // The drag and the real launcher share this normalized coordinate system.
+            let padding: CGFloat = 14
+            let fontSize = min(size, 56)
+            let measured = (text as NSString).size(withAttributes: [.font: UIFont.boldSystemFont(ofSize: fontSize)]).width + 10
+            let width = max(1, min(geometry.size.width - 2 * padding, max(54, measured)))
+            let height = max(44, fontSize * 1.4)
+            let xRange = max(1, geometry.size.width - width - 2 * padding)
+            let yRange = max(1, geometry.size.height - height - 2 * padding)
+            let placed = offset(position, by: drag, xRange: xRange, yRange: yRange)
+            let label = Text(verbatim: text)
+                .font(.system(size: fontSize, weight: .bold, design: .rounded))
+                .lineLimit(1).minimumScaleFactor(0.55)
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.75), radius: 5, y: 2)
+                .frame(width: width, height: height, alignment: .leading)
+            Group {
+                if let move {
+                    label
+                        .contentShape(Rectangle())
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(.white.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                                .allowsHitTesting(false)
+                        }
+                        .highPriorityGesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("bloombox.greeting.preview"))
+                            .updating($drag) { value, state, _ in state = value.translation }
+                            .onEnded { value in move(offset(position, by: value.translation, xRange: xRange, yRange: yRange)) })
+                        .accessibilityAdjustableAction { direction in
+                            let delta = direction == .increment ? 0.1 : -0.1
+                            move(Position(x: position.x + delta, y: position.y).clamped)
+                        }
+                        .accessibilityAction(named: Text(BloomBoxL10n.homePhraseUI("Mover arriba", "Move up", "Mover para cima"))) {
+                            move(Position(x: position.x, y: position.y - 0.1).clamped)
+                        }
+                        .accessibilityAction(named: Text(BloomBoxL10n.homePhraseUI("Mover abajo", "Move down", "Mover para baixo"))) {
+                            move(Position(x: position.x, y: position.y + 0.1).clamped)
+                        }
+                } else { label }
+            }
+            .position(x: padding + width / 2 + CGFloat(placed.x) * xRange,
+                      y: padding + height / 2 + CGFloat(placed.y) * yRange)
+        }
+        .coordinateSpace(name: "bloombox.greeting.preview")
+        .task(id: rotation) {
+            guard rotation.running, phrases.count > 1, rotation.interval > 0 else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: UInt64(rotation.interval) * 1_000_000_000) } catch { return }
+                guard !Task.isCancelled else { return }
+                index = (index + 1) % phrases.count
+            }
+        }
+    }
+
+    private func offset(_ position: Position, by size: CGSize, xRange: CGFloat, yRange: CGFloat) -> Position {
+        Position(x: position.x + Double(size.width / xRange),
+                 y: position.y + Double(size.height / yRange)).clamped
+    }
+}
+
+extension BloomBoxL10n {
+    static func homePhraseUI(_ es: String, _ en: String, _ pt: String) -> String {
+        isBrazilianPortuguese ? pt : (isEnglish ? en : es)
+    }
+}
+
+struct BloomBoxHomeWeatherBadge: View {
     let style: BloomBoxLaunchPreferences.HomeAppearance
     let profile: String
     let active: Bool
     let preview: Bool
+    var placed = false
     @Environment(\.scenePhase) private var scene
     @State private var forecast: BloomBoxHomeWeather?
     @State private var retry = 0
@@ -192,7 +295,7 @@ private struct BloomBoxHomeWeatherBadge: View {
     var body: some View {
         Button { retry += 1 } label: {
             VStack(spacing: 1) {
-                if let icon, let image = icon.image {
+                if let image = (icon ?? .cloudy).image {
                     Image(uiImage: image).resizable().scaledToFit()
                         .frame(width: 46, height: 46)
                         .accessibilityHidden(true)
@@ -211,13 +314,16 @@ private struct BloomBoxHomeWeatherBadge: View {
                     .font(.system(size: 9, weight: .medium)).lineLimit(1)
                 }
             }
-            .frame(width: 128, height: 100)
+            .frame(maxWidth: placed ? .infinity : 128)
+            .frame(height: placed ? nil : 100)
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.70), radius: 3, y: 1)
             .background {
-                RadialGradient(colors: [.black.opacity(0.42), .clear], center: .center,
-                               startRadius: 2, endRadius: 65)
-                    .allowsHitTesting(false)
+                if !placed {
+                    RadialGradient(colors: [.black.opacity(0.42), .clear], center: .center,
+                                   startRadius: 2, endRadius: 65)
+                        .allowsHitTesting(false)
+                }
             }
             .contentShape(Rectangle())
         }

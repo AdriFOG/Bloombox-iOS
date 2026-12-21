@@ -135,9 +135,25 @@ for bar in BloomBoxLaunchPreferences.BarContent.allCases {
         let bottom = style.footerHeight(large: large) + style.topHeight
         style.barPosition = .top
         precondition(style.footerHeight(large: large) + style.topHeight == bottom)
-        precondition(bottom == (large ? 178 : 164) + 104 + 36 + 52)
+        precondition(bottom == (large ? 178 : 164) + 104 + 52)
         precondition(style.scrollsGrid(height: 530, large: large, editing: false))
         precondition(!style.scrollsGrid(height: 900, large: large, editing: true))
     }
 }
 print("PASS: no prototype defaults, consistent page reservations and compact scroll routing")
+
+
+var message = BloomBoxLaunchPreferences.HomeWidgets(showsGreeting: true, greeting: "Hola")
+message.extraGreetings = [" ", "Otra frase"]
+message.greetingInterval = 15
+message.greetingPosition = .init(x: -1, y: 8)
+precondition(message.phrases == ["Hola", "Otra frase"] && message.rotation == 15)
+precondition(message.greetingPosition?.clamped == .init(x: 0, y: 1))
+precondition(message.visible && !message.reservesSpace)
+let messageData = try JSONEncoder().encode(message)
+let roundtrip = try JSONDecoder().decode(BloomBoxLaunchPreferences.HomeWidgets.self, from: messageData)
+precondition(roundtrip == message)
+let oldMessage = Data(#"{"showsWeather":false,"showsDate":false,"showsGreeting":true,"greeting":"Original"}"#.utf8)
+let decoded = try JSONDecoder().decode(BloomBoxLaunchPreferences.HomeWidgets.self, from: oldMessage)
+precondition(decoded.phrases == ["Original"] && decoded.greetingPosition == nil && decoded.rotation == 0)
+print("PASS: bounded rotating phrases, normalized free placement and migration")

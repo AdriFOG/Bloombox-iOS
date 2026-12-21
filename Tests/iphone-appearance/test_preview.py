@@ -50,7 +50,16 @@ for host in (preview, home):
     assert "BloomBoxHomeDrawerGrid(" in host and "BloomBoxHomeDockSurface(" in host
 for key in ("showsGreeting", "showsDate", "showsWeather", "greeting", "bar", "barPosition"):
     assert key in preview and key in composition
-assert "preview: true, search: {}" in preview
+assert "preview: true, moveGreeting:" in preview and "}, search: {})" in preview
+assert "binding(\\.widgets.greetingPosition).wrappedValue = position" in preview
+assert "extraPhrase(at: index)" in preview and "Widgets.rotationOptions" in preview
+assert ".background {\n                if style.widgets.showsGreeting && !preview" in composition
+assert ".highPriorityGesture(DragGesture" in composition and ".accessibilityAdjustableAction" in composition
+assert "running: active && scene == .active && move == nil" in composition
+assert 'addPlacedWidget("weather")' in home
+assert 'if widget.kind == "weather"' in home and "BloomBoxHomeWeatherBadge" in home
+assert "(icon ?? .cloudy).image" in composition
+assert "if kind == \"weather\" { widget.glass = false }" in home
 assert "BloomBoxHomePlayer(" in composition and ".disabled(editing)" in composition
 assert "cherryBloomOptions" not in preview and "bloombox.appearance.cherrybloom." not in preview
 assert 'CLLocationManager' not in (bloom / "BloomBoxHomeWeather.swift").read_text()

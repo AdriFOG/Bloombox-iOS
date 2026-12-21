@@ -27,14 +27,45 @@ enum BloomBoxLaunchPreferences {
     enum BarContent: String, Codable, CaseIterable { case search, media, none }
     enum BarPosition: String, Codable { case top, bottom }
 
+    struct GreetingPosition: Codable, Equatable {
+        var x: Double = 0
+        var y: Double = 0.66
+
+        var clamped: Self {
+            Self(x: x.isFinite ? min(1, max(0, x)) : 0,
+                 y: y.isFinite ? min(1, max(0, y)) : 0.66)
+        }
+    }
+
     struct HomeWidgets: Codable, Equatable {
         static let greetingLimit = 35
+        static let extraGreetingLimit = 7
+        static let rotationOptions = [0, 15, 30, 60, 300, 900, 3600]
+
+        static func boundedGreeting(_ text: String) -> String {
+            // Bound both visual length and storage (single composed characters can be large).
+            let scalars = text.unicodeScalars.prefix(70).reduce(into: "") { $0.unicodeScalars.append($1) }
+            return String(scalars.prefix(greetingLimit))
+        }
         var showsWeather = false
         var showsDate = false
         var showsGreeting = false
         var greeting = ""
+        var extraGreetings: [String]? = nil
+        var greetingPosition: GreetingPosition? = nil
+        var greetingInterval: Int? = nil
 
+        var phrases: [String] {
+            ([greeting] + Array((extraGreetings ?? []).prefix(Self.extraGreetingLimit)))
+                .map { Self.boundedGreeting($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+        var rotation: Int {
+            guard let greetingInterval, Self.rotationOptions.contains(greetingInterval) else { return 0 }
+            return greetingInterval
+        }
         var visible: Bool { showsWeather || showsDate || showsGreeting }
+        var reservesSpace: Bool { showsWeather || showsDate }
     }
 
     // Read only. A previous prototype wrote a separate dictionary by profile.
@@ -123,7 +154,7 @@ enum BloomBoxLaunchPreferences {
 
         var headerHeight: CGFloat { widgets.showsWeather ? 104 : 0 }
         var homeHeroHeight: CGFloat {
-            (widgets.showsGreeting ? 36 : 0) + (bar != .none || widgets.showsDate ? 52 : 0)
+            bar != .none || widgets.showsDate ? 52 : 0
         }
 
         static func dockHeight(compact: Bool, large: Bool) -> CGFloat {
@@ -138,7 +169,7 @@ enum BloomBoxLaunchPreferences {
 
         func scrollsGrid(height: CGFloat, large: Bool, editing: Bool) -> Bool {
             let minimum: CGFloat = editing ? 501 : 471
-            return (widgets.visible || bar != .none) && height - topHeight - footerHeight(large: large) < minimum
+            return (widgets.reservesSpace || bar != .none) && height - topHeight - footerHeight(large: large) < minimum
         }
 
         static func write(_ styles: [String: Self]) -> Data? {

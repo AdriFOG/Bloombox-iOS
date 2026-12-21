@@ -816,7 +816,7 @@ struct BloomBoxHomeScreen: View {
             sharedNewsPage
                 .tag(0)
             ForEach(visiblePageIndices, id: \.self) { index in
-                BloomBoxHomeComposition(style: style, profile: themeActiveID, height: size.height,
+                BloomBoxHomeComposition(style: pageAppearance(style, index: index), profile: themeActiveID, height: size.height,
                     largeIcons: largeIcons, editing: editing,
                     active: page == index + 1 && !pageManager && !searching && openFolder == nil,
                     search: { beginSearch() }) { available in
@@ -843,6 +843,15 @@ struct BloomBoxHomeScreen: View {
         .blur(radius: searching ? 14 : 0)
         .allowsHitTesting(!searching && !installInProgress && huskStartingGame == nil)
         .accessibilityHidden(searching || installInProgress || huskStartingGame != nil)
+    }
+
+    private func pageAppearance(_ style: BloomBoxLaunchPreferences.HomeAppearance, index: Int)
+        -> BloomBoxLaunchPreferences.HomeAppearance {
+        guard style.widgets.showsWeather,
+              placedWidgets[index, default: []].contains(where: { $0.kind == "weather" }) else { return style }
+        var visible = style
+        visible.widgets.showsWeather = false
+        return visible
     }
 
     private func desktopCanvas(size: CGSize) -> some View {
@@ -2598,6 +2607,7 @@ struct BloomBoxHomeScreen: View {
         var widget = BloomBoxPlacedWidget(kind: kind, slot: slot,
                                          columns: columns, rows: rows)
         widget.clockStyle = clockStyle
+        if kind == "weather" { widget.glass = false }
         all[target, default: []].append(widget)
         savePlacedWidgets(all)
         moveIconsOutOfWidgetArea()
@@ -2769,6 +2779,24 @@ struct BloomBoxHomeScreen: View {
                     }
                 }
                 Section("Añade tantos como quieras") {
+                    Button { addPlacedWidget("weather"); showWidgetGallery = false } label: {
+                        Label {
+                            Text(BloomBoxL10n.t("Clima"))
+                        } icon: {
+                            if let image = BloomBoxWeatherIcon.cloudy.image {
+                                Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
+                                    .frame(width: 24, height: 24)
+                            }
+                        }
+                    }.accessibilityIdentifier("bloombox.widgets.add.weather")
+                    if iosHomeAppearance.city.isEmpty {
+                        NavigationLink {
+                            BloomBoxIPhoneAppearanceView()
+                        } label: {
+                            Text(BloomBoxL10n.homePhraseUI(
+                                "Configurar ciudad del clima", "Set weather city", "Configurar cidade do clima"))
+                        }
+                    }
                     Button { addPlacedWidget("notes"); showWidgetGallery = false } label: {
                         Label("Notas", systemImage: "note.text")
                     }
@@ -3002,9 +3030,20 @@ struct BloomBoxHomeScreen: View {
             ? accent : nil
         let delay = Double(widget.slot % 4) * 0.145
             + Double(widget.slot / 4) * 0.026
-        return BloomBoxGridWidgetView(widget: widget, width: w, height: h,
-                                      active: page == index + 1,
-                                      clockAccentColor: pixelAccent)
+        return Group {
+            if widget.kind == "weather" {
+                BloomBoxHomeWeatherBadge(style: iosHomeAppearance, profile: themeActiveID,
+                    active: page == index + 1 && !editing && !searching && openFolder == nil,
+                    preview: false, placed: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background {
+                        if widget.glass { RoundedRectangle(cornerRadius: 19).fill(.ultraThinMaterial) }
+                    }
+            } else {
+                BloomBoxGridWidgetView(widget: widget, width: w, height: h,
+                                       active: page == index + 1, clockAccentColor: pixelAccent)
+            }
+        }
             .allowsHitTesting(false)
             .frame(width: w, height: h)
             .overlay {

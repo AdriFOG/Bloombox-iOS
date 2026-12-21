@@ -16,6 +16,7 @@ struct BloomBoxIPhoneAppearanceView: View {
 
     @AppStorage("LiveBoardLargeIcons", store: LiveContainerPreferencesAdapter.defaults) private var largeIcons = false
     @State private var draftCity = ""
+    @State private var showWeatherCitySettings = true
     @State private var wallpaper: UIImage?
     @AppStorage("LiveBoardWallpaperStyle", store: LiveContainerPreferencesAdapter.defaults) private var wallpaperStyle = "black"
     @AppStorage("LiveBoardWallpaperDim", store: LiveContainerPreferencesAdapter.defaults) private var dim = 0.1
@@ -23,6 +24,80 @@ struct BloomBoxIPhoneAppearanceView: View {
     @AppStorage("ManzanaMotionWallpaper", store: LiveContainerPreferencesAdapter.defaults) private var motion = ""
 
     private typealias Style = BloomBoxLaunchPreferences.HomeAppearance
+    private typealias Widgets = BloomBoxLaunchPreferences.HomeWidgets
+
+    private var extras: [String] {
+        Array((style.widgets.extraGreetings ?? []).prefix(Widgets.extraGreetingLimit))
+    }
+
+    private func phrase(_ es: String, _ en: String, _ pt: String) -> String {
+        BloomBoxL10n.homePhraseUI(es, en, pt)
+    }
+
+    private func intervalLabel(_ seconds: Int) -> String {
+        guard seconds > 0 else { return phrase("Sin rotación", "No rotation", "Sem rotação") }
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = seconds < 60 ? [.second] : (seconds < 3600 ? [.minute] : [.hour])
+        formatter.unitsStyle = .short
+        var calendar = Calendar.current
+        calendar.locale = Locale(identifier: BloomBoxL10n.language)
+        formatter.calendar = calendar
+        return formatter.string(from: TimeInterval(seconds)) ?? "\(seconds) s"
+    }
+
+    private func setExtras(_ phrases: [String]) {
+        binding(\.widgets.extraGreetings).wrappedValue = phrases
+    }
+
+    private func extraPhrase(at index: Int) -> Binding<String> {
+        Binding {
+            extras.indices.contains(index) ? extras[index] : ""
+        } set: { text in
+            var values = extras
+            guard values.indices.contains(index) else { return }
+            values[index] = Widgets.boundedGreeting(text)
+            setExtras(values)
+        }
+    }
+
+    @ViewBuilder private var greetingSettings: some View {
+        TextField(BloomBoxL10n.t("Mensaje personal"), text: Binding(
+            get: { style.widgets.greeting },
+            set: { binding(\.widgets.greeting).wrappedValue = Widgets.boundedGreeting($0) }
+        )).textFieldStyle(.roundedBorder)
+        ForEach(extras.indices, id: \.self) { index in
+            HStack {
+                let label = phrase("Frase adicional", "Extra phrase", "Frase adicional")
+                TextField("\(label) \(index + 1)", text: extraPhrase(at: index))
+                    .textFieldStyle(.roundedBorder)
+                Button(role: .destructive) {
+                    var values = extras
+                    guard values.indices.contains(index) else { return }
+                    values.remove(at: index)
+                    setExtras(values)
+                } label: {
+                    Image(systemName: "minus.circle")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(phrase("Eliminar frase", "Remove phrase", "Remover frase"))
+            }
+        }
+        Button(phrase("Añadir frase", "Add phrase", "Adicionar frase")) { setExtras(extras + [""]) }
+            .disabled(extras.count >= Widgets.extraGreetingLimit)
+        if !extras.isEmpty {
+            Picker(phrase("Cambiar frase cada", "Change phrase every", "Trocar frase a cada"),
+                   selection: Binding(get: { style.widgets.rotation },
+                                      set: { binding(\.widgets.greetingInterval).wrappedValue = $0 })) {
+                ForEach(Widgets.rotationOptions, id: \.self) { seconds in
+                    Text(verbatim: intervalLabel(seconds)).tag(seconds)
+                }
+            }
+        }
+        Button(phrase("Restablecer posición del texto", "Reset text position", "Redefinir posição do texto")) {
+            binding(\.widgets.greetingPosition).wrappedValue = nil
+            showingDrawer = false
+        }
+    }
     private var profiles: [String: Style] {
         Style.read(stylesData, legacy: LiveContainerPreferencesAdapter.defaults.data(forKey: BloomBoxLaunchPreferences.LegacyWidgets.key))
     }
@@ -70,15 +145,11 @@ struct BloomBoxIPhoneAppearanceView: View {
             Toggle(BloomBoxL10n.t("Fecha"), isOn: binding(\.widgets.showsDate))
             Toggle(BloomBoxL10n.t("Mensaje personal"), isOn: binding(\.widgets.showsGreeting))
             if style.widgets.showsGreeting {
-                TextField(BloomBoxL10n.t("Mensaje personal"), text: Binding(
-                    get: { style.widgets.greeting },
-                    set: { binding(\.widgets.greeting).wrappedValue = String($0.prefix(BloomBoxLaunchPreferences.HomeWidgets.greetingLimit)) }
-                )).textFieldStyle(.roundedBorder)
-                Text("\(style.widgets.greeting.count) / \(BloomBoxLaunchPreferences.HomeWidgets.greetingLimit)")
-                    .font(.caption).foregroundStyle(.secondary)
+                greetingSettings
             }
             Toggle(BloomBoxL10n.t("Clima"), isOn: binding(\.widgets.showsWeather))
-            if style.widgets.showsWeather {
+            DisclosureGroup(phrase("Ciudad para los widgets de clima", "City for weather widgets", "Cidade para os widgets de clima"),
+                            isExpanded: $showWeatherCitySettings) {
                 Text(BloomBoxL10n.t("Apple busca la ciudad escrita. MET Norway recibe sus coordenadas aproximadas y tu IP. No se usa el GPS."))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
@@ -182,9 +253,15 @@ struct BloomBoxIPhoneAppearanceView: View {
             phonePreview
                 .frame(maxWidth: 280)
                 .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .ignore)
+                .accessibilityElement(children: style.widgets.showsGreeting && !showingDrawer ? .contain : .ignore)
                 .accessibilityLabel(t("Ilustración de la apariencia seleccionada", "Illustration of the selected launcher appearance"))
                 .accessibilityValue(previewSummary)
+            if style.widgets.showsGreeting && !showingDrawer {
+                Text(phrase("Arrastra el saludo para acomodarlo sobre el fondo.",
+                            "Drag the greeting to place it on the wallpaper.",
+                            "Arraste a saudação para posicioná-la sobre o fundo."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Text(t("Vista previa con iconos, hora y batería de ejemplo.", "Preview with sample icons, clock and battery."))
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -227,8 +304,8 @@ struct BloomBoxIPhoneAppearanceView: View {
 
     private var phonePreview: some View {
         VStack(spacing: 14) {
-            statusPreview
-            if showingDrawer { drawerPreview }
+            statusPreview.allowsHitTesting(false)
+            if showingDrawer { drawerPreview.allowsHitTesting(false) }
             else { homePreview }
             Capsule().fill(.white.opacity(0.8)).frame(width: 72, height: 3)
         }
@@ -246,7 +323,7 @@ struct BloomBoxIPhoneAppearanceView: View {
         }
         .foregroundStyle(.white)
         .dynamicTypeSize(.medium)
-        .allowsHitTesting(false)
+        .allowsHitTesting(style.widgets.showsGreeting && !showingDrawer)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: style)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: showingDrawer)
     }
@@ -273,7 +350,9 @@ struct BloomBoxIPhoneAppearanceView: View {
         GeometryReader { frame in
             let scale = min(frame.size.width / 390, frame.size.height / 710)
             BloomBoxHomeComposition(style: style, profile: profileID, height: 710,
-                                    largeIcons: largeIcons, preview: true, search: {}) { _ in
+                                    largeIcons: largeIcons, preview: true, moveGreeting: { position in
+                binding(\.widgets.greetingPosition).wrappedValue = position
+            }, search: {}) { _ in
                 VStack {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 22) {
                         ForEach(0..<8) { index in tile(index, size: largeIcons ? 76 : 64, label: !largeIcons) }

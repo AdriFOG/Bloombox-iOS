@@ -59,6 +59,9 @@ enum BloomBoxThemePackage {
         var date: Bool?
         var message: Bool?
         var greeting: String?
+        var greetingPosition: BloomBoxLaunchPreferences.GreetingPosition?
+        var greetingInterval: Int?
+        var extraGreetings: [String]?
         var cherryBloom: BloomBoxLaunchPreferences.LegacyWidgets?
     }
 
@@ -66,12 +69,18 @@ enum BloomBoxThemePackage {
                         includeGreeting: Bool = false, localRecovery: Bool = false) throws -> Data {
         let style = BloomBoxLaunchPreferences.HomeAppearance.load(defaults)[profileID] ?? .init()
         let widgets = style.widgets
-        let greeting = includeGreeting && widgets.showsGreeting
-            ? String(widgets.greeting.prefix(BloomBoxLaunchPreferences.HomeWidgets.greetingLimit)) : nil
+        let includePhrases = includeGreeting && widgets.showsGreeting
+        let greeting = includePhrases ? BloomBoxLaunchPreferences.HomeWidgets.boundedGreeting(widgets.greeting) : nil
+        let extras = includePhrases ? Array((widgets.extraGreetings ?? [])
+            .prefix(BloomBoxLaunchPreferences.HomeWidgets.extraGreetingLimit))
+            .map(BloomBoxLaunchPreferences.HomeWidgets.boundedGreeting) : nil
         let home = PortableHome(novaDock: style.novaDock, novaDrawer: style.novaDrawer,
                                 novaTopBar: style.novaTopBar, novaSearchBar: style.novaSearchBar,
                                 bar: style.bar, position: style.barPosition, weather: widgets.showsWeather,
-                                date: widgets.showsDate, message: widgets.showsGreeting, greeting: greeting)
+                                date: widgets.showsDate, message: widgets.showsGreeting, greeting: greeting,
+                                greetingPosition: widgets.greetingPosition?.clamped,
+                                greetingInterval: widgets.greetingInterval == nil ? nil : widgets.rotation,
+                                extraGreetings: extras)
         var settings: [String: Any] = [
             portableHomeKey: String(decoding: try JSONEncoder().encode(home), as: UTF8.self),
             "LiveBoardWallpaperStyle": defaults.string(forKey: "LiveBoardWallpaperStyle") ?? "black",
@@ -170,8 +179,16 @@ enum BloomBoxThemePackage {
             style.widgets.showsWeather = home.weather ?? false
             style.widgets.showsDate = home.date ?? false
             style.widgets.showsGreeting = home.message ?? false
+            style.widgets.greetingPosition = home.greetingPosition?.clamped
+            style.widgets.greetingInterval = home.greetingInterval.flatMap {
+                BloomBoxLaunchPreferences.HomeWidgets.rotationOptions.contains($0) ? $0 : nil
+            }
             if let text = home.greeting, home.message == true {
-                style.widgets.greeting = String(text.prefix(BloomBoxLaunchPreferences.HomeWidgets.greetingLimit))
+                style.widgets.greeting = BloomBoxLaunchPreferences.HomeWidgets.boundedGreeting(text)
+                style.widgets.extraGreetings = home.extraGreetings.map {
+                    $0.prefix(BloomBoxLaunchPreferences.HomeWidgets.extraGreetingLimit)
+                        .map(BloomBoxLaunchPreferences.HomeWidgets.boundedGreeting)
+                }
             }
         }
         styles[profileID] = style

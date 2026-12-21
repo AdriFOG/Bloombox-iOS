@@ -37,6 +37,9 @@ var src = Style(novaDock: true, novaDrawer: true, novaTopBar: true, novaSearchSh
 src.barPosition = .top
 src.bar = .media
 src.widgets = .init(showsWeather: true, showsDate: true, showsGreeting: true, greeting: "privateHello")
+src.widgets.extraGreetings = ["privateSecondPhrase"]
+src.widgets.greetingPosition = .init(x: 0.3, y: 0.64)
+src.widgets.greetingInterval = 60
 src.city = "privateCity"
 var receiver = Style(novaSearchShortcut: "local")
 receiver.city = "localCity"
@@ -61,11 +64,12 @@ let data = try BloomBoxThemePackage.capture(defaults: defaults, profileID: "from
 let file = folder.appendingPathComponent("test.bbtheme")
 try data.write(to: file)
 let encoded = String(decoding: data, as: UTF8.self)
-for term in ["privateHello","privateShortcut","privateCity","privateHistory","privateHidden","privateAlias","localCity"] {
+for term in ["privateHello","privateSecondPhrase","privateShortcut","privateCity","privateHistory","privateHidden","privateAlias","localCity"] {
     precondition(!encoded.contains(term))
 }
 let optIn = try BloomBoxThemePackage.capture(defaults: defaults, profileID: "from", wallpaperURL: wallpaper, includeGreeting: true)
 precondition(String(decoding: optIn, as: UTF8.self).contains("privateHello"))
+precondition(String(decoding: optIn, as: UTF8.self).contains("privateSecondPhrase"))
 defaults.set("black", forKey: "LiveBoardWallpaperStyle")
 defaults.set("{}", forKey: "BloomBoxPlacedWidgetsV2")
 try Data().write(to: wallpaper)
@@ -75,6 +79,7 @@ let picture = try Data(contentsOf: wallpaper)
 precondition(picture == bytes && defaults.string(forKey: "LiveBoardWallpaperStyle") == "photo")
 precondition(applied.hidden == layout.hidden && applied.dock == layout.dock && restored.novaDrawer && restored.novaDock)
 precondition(restored.bar == .media && restored.barPosition == .top && restored.widgets.showsWeather && restored.widgets.showsDate)
+precondition(restored.widgets.greetingPosition == src.widgets.greetingPosition && restored.widgets.rotation == 60)
 precondition(restored.city == "localCity" && restored.novaSearchShortcut == "local" && restored.widgets.greeting.isEmpty)
 precondition(defaults.string(forKey: "BloomBoxPlacedWidgetsV2")!.contains(widget.id))
 _ = try apply(optIn)
