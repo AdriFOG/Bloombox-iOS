@@ -120,10 +120,43 @@ _ = try apply(wrapped(legacy))
 let existing = Style.load(defaults)
 precondition(existing["to"]!.bar == .search && existing["to"]!.barPosition == .bottom && existing["to"]!.widgets.greeting == "legacy")
 precondition((try? apply(wrapped("not JSON"))) == nil && Style.load(defaults) == existing)
+var carryover = src
+carryover.novaSearchBar = true
+carryover.dockStyle = .translucent
+carryover.dockTintRGB = 0x22AA77
+carryover.dockOpacity = 0.49
 for path in CommandLine.arguments.dropFirst(2) {
+    defaults.set(Style.write(["from": src, "to": carryover]), forKey: key)
     _ = try apply(Data(contentsOf: URL(fileURLWithPath: path)))
-    precondition(Style.load(defaults) == existing)
+    let profiles = Style.load(defaults)
+    let result = profiles["to"]!
+    precondition(!result.mediaBar && !result.novaSearchBar && result.dockStyle == .glass)
+    precondition(!result.widgets.showsWeather && !result.widgets.showsDate && !result.widgets.showsGreeting)
+    precondition(result.widgets.phrases == carryover.widgets.phrases
+                 && result.widgets.rotation == carryover.widgets.rotation
+                 && result.widgets.greetingPosition == carryover.widgets.greetingPosition)
+    precondition(result.city == carryover.city && result.novaSearchShortcut == carryover.novaSearchShortcut)
+    precondition(result.dockTintRGB == carryover.dockTintRGB && result.dockOpacity == carryover.dockOpacity)
+    precondition(profiles["from"] == src)
 }
+
+defaults.set(Style.write(["from": src, "to": carryover]), forKey: key)
+let wallpaperOnly = try JSONSerialization.data(withJSONObject: ["format":"bbtheme","version":2,
+    "mediaBase64":[String:String](), "settings":["LiveBoardWallpaperDim":0.25]])
+_ = try apply(wallpaperOnly)
+precondition(Style.load(defaults)["to"] == carryover)
+
+_ = try apply(data) // Portable theme with opted-out greeting sharing.
+let noGreeting = Style.load(defaults)["to"]!
+precondition(!noGreeting.widgets.showsGreeting && noGreeting.widgets.phrases == carryover.widgets.phrases
+             && noGreeting.widgets.rotation == carryover.widgets.rotation)
+precondition(noGreeting.widgets.showsWeather && noGreeting.mediaBar)
+let stockExample = #"{"novaDock":false,"novaDrawer":false,"novaTopBar":false,"novaSearchBar":false,"cherryBloom":{"showsPlayer":false,"showsGreeting":true,"greeting":"Ohayou !!","showsWeather":true,"showsDate":true}}"#
+_ = try apply(optIn)
+_ = try apply(wrapped(stockExample))
+let stock = Style.load(defaults)["to"]!
+precondition(!stock.widgets.showsWeather && !stock.widgets.showsDate && !stock.widgets.showsGreeting)
+precondition(stock.widgets.greeting == "privateHello")
 // Old single-media themes inherit the previous position. The extended theme
 // must round-trip both controls without copying the sender's local fields.
 let oldPlayer = #"{"novaDock":false,"novaDrawer":true,"novaTopBar":false,"novaSearchBar":false,"bar":"media","position":"top"}"#

@@ -168,10 +168,25 @@ enum BloomBoxThemePackage {
         return home
     }
 
-    private static func profileAppearanceUpdate(_ home: PortableHome, profileID: String,
+    private static func profileAppearanceUpdate(_ home: PortableHome?, profileID: String,
                                                 defaults: UserDefaults) throws -> Data {
         var styles = BloomBoxLaunchPreferences.HomeAppearance.load(defaults)
         var style = styles[profileID] ?? .init()
+        // A new desktop must not inherit the previous theme's visible extras.
+        // Keep local phrases, timing, city and shortcut saved while hidden.
+        style.widgets.showsWeather = false
+        style.widgets.showsDate = false
+        style.widgets.showsGreeting = false
+        guard let home else {
+            // Older full themes (including the bundled presets) have a
+            // layout but no portable appearance block.
+            style.mediaBar = false
+            style.novaSearchBar = false
+            if style.dockStyle == .translucent { style.dockStyle = .glass }
+            styles[profileID] = style
+            return try JSONEncoder().encode(styles)
+        }
+
         style.dockStyle = home.dockStyle ?? (home.novaDock ? .compact : .glass)
         if let opacity = home.dockOpacity {
             style.dockOpacity = BloomBoxLaunchPreferences.HomeAppearance.clampedDockOpacity(opacity)
@@ -206,7 +221,7 @@ enum BloomBoxThemePackage {
         } else {
             style.widgets.showsWeather = home.weather ?? false
             style.widgets.showsDate = home.date ?? false
-            style.widgets.greetingPosition = home.greetingPosition?.clamped
+            if let position = home.greetingPosition { style.widgets.greetingPosition = position.clamped }
             // An appearance-only theme cannot reveal or rotate saved local text.
             // Only apply visibility and timing together with actual shared phrases.
             if home.message == true {
@@ -275,9 +290,12 @@ enum BloomBoxThemePackage {
         let payload = try read(data)
         let settings = payload.settings
         let target = profileID ?? defaults.string(forKey: BloomBoxProfileStore.activeKey) ?? BloomBoxUserProfile.primaryID
-        let appearance = try portableHome(in: settings).map {
-            try profileAppearanceUpdate($0, profileID: target, defaults: defaults)
-        }
+        let home = try portableHome(in: settings)
+        let replacesDesktop = home != nil || settings["LiveBoardHomeLayout"] != nil
+        // A wallpaper-only package leaves the current Home controls alone.
+        let appearance: Data? = replacesDesktop
+            ? try profileAppearanceUpdate(home, profileID: target, defaults: defaults)
+            : nil
         var mediaFiles: [String: String] = [:]
         var created: [URL] = []
         let fileManager = FileManager.default
