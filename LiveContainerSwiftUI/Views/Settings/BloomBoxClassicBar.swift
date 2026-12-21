@@ -7,7 +7,7 @@ struct BloomClassicPreferences: Codable, Equatable {
     var color: ColorChoice = .white
     var sensitivity = 2
     var opacity = 0.58
-    var duration: Double { [0.66, 0.50, 0.38, 0.29, 0.22][min(4, max(0, sensitivity))] }
+    var duration: Double { [0.66, 0.50, 0.38, 0.24, 0.16][min(4, max(0, sensitivity))] }
     var alpha: Double { opacity.isFinite ? min(1, max(0.18, opacity)) : 0.58 }
 
     static func load(_ defaults: UserDefaults) -> Self {
