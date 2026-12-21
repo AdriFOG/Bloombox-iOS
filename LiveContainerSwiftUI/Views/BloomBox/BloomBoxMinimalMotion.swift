@@ -157,6 +157,7 @@ struct MinimalEntrance: ViewModifier {
 }
 
 struct MinimalDrawerTileReveal: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let index: Int
     let entered: Bool
     let tileHeight: CGFloat

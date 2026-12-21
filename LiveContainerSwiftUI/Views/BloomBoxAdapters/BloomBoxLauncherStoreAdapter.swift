@@ -29,11 +29,7 @@ extension BloomBoxMinimalView {
             return BBMinimalGuest(key: liveBoardAppKey(app), displayName: app.displayName,
                 icon: { dark in AnyView(LiveBoardIconImage(app: app, dark: dark)) },
                 launch: { launch(app) }, manage: { manage(app) }, shortcut: addShortcut,
-                uninstall: canUninstall ? { uninstall(app) } : nil,
-                warmIcon: { dark in
-                    let preferred = LCUtils.appGroupUserDefault.string(forKey: "ManzanaIconStyle")
-                    _ = LiveBoardIconStore.image(app, dark: dark || preferred == "dark")
-                })
+                uninstall: canUninstall ? { uninstall(app) } : nil)
         }
         self.init(apps: guests, openInterface: openInterface, openTool: openTool, openGameBox: openGameBox,
                   storefront: { inset in AnyView(BloomBoxAppStore(apps: apps, embedded: true, minimalInset: inset, openSources: { openTool("sources") })) },

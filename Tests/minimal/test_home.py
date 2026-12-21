@@ -391,14 +391,31 @@ print("PASS: Minimal private drawer and bounded Dock lock motion contracts")
 assert "MinimalColdStart.claim()" in home and "guard firstStart && !reduceMotion" in home
 assert "MinimalColdStartSweep(surface:" in home and ".allowsHitTesting(false).accessibilityHidden(true)" in home
 assert "content.modifier(BloomBoxAliveEntrance(" in motion
-warmup = home.split("private func prewarmDrawerIcons()", 1)[1].split("private func appsGrid(", 1)[0]
-assert "snapshot.rows.prefix(8)" in warmup and "16_000_000" in warmup
-assert "guard drawerWarmupID == id, !draggingDrawer, !Task.isCancelled" in warmup
-assert "guest.warmIcon?(isDark)" in warmup and "LiveBoardIconStore.image(app" in adapter
+tile_reveal = motion.split("struct MinimalDrawerTileReveal:", 1)[1].split("private struct MinimalRevealingTile:", 1)[0]
+assert "@Environment(\\.accessibilityReduceMotion) private var reduceMotion" in tile_reveal
+assert "if coldSweep && !draggingDrawer" in home
+assert "endColdSweep()\n                    drawerCleanup?.cancel()" in home
+assert "if open { endColdSweep() }" in home
+assert "prewarmDrawerIcons" not in home and "warmIcon:" not in adapter
+assert "draggingDrawer || drawerIconSettleDelay != 0 || !homeVisualsActive" in home
+visuals = (ui / "BloomBoxLauncherVisuals.swift").read_text()
+icon_store = (ui / "BloomBoxIconStore.swift").read_text()
+customization = (ui / "BloomBoxAppCustomization.swift").read_text()
+assert ".task(id: minimalLoadsPaused ? nil : key)" in visuals
+assert visuals.index("catch { return }", visuals.index("slot % 8")) < visuals.index("ResolvedIcon(key: key, image: LiveBoardIconStore.image(app, dark: darkIcon))")
+assert "cacheOnly: true" in visuals
+assert icon_store.index("guard !cacheOnly") < icon_store.index("UIImage.generateIcon")
+assert customization.index("guard !cacheOnly") < customization.index("UIImage(contentsOfFile")
 news_refresh = news.split("private func refresh() async", 1)[1].split("private struct BloomBoxRemoteNewsImage", 1)[0]
 assert news_refresh.index("cachedPosts(source: source)") < news_refresh.index("3_000_000_000") < news_refresh.index("URLSession.shared.data")
-assert "cacheFirst && !posts.isEmpty && revision == 0" in news_refresh
+assert news_refresh.index("lastCheckedRevision = nil") < news_refresh.index("cachedPosts(source: source)") < news_refresh.index("guard !cacheFirst || lastCheckedRevision != revision")
+assert "if hasDisplayedSource && !posts.isEmpty" in news
+assert "cacheFirst && !posts.isEmpty && !manual" in news_refresh
 assert "if next != posts" in news_refresh and "guard !next.isEmpty else { return }" in news_refresh
+assert news_refresh.index("guard !next.isEmpty else { return }") < news_refresh.index("if !usedFallback { lastCheckedRevision = revision }")
+assert "lastCheckedRevision =" not in news_refresh.split("} catch {")[-1]
 assert "revision == refreshRevision, source == activeFeed" in news_refresh
 assert "if !usedFallback { await loader.storePosts(data, source: source) }" in news_refresh
-print("PASS: one-shot startup, cancellable two-row warm-up and cache-first News routing")
+assert "private var feedVisible: Bool { !cacheFirst || (tabVisible && scenePhase == .active) }" in news
+assert "else if mediaVisible" in news and ".task(id: mediaVisible ? url : nil)" in news
+print("PASS: startup sweep dismissal, deferred icon misses and source-scoped News cache")

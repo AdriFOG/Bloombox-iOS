@@ -72,14 +72,51 @@ struct LiveBoardHomePressStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
     }
 }
+private struct MinimalIconLoadSlotKey: EnvironmentKey {
+    static let defaultValue: Int? = nil
+}
+
+private struct MinimalIconLoadsPausedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var minimalIconLoadSlot: Int? {
+        get { self[MinimalIconLoadSlotKey.self] }
+        set { self[MinimalIconLoadSlotKey.self] = newValue }
+    }
+
+    var minimalIconLoadsPaused: Bool {
+        get { self[MinimalIconLoadsPausedKey.self] }
+        set { self[MinimalIconLoadsPausedKey.self] = newValue }
+    }
+}
+
 struct LiveBoardIconImage: View {
+    @Environment(\.minimalIconLoadSlot) private var minimalSlot
+    @Environment(\.minimalIconLoadsPaused) private var minimalLoadsPaused
+    @State private var resolved: ResolvedIcon?
+    private struct ResolvedIcon {
+        let key: String
+        let image: UIImage?
+    }
     @AppStorage("ManzanaIconStyle", store: LCUtils.appGroupUserDefault) private var iconStyle = "default"
     @ObservedObject var app: LCAppModel
     @ObservedObject private var customization = LiveBoardAppCustomization.shared
     let dark: Bool
     var body: some View {
-        Group {
-            if let image = LiveBoardIconStore.image(app, dark: dark || iconStyle == "dark") { Image(uiImage: image).resizable().scaledToFill() }
+        let darkIcon = dark || iconStyle == "dark"
+        let key = minimalSlot.map { _ in
+            LiveBoardIconStore.identity(app, dark: darkIcon) + ":\(customization.revision)"
+        }
+        let image: UIImage?
+        if let key {
+            image = resolved?.key == key ? resolved?.image : LiveBoardIconStore.image(app, dark: darkIcon, cacheOnly: true)
+        } else {
+            image = LiveBoardIconStore.image(app, dark: darkIcon)
+        }
+        return Group {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
             else {
                 ZStack { Color(white: 0.2); Image(systemName: "app.dashed").resizable().scaledToFit().padding(14).foregroundColor(.white.opacity(0.6)) }
             }
@@ -103,6 +140,20 @@ struct LiveBoardIconImage: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
+            }
+            .task(id: minimalLoadsPaused ? nil : key) { @MainActor in
+                guard let key, let slot = minimalSlot, !minimalLoadsPaused,
+                      resolved?.key != key else { return }
+                if let image = LiveBoardIconStore.image(app, dark: darkIcon, cacheOnly: true) {
+                    resolved = ResolvedIcon(key: key, image: image)
+                    return
+                }
+                // IconServices stays on main. Stagger lazy tile misses only once
+                // the drawer is still, never as part of layout or a drag tick.
+                do { try await Task.sleep(nanoseconds: UInt64(1 + slot % 8) * 24_000_000) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                resolved = ResolvedIcon(key: key, image: LiveBoardIconStore.image(app, dark: darkIcon))
             }
     }
 }

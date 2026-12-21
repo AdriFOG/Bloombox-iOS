@@ -10,7 +10,6 @@ struct BBMinimalGuest {
     let manage: () -> Void
     let shortcut: (() -> Void)?
     let uninstall: (() -> Void)?
-    var warmIcon: (@MainActor (Bool) -> Void)? = nil
 }
 
 struct MinimalPrivateDrawerAccess {
@@ -125,13 +124,8 @@ struct BloomBoxMinimalView: View {
     @State private var lastDrawerDragEnd = -Double.infinity
     @State private var entranceFinished = false
     @State private var coldSweep = false
-    @State private var warmDrawerKeys: Set<String> = []
-
-    private var drawerWarmupID: String? {
-        guard homeVisualsActive, !apps.isEmpty, !drawer, !draggingDrawer, !drawerFlickSettle,
-              drawerCleanup == nil, !plusMenu, !installVisible, !profileCardPresented else { return nil }
-        return profileID + (isDark ? ":dark" : ":light")
-    }
+    @State private var drawerIconSettleRevision = 0
+    @State private var drawerIconSettleDelay: UInt64 = 0
 
     @AppStorage(BloomBoxProfileStore.activeKey, store: LiveContainerPreferencesAdapter.defaults)
     private var profileID = BloomBoxUserProfile.primaryID
@@ -252,7 +246,7 @@ struct BloomBoxMinimalView: View {
             }
             .animation(movement, value: plusMenu)
             .overlay {
-                if coldSweep && !reduceMotion && homeVisualsActive {
+                if coldSweep && !draggingDrawer && !reduceMotion && homeVisualsActive {
                     MinimalColdStartSweep(surface: tint.background)
                 }
             }
@@ -267,14 +261,13 @@ struct BloomBoxMinimalView: View {
             launcherCovered = host.bloomBoxLauncherCovered
         }
         .task(id: homeVisualsActive) {
-            guard homeVisualsActive, !entranceFinished else { return }
+            guard homeVisualsActive, !entranceFinished, !drawer, !draggingDrawer else { return }
             let firstStart = MinimalColdStart.claim()
             guard firstStart && !reduceMotion else { entranceFinished = true; return }
             coldSweep = true
             defer { coldSweep = false }
             do {
-                // The sweep starts immediately. Give local icons a bounded
-                // head start, without waiting for any feed or disk operation.
+                // Cover the first paint without waiting for icons or the feed.
                 try await Task.sleep(nanoseconds: 190_000_000)
                 entranceFinished = true
                 try await Task.sleep(nanoseconds: 200_000_000)
@@ -282,7 +275,14 @@ struct BloomBoxMinimalView: View {
                 entranceFinished = true
             }
         }
-        .task(id: drawerWarmupID) { await prewarmDrawerIcons() }
+        .task(id: drawerIconSettleRevision) {
+            let revision = drawerIconSettleRevision
+            let delay = drawerIconSettleDelay
+            guard delay != 0 else { return }
+            do { try await Task.sleep(nanoseconds: delay) } catch { return }
+            guard !Task.isCancelled, drawerIconSettleRevision == revision else { return }
+            drawerIconSettleDelay = 0
+        }
         .onChange(of: reduceMotion) { enabled in
             if enabled { coldSweep = false; entranceFinished = true }
         }
@@ -674,31 +674,6 @@ struct BloomBoxMinimalView: View {
         .contextMenu { BloomBoxROMRemovalAction(game: rom) }
     }
 
-    @MainActor private func prewarmDrawerIcons() async {
-        guard let id = drawerWarmupID else { return }
-        do { try await Task.sleep(nanoseconds: 32_000_000) }
-        catch { return }
-        guard drawerWarmupID == id, !Task.isCancelled else { return }
-        let snapshot = gridIndex.snapshot(apps: apps, androidApps: androidApps,
-                                          roms: romTiles.games, usage: usage, profile: profileID)
-        // Resolve only the first two rows, using the same icon cache and
-        // current visible inventory. Yield between cache misses.
-        let guests = snapshot.rows.prefix(8).compactMap { row -> BBMinimalGuest? in
-            guard case let .guest(index) = row.entry.source, apps.indices.contains(index) else { return nil }
-            return apps[index]
-        }
-        for guest in guests {
-            do { try await Task.sleep(nanoseconds: 16_000_000) }
-            catch { return }
-            guard drawerWarmupID == id, !draggingDrawer, !Task.isCancelled else { return }
-            let key = id + ":" + guest.key
-            guard !warmDrawerKeys.contains(key) else { continue }
-            if warmDrawerKeys.count >= 32 { warmDrawerKeys.removeAll(keepingCapacity: true) }
-            warmDrawerKeys.insert(key)
-            guest.warmIcon?(isDark)
-        }
-    }
-
     private func appsGrid(homeOnly: Bool = false) -> some View {
         let snapshot = gridIndex.snapshot(apps: apps, androidApps: androidApps,
             roms: romTiles.games, usage: usage, profile: profileID)
@@ -720,6 +695,9 @@ struct BloomBoxMinimalView: View {
                         Button { app.launch() } label: {
                             VStack(spacing: 6) {
                                 app.icon(isDark)
+                                    .environment(\.minimalIconLoadSlot, index)
+                                    .environment(\.minimalIconLoadsPaused,
+                                                 draggingDrawer || drawerIconSettleDelay != 0 || !homeVisualsActive)
                                     .frame(width: 54, height: 54)
                                     .clipShape(RoundedRectangle(cornerRadius: 17))
                                     .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
@@ -824,6 +802,7 @@ struct BloomBoxMinimalView: View {
                     // The parent grip and profile use the same state. Lock the axis
                     // and take the baseline from the current presentation on re-grab.
                     guard abs(value.translation.height) > abs(value.translation.width) else { return }
+                    endColdSweep()
                     drawerCleanup?.cancel()
                     drawerFlickSettle = false
                     drawerDrag = MinimalDrawerDrag(start: drawerMotion.presentedProgress, range: range)
@@ -860,16 +839,22 @@ struct BloomBoxMinimalView: View {
             }
     }
 
+    private func endColdSweep() {
+        if coldSweep { coldSweep = false }
+        if !entranceFinished { entranceFinished = true }
+    }
+
     private func setDrawer(_ open: Bool, fromGesture: Bool = false, quickFlick: Bool = false) {
-        if open && !entranceFinished {
-            coldSweep = false
-            entranceFinished = true
-        }
+        if open { endColdSweep() }
         let pendingClose = drawerCleanup != nil
         drawerCleanup?.cancel()
         drawerCleanup = nil
         let target: CGFloat = open ? 1 : 0
         let willMove = drawerMotion.progress != target || drawer != open
+        if willMove {
+            drawerIconSettleDelay = reduceMotion ? 0 : (quickFlick ? 300_000_000 : 500_000_000)
+            drawerIconSettleRevision &+= 1
+        }
         let settle = quickFlick ? MinimalMotion.flickSettle : MinimalMotion.settleSpring
         // Fast releases animate the panel and its viewport, not each tile.
         // Keep the same scroll layout until the close has finished.

@@ -41,11 +41,11 @@ import SwiftUI
         storage.iconFilename(for: liveBoardAppKey(app)) ?? "original"
     }
 
-    func image(_ app: LCAppModel) -> UIImage? {
+    func image(_ app: LCAppModel, cacheOnly: Bool = false) -> UIImage? {
         let key = liveBoardAppKey(app)
         guard let file = storage.iconFilename(for: key) else { return nil }
         if let image = cache.object(forKey: file as NSString) { return image }
-        guard let url = storage.iconURL(for: key),
+        guard !cacheOnly, let url = storage.iconURL(for: key),
               let image = UIImage(contentsOfFile: url.path) else { return nil }
         cache.setObject(image, forKey: file as NSString)
         return image
