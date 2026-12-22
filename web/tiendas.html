@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tiendas · BloomBox</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(155deg,#eee8ff,transparent 450px),#f7f6fb;color:#191723;font:16px/1.55 system-ui,sans-serif}main{width:min(940px,92%);margin:auto;padding-bottom:70px}header,.row,nav,.tools,.tabs{display:flex;align-items:center;justify-content:space-between;gap:8px}header{padding:22px 0}a{color:#5934b3;font-weight:650;text-underline-offset:4px}header a{text-decoration:none}button,select,.action{font:inherit;font-size:14px;font-weight:650;color:inherit;background:white;border:1px solid #dfdae9;border-radius:14px;padding:10px 14px;cursor:pointer;min-height:44px}button:hover,select:hover{border-color:#8252ea}button:disabled{opacity:.45;cursor:default}h1,h2,p{margin:0}h1{font-size:clamp(29px,5vw,49px);letter-spacing:-.045em;line-height:1.08;margin:15px 0 24px}h2{font-size:clamp(22px,3vw,29px);line-height:1.15;letter-spacing:-.035em}p{color:#514e60;margin:12px 0;overflow-wrap:anywhere}.card,details{background:white;border-radius:26px;border:1px solid #e8e4f2;box-shadow:0 12px 36px #35135d09;padding:22px}.card{display:grid;grid-template-columns:42% 1fr;gap:28px;align-items:center}nav{margin:0 0 15px;flex-wrap:wrap}nav button{flex:auto}nav [aria-pressed=true],.next,.action{background:#6844ce;color:white;border-color:transparent}.action{display:inline-block;text-decoration:none;margin-bottom:12px}.tools{margin-top:16px}.count{font-weight:750;color:#6944c8;font-size:13px;letter-spacing:.06em;margin-bottom:9px}details{margin-top:12px;border-radius:18px;padding:16px 20px}summary{font-weight:680;cursor:pointer}footer{margin-top:24px}
+.art{padding:20px 14px;background:radial-gradient(circle at 90% 10%,#684590,transparent 65%),linear-gradient(150deg,#14172e,#372453);border-radius:21px;color:white;font-size:14px;overflow:hidden}.gh{background:linear-gradient(135deg,#cce4ff,#ded3ff)}.window{max-width:318px;margin:auto;background:#202023;border-radius:19px;box-shadow:0 12px 25px #12132130;overflow:hidden}.gh .window{background:#0d1117;border:1px solid #30363d;border-radius:14px}.chrome{font-size:12px;font-weight:650;padding:11px 16px;background:#ffffff0c;color:#e8ebf5}.chrome span{color:#ada3c6;letter-spacing:3px;margin-right:12px}.scene{padding:15px;display:flex;flex-direction:column;justify-content:center;gap:10px;min-height:237px}.scene strong{font-size:16px}.scene small{color:#bdc4d0}.popup,.sheet{background:#fff;color:#121217;text-align:center;border-radius:20px;padding:10px;font-weight:550}.popup b,.menu b{display:block;padding:6px;background:#ede8ff;color:#5638ad;border-radius:7px;margin:5px 0}hr{border:0;border-top:1px solid #ddd}.plus{border-radius:50%;margin:-22px auto 0;background:black;border:4px solid white;width:46px;text-align:center;font:32px/38px system-ui}.cover{padding:24px 12px 10px;background:repeating-radial-gradient(circle at 78% 50%,transparent 0 9px,#fff3 10px 16px),linear-gradient(110deg,#3389ff,#cd39fc);border-radius:16px}.cover b{display:grid;place-items:center;background:#173952;border:3px solid #16151c;border-radius:14px;width:49px;height:49px;font-size:26px}.tabs{border-radius:16px;background:#414146;padding:4px 9px;font-size:12px;justify-content:space-around}.tabs b{background:#74747a;padding:4px 10px;border-radius:14px}.blue,.file{color:#68b4ff}.ios,.green{padding:8px 11px;background:#087eea;border-radius:20px;font-weight:600}.green{border-radius:7px;background:#238636;align-self:flex-end}.field,.menu,.raw{background:#161b22;padding:8px;border:1px solid #414955;border-radius:7px;overflow-wrap:anywhere}.menu{align-self:flex-end;width:80%;box-shadow:0 6px 20px #0004}.menu b{background:#1f4671;color:white}.drop{text-align:center;border:1px dashed #617289;padding:18px;border-radius:10px}.drop strong{display:block;font-size:24px}.drop u{color:#79bfff}.bar{background:#3fb950;height:5px;border-radius:4px;transform-origin:left}.raw{font-size:12px;color:#93e5ad}.type{display:block;width:max-content;white-space:nowrap}.hit{position:relative}.hit:after{content:"";position:absolute;right:4px;bottom:-6px;width:17px;height:17px;border-radius:100%;background:#fff9;border:2px solid white;box-shadow:0 0 0 6px #9470ff88,0 1px 7px #0005;opacity:0;pointer-events:none}
+@keyframes tap{0%,5%{opacity:0;transform:translate(-95px,25px)}26%,44%{opacity:1;transform:none}35%{opacity:1;transform:scale(.72)}58%,100%{opacity:0;transform:scale(1.65)}}
+@keyframes type{0%{clip-path:inset(0 100% 0 0)}30%,100%{clip-path:inset(0)}}
+@keyframes grow{0%,42%{transform:scaleX(0)}78%,100%{transform:none}}
+@keyframes rise{0%,40%{opacity:0;transform:translateY(10px)}60%,100%{opacity:1;transform:none}}
+.play .hit:after{animation:tap 3.8s both}.play .type{animation:type 3.8s steps(10) both}.play .bar{animation:grow 3.8s both}.play :is(.sheet,.raw,.file){animation:rise 3.8s both}.play .scene:has(.type) .hit:after{animation-delay:1s}
+@media(max-width:720px){.card{grid-template-columns:1fr;padding:13px;gap:16px}.art{padding:10px}.scene{min-height:208px;gap:7px;padding:12px}.copy{padding:3px}.tools button,nav button{padding:8px;font-size:13px}.tools{gap:4px}.row{font-size:12px}header{padding:12px 0}h1{margin:10px 0 16px}p{font-size:15px}.scene{font-size:13px}}
+.play .scene .gear.hit:after{animation-delay:0s;animation-duration:1.6s}.play .gear{font-size:22px}.play .scene:has(.gear) .type{animation-delay:1s;animation-fill-mode:backwards}.play .scene:has(.gear) .green.hit:after{animation-delay:2s}
+@media(prefers-reduced-motion:reduce){.play *,.play *:after{animation:none!important}.hit{outline:2px solid #b797ff;outline-offset:2px}#replay{display:none}}
+</style></head><body><main>
+<header><a id="back" href="./#documentacion">← BloomBox</a><select id="lang" aria-label="Idioma / Language"><option value="es">Español</option><option value="en">English</option><option value="pt">Português</option></select></header>
+<h1></h1><nav><button></button><button></button><button></button></nav>
+<section class="card" id="guide"><div class="art" aria-hidden="true"></div><div class="copy">
+<div aria-live="polite" aria-atomic="true"><div class="count"></div><h2></h2><p></p></div>
+<a class="action" target="_blank" rel="noopener noreferrer" href="https://github.com/new"></a>
+<div class="tools"><button id="prev"></button><button id="replay"></button><button id="next" class="next"></button></div></div></section>
+<div id="more"></div><footer><a href="./#documentacion"></a></footer>
+</main><script>const steps=[
+  [
+    "Abre el editor|Open the editor|Abra o editor",
+    "En Inicio, toca el botón + del centro y elige Crear tienda. Si ya empezaste una, búscala en Borradores dentro del editor.|On Home, tap the center + and choose Create store. Resume an existing draft from Drafts in the editor.|Na tela inicial, toque em + no centro e escolha Criar loja. Para continuar, abra Rascunhos no editor.",
+    "<div class=\"popup\">Instalar app<b class=\"hit\">Crear tienda</b>Editar tienda<hr>Administrar tienda</div><div class=\"plus\">+</div>"
+  ],
+  [
+    "Dale identidad a tu tienda|Design your store|Personalize sua loja",
+    "En Diseño, elige Aplicaciones o ROMs. Escribe el nombre, el autor y una descripción. Agrega un icono y una portada para que se reconozca tu tienda. Los cambios se guardan automáticamente.|In Design, choose Applications or ROMs. Enter a name, author and description. Add an icon and a cover to make your store recognizable. Changes are saved automatically.|Em Design, escolha Aplicativos ou ROMs. Preencha nome, autor e descrição. Adicione um ícone e uma capa para identificar a loja. As alterações são salvas automaticamente.",
+    "<div class=\"cover\"><b>★</b></div><strong>Pixel Club</strong><div class=\"tabs\"><b class=\"hit\">Diseño</b>Apps<span>Vista previa</span></div><div class=\"tabs\"><b>Aplicaciones</b>ROMs</div>"
+  ],
+  [
+    "Agrega el primer título|Add your first title|Adicione o primeiro título",
+    "En Apps, abre Nueva app. Escribe nombre, versión y descripción. Elige icono y categoría. En Enlace de descarga HTTPS pega la página de descarga o un enlace directo al IPA o APK. Para ROMs, selecciona la consola. Usa Añadir app para incluir otro título.|In Apps, open New app. Enter its name, version and description. Pick an icon and category. Paste the download page or a direct IPA or APK link in the HTTPS download field. For ROMs, select the console. Use Add app for another entry.|Em Apps, abra Novo app. Informe nome, versão e descrição. Escolha ícone e categoria. Cole a página de download ou o link direto do IPA ou APK no campo HTTPS. Para ROMs, selecione o console. Use Adicionar app para incluir outro título.",
+    "<div class=\"tabs\">Diseño<b>Apps</b>Vista previa</div><strong>Nueva app</strong><div>Pixel Draw　·　1.0</div><small>Enlace de descarga HTTPS</small><div class=\"field hit\">https://example.org/draw.ipa</div><div class=\"blue\">⊕　Añadir app</div>"
+  ],
+  [
+    "Exporta el catálogo|Export the catalog|Exporte o catálogo",
+    "Revisa Vista previa y toca Exportar tienda. Elige Guardar en Archivos y recuerda la carpeta. Comprueba que el archivo se llame bloombox-store.json. Contiene las fichas y sus enlaces. Los archivos de descarga deben seguir disponibles en sus enlaces HTTPS.|Check Preview, tap Export store and choose Save to Files. Remember the folder. Check that the file is named bloombox-store.json. It contains listings and links. Keep downloads available at their HTTPS addresses.|Confira a prévia, toque em Exportar loja e escolha Salvar em Arquivos. Lembre-se da pasta. Confira o nome bloombox-store.json. O catálogo contém as fichas e os links. Mantenha os downloads disponíveis nos endereços HTTPS.",
+    "<div class=\"row\">Borradores<b class=\"ios hit\">↑ Exportar tienda</b></div><div class=\"cover\"><b>★</b></div><div class=\"sheet\">▤　bloombox-store.json<hr>Guardar en Archivos</div>"
+  ],
+  [
+    "Crea un repositorio público|Create a public repository|Crie um repositório público",
+    "Inicia sesión en GitHub desde Safari. Abre el enlace de abajo, escribe un nombre como mi-tienda, elige Public y activa Add README para tener un archivo inicial. Toca Create repository. Todo lo que subas será público.|Sign in to GitHub in Safari. Open the link below, enter a name like mi-tienda, choose Public and enable Add README to start with a file. Tap Create repository. Everything you upload will be public.|Entre no GitHub pelo Safari. Abra o link abaixo, digite um nome como mi-tienda, escolha Public e ative Add README para começar com um arquivo. Toque em Create repository. Tudo que enviar será público.",
+    "<strong>Create a new repository</strong><small>Repository name</small><div class=\"field\"><code class=\"type\">mi-tienda</code></div><div class=\"row\">◉ Public <span>☑ Add README</span></div><b class=\"green hit\">Create repository</b>"
+  ],
+  [
+    "Abre el menú de carga|Open the upload menu|Abra o menu de envio",
+    "En la pestaña Code, quédate donde aparece README.md, sin entrar en una carpeta. Toca Add file y luego Upload files. Si Safari oculta el menú, solicita la versión de escritorio del sitio.|On the Code tab, stay at the level where README.md appears. Tap Add file, then Upload files. If Safari hides the menu, request the desktop website.|Na aba Code, fique onde aparece README.md, sem abrir uma pasta. Toque em Add file e depois em Upload files. Se o Safari ocultar o menu, solicite a versão para computador.",
+    "<strong>▣　mi-tienda</strong><div class=\"row\">⑂ main<b class=\"field\">Add file ▾</b></div><div class=\"menu\">＋　Create new file<b class=\"hit\">↑　Upload files</b></div><div>▤　README.md</div>"
+  ],
+  [
+    "Selecciona el JSON|Select the JSON file|Selecione o JSON",
+    "Toca choose your files y busca en Archivos la carpeta del paso 4. Selecciona bloombox-store.json. Espera a que termine de subir y revisa que no tenga un número extra como (1) en el nombre.|Tap choose your files. In Files, open the folder from step 4 and select bloombox-store.json. Wait for the upload to finish. Check that the filename has no extra number like (1).|Toque em choose your files. Em Arquivos, abra a pasta do passo 4 e selecione bloombox-store.json. Aguarde o envio e confira se o nome não ganhou um número como (1).",
+    "<div class=\"drop\"><strong>↑</strong><u class=\"hit\">choose your files</u></div><div class=\"file\">▤　bloombox-store.json</div><div class=\"bar\"></div>"
+  ],
+  [
+    "Guarda los cambios|Save the changes|Salve as alterações",
+    "Escribe un mensaje breve, elige guardar directamente en la rama principal si aparece la opción y toca Commit changes. Confirma si GitHub lo pide. Vuelve a Code y comprueba que el JSON aparezca junto a README.md.|Enter a short message, choose to commit directly to the default branch if offered, then tap Commit changes. Confirm if asked. Return to Code and check that the JSON appears next to README.md.|Digite uma mensagem curta, escolha salvar diretamente na ramificação principal se houver essa opção e toque em Commit changes. Confirme se necessário. Volte a Code e confira se o JSON aparece ao lado de README.md.",
+    "<strong>Commit changes</strong><div class=\"field\"><code class=\"type\">Pixel Club v1</code></div><div>◉　Commit directly to main</div><b class=\"green hit\">Commit changes</b>"
+  ],
+  [
+    "Agrega el tema bloombox-store|Add the bloombox-store topic|Adicione o tópico bloombox-store",
+    "Para que BloomBox encuentre tu tienda, abre el repositorio y toca ⚙ junto a About. En Topics escribe bloombox-store, presiona Enter y toca Save changes. Comprueba que la etiqueta aparezca en About. La tienda aparecerá en el catálogo público cuando se apruebe.|For BloomBox to find your store, open the repository and tap ⚙ next to About. Under Topics, enter bloombox-store, press Enter and tap Save changes. Check that the topic appears under About. Your store will be listed after approval.|Para que o BloomBox encontre sua loja, abra o repositório e toque em ⚙ ao lado de About. Em Topics, digite bloombox-store, pressione Enter e toque em Save changes. Confira se o tópico aparece em About. A loja aparecerá no catálogo público após a aprovação.",
+    "<div class=\"row\"><strong>About</strong><strong class=\"gear hit\">⚙</strong></div><small>Topics</small><div class=\"field\"><code class=\"type blue\">bloombox-store</code></div><b class=\"green hit\">Save changes</b>"
+  ],
+  [
+    "Copia y prueba el enlace|Copy and test the link|Copie e teste o link",
+    "Abre bloombox-store.json y toca Raw. Copia la dirección de Safari. Pruébala en una pestaña privada. Debe mostrar o descargar el JSON sin iniciar sesión. Si ves la página de GitHub con sus botones, vuelve a tocar Raw.|Open bloombox-store.json and tap Raw. Copy the address from Safari. Test it in a private tab. It should show or download the JSON without signing in. If you see GitHub’s buttons, tap Raw again.|Abra bloombox-store.json e toque em Raw. Copie o endereço do Safari. Teste em uma aba privada. O JSON deve abrir ou baixar sem login. Se vir os botões do GitHub, toque em Raw novamente.",
+    "<small>mi-tienda /</small><strong>bloombox-store.json</strong><div class=\"row\">Code<b class=\"field hit\">Raw</b></div><div class=\"raw\"><code>raw.githubusercontent.com/<br>usuario/mi-tienda/main/<br>bloombox-store.json</code></div>"
+  ]
+]</script><script>
+const $=s=>document.querySelector(s), languages=['es','en','pt'], url=new URL(location.href);
+let lang=url.searchParams.get('lang'), step=url.hash==='#tema'?8:0;
+try{lang=lang||localStorage.getItem('bb-home-locale')||JSON.parse(localStorage.getItem('bloom-installer-public-03')||'{}').language}catch{}
+if(!languages.includes(lang))lang='es';
+const t=s=>s.split('|')[languages.indexOf(lang)];
+const notes=[
+['Importar y activar la tienda|Import and enable the store|Importar e ativar a loja','En Tiendas → + Tienda → Añadir tienda externa, pega el enlace Raw o selecciona el JSON desde Archivos. Revisa los dominios, confirma y activa el catálogo en Administrar tienda. Puedes compartir el enlace sin esperar a que la tienda aparezca en el catálogo público.|In Stores → + Store → Add external store, paste the Raw link or select the JSON from Files. Check the domains, confirm and enable it in Manage store. You can share the link before your store is publicly listed.|Em Lojas → + Loja → Adicionar loja externa, cole o link Raw ou selecione o JSON em Arquivos. Confira os domínios, confirme e ative em Gerenciar loja. Você pode compartilhar o link antes da listagem pública.'],
+['Solicitar la revisión de la tienda|Make your store discoverable|Facilitar a descoberta da loja','En GitHub, abre About → ⚙ → Topics, agrega bloombox-store y guarda. La etiqueta ayuda a encontrar el catálogo para revisión. La publicación en GitHub no garantiza que aparezca en BloomBox.|In GitHub, open About → ⚙ → Topics, add bloombox-store and save. This helps reviewers find your catalog. Publishing on GitHub does not guarantee a listing in BloomBox.|No GitHub, abra About → ⚙ → Topics, adicione bloombox-store e salve. A etiqueta facilita a revisão. Publicar no GitHub não garante a inclusão no BloomBox.'],
+['Actualizar sin cambiar el enlace|Update without changing the link|Atualizar sem mudar o link','En Inicio, toca + → Editar tienda. Exporta de nuevo y repite los pasos 6 a 8 en el mismo repositorio, carpeta y rama. Conserva el nombre del JSON y verifica el enlace Raw después de guardar.|On Home, tap + → Edit store. Export again and repeat steps 6–8 in the same repository, folder and branch. Keep the JSON filename and verify the Raw link after saving.|Na tela inicial, toque em + → Editar loja. Exporte novamente e repita os passos 6 a 8 no mesmo repositório, pasta e ramificação. Mantenha o nome do JSON e confira o link Raw após salvar.'],
+['Si aparece un error 404|If you get a 404|Se aparecer o erro 404','Comprueba que el repositorio sea público y que la ruta, las mayúsculas y la rama coincidan. Copia Raw desde el archivo. Publica solo contenido que tengas permiso de distribuir y evita enlaces con datos privados.|Check that the repository is public and the path, capitalization and branch match. Copy Raw from the file. Only publish content you may distribute and avoid links containing private data.|Confira se o repositório é público e se o caminho, as maiúsculas e a ramificação coincidem. Copie Raw pelo arquivo. Publique apenas conteúdo autorizado e evite links com dados privados.']
+];
+const tabs=[...document.querySelectorAll('nav button')],starts=[0,4,steps.length-1];
+function draw(){
+ const [title,body,scene]=steps[step],github=step>=4;
+ $('.count').textContent=(github?'GITHUB':'BLOOMBOX')+'  ·  '+(step+1)+' / '+steps.length;
+ $('h2').textContent=t(title);$('.copy p').textContent=t(body);
+ $('.art').className='art play'+(github?' gh':'');
+ $('.art').innerHTML='<div class="window"><div class="chrome"><span>●●●</span>'+(github?'github.com':'BloomBox　/　Minimal')+'</div><div class="scene">'+scene+'</div></div>';
+ $('.action').style.display=step===4?'inline-block':'none';
+ $('#prev').disabled=step===0;
+ $('#next').textContent=step===steps.length-1?t('Reiniciar|Restart|Reiniciar'):t('Siguiente →|Next →|Avançar →');
+ tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===(step<4?0:step<starts[2]?1:2))));
+}
+function localize(){
+ document.documentElement.lang=lang==='pt'?'pt-BR':lang;$('#lang').value=lang;
+ $('h1').textContent=t('Crea y publica tu tienda|Create and publish your store|Crie e publique sua loja');
+ document.title=$('h1').textContent+' · BloomBox';
+ $('footer a').textContent='← '+t('Documentación|Documentation|Documentação');
+ $('footer a').href=$('#back').href='nuevo.html?lang='+lang+'#documentacion';
+ tabs.forEach((el,i)=>el.textContent=t(['1 · Crear|1 · Create|1 · Criar','2 · GitHub|2 · GitHub|2 · GitHub','3 · Compartir|3 · Share|3 · Compartilhar'][i]));
+ $('#prev').textContent=t('← Atrás|← Back|← Voltar');$('#replay').textContent=t('↻ Repetir|↻ Replay|↻ Repetir');
+ $('.action').textContent=t('Crear repositorio en GitHub ↗|Create repository on GitHub ↗|Criar repositório no GitHub ↗');
+ $('#more').innerHTML=notes.map(([title,body])=>'<details><summary>'+t(title)+'</summary><p>'+t(body)+'</p></details>').join('');
+ draw();
+}
+function go(n){step=n;draw();if($('nav').getBoundingClientRect().top<0)$('nav').scrollIntoView()}
+tabs.forEach((el,i)=>el.onclick=()=>go(starts[i]));
+$('#next').onclick=()=>go((step+1)%steps.length);
+$('#prev').onclick=()=>go(Math.max(0,step-1));
+$('#replay').onclick=draw;
+$('#lang').onchange=e=>{lang=e.target.value;url.searchParams.set('lang',lang);history.replaceState(null,'',url);localize()};
+localize();
+</script></body></html>
