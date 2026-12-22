@@ -498,6 +498,7 @@ struct BloomSignNativeAppsView: View {
     @State private var progress = 0.0
     @State private var done = false
     @State private var confirmAll = false
+    @State private var confirmCellular = false
     @State private var batchReceipt: BloomSignRenewalReceipt?
     @State private var batchStarted = false
     @State private var individualResult: String?
@@ -592,7 +593,11 @@ struct BloomSignNativeAppsView: View {
                         .font(.caption).foregroundStyle(result == .verified ? Color.green : Color.orange)
                 }
                 if let prompt {
-                    Text(english ? prompt.titleEN : prompt.titleES).font(.headline)
+                    Text(prompt.kind == "cellular-local-phase"
+                         ? cellularText("Perfil listo. Activa modo avión, mantén la VPN y vuelve aquí.",
+                                        "Profile ready. Turn on Airplane Mode, keep the VPN and return here.",
+                                        "Perfil pronto. Ative o modo avião, mantenha a VPN e volte aqui.")
+                         : (english ? prompt.titleEN : prompt.titleES)).font(.headline)
                     ForEach(Array(prompt.details.enumerated()), id: \.offset) { row in Text(row.element).font(.caption.monospaced()) }
                     ForEach(prompt.choices.filter { $0 != "custom-icon" }, id: \.self) { choice in
                         Button(choiceLabel(choice), role: choice == "cancel" ? .destructive : nil) { reply(prompt, choice) }
@@ -653,6 +658,15 @@ struct BloomSignNativeAppsView: View {
         } message: {
             Text(english ? "Keep the signing VPN connected. BloomBox may restart." : "Mantén conectada la VPN de firma. BloomBox puede reiniciarse.")
         }
+        .alert(cellularText("¿Renovar con datos móviles?", "Refresh on cellular?", "Renovar com dados móveis?"), isPresented: $confirmCellular) {
+            Button(cellularText("Preparar perfil", "Prepare profile", "Preparar perfil")) { executeAction(cellular: true) }
+            Button(cellularText("Cancelar", "Cancel", "Cancelar"), role: .cancel) {}
+        } message: {
+            Text(cellularText(
+                "Prueba de iOS 27 para una app activa sin extensiones. Mantén datos móviles y VPN local conectados hasta que se te indique activar el modo avión. Al terminar o cancelar, vuelve a activar la conexión. No reinstala la app.",
+                "iOS 27 test for one active app without extensions. Keep mobile data and local VPN connected until asked to enter Airplane Mode. Restore connectivity when finished or cancelled. Does not reinstall the app.",
+                "Teste do iOS 27 para um app ativo sem extensões. Mantenha os dados móveis e a VPN local conectados até o aviso para ativar o modo avião. Restaure a conexão ao terminar ou cancelar. Não reinstala o app."))
+        }
         .onAppear { reload() }
         .task {
             guard dashboard, BloomSignSourceAdapter.available, !autoRenewal.running, !BloomSignSourceAdapter.operationInProgress,
@@ -703,16 +717,35 @@ struct BloomSignNativeAppsView: View {
         }
     }
 
+    private func cellularText(_ es: String, _ en: String, _ pt: String) -> String {
+        BloomBoxL10n.isBrazilianPortuguese ? pt : (english ? en : es)
+    }
     private func choiceLabel(_ choice: String) -> String {
-        BloomSignInstallPrompt.choiceLabel(choice, english: english)
+        if choice == "cellular-ready" {
+            return cellularText("Ya activé modo avión", "Airplane Mode is on", "Ativei o modo avião")
+        }
+        return BloomSignInstallPrompt.choiceLabel(choice, english: english)
     }
     @MainActor private func reply(_ value: BloomSignInstallPrompt, _ choice: String) {
         guard busy, prompt == value, promptWindow?.allows(value.requestID, value.id) == true else { return }
         do { try BloomSignSourceAdapter.answer(value, choice: choice); promptWindow?.finish(); prompt = nil }
         catch { failed = true }
     }
-    @MainActor private func executeAction() {
+    @MainActor private func executeAction(cellular: Bool = false) {
         guard !busy, !autoRenewal.running, let app = actionApp else { return }
+        if cellular {
+            guard BloomSignSourceAdapter.cellularPrototypeAvailable, app.isActive,
+                  app.expiration > Date(), BloomSignAppAction.permits(app.id),
+                  app.id != Bundle.main.bundleIdentifier, let data = snapshot?.publishedApps,
+                  BloomBoxAutomaticPolicy.host(in: data, currentBundle: Bundle.main.bundleIdentifier)?.id != app.id,
+                  BloomBoxAutoRenewal.tunnelPresent, BloomSignPreferencesAdapter.pairingStatus().signer,
+                  BloomSignPreferencesAdapter.status(.localVPN).value else {
+                done = false
+                individualResult = cellularText("Comprueba la VPN local, el emparejamiento y la caducidad de la app.",
+                    "Check local VPN, pairing and app expiration.", "Confira a VPN local, o pareamento e a validade do app.")
+                return
+            }
+        }
         busy = true
         failed = false
         done = false
@@ -731,7 +764,12 @@ struct BloomSignNativeAppsView: View {
             }
             defer { poll.cancel(); promptWindow = nil; prompt = nil; busy = false; reload() }
             do {
-                if selected == .refresh {
+                if cellular {
+                    // One explicit attempt. Never use automatic VPN recovery/reinstall here.
+                    _ = try await BloomSignSourceAdapter.manage(id: id, action: "app-refresh-cellular", target: app.id) { value in
+                        Task { @MainActor in progress = value }
+                    }
+                } else if selected == .refresh {
                     try await BloomSignVPNRecovery.renewApp(
                         id: id, bundle: app.id, expiration: app.expiration,
                         progress: { value in Task { @MainActor in progress = value } }
@@ -743,15 +781,28 @@ struct BloomSignNativeAppsView: View {
                         Task { @MainActor in progress = value }
                     }
                 }
-                if selected == .refresh {
+                if selected == .refresh || cellular {
                     let refreshed = BloomSignEmbeddedStatusAdapter.readPublishedApps()?.apps.first(where: { $0.id == app.id })
-                    done = refreshed.map { $0.expiration > app.expiration } == true
+                    done = refreshed.map { $0.isActive && $0.expiration > app.expiration } == true
                     individualResult = done
                         ? (english ? "New expiration verified" : "Nueva fecha de caducidad comprobada")
                         : (english ? "New expiration not confirmed" : "No se confirmó una fecha nueva")
+                    if cellular {
+                        let result = done
+                            ? cellularText("Nueva caducidad comprobada.", "New expiration verified.", "Nova validade confirmada.")
+                            : cellularText("Caducidad no comprobada.", "Expiration not verified.", "Validade não confirmada.")
+                        individualResult = result + " " + cellularText("Desactiva modo avión.", "Turn off Airplane Mode.", "Desative o modo avião.")
+                    }
                     await BloomBoxUpdater.shared.syncSigningAlerts()
                 } else { done = true }
-            } catch { failed = true }
+            } catch {
+                failed = true
+                if cellular {
+                    individualResult = cellularText("Prueba no confirmada. Desactiva modo avión, verifica la fecha y no reintentes automáticamente.",
+                        "Test not confirmed. Turn off Airplane Mode, check the date and do not retry automatically.",
+                        "Teste não confirmado. Desative o modo avião, confira a data e não repita automaticamente.")
+                }
+            }
         }
     }
 
@@ -833,6 +884,19 @@ struct BloomSignNativeAppsView: View {
                     .disabled(busy || autoRenewal.running || BloomSignSourceAdapter.operationInProgress)
                     .accessibilityLabel(autoRenewalLabel + " · " + app.name)
                     .accessibilityHint(autoRenewalHint)
+                }
+                if app.id != hostID && app.expiration > Date() && BloomSignAppAction.permits(app.id) &&
+                    BloomSignSourceAdapter.cellularPrototypeAvailable {
+                    Button {
+                        actionApp = app
+                        action = .refresh
+                        confirmCellular = true
+                    } label: {
+                        Label(cellularText("Renovar con datos móviles (prueba)", "Refresh on cellular (test)", "Renovar com dados móveis (teste)"), systemImage: "antenna.radiowaves.left.and.right")
+                            .font(.caption.weight(.medium))
+                    }.buttonStyle(.borderless)
+                        .disabled(busy || autoRenewal.running || BloomSignSourceAdapter.operationInProgress)
+                        .accessibilityLabel(cellularText("Renovar con datos móviles", "Refresh on cellular", "Renovar com dados móveis") + " · " + app.name)
                 }
             }
         }

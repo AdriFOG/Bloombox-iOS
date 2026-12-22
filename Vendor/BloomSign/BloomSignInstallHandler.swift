@@ -5,6 +5,7 @@
 import Foundation
 import UIKit
 import SideSign
+import Minimuxer
 
 private final class BloomSignInstallOnce: @unchecked Sendable {
     private let lock = NSLock()
@@ -21,6 +22,7 @@ extension AppManager {
     @MainActor
     func bloomSignManageApp(id: UUID, target: String, action: String, progress: @escaping @Sendable (Double) -> Void) async throws {
         let automaticHost = action == "app-refresh-host"
+        let cellularProfileOnly = action == "app-refresh-cellular"
         let lower = target.lowercased()
         let protected = target.isAltStoreAppID || lower.hasPrefix("com.kdt.livecontainer") ||
             lower.hasPrefix("com.bloombox") || lower.hasPrefix("org.bloombox") ||
@@ -37,6 +39,13 @@ extension AppManager {
             request.fetchLimit = 2
             let matches = try context.fetch(request)
             guard matches.count == 1, let app = matches.first else { throw OperationError.cancelled }
+            if cellularProfileOnly {
+                // This experiment only renews the profiles of an already active app.
+                // No host replacement, reinstallation or first-time provisioning.
+                guard app.isActive, app.expirationDate > Date(), app.appExtensions.isEmpty else {
+                    throw OperationError.invalidParameters("Cellular prototype requires an active, unexpired app without extensions.")
+                }
+            }
             if automaticHost {
                 let remaining = app.expirationDate.timeIntervalSinceNow
                 guard remaining > 0, remaining <= 3 * 86400 else { throw OperationError.cancelled }
@@ -45,7 +54,7 @@ extension AppManager {
         }
         let operation: AppOperation
         switch action {
-        case "app-refresh", "app-refresh-host": operation = .refresh(app)
+        case "app-refresh", "app-refresh-host", "app-refresh-cellular": operation = .refresh(app)
         case "app-activate": operation = .activate(app)
         case "app-deactivate": operation = .deactivate(app)
         case "app-backup": operation = .backup(app)
@@ -57,7 +66,7 @@ extension AppManager {
         var observation: NSKeyValueObservation?
         defer { observation?.invalidate() }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let group = self.pipelineRunner.performSingleOperation(operation, handler: BloomSignInstallHandler(id: id), dbContext: context) { result in
+            let group = self.pipelineRunner.performSingleOperation(operation, handler: BloomSignInstallHandler(id: id, cellularProfileOnly: cellularProfileOnly), dbContext: context) { result in
                 guard once.claim() else { return }
                 switch result {
                 case .success: continuation.resume()
@@ -103,9 +112,43 @@ final class BloomSignInstallHandler: PipelineExecutionHandler, PreflightChecksHa
     InstallAppHandler, UserCustomizationHandler, Sendable {
     let id: UUID
     let replacingHost: Bool
-    init(id: UUID, replacingHost: Bool = false) {
+    let cellularProfileOnly: Bool
+    init(id: UUID, replacingHost: Bool = false, cellularProfileOnly: Bool = false) {
         self.id = id
         self.replacingHost = replacingHost
+        self.cellularProfileOnly = cellularProfileOnly
+    }
+
+    // Inspired by BariStore (MIT): prepare profiles online, then ask the user to
+    // change connectivity for the local transfer. Never change radio state ourselves.
+    @MainActor func validateCellularPreparation() async throws {
+        guard cellularProfileOnly, ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27,
+              AuthManager.shared.isAuthenticated, UserDefaults.standard.isDeviceRegistered,
+              UserDefaults.standard.useLocalVPN, !UserDefaults.standard.enableEMPforWireguard,
+              !minimuxer.network.isWifiSatisfied else {
+            throw OperationError.invalidParameters("Cellular prototype requires iOS 27, a linked account, registered device and compatible local VPN without Wi-Fi.")
+        }
+    }
+
+    @MainActor func confirmCellularLocalPhase() async throws {
+        try await validateCellularPreparation()
+        // Only the existing request-scoped prompt can approve this transition.
+        _ = try await ask(kind: "cellular-local-phase", details: [], allowed: ["cellular-ready"])
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            try Task.checkCancellation()
+            guard !minimuxer.network.isWifiSatisfied, UserDefaults.standard.useLocalVPN,
+                  !UserDefaults.standard.enableEMPforWireguard else { throw OperationError.cancelled }
+            await minimuxer.network.refreshEndpoint()
+            // Offline local endpoint: the upstream check of the actual session is
+            // still required, as is normal provisioning profile installation.
+            if case .localVPN = await getDeviceConnectionMode(),
+               case .success(true) = await minimuxer.core.isReady(withNetworkCheck: false) {
+                return
+            }
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+        throw OperationError.noDevice(reason: "Local paired device was not ready after the network change.")
     }
     @MainActor func confirmHostReplacement(bundle: String, name: String) async throws {
         _ = try await ask(kind: "host-replace", details: [String(name.prefix(128)), String(bundle.prefix(200))], allowed: ["replace-host"])

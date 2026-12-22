@@ -371,6 +371,12 @@ enum BloomSignSourceAdapter {
         return (Bundle(url: framework)?.object(forInfoDictionaryKey: "BloomSignSourceAPIVersion") as? NSNumber)?.intValue == 1
     }
 
+    static var cellularPrototypeAvailable: Bool {
+        guard available, #available(iOS 27, *) else { return false }
+        let framework = Bundle.main.bundleURL.appendingPathComponent("Frameworks/SideStoreApp.framework")
+        return (Bundle(url: framework)?.object(forInfoDictionaryKey: "BloomSignCellularPrototype") as? NSNumber)?.boolValue == true
+    }
+
     private(set) static var operationInProgress = false
 
     private static func run(_ operation: String, progress: @escaping (Double) -> Void) async throws {
@@ -481,7 +487,9 @@ enum BloomSignSourceAdapter {
 
     static func manage(id: UUID = UUID(), action: String = "list", target: String? = nil, progress: @escaping (Double) -> Void = { _ in }) async throws -> BloomSignManagementReply {
         let exactHost = action == "app-refresh-host" && target != nil && target == Bundle.main.bundleIdentifier
-        guard exactHost || ["list", "certificate-activate", "certificate-create", "certificate-delete", "certificate-list-remote", "certificate-revoke", "profile-import", "profile-delete", "profile-assign", "profile-unassign", "anisette-sync", "anisette-select"].contains(action) ||
+        let cellular = action == "app-refresh-cellular" && cellularPrototypeAvailable &&
+            target.map { BloomSignAppAction.permits($0) && $0 != Bundle.main.bundleIdentifier } == true
+        guard exactHost || cellular || ["list", "certificate-activate", "certificate-create", "certificate-delete", "certificate-list-remote", "certificate-revoke", "profile-import", "profile-delete", "profile-assign", "profile-unassign", "anisette-sync", "anisette-select"].contains(action) ||
               (BloomSignAppAction(rawValue: action).map { item in target.map { BloomSignAppAction.permits($0, action: item) } == true } == true) else {
             throw CocoaError(.featureUnsupported)
         }

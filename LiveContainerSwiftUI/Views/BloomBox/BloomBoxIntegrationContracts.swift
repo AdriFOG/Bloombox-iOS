@@ -349,6 +349,7 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
     var choices: [String] {
         switch kind {
         case "host-replace": return ["replace-host", "cancel"]
+        case "cellular-local-phase": return ["cellular-ready", "cancel"]
         case "permissions": return ["approve", "cancel"]
         case "extensions": return ["keep-main", "keep-separate", "cancel"]
         case "bundle-id": return ["original-team", "original-exact", "cancel"]
@@ -379,6 +380,7 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
     var titleES: String {
         switch kind {
         case "host-replace": return "¿Reemplazar BloomBox?"
+        case "cellular-local-phase": return "Perfil listo. Activa modo avión, mantén la VPN y vuelve aquí."
         case "permissions": return "Revisar permisos"
         case "extensions": return "Conservar extensiones"
         case "bundle-id": return "Identificador de la app"
@@ -393,6 +395,7 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
     var titleEN: String {
         switch kind {
         case "host-replace": return "Replace BloomBox?"
+        case "cellular-local-phase": return "Profile ready. Turn on Airplane Mode, keep the VPN and return here."
         case "permissions": return "Review permissions"
         case "extensions": return "Keep extensions"
         case "bundle-id": return "App identifier"
@@ -407,6 +410,7 @@ struct BloomSignInstallPrompt: Codable, Equatable, Identifiable, Sendable {
     static func choiceLabel(_ choice: String, english: Bool) -> String {
         switch choice {
         case "replace-host": return english ? "Replace BloomBox" : "Reemplazar BloomBox"
+        case "cellular-ready": return english ? "Airplane Mode is on" : "Ya activé modo avión"
         case "approve": return english ? "Approve permissions" : "Aprobar permisos"
         case "keep-main": return english ? "Keep with main profile" : "Conservar con perfil principal"
         case "keep-separate": return english ? "Keep separate App IDs" : "Conservar con App IDs separados"

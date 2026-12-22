@@ -73,7 +73,7 @@ jobs:
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
     if: >-
-      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') || github.head_ref == 'feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/modules-special-apps' || github.head_ref == 'feature/modules-special-apps') }}
+      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (github.ref == 'refs/heads/experiment/ios27-cellular-renewal' || github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') || github.head_ref == 'feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/modules-special-apps' || github.head_ref == 'feature/modules-special-apps') }}
     runs-on: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
@@ -97,6 +97,10 @@ jobs:
           test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
           cat Vendor/BloomSign/BloomSignEngineV1.swift Vendor/BloomSign/BloomSignAuthHandler.swift >> "bloomsign-source/AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
           cat Vendor/BloomSign/BloomSignInstallHandler.swift >> "bloomsign-source/AltStore/Managing Apps/AppManager.swift"
+          if [ "$GITHUB_REF" = "refs/heads/experiment/ios27-cellular-renewal" ]; then
+            python3 Tests/cellular-prototype/test_contract.py
+            python3 Scripts/apply-cellular-renewal-prototype.py bloomsign-source
+          fi
           python3 - <<'PY'
           from pathlib import Path
           p = Path("bloomsign-source/SideStore/Core/Operations/PipelineOperations/RemoveAppExtensionsOperation.swift")
@@ -127,6 +131,9 @@ jobs:
           app=SideStore.xcarchive/Products/Applications/SideStore.app
           test -s "$app/SideStore"
           /usr/libexec/PlistBuddy -c 'Add :BloomSignSourceAPIVersion integer 1' "$app/Info.plist"
+          if [ "$GITHUB_REF" = "refs/heads/experiment/ios27-cellular-renewal" ]; then
+            /usr/libexec/PlistBuddy -c 'Add :BloomSignCellularPrototype bool true' "$app/Info.plist"
+          fi
           make fakesign
           make ipa
           test -s SideStore.ipa
@@ -656,7 +663,7 @@ jobs:
           name: BloomSign-source-engine
           path: source-engine
       - name: Require native engine for main and performance builds
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries' || github.ref == 'refs/heads/feature/modules-special-apps') || github.head_ref == 'feature/4.2-bloomperformance' || github.head_ref == 'feature/modules-special-apps'
+        if: github.ref == 'refs/heads/experiment/ios27-cellular-renewal' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries' || github.ref == 'refs/heads/feature/modules-special-apps') || github.head_ref == 'feature/4.2-bloomperformance' || github.head_ref == 'feature/modules-special-apps'
         run: test "${{ needs.bloomsign_source.result }}" = success
       - name: Check out pinned dylibify source for Intel packaging
         if: runner.arch == 'X64'
@@ -711,6 +718,16 @@ jobs:
               assert info.get("BloomSignSourceAPIVersion") == 1
               assert b"BloomSignEngineV1" in z.read(base + "SideStore")
           PY
+      - name: Verify the experimental cellular engine marker
+        if: github.ref == 'refs/heads/experiment/ios27-cellular-renewal'
+        run: |
+          python3 - <<'PYVERIFY'
+          import plistlib, zipfile
+          with zipfile.ZipFile("LiveContainer+SideStore.ipa") as z:
+              base = "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/"
+              assert plistlib.loads(z.read(base + "Info.plist"))["BloomSignCellularPrototype"] is True
+              assert b"cellular-local-phase" in z.read(base + "SideStore")
+          PYVERIFY
       - name: Verify RAM+ requested by packaged executables
         run: |
           python3 Scripts/verify-ramplus-ipa.py "LiveContainer+SideStore.ipa"
@@ -739,7 +756,7 @@ jobs:
     name: Nightly Release
     permissions:
       contents: write
-    if: inputs.release__nightly || github.event_name == 'schedule'
+    if: github.ref != 'refs/heads/experiment/ios27-cellular-renewal' && (inputs.release__nightly || github.event_name == 'schedule')
     runs-on: ubuntu-latest
     needs: [build]
     concurrency:
@@ -784,7 +801,7 @@ jobs:
     name: Legacy AltStore Nightly Release
     permissions:
       contents: write
-    if: inputs.release__legacy_nightly
+    if: github.ref != 'refs/heads/experiment/ios27-cellular-renewal' && inputs.release__legacy_nightly
     runs-on: ubuntu-latest
     needs: [build]
     concurrency:
