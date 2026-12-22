@@ -56,7 +56,15 @@ try BloomBoxNewsCachePolicy.storeFeed(sample, in: feeds, key: "../not-a-key")
 let invalid = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: "../not-a-key")
 check(invalid == nil, "The cache only accepts canonical local names")
 for index in 0..<12 {
-    try BloomBoxNewsCachePolicy.storeFeed(sample, in: feeds, key: String(format: "%064x", index))
+    let suffix = String(index, radix: 16)
+    let key = String(repeating: "0", count: 64 - suffix.count) + suffix
+    check(key.utf8.count == 64, "Each test feed has a canonical key")
+    try BloomBoxNewsCachePolicy.storeFeed(sample, in: feeds, key: key)
+    let justStored = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: key)
+    check(justStored == sample, "Eviction always preserves the newly written feed")
+    let files = try fm.contentsOfDirectory(atPath: feeds.path)
+    check(files.count == min(index + 2, BloomBoxNewsCachePolicy.maxFeedFiles),
+          "Feed eviction preserves the expected number of canonical files")
 }
 let savedFeeds = try fm.contentsOfDirectory(atPath: feeds.path)
 check(savedFeeds.count == BloomBoxNewsCachePolicy.maxFeedFiles, "The feed file count stays bounded")

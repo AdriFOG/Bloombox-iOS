@@ -31,13 +31,17 @@ enum BloomBoxNewsCachePolicy {
         let fields: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
         let entries = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(fields),
                                                  options: .skipsHiddenFiles).compactMap { file -> (URL, Date)? in
-            guard file.pathExtension == "json", file != url,
+            // Foundation may enumerate a directory through a different URL spelling.
+            // The canonical filename identifies the newly written file in this directory.
+            guard file.pathExtension == "json", file.lastPathComponent != url.lastPathComponent,
                   feedFile(in: folder, key: file.deletingPathExtension().lastPathComponent) != nil,
                   let values = try? file.resourceValues(forKeys: fields),
                   values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
             return (file, values.contentModificationDate ?? .distantPast)
         }
-        for (file, _) in entries.sorted(by: { $0.1 > $1.1 }).dropFirst(maxFeedFiles - 1) {
+        for (file, _) in entries.sorted(by: {
+            $0.1 == $1.1 ? $0.0.lastPathComponent < $1.0.lastPathComponent : $0.1 > $1.1
+        }).dropFirst(maxFeedFiles - 1) {
             try? fm.removeItem(at: file)
         }
     }
