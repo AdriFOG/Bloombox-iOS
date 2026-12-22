@@ -2,6 +2,10 @@ name: BloomBox - Build
 
 on:
   push:
+    paths-ignore:
+      - 'web/**'
+      - '.github/workflows/installer-pages.yml'
+      - 'docs/installer.md'
     branches:
       - main
       - beta-3
@@ -31,6 +35,10 @@ on:
       - fix/v4.2.5-vpn-build-boundaries
       - feature/gamebox-media-bridge
   pull_request:
+    paths-ignore:
+      - 'web/**'
+      - '.github/workflows/installer-pages.yml'
+      - 'docs/installer.md'
     branches:
       - main
       - refactor/bloombox-independent-core
