@@ -89,7 +89,12 @@ enum BloomBoxLaunchPreferences {
         }
     }
 
+    enum HomeNavigationStyle: String, Codable, CaseIterable {
+        case glass, simple, hidden
+    }
+
     struct HomeAppearance: Codable, Equatable {
+        var navigationStyle: HomeNavigationStyle = .glass
         var barPosition: BarPosition = .bottom
         var widgets = HomeWidgets()
         var city = ""
@@ -145,7 +150,7 @@ enum BloomBoxLaunchPreferences {
 
         private enum CodingKeys: String, CodingKey {
             case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut
-            case barPosition, widgets, mediaBar, city, mediaPosition, translucentDock, dockOpacity, dockTintRGB
+            case barPosition, widgets, mediaBar, city, mediaPosition, translucentDock, dockOpacity, dockTintRGB, navigationStyle
         }
 
         init(from decoder: Decoder) throws {
@@ -164,6 +169,7 @@ enum BloomBoxLaunchPreferences {
             dockTintRGB = Self.validatedDockTint(try? fields.decode(UInt32.self, forKey: .dockTintRGB))
             widgets = (try? fields.decode(HomeWidgets.self, forKey: .widgets)) ?? .init()
             city = (try? fields.decode(String.self, forKey: .city)) ?? ""
+            navigationStyle = (try? fields.decode(HomeNavigationStyle.self, forKey: .navigationStyle)) ?? .glass
         }
 
         static func read(_ data: Data, legacy: Data? = nil) -> [String: Self] {
@@ -189,6 +195,7 @@ enum BloomBoxLaunchPreferences {
         var topHeight: CGFloat { headerHeight }
         static let rowHeight: CGFloat = 52
         static let pageControlHeight: CGFloat = 52
+        var navigationHeight: CGFloat { navigationStyle == .hidden ? 0 : Self.pageControlHeight }
         static let shortGridHeight: CGFloat = 136
 
         // The page controls sit outside the Dock. Within it, both positions
@@ -221,7 +228,7 @@ enum BloomBoxLaunchPreferences {
             let base: CGFloat = dockStyle == .translucent
                 ? Self.pageControlHeight + dockHeight(large: large) + 4
                 : (large ? 178 : 164)
-            return base + CGFloat(count) * Self.rowHeight
+            return base - (Self.pageControlHeight - navigationHeight) + CGFloat(count) * Self.rowHeight
         }
 
         // A standalone date never extends the tint above the icons.

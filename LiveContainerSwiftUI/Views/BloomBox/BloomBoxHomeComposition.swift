@@ -95,9 +95,12 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
                 grid(space).frame(height: space).padding(sides)
             }
             VStack(spacing: 0) {
-                navigation()
-                    .frame(height: Style.pageControlHeight, alignment: .top)
-                    .padding(sides)
+                if style.navigationStyle != .hidden {
+                    navigation()
+                        .bloomBoxHomeNavigationSurface(style.navigationStyle)
+                        .frame(height: style.navigationHeight, alignment: .top)
+                        .padding(sides)
+                }
                 dockStack
             }
             .frame(height: style.footerHeight(large: largeIcons) + dockInsets.bottom, alignment: .bottom)
@@ -117,7 +120,7 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
             // The live desktop draws this behind the paging host instead.
             if preview && style.dockStyle == .translucent {
                 BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)
-                    .frame(height: style.stripHeight(large: largeIcons))
+                    .frame(height: style.stripHeight(large: largeIcons) + dockInsets.bottom)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -181,6 +184,18 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
             .frame(height: 44)
             .background(Color(red: 0.094, green: 0.063, blue: 0.102).opacity(0.92), in: Capsule())
             .overlay { Capsule().strokeBorder(.white.opacity(0.22)).allowsHitTesting(false) }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func bloomBoxHomeNavigationSurface(_ style: BloomBoxLaunchPreferences.HomeNavigationStyle) -> some View {
+        if style == .glass {
+            liveBoardGlass(radius: 16, interactive: false)
+        } else {
+            // Keep the same controls and hit areas; remove only the capsule.
+            shadow(color: .black.opacity(0.85), radius: 2, y: 1)
+        }
     }
 }
 

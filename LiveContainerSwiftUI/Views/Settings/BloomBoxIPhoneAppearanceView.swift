@@ -215,6 +215,20 @@ struct BloomBoxIPhoneAppearanceView: View {
                     }
                 }
             }
+            Picker(phrase("Barra de navegación", "Navigation bar", "Barra de navegação"),
+                   selection: binding(\.navigationStyle)) {
+                Text(phrase("Cristal", "Glass", "Vidro")).tag(BloomBoxLaunchPreferences.HomeNavigationStyle.glass)
+                Text(phrase("Simple", "Simple", "Simples")).tag(BloomBoxLaunchPreferences.HomeNavigationStyle.simple)
+                Text(phrase("Oculta", "Hidden", "Oculta")).tag(BloomBoxLaunchPreferences.HomeNavigationStyle.hidden)
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("bloombox.appearance.ios.navigationStyle")
+            if style.navigationStyle == .hidden {
+                Text(phrase("Desliza hasta la Biblioteca de apps para buscar.",
+                            "Swipe to the App Library to search.",
+                            "Deslize até a Biblioteca de Apps para buscar."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             dockControl(BloomBoxL10n.t("Buscar"), enabled: \.novaSearchBar,
                         position: \.barPosition, identifier: "search")
             dockControl("MediaBloom", enabled: \.mediaBar,

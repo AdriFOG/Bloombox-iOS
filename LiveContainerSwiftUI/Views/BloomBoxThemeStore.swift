@@ -65,6 +65,7 @@ enum BloomBoxThemePackage {
         var dockStyle: BloomBoxLaunchPreferences.DockStyle?
         var dockOpacity: Double?
         var dockTintRGB: UInt32?
+        var navigationStyle: String?
         var mediaBar: Bool?
         var mediaPosition: BloomBoxLaunchPreferences.BarPosition?
         var cherryBloom: BloomBoxLaunchPreferences.LegacyWidgets?
@@ -88,6 +89,7 @@ enum BloomBoxThemePackage {
                                 extraGreetings: extras, dockStyle: style.dockStyle,
                                 dockOpacity: style.dockOpacity,
                                 dockTintRGB: style.dockTintRGB,
+                                navigationStyle: style.navigationStyle.rawValue,
                                 mediaBar: style.mediaBar, mediaPosition: style.mediaPosition)
         var settings: [String: Any] = [
             portableHomeKey: String(decoding: try JSONEncoder().encode(home), as: UTF8.self),
@@ -193,6 +195,10 @@ enum BloomBoxThemePackage {
         }
         if home.dockStyle != nil {
             style.dockTintRGB = BloomBoxLaunchPreferences.HomeAppearance.validatedDockTint(home.dockTintRGB)
+        }
+        if let raw = home.navigationStyle,
+           let navigationStyle = BloomBoxLaunchPreferences.HomeNavigationStyle(rawValue: raw) {
+            style.navigationStyle = navigationStyle
         }
         style.novaDrawer = home.novaDrawer
         style.novaTopBar = home.novaTopBar

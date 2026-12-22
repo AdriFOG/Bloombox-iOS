@@ -181,6 +181,24 @@ precondition(tints["custom"]?.dockTintRGB == 0x00FFFF)
 precondition(tints["invalid"]?.dockTintRGB == nil && tints["old"]?.dockTintRGB == nil)
 precondition(HomeAppearance.read(HomeAppearance.write(tints)!) == tints)
 
+let navProfiles = Data(#"{"glass":{},"simple":{"navigationStyle":"simple"},"hidden":{"navigationStyle":"hidden"},"unknown":{"navigationStyle":"future"}}"#.utf8)
+let navStyles = HomeAppearance.read(navProfiles)
+precondition(navStyles["glass"]?.navigationStyle == .glass)
+precondition(navStyles["simple"]?.navigationStyle == .simple)
+precondition(navStyles["hidden"]?.navigationHeight == 0)
+precondition(navStyles["unknown"]?.navigationStyle == .glass)
+precondition(HomeAppearance.read(HomeAppearance.write(navStyles)!) == navStyles)
+for dock in BloomBoxLaunchPreferences.DockStyle.allCases {
+    var shown = HomeAppearance()
+    shown.dockStyle = dock
+    var hidden = shown
+    hidden.navigationStyle = .hidden
+    for large in [false, true] {
+        precondition(shown.footerHeight(large: large) - hidden.footerHeight(large: large) == 52)
+        precondition(shown.stripHeight(large: large) == hidden.stripHeight(large: large))
+    }
+}
+
 typealias Position = BloomBoxLaunchPreferences.BarPosition
 let settings: [Position?] = [nil, .top, .bottom]
 var checked = 0

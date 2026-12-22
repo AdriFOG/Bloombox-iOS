@@ -4005,7 +4005,6 @@ struct BloomBoxHomeScreen: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
         .frame(height: 40)
-        .liveBoardGlass(radius: 16, interactive: false)
         .blur(radius: openFolder == nil ? 0 : 18)
         .accessibilityIdentifier("home.pages")
     }

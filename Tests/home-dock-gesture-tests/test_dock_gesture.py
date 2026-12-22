@@ -46,6 +46,14 @@ assert 'style.scrollsGrid(height: size.height' in home and 'value.startLocation.
 assert 'padding(.bottom, -22)' not in home, "Negative Dock padding makes its glass appear truncated"
 assert "let panelWidth = max(240, width - 24)" in home
 assert "let cellWidth = (panelWidth - 16) / 4" in home
+assert "if style.navigationStyle != .hidden" in composition
+assert ".frame(height: style.navigationHeight, alignment: .top)" in composition
+assert ".bloomBoxHomeNavigationSurface(style.navigationStyle)" in composition
+assert 'selection: binding(\\.navigationStyle)' in settings
+assert "navigationStyle: style.navigationStyle.rawValue" in themes
+assert "if let raw = home.navigationStyle" in themes
+assert 'if iosHomeAppearance.novaDrawer { novaStyleLibrary(width: size.width) }' in home
+assert 'else { appLibrary(width: size.width) }' in home
 assert "private struct BloomBoxHomeDockGlassSurface: ViewModifier" in visuals
 assert ".glassEffect(.clear.interactive(false), in: shape)" in visuals
 assert ".background(Color.black.opacity(0.16), in: shape)" not in visuals, "Dock must not be darker than other glass surfaces"
