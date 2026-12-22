@@ -310,8 +310,12 @@ jobs:
           assert "struct BloomBoxLauncherRootView: View" in host
           assert "typealias LiveBoardRootView = BloomBoxLauncherRootView" in host
           for term in ("LCAppListView(openInterface:", "BloomBoxLaunchPreferences.resetForNewProcess",
-                       'value: "ios"', 'value: "gamebox"', 'value: "nova"', 'BloomBoxLaunchPreferences.setAutoGameBox'):
+                       "BloomBoxInterfaceView(", "onSelect: selectInterface", 'BloomBoxLaunchPreferences.setAutoGameBox'):
               assert term in host, term
+          interface = (root / "BloomBox/BloomBoxInterfaceView.swift").read_text()
+          assert "case ios, minimal, gamebox" in interface
+          assert "return [.ios, .minimal, .gamebox]" in interface
+          assert "onSelect(appearance.rawValue)" in interface
           assert 'value: "hybrid"' not in host
           app_list = (root / "AppList/LCAppListView.swift").read_text()
           assert 'liveBoardMode == "reserved"' in app_list
@@ -330,7 +334,9 @@ jobs:
           assert 'Text("Red ribbons")' not in home
           assert 'Text("Blue ribbons")' not in home
           assert '@AppStorage("LiveBoardWallpaperStyle"' in home
-          assert 'BloomBoxAnimatedWallpaper' in home
+          composition = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeComposition.swift").read_text()
+          assert "BloomBoxHomeWallpaper(style: wallpaperStyle" in home
+          assert "BloomBoxAnimatedWallpaper(url:" in composition
           print("No bundled stock ribbons; user wallpapers and persisted keys retained.")
           PY
       - name: Verify BloomBox native Home entry and visual controls

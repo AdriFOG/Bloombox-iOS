@@ -743,22 +743,26 @@ struct BloomBoxHomeScreen: View {
         return MinimalPrivateDrawerAccess(
             unlocked: permitted,
             preparing: preparing,
-            apps: permitted ? sharedModel.hiddenApps.filter { $0.appInfo.isHidden } : [],
+            apps: permitted ? sharedModel.hiddenApps.filter { $0.appInfo.isHidden }.map { app in
+                MinimalPrivateDrawerApp(
+                    id: ObjectIdentifier(app), displayName: app.displayName,
+                    icon: { dark in AnyView(LiveBoardIconImage(app: app, dark: dark)) },
+                    launch: {
+                        guard let session, privateAppsInlineSession?.id == session.id,
+                              privateAppsIsForeground, !installInProgress, isCurrentPrivateAppsSession(session),
+                              app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
+                        closePrivateApps()
+                        performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)
+                    },
+                    unhide: {
+                        guard let session, privateAppsInlineSession?.id == session.id,
+                              privateAppsIsForeground, !installInProgress, isCurrentPrivateAppsSession(session),
+                              app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
+                        await app.toggleHidden()
+                    })
+            } : [],
             unlock: { authenticatePrivateApps(inline: true) },
-            lock: closePrivateApps,
-            launch: { app in
-                guard let session, privateAppsInlineSession?.id == session.id,
-                      privateAppsIsForeground, !installInProgress, isCurrentPrivateAppsSession(session),
-                      app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
-                closePrivateApps()
-                performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)
-            },
-            unhide: { app in
-                guard let session, privateAppsInlineSession?.id == session.id,
-                      privateAppsIsForeground, !installInProgress, isCurrentPrivateAppsSession(session),
-                      app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
-                await app.toggleHidden()
-            }
+            lock: closePrivateApps
         )
     }
 

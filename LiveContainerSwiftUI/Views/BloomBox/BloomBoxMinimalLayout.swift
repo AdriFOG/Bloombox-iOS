@@ -71,7 +71,7 @@ struct MinimalUsage: Codable, Equatable {
     }
 }
 
-// Immutable search input. No LCAppModel, UIKit object or action crosses actors.
+// Immutable search input. No guest model, UIKit object or action crosses actors.
 struct MinimalGridEntry: Equatable, Sendable {
     enum Source: Equatable, Sendable { case guest(Int), android(Int), rom(Int) }
     let key: String

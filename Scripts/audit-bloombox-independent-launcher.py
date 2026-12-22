@@ -78,8 +78,13 @@ for key in ("LiveBoardHomeLayout", "LiveBoardHiddenPages",
 # Guard the exact persisted Home key, not just an unrelated mention.
 if '@AppStorage("LiveBoardHomeLayout", store:' not in home:
     raise SystemExit("Persisted Home layout key was changed: would reset existing desktops")
-if 'let keys = ["LiveBoardHomeLayout", "LiveBoardHiddenPages"' not in home:
-    raise SystemExit("Theme export no longer includes the legacy Home layout")
+theme = (VIEWS / "BloomBoxThemeStore.swift").read_text(encoding="utf-8")
+if not all(term in theme for term in (
+    'settings["LiveBoardHomeLayout"] = layout.encoded',
+    '"LiveBoardHiddenPages": defaults.string(forKey: "LiveBoardHiddenPages")',
+    "layout.hidden = []", "layout.aliases = [:]"
+)) or "BloomBoxThemePackage.capture(" not in home:
+    raise SystemExit("Theme export no longer includes sanitized legacy Home layout")
 if '@AppStorage("BloomBoxHomeLayout", store:' in home:
     raise SystemExit("New un-migrated Home layout key would hide existing user data")
 for file in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
@@ -128,11 +133,14 @@ if "struct BloomBoxReservedSection: View" not in reserved:
 for code in (reserved, launcher, app_list):
     if "BloomBoxRequestGameMode" in code or "BloomBoxGameBoxScreen" in code:
         raise SystemExit("Retired console route returned")
-# Three user-facing launcher modes are iOS, Nova and GameBox.
-# The retired reserved destination stays isolated in the host for future use,
-# but does not need to appear as a fourth onboarding/interface option.
-if any(f'value: "{mode}"' not in launcher for mode in ("ios", "nova", "gamebox")):
-    raise SystemExit("iOS, Nova and GameBox launcher choices must exist")
+# The redesigned interface hosts iOS Home, Minimal and GameBox.
+# The retired reserved destination stays isolated in the host for future use.
+interface = (VIEWS / "BloomBox/BloomBoxInterfaceView.swift").read_text(encoding="utf-8")
+if not all(token in interface for token in (
+    "case ios, minimal, gamebox", "return [.ios, .minimal, .gamebox]",
+    "onSelect(appearance.rawValue)"
+)) or "onSelect: selectInterface" not in launcher:
+    raise SystemExit("iOS Home, Minimal and GameBox launcher choices must exist")
 if 'value: "hybrid"' in launcher or "BloomBoxLaunchPreferences.setAutoGameBox" not in launcher:
     raise SystemExit("Legacy Hybrid must be replaced by the iOS Home automatic GameBox switch")
 if 'liveBoardMode == "reserved"' not in app_list or 'BloomBoxReservedSection(' not in app_list:

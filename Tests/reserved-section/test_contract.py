@@ -20,12 +20,16 @@ assert "BloomBoxReservedSection(backToHome:" in host
 assert 'liveBoardMode == "reserved"' in host
 assert '"BloomBoxReservedSection"' in reserved or "struct BloomBoxReservedSection" in reserved
 assert 'value: "hybrid"' not in launcher
-assert 'value: "ios"' in launcher and 'value: "nova"' not in launcher
+interface = (ui / "BloomBoxInterfaceView.swift").read_text()
+assert "case ios, minimal, gamebox" in interface
+assert "return [.ios, .minimal, .gamebox]" in interface
+assert "onSelect(appearance.rawValue)" in interface and "onSelect: selectInterface" in launcher
+assert 'value: "nova"' not in launcher
 assert "BloomBoxLaunchPreferences.setAutoGameBox" in launcher
 assert "BloomBoxLaunchPreferences.shouldAutoGameBox" in host
 assert "BloomBoxRequestGameMode" not in launcher + host
 assert "GameBox" not in reserved
-assert 'value: "gamebox"' in launcher
+assert 'case .gamebox: return "GameBox"' in interface
 assert "BloomBoxGameBoxV2Screen(" in host
 assert "BloomBoxNikaidoControllerSlot" in (ui / "BloomBoxGameBoxV2Screen.swift").read_text()
 gamebox = (ui / "BloomBoxGameBoxV2Screen.swift").read_text()

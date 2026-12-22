@@ -382,8 +382,9 @@ grid = home.split("private func drawerGrid", 1)[1].split("private func romGridTi
 assert grid.index("if privateGridVisible") < grid.index("MinimalPrivateGrid(")
 assert ".asymmetric(insertion: .opacity, removal: .identity)" in grid
 private_grid = home.split("private struct MinimalPrivateGrid", 1)[1].split("private final class MinimalGridIndex", 1)[0]
-assert "access.apps.filter" in private_grid and "LiveBoardIconImage(app: app" in private_grid
-assert "access.launch(app)" in private_grid and "gridIndex.snapshot" not in private_grid
+assert "access.apps.filter" in private_grid and "app.icon(dark)" in private_grid
+assert "icon: { dark in AnyView(LiveBoardIconImage(app: app, dark: dark)) }" in (ui / "BloomBoxHomeScreen.swift").read_text()
+assert "app.launch()" in private_grid and "gridIndex.snapshot" not in private_grid
 assert "guard !open else { return }\n        privateDrawer.lock()" in home
 print("PASS: Minimal private drawer and bounded Dock lock motion contracts")
 

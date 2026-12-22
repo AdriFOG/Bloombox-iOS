@@ -63,7 +63,9 @@ assert 'sharedModel.apps + (builtInSideStore.map { [$0] } ?? [])' in host
 assert 'let (installedID, freshAPK) = try await Task.detached' in host
 assert 'if freshAPK {' in host
 assert 'let key = "husk/" + container.folderName + "/" + installedID' in host
-assert 'HuskGame(key: "husk/" + container.folderName + "/" + id' in home
+assert 'HuskGame(key: "husk/" + folderName + "/" + id' in home
+assert "Self.readHuskGames(root: location.root, folderName: location.folder)" in home
+assert "containerFolder: folderName, launchURL: url" in home
 assert 'Notification.Name("BloomBoxHuskLibraryChanged")' in host
 assert home.count('if unopenedGiftKeys.contains(key) && !editing') >= 2
 assert 'Notification.Name("BloomBoxGuestSceneDidExit")' in home

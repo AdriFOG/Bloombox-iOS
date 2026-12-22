@@ -12,14 +12,20 @@ struct BBMinimalGuest {
     let uninstall: (() -> Void)?
 }
 
+struct MinimalPrivateDrawerApp: Identifiable {
+    let id: ObjectIdentifier
+    let displayName: String
+    let icon: (Bool) -> AnyView
+    let launch: @MainActor () -> Void
+    let unhide: @MainActor () async -> Void
+}
+
 struct MinimalPrivateDrawerAccess {
     var unlocked = false
     var preparing = false
-    var apps: [LCAppModel] = []
+    var apps: [MinimalPrivateDrawerApp] = []
     var unlock: @MainActor () -> Void = {}
     var lock: @MainActor () -> Void = {}
-    var launch: @MainActor (LCAppModel) -> Void = { _ in }
-    var unhide: @MainActor (LCAppModel) async -> Void = { _ in }
 }
 
 private struct MinimalPrivateDrawerAccessKey: EnvironmentKey {
@@ -259,11 +265,11 @@ struct BloomBoxMinimalView: View {
         .environment(\.minimalLauncherCovered, launcherCovered)
         .onAppear {
             usage = MinimalUsage.read(profileID)
-            launcherCovered = MultitaskDockManager.shared.windowHostingView.bloomBoxLauncherCovered
+            launcherCovered = BloomBoxNikaidoGuestWindowAdapter.launcherCovered
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxVirtualGuestCoverageChanged)) { notification in
-            guard let host = notification.object as? VirtualWindowsHostView else { return }
-            launcherCovered = host.bloomBoxLauncherCovered
+            guard let covered = BloomBoxNikaidoGuestWindowAdapter.coverage(from: notification) else { return }
+            launcherCovered = covered
         }
         .task(id: homeVisualsActive) {
             guard homeVisualsActive, !entranceFinished, !drawer, !draggingDrawer else { return }
@@ -1049,10 +1055,10 @@ private struct MinimalPrivateGrid: View {
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4),
                           spacing: Metrics.gridRowSpacing) {
-                    ForEach(matches, id: \.self) { app in
-                        Button { access.launch(app) } label: {
+                    ForEach(matches) { app in
+                        Button { app.launch() } label: {
                             VStack(spacing: 6) {
-                                LiveBoardIconImage(app: app, dark: dark)
+                                app.icon(dark)
                                     .frame(width: 54, height: 54)
                                     .clipShape(RoundedRectangle(cornerRadius: 17))
                                     .accessibilityHidden(true)
@@ -1066,7 +1072,7 @@ private struct MinimalPrivateGrid: View {
                         .accessibilityLabel(app.displayName)
                         .contextMenu {
                             Button {
-                                Task { @MainActor in await access.unhide(app) }
+                                Task { @MainActor in await app.unhide() }
                             } label: {
                                 Label(BloomBoxL10n.pick("Mostrar app", "Unhide app", useEnglish: english),
                                       systemImage: "eye")

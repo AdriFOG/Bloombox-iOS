@@ -123,7 +123,11 @@ assert "privateAppsInlineSession = nil" in close
 assert "if session.inline {" in resume
 assert resume.index("guard isCurrentPrivateAppsSession(session)") < resume.index("privateAppsInlineSession = session")
 inline = HOME.split("private var minimalPrivateDrawerAccess:", 1)[1].split("private var launcherContent:", 1)[0]
-assert "apps: permitted ? sharedModel.hiddenApps.filter { $0.appInfo.isHidden } : []" in inline
+assert "apps: permitted ? sharedModel.hiddenApps.filter { $0.appInfo.isHidden }.map" in inline
+assert "} : []," in inline
+assert inline.count("privateAppsInlineSession?.id == session.id") == 2
+assert inline.count("app.appInfo.isHidden, isInstalledHiddenApp(app)") == 2
+assert "id: ObjectIdentifier(app)" in inline
 assert "let preparing = privateAppsAwaitingForeground.map" in inline
 assert "$0.inline && isCurrentPrivateAppsSession($0)" in inline
 minimal = (ROOT / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxMinimalView.swift").read_text()
