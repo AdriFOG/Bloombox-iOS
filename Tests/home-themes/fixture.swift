@@ -121,6 +121,7 @@ let existing = Style.load(defaults)
 precondition(existing["to"]!.bar == .search && existing["to"]!.barPosition == .bottom && existing["to"]!.widgets.greeting == "legacy")
 precondition((try? apply(wrapped("not JSON"))) == nil && Style.load(defaults) == existing)
 var carryover = src
+carryover.navigationStyle = .hidden
 carryover.novaSearchBar = true
 carryover.dockStyle = .translucent
 carryover.dockTintRGB = 0x22AA77
@@ -131,6 +132,7 @@ for path in CommandLine.arguments.dropFirst(2) {
     let profiles = Style.load(defaults)
     let result = profiles["to"]!
     precondition(!result.mediaBar && !result.novaSearchBar && result.dockStyle == .glass)
+    precondition(result.navigationStyle == .glass)
     precondition(!result.widgets.showsWeather && !result.widgets.showsDate && !result.widgets.showsGreeting)
     precondition(result.widgets.phrases == carryover.widgets.phrases
                  && result.widgets.rotation == carryover.widgets.rotation
@@ -145,6 +147,13 @@ let wallpaperOnly = try JSONSerialization.data(withJSONObject: ["format":"bbthem
     "mediaBase64":[String:String](), "settings":["LiveBoardWallpaperDim":0.25]])
 _ = try apply(wallpaperOnly)
 precondition(Style.load(defaults)["to"] == carryover)
+_ = try apply(wrapped(legacy))
+precondition(Style.load(defaults)["to"]?.navigationStyle == .glass)
+defaults.set(Style.write(["from": src, "to": carryover]), forKey: key)
+let unknownNavigation = #"{"novaDock":false,"novaDrawer":false,"novaTopBar":false,"novaSearchBar":false,"navigationStyle":"future-style"}"#
+_ = try apply(wrapped(unknownNavigation))
+precondition(Style.load(defaults)["to"]?.navigationStyle == .glass)
+defaults.set(Style.write(["from": src, "to": carryover]), forKey: key)
 
 _ = try apply(data) // Portable theme with opted-out greeting sharing.
 let noGreeting = Style.load(defaults)["to"]!
@@ -166,6 +175,7 @@ precondition(inherited.rows(at: .top) == [.media] && inherited.dockStyle == .gla
 for dock in BloomBoxLaunchPreferences.DockStyle.allCases {
     var from = src
     from.dockStyle = dock
+    from.navigationStyle = .simple
     from.novaSearchBar = true
     from.barPosition = .top
     from.mediaBar = true
@@ -179,6 +189,7 @@ for dock in BloomBoxLaunchPreferences.DockStyle.allCases {
     _ = try apply(transfer)
     let result = Style.load(defaults)["to"]!
     precondition(result.dockStyle == dock && result.rows(at: .top) == [.search] && result.rows(at: .bottom) == [.media])
+    precondition(result.navigationStyle == .simple)
     precondition(result.city == receiver.city && result.novaSearchShortcut == receiver.novaSearchShortcut)
     precondition(!result.widgets.showsGreeting && result.widgets.greeting == receiver.widgets.greeting)
 }

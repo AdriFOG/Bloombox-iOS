@@ -856,17 +856,26 @@ struct BloomBoxHomeScreen: View {
                 let bottom = max(safe.bottom, full.size.height - size.height)
                 let edges = EdgeInsets(top: 0, leading: safe.leading, bottom: bottom,
                                        trailing: safe.trailing)
-                ZStack(alignment: .bottom) {
-                    if visiblePageIndices.contains(page - 1) {
-                        BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)
-                            .frame(height: style.stripHeight(large: largeIcons) + bottom)
-                            .frame(maxWidth: .infinity)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
+                desktopPages(size: size, style: style, edges: edges)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .backgroundPreferenceValue(BloomBoxDockStripBounds.self) { bounds in
+                        if !bounds.isEmpty {
+                            BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)
+                                .mask {
+                                    GeometryReader { viewport in
+                                        Path { path in
+                                            let frame = CGRect(origin: .zero, size: viewport.size)
+                                            for bound in bounds {
+                                                let visible = viewport[bound].intersection(frame)
+                                                if !visible.isEmpty { path.addRect(visible) }
+                                            }
+                                        }
+                                    }
+                                }
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
                     }
-                    desktopPages(size: size, style: style, edges: edges)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
             .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
         } else {

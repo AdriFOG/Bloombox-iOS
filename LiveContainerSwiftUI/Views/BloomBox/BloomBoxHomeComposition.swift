@@ -117,12 +117,21 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
         .padding(sides)
         .padding(.bottom, 4 + dockInsets.bottom)
         .background(alignment: .bottom) {
-            // The live desktop draws this behind the paging host instead.
-            if preview && style.dockStyle == .translucent {
-                BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)
-                    .frame(height: style.stripHeight(large: largeIcons) + dockInsets.bottom)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+            if style.dockStyle == .translucent {
+                let stripHeight = style.stripHeight(large: largeIcons) + dockInsets.bottom
+                if preview {
+                    BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)
+                        .frame(height: stripHeight)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                } else {
+                    // Measure just the material area, including the home-indicator inset.
+                    Color.clear
+                        .frame(height: stripHeight)
+                        .anchorPreference(key: BloomBoxDockStripBounds.self, value: .bounds) { [$0] }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
         }
     }
@@ -196,6 +205,14 @@ extension View {
             // Keep the same controls and hit areas; remove only the capsule.
             shadow(color: .black.opacity(0.85), radius: 2, y: 1)
         }
+    }
+}
+
+struct BloomBoxDockStripBounds: PreferenceKey {
+    static var defaultValue: [Anchor<CGRect>] { [] }
+
+    static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) {
+        value.append(contentsOf: nextValue())
     }
 }
 

@@ -179,6 +179,10 @@ enum BloomBoxThemePackage {
         style.widgets.showsWeather = false
         style.widgets.showsDate = false
         style.widgets.showsGreeting = false
+        // Full themes replace visible controls; old packages use the original glass bar.
+        style.navigationStyle = home?.navigationStyle.flatMap {
+            BloomBoxLaunchPreferences.HomeNavigationStyle(rawValue: $0)
+        } ?? .glass
         guard let home else {
             // Older full themes (including the bundled presets) have a
             // layout but no portable appearance block.
@@ -195,10 +199,6 @@ enum BloomBoxThemePackage {
         }
         if home.dockStyle != nil {
             style.dockTintRGB = BloomBoxLaunchPreferences.HomeAppearance.validatedDockTint(home.dockTintRGB)
-        }
-        if let raw = home.navigationStyle,
-           let navigationStyle = BloomBoxLaunchPreferences.HomeNavigationStyle(rawValue: raw) {
-            style.navigationStyle = navigationStyle
         }
         style.novaDrawer = home.novaDrawer
         style.novaTopBar = home.novaTopBar

@@ -15,7 +15,10 @@ assert "layout.moveToDock(key, at: slot, fallbackPage: homePageIndex)" in home
 composition = (ui / "BloomBoxHomeComposition.swift").read_text()
 assert "BloomBoxHomeDockSurface(style: style" in home
 assert "bloomBoxHomeDockGlass(radius: 33)" in composition and "if style.dockStyle == .glass" in composition
-assert 'if preview && style.dockStyle == .translucent' in composition
+assert "if style.dockStyle == .translucent" in composition
+assert "if preview {" in composition
+assert ".anchorPreference(key: BloomBoxDockStripBounds.self, value: .bounds)" in composition
+assert "style.stripHeight(large: largeIcons) + dockInsets.bottom" in composition
 assert 'BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)' in composition
 assert 'Color.bloomBoxDockTint(tintRGB, scheme: scheme)' in composition
 assert 'home.weather.movePinnedToGrid' in composition
@@ -28,9 +31,10 @@ assert "LinearGradient" not in strip and ".fill(.regularMaterial)" in strip
 assert "if reduceTransparency" in strip and ".opacity(strength)" in strip
 surface = home.split("private func standardDesktop", 1)[1].split("private func desktopPages", 1)[0]
 assert "max(safe.bottom, full.size.height - size.height)" in surface
-assert "style.stripHeight(large: largeIcons) + bottom" in surface
-assert "visiblePageIndices.contains(page - 1)" in surface
-assert surface.index("BloomBoxDockStrip(") < surface.index("desktopPages(")
+assert ".backgroundPreferenceValue(BloomBoxDockStripBounds.self)" in surface
+assert "viewport[bound].intersection(frame)" in surface
+assert "path.addRect(visible)" in surface
+assert "visiblePageIndices.contains(page - 1)" not in surface
 assert 'rows(.top)\n            dock()\n            rows(.bottom)' in composition
 assert 'full.size.height - size.height' in home and 'edges: [.horizontal, .bottom]' in home
 settings = (root / "LiveContainerSwiftUI/Views/Settings/BloomBoxIPhoneAppearanceView.swift").read_text()
@@ -51,7 +55,7 @@ assert ".frame(height: style.navigationHeight, alignment: .top)" in composition
 assert ".bloomBoxHomeNavigationSurface(style.navigationStyle)" in composition
 assert 'selection: binding(\\.navigationStyle)' in settings
 assert "navigationStyle: style.navigationStyle.rawValue" in themes
-assert "if let raw = home.navigationStyle" in themes
+assert "style.navigationStyle = home?.navigationStyle.flatMap" in themes
 assert 'if iosHomeAppearance.novaDrawer { novaStyleLibrary(width: size.width) }' in home
 assert 'else { appLibrary(width: size.width) }' in home
 assert "private struct BloomBoxHomeDockGlassSurface: ViewModifier" in visuals
