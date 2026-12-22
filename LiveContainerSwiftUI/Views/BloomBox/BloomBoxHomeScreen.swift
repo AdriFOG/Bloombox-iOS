@@ -736,8 +736,13 @@ struct BloomBoxHomeScreen: View {
         let session = privateAppsInlineSession
         let permitted = privateAppsIsForeground && !installInProgress &&
             session.map { isCurrentPrivateAppsSession($0) } == true
+        // UI-only indication: never expose any private app data while waiting.
+        let preparing = privateAppsAwaitingForeground.map {
+            $0.inline && isCurrentPrivateAppsSession($0)
+        } == true && !installInProgress
         return MinimalPrivateDrawerAccess(
             unlocked: permitted,
+            preparing: preparing,
             apps: permitted ? sharedModel.hiddenApps.filter { $0.appInfo.isHidden } : [],
             unlock: { authenticatePrivateApps(inline: true) },
             lock: closePrivateApps,

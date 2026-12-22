@@ -14,6 +14,7 @@ struct BBMinimalGuest {
 
 struct MinimalPrivateDrawerAccess {
     var unlocked = false
+    var preparing = false
     var apps: [LCAppModel] = []
     var unlock: @MainActor () -> Void = {}
     var lock: @MainActor () -> Void = {}
@@ -35,9 +36,13 @@ extension EnvironmentValues {
 struct BloomBoxMinimalView: View {
     @Environment(\.minimalPrivateDrawerAccess) private var privateDrawer
     @Environment(\.minimalInstallVisible) private var installVisible
-    private var privateGridVisible: Bool {
-        privateDrawer.unlocked && drawer && homeVisualsActive && !installVisible &&
-            !profileCardPresented && !plusMenu
+    private var privateDrawerVisible: Bool {
+        drawer && homeVisualsActive && !installVisible && !profileCardPresented && !plusMenu
+    }
+    private var privateGridVisible: Bool { privateDrawerVisible && privateDrawer.unlocked }
+    private var privateGridPreparing: Bool { privateDrawerVisible && privateDrawer.preparing }
+    private var privateGridPreparingLabel: String {
+        BloomBoxL10n.homePhraseUI("Abriendo apps ocultas…", "Opening hidden apps…", "Abrindo apps ocultos…")
     }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.bloomBoxROMTiles) private var romTiles
@@ -634,6 +639,14 @@ struct BloomBoxMinimalView: View {
                             MinimalPrivateGrid(access: privateDrawer, query: drawerQuery,
                                                english: english, dark: isDark, ink: tint.ink)
                                 .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                        } else if privateGridPreparing {
+                            ProgressView(privateGridPreparingLabel)
+                                .tint(tint.ink)
+                                .foregroundStyle(tint.ink)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 30)
+                                .accessibilityIdentifier("minimal.privateApps.preparing")
+                                .transition(.identity)
                         } else {
                             fullGrid.transition(.identity)
                         }
@@ -641,6 +654,12 @@ struct BloomBoxMinimalView: View {
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: privateGridVisible)
                     .padding(.bottom, 26)
                 }
+            }
+            .onChange(of: privateGridPreparing || privateGridVisible) { showing in
+                guard showing else { return }
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { proxy.scrollTo("minimal.apps.origin", anchor: .top) }
             }
             .onChange(of: drawerResetRevision) { _ in
                 var transaction = Transaction(animation: nil)

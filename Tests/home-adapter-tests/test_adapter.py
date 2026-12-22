@@ -124,6 +124,11 @@ assert "if session.inline {" in resume
 assert resume.index("guard isCurrentPrivateAppsSession(session)") < resume.index("privateAppsInlineSession = session")
 inline = HOME.split("private var minimalPrivateDrawerAccess:", 1)[1].split("private var launcherContent:", 1)[0]
 assert "apps: permitted ? sharedModel.hiddenApps.filter { $0.appInfo.isHidden } : []" in inline
+assert "let preparing = privateAppsAwaitingForeground.map" in inline
+assert "$0.inline && isCurrentPrivateAppsSession($0)" in inline
+minimal = (ROOT / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxMinimalView.swift").read_text()
+assert "privateDrawerVisible && privateDrawer.preparing" in minimal
+assert "else if privateGridPreparing" in minimal and "ProgressView(privateGridPreparingLabel)" in minimal
 assert inline.index("privateAppsInlineSession?.id == session.id") < inline.index("performGuest(.open(")
 assert inline.index("app.appInfo.isHidden, isInstalledHiddenApp(app)") < inline.index("performGuest(.open(")
 assert ".onChange(of: themeActiveID) { _ in closePrivateApps() }" in HOME
