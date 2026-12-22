@@ -850,13 +850,23 @@ struct BloomBoxHomeScreen: View {
             .blur(radius: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: page == libraryPageIndex)
         if style.dockStyle == .translucent {
-            // A paging TabView clips at its own bounds. Expand its actual
-            // viewport, not just its child's frame, and keep controls inset.
+            // Keep the blur outside the paged host: it must sample the wallpaper
+            // and cover the physical bottom, including the home-indicator area.
             GeometryReader { full in
-                let edges = EdgeInsets(top: 0, leading: safe.leading,
-                                       bottom: max(0, full.size.height - size.height),
+                let bottom = max(safe.bottom, full.size.height - size.height)
+                let edges = EdgeInsets(top: 0, leading: safe.leading, bottom: bottom,
                                        trailing: safe.trailing)
-                desktopPages(size: size, style: style, edges: edges)
+                ZStack(alignment: .bottom) {
+                    if visiblePageIndices.contains(page - 1) {
+                        BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)
+                            .frame(height: style.stripHeight(large: largeIcons) + bottom)
+                            .frame(maxWidth: .infinity)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    desktopPages(size: size, style: style, edges: edges)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
             .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
         } else {

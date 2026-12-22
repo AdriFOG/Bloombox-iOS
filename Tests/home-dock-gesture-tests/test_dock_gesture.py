@@ -15,7 +15,7 @@ assert "layout.moveToDock(key, at: slot, fallbackPage: homePageIndex)" in home
 composition = (ui / "BloomBoxHomeComposition.swift").read_text()
 assert "BloomBoxHomeDockSurface(style: style" in home
 assert "bloomBoxHomeDockGlass(radius: 33)" in composition and "if style.dockStyle == .glass" in composition
-assert 'if style.dockStyle == .translucent' in composition
+assert 'if preview && style.dockStyle == .translucent' in composition
 assert 'BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)' in composition
 assert 'Color.bloomBoxDockTint(tintRGB, scheme: scheme)' in composition
 assert 'home.weather.movePinnedToGrid' in composition
@@ -23,9 +23,14 @@ conversion = home.split("private func movePinnedWeatherToGrid", 1)[1].split("pri
 assert 'addPlacedWidget("weather")' in conversion
 assert conversion.index('addPlacedWidget("weather")') < conversion.index('iosHomeStyles = updatedAppearance')
 assert 'selectedWidgetID = added.id' in conversion
-strip = composition.split("private struct BloomBoxDockStrip:", 1)[1].split("struct BloomBoxHomeDrawerGrid", 1)[0]
-assert ".ultraThinMaterial" not in strip and "let strength = reduceTransparency ? 1 : opacity" in strip
-assert 'style.stripHeight(large: largeIcons) + dockInsets.bottom + fadeLead' in composition
+strip = composition.split("struct BloomBoxDockStrip:", 1)[1].split("struct BloomBoxHomeDrawerGrid", 1)[0]
+assert "LinearGradient" not in strip and ".fill(.regularMaterial)" in strip
+assert "if reduceTransparency" in strip and ".opacity(strength)" in strip
+surface = home.split("private func standardDesktop", 1)[1].split("private func desktopPages", 1)[0]
+assert "max(safe.bottom, full.size.height - size.height)" in surface
+assert "style.stripHeight(large: largeIcons) + bottom" in surface
+assert "visiblePageIndices.contains(page - 1)" in surface
+assert surface.index("BloomBoxDockStrip(") < surface.index("desktopPages(")
 assert 'rows(.top)\n            dock()\n            rows(.bottom)' in composition
 assert 'full.size.height - size.height' in home and 'edges: [.horizontal, .bottom]' in home
 settings = (root / "LiveContainerSwiftUI/Views/Settings/BloomBoxIPhoneAppearanceView.swift").read_text()

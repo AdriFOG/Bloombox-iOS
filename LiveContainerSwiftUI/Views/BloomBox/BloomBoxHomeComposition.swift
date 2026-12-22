@@ -114,12 +114,10 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
         .padding(sides)
         .padding(.bottom, 4 + dockInsets.bottom)
         .background(alignment: .bottom) {
-            if style.dockStyle == .translucent {
-                // With a bar above the icons, start the fade just before it
-                // so the whole player (or search) sits over the same tint.
-                let fadeLead: CGFloat = style.rows(at: .top).contains(where: { $0 != .date }) ? 14 : 0
+            // The live desktop draws this behind the paging host instead.
+            if preview && style.dockStyle == .translucent {
                 BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)
-                    .frame(height: style.stripHeight(large: largeIcons) + dockInsets.bottom + fadeLead)
+                    .frame(height: style.stripHeight(large: largeIcons))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -186,23 +184,28 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
     }
 }
 
-/// A see-through tint over the wallpaper. System material inside a paging
-/// host can sample the host's dark backing instead of the wallpaper.
-private struct BloomBoxDockStrip: View {
+/// A dark backdrop blur with an optional uniform tint, not a gradient.
+struct BloomBoxDockStrip: View {
     let opacity: Double
     let tintRGB: UInt32?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        GeometryReader { frame in
-            let tint = Color.bloomBoxDockTint(tintRGB, scheme: scheme)
-            let strength = reduceTransparency ? 1 : opacity
-            LinearGradient(stops: [
-                .init(color: tint.opacity(0), location: 0),
-                .init(color: tint.opacity(strength), location: min(1, 18 / max(1, frame.size.height))),
-                .init(color: tint.opacity(strength), location: 1)
-            ], startPoint: .top, endPoint: .bottom)
+        let strength = BloomBoxLaunchPreferences.HomeAppearance.clampedDockOpacity(opacity)
+        if reduceTransparency {
+            Rectangle().fill(tintRGB.map { Color.bloomBoxDockTint($0, scheme: scheme) }
+                ?? Color(red: 0.12, green: 0.12, blue: 0.16))
+        } else {
+            Rectangle()
+                .fill(.regularMaterial)
+                .environment(\.colorScheme, .dark)
+                .overlay {
+                    if let tintRGB {
+                        Color.bloomBoxDockTint(tintRGB, scheme: scheme).opacity(0.40)
+                    }
+                }
+                .opacity(strength)
         }
     }
 }
