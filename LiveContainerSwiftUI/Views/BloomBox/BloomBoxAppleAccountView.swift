@@ -503,6 +503,7 @@ struct BloomSignNativeAppsView: View {
     @State private var individualResult: String?
     @State private var teamType: String?
     @State private var iconCache: [String: UIImage] = [:]
+    @AppStorage(BloomBoxAutomaticPolicy.renewalKey) private var automaticHostRenewal = true
     @ObservedObject private var autoRenewal = BloomBoxAutoRenewal.shared
     private var english: Bool { BloomBoxL10n.isEnglish }
     private func label(_ action: BloomSignAppAction) -> String {
@@ -548,6 +549,9 @@ struct BloomSignNativeAppsView: View {
                     ForEach(active) { app in
                         if dashboard && app.id != active.first?.id { Divider() }
                         appRow(app)
+                    }
+                    if dashboard && !active.isEmpty {
+                        Text(autoRenewalHint).font(.caption).foregroundStyle(.secondary)
                     }
                 } header: {
                     HStack {
@@ -751,57 +755,85 @@ struct BloomSignNativeAppsView: View {
         }
     }
 
+    private var autoRenewalLabel: String {
+        BloomBoxL10n.isBrazilianPortuguese ? "Renovação automática" :
+            (english ? "Automatic renewal" : "Renovación automática")
+    }
+
+    private var autoRenewalHint: String {
+        BloomBoxL10n.isBrazilianPortuguese ? "Renova ao abrir o BloomBox se faltarem três dias ou menos." :
+            (english ? "Renews when BloomBox opens if three days or less remain." :
+                "Renueva al abrir BloomBox si quedan tres días o menos.")
+    }
+
     private func appRow(_ app: BloomSignPublishedApp) -> some View {
-        HStack(spacing: 12) {
-            Group {
-                if let icon = iconCache[app.id] {
-                    Image(uiImage: icon).resizable().scaledToFit()
-                } else {
-                    Image(systemName: "app.fill").font(.title2).foregroundStyle(.tint)
-                }
-            }.frame(width: 46, height: 46).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 11))
-                .clipShape(RoundedRectangle(cornerRadius: 11)).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(app.name).font(.body.weight(.medium))
-                if !dashboard { Text(app.id).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                if app.isActive {
-                    let days = Int(min(36500, max(0, ceil(app.expiration.timeIntervalSinceNow / 86400))))
-                    let health = BloomSignExpiryHealth.classify(app.expiration)
-                    Text(health == .expired ? (english ? "Expired" : "Vencida") :
-                        String(days) + (english ? " days remaining" : " días restantes"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(health == .expired ? Color.red : (health == .healthy ? Color.green : Color.orange))
-                    Text(app.expiration, style: .date).font(.caption2).foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            if dashboard && busy && actionApp?.id == app.id {
-                ProgressView().frame(width: 38, height: 38)
-            } else if dashboard && app.isActive && BloomSignAppAction.permits(app.id, action: .refresh) && BloomSignSourceAdapter.available {
-                Button {
-                    action = .refresh; actionApp = app; executeAction()
-                } label: {
-                    Image(systemName: "arrow.clockwise").font(.headline)
-                        .frame(width: 38, height: 38)
-                        .background(.thinMaterial, in: Circle())
-                }.buttonStyle(.borderless).disabled(busy || autoRenewal.running)
-                    .accessibilityLabel(english ? "Refresh " + app.name : "Renovar " + app.name)
-            }
-            if BloomSignAppAction.permits(app.id), BloomSignSourceAdapter.available && !dashboard {
-                Menu {
-                    ForEach(BloomSignAppAction.allCases.filter { item in
-                        let supported = app.isActive ? item != .activate : (item == .activate || item == .delete)
-                        return supported && (showAdvancedActions || (item != .backup && item != .restore))
-                    }) { item in
-                        Button(label(item), role: item.destructive ? .destructive : nil) {
-                            action = item
-                            actionApp = app
-                            confirmAction = true
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Group {
+                    if let icon = iconCache[app.id] {
+                        Image(uiImage: icon).resizable().scaledToFit()
+                    } else {
+                        Image(systemName: "app.fill").font(.title2).foregroundStyle(.tint)
                     }
-                } label: {
-                    Image(systemName: "ellipsis.circle").font(.title2)
-                }.disabled(busy)
+                }.frame(width: 46, height: 46).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 11))
+                    .clipShape(RoundedRectangle(cornerRadius: 11)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(app.name).font(.body.weight(.medium))
+                    if !dashboard { Text(app.id).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    if app.isActive {
+                        let days = Int(min(36500, max(0, ceil(app.expiration.timeIntervalSinceNow / 86400))))
+                        let health = BloomSignExpiryHealth.classify(app.expiration)
+                        Text(health == .expired ? (english ? "Expired" : "Vencida") :
+                            String(days) + (english ? " days remaining" : " días restantes"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(health == .expired ? Color.red : (health == .healthy ? Color.green : Color.orange))
+                        Text(app.expiration, style: .date).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if dashboard && busy && actionApp?.id == app.id {
+                    ProgressView().frame(width: 38, height: 38)
+                } else if dashboard && app.isActive && BloomSignAppAction.permits(app.id, action: .refresh) && BloomSignSourceAdapter.available {
+                    Button {
+                        action = .refresh; actionApp = app; executeAction()
+                    } label: {
+                        Image(systemName: "arrow.clockwise").font(.headline)
+                            .frame(width: 38, height: 38)
+                            .background(.thinMaterial, in: Circle())
+                    }.buttonStyle(.borderless).disabled(busy || autoRenewal.running)
+                        .accessibilityLabel(english ? "Refresh " + app.name : "Renovar " + app.name)
+                }
+                if BloomSignAppAction.permits(app.id), BloomSignSourceAdapter.available && !dashboard {
+                    Menu {
+                        ForEach(BloomSignAppAction.allCases.filter { item in
+                            let supported = app.isActive ? item != .activate : (item == .activate || item == .delete)
+                            return supported && (showAdvancedActions || (item != .backup && item != .restore))
+                        }) { item in
+                            Button(label(item), role: item.destructive ? .destructive : nil) {
+                                action = item
+                                actionApp = app
+                                confirmAction = true
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.title2)
+                    }.disabled(busy)
+                }
+            }
+            if dashboard && app.isActive && BloomSignSourceAdapter.available,
+               let data = snapshot?.publishedApps {
+                let hostID = BloomBoxAutomaticPolicy.host(in: data, currentBundle: Bundle.main.bundleIdentifier)?.id
+                if app.id == hostID || BloomBoxAutomaticPolicy.canAutomaticallyRenew(app, currentHostID: hostID) {
+                    Toggle(isOn: app.id == hostID ? $automaticHostRenewal : Binding(
+                        get: { autoRenewal.selectedApps.contains(app.id) },
+                        set: { autoRenewal.setAutomaticRenewal($0, for: app) }
+                    )) {
+                        Text(autoRenewalLabel).font(.caption.weight(.medium))
+                    }
+                    .disabled(busy || autoRenewal.running || BloomSignSourceAdapter.operationInProgress)
+                    .accessibilityLabel(autoRenewalLabel + " · " + app.name)
+                    .accessibilityHint(autoRenewalHint)
+                }
             }
         }
     }

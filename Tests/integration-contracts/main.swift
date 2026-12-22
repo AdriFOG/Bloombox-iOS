@@ -255,3 +255,32 @@ precondition(BloomBoxAutomaticPolicy.needsRenewal(snapshotNow.addingTimeInterval
 precondition(!BloomBoxAutomaticPolicy.needsRenewal(snapshotNow.addingTimeInterval(4 * 86400), now: snapshotNow))
 precondition(!BloomBoxAutomaticPolicy.needsRenewal(snapshotNow, now: snapshotNow))
 print("PASS: auto-renewal window and host mutation protection.")
+
+// Per-app automatic renewal is opt-in and never treats a guest/protected host as a companion.
+let companion = BloomSignPublishedApp(id: "com.kdt.BloomBoxMedia", name: "MediaBloom",
+    expiration: snapshotNow.addingTimeInterval(86400), isActive: true)
+let nativeHost = BloomSignPublishedApp(id: "com.kdt.livecontainer", name: "BloomBox",
+    expiration: snapshotNow.addingTimeInterval(86400), isActive: true)
+let healthy = BloomSignPublishedApp(id: "org.example.healthy", name: "Healthy",
+    expiration: snapshotNow.addingTimeInterval(4 * 86400), isActive: true)
+let expired = BloomSignPublishedApp(id: "org.example.expired", name: "Expired",
+    expiration: snapshotNow, isActive: true)
+let inactive = BloomSignPublishedApp(id: "org.example.inactive", name: "Inactive",
+    expiration: snapshotNow.addingTimeInterval(86400), isActive: false)
+let earlier = BloomSignPublishedApp(id: "org.example.earlier", name: "Earlier",
+    expiration: snapshotNow.addingTimeInterval(3600), isActive: true)
+let nativeSnapshot = BloomSignPublishedApps(apps: [nativeHost, companion, healthy, expired, inactive, earlier],
+    includesInactiveApps: true, count: 5, nearestExpiration: snapshotNow, publishedAt: snapshotNow)
+let renewalPreferences = UserDefaults(suiteName: "BloomSign-Test-" + UUID().uuidString)!
+precondition(BloomBoxAutomaticPolicy.selectedApps(defaults: renewalPreferences).isEmpty)
+let chosen: Set<String> = Set(nativeSnapshot.apps.map(\.id))
+renewalPreferences.set(Array(chosen), forKey: BloomBoxAutomaticPolicy.appRenewalKey)
+let persisted = BloomBoxAutomaticPolicy.selectedApps(defaults: renewalPreferences)
+precondition(!persisted.contains(nativeHost.id))
+precondition(BloomBoxAutomaticPolicy.dueApps(in: nativeSnapshot, selected: persisted,
+    currentHostID: nativeHost.id, now: snapshotNow).map(\.id) == [earlier.id, companion.id])
+precondition(BloomBoxAutomaticPolicy.dueApps(in: nativeSnapshot, selected: [], currentHostID: nativeHost.id,
+    now: snapshotNow).isEmpty)
+precondition(!BloomBoxAutomaticPolicy.canAutomaticallyRenew(companion, currentHostID: companion.id))
+renewalPreferences.removeObject(forKey: BloomBoxAutomaticPolicy.appRenewalKey)
+print("PASS: exact opt-in companions, due window, inactive/expired exclusion and independent host policy.")

@@ -532,6 +532,23 @@ enum BloomBoxAutomaticPolicy {
         let candidates = active.filter { BloomSignAppAction.isHost($0.id) }
         return candidates.count == 1 ? candidates.first : nil
     }
+    // Explicit device-local opt-in. The exact current host keeps its existing setting.
+    static let appRenewalKey = "BloomBoxAutoRenewAppsV1"
+    static func canAutomaticallyRenew(_ app: BloomSignPublishedApp, currentHostID: String?) -> Bool {
+        app.isActive && app.id != currentHostID && BloomSignAppAction.permits(app.id)
+    }
+    static func selectedApps(defaults: UserDefaults = .standard) -> Set<String> {
+        Set((defaults.stringArray(forKey: appRenewalKey) ?? []).prefix(500)
+            .filter { BloomSignAppAction.permits($0) })
+    }
+    static func dueApps(in snapshot: BloomSignPublishedApps, selected: Set<String>,
+                        currentHostID: String?, now: Date = Date()) -> [BloomSignPublishedApp] {
+        snapshot.apps.filter {
+            selected.contains($0.id) &&
+            canAutomaticallyRenew($0, currentHostID: currentHostID) &&
+            needsRenewal($0.expiration, now: now)
+        }.sorted { $0.expiration != $1.expiration ? $0.expiration < $1.expiration : $0.id < $1.id }
+    }
     static func needsRenewal(_ expiry: Date, now: Date = Date()) -> Bool {
         expiry > now && expiry.timeIntervalSince(now) <= 3 * 24 * 3600
     }

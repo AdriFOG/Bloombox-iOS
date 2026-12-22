@@ -89,3 +89,23 @@ assert 'let originalSnapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps(
 assert "BloomSignVPNRecovery.renewHost(" in signing_adapter
 assert "BloomSignVPNRecovery.renewApp(" in account_view
 print("PASS: typed VPN failure triggers one safe automatic renewal retry")
+
+# Opt-in native companion renewal must remain outside the frozen signer and use the
+# existing validated per-app refresh, never batch-refresh all or issue a host request.
+contracts = (ROOT / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxIntegrationContracts.swift").read_text()
+assert 'static let appRenewalKey = "BloomBoxAutoRenewAppsV1"' in contracts
+assert 'selected.contains($0.id)' in contracts
+assert 'app.isActive && app.id != currentHostID && BloomSignAppAction.permits(app.id)' in contracts
+assert 'needsRenewal($0.expiration, now: now)' in contracts
+assert 'BloomBoxAutomaticPolicy.dueApps' in renew
+assert 'selectedApps.contains(candidate.id)' in renew
+assert 'BloomSignEmbeddedStatusAdapter.readPublishedApps()' in renew
+assert 'shouldAttempt(candidate.id)' in renew
+assert 'BloomSignVPNRecovery.renewApp(id: id, bundle: app.id, expiration: app.expiration)' in renew
+assert 'updated.map { $0.isActive && $0.expiration > app.expiration }' in renew
+assert renew.index('await renewCompanion(app)') < renew.index('await renewHost(bundle:')
+assert 'cancelUnexpectedPrompts(id)' in renew
+assert 'Toggle(isOn: app.id == hostID ? $automaticHostRenewal : Binding(' in account_view
+assert 'autoRenewal.setAutomaticRenewal($0, for: app)' in account_view
+assert 'if dashboard && app.isActive && BloomSignSourceAdapter.available' in account_view
+print("PASS: per-app opt-in, foreground guards, cooldown, exact target and verified renewal.")
