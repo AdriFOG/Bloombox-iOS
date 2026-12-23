@@ -2,6 +2,10 @@ import Foundation
 func check(_ value: @autoclosure () -> Bool, _ message: String) {
     precondition(value(), message)
 }
+let hiddenFirst = BloomBoxHomeNavigation(pageCount: 4, currentPage: 4, hiddenJSON: "[0,1]")
+check(hiddenFirst.firstVisiblePage == 3, "Home and theme apply must select an existing visible tab")
+check(BloomBoxHomeNavigation(pageCount: 2, currentPage: 0, hiddenJSON: "[0,1]").firstVisiblePage == 1,
+      "Corrupt all-hidden selections recover to the first tab")
 let base = BloomBoxHomeNavigation(pageCount: 4, currentPage: 3, hiddenJSON: "[1]")
 check(base.visible == [0, 2, 3], "Decode existing hidden pages")
 check(base.safePage == 3, "Preserve selected Home page")

@@ -63,6 +63,8 @@ enum BloomBoxThemePackage {
         var greetingInterval: Int?
         var extraGreetings: [String]?
         var dockStyle: BloomBoxLaunchPreferences.DockStyle?
+        var gaussianDock: Bool?
+        var dockBlur: Double?
         var dockOpacity: Double?
         var dockTintRGB: UInt32?
         var navigationStyle: String?
@@ -86,7 +88,10 @@ enum BloomBoxThemePackage {
                                 date: widgets.showsDate, message: widgets.showsGreeting, greeting: greeting,
                                 greetingPosition: widgets.greetingPosition?.clamped,
                                 greetingInterval: widgets.greetingInterval == nil ? nil : widgets.rotation,
-                                extraGreetings: extras, dockStyle: style.dockStyle,
+                                extraGreetings: extras,
+                                // Previous readers understand the translucent backing.
+                                dockStyle: style.dockStyle == .gaussian ? .translucent : style.dockStyle,
+                                gaussianDock: style.dockStyle == .gaussian, dockBlur: style.dockBlur,
                                 dockOpacity: style.dockOpacity,
                                 dockTintRGB: style.dockTintRGB,
                                 navigationStyle: style.navigationStyle.rawValue,
@@ -183,17 +188,21 @@ enum BloomBoxThemePackage {
         style.navigationStyle = home?.navigationStyle.flatMap {
             BloomBoxLaunchPreferences.HomeNavigationStyle(rawValue: $0)
         } ?? .glass
+        style.dockBlur = BloomBoxLaunchPreferences.HomeAppearance.clampedDockBlur(
+            home?.dockBlur ?? BloomBoxLaunchPreferences.HomeAppearance.defaultDockBlur)
         guard let home else {
             // Older full themes (including the bundled presets) have a
             // layout but no portable appearance block.
             style.mediaBar = false
             style.novaSearchBar = false
-            if style.dockStyle == .translucent { style.dockStyle = .glass }
+            if style.usesDockStrip { style.dockStyle = .glass }
             styles[profileID] = style
             return try JSONEncoder().encode(styles)
         }
 
         style.dockStyle = home.dockStyle ?? (home.novaDock ? .compact : .glass)
+        if style.dockStyle == .translucent && home.gaussianDock == true { style.dockStyle = .gaussian }
+        if style.usesDockStrip { style.dockOpacity = BloomBoxLaunchPreferences.HomeAppearance.defaultDockOpacity }
         if let opacity = home.dockOpacity {
             style.dockOpacity = BloomBoxLaunchPreferences.HomeAppearance.clampedDockOpacity(opacity)
         }

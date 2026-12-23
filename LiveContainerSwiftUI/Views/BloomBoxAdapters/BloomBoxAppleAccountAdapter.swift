@@ -215,9 +215,14 @@ enum BloomSignVPNRecovery {
                 id: id, action: "app-refresh", target: bundle, progress: progress
             )
         } catch {
-            guard canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
+            guard !Task.isCancelled, UIApplication.shared.applicationState == .active,
+                  canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
             onRepair?()
             try await repairConnection()
+            // The signer may publish a different inventory during configuration.
+            try Task.checkCancellation()
+            guard UIApplication.shared.applicationState == .active,
+                  canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
             // Exactly one second attempt; never recurse on a second failure.
             _ = try await BloomSignSourceAdapter.manage(
                 id: id, action: "app-refresh", target: bundle, progress: progress
@@ -234,9 +239,15 @@ enum BloomSignVPNRecovery {
                 id: id, action: "app-refresh-host", target: bundle
             )
         } catch {
-            guard canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
+            guard !Task.isCancelled, UIApplication.shared.applicationState == .active,
+                  canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
             onRepair?()
             try await repairConnection()
+            // The signer may publish a different inventory during configuration.
+            try Task.checkCancellation()
+            guard UIApplication.shared.applicationState == .active,
+                  canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
+            guard BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.renewalKey) else { throw error }
             // The host is refreshed only once more, using the exact bundle ID.
             _ = try await BloomSignSourceAdapter.manage(
                 id: id, action: "app-refresh-host", target: bundle
@@ -277,10 +288,17 @@ enum BloomSignRenewalAdapter {
             }
             // BloomSign publishes its actual dates even after batch failure.
             // Retry only if the failure is VPN-specific and NO app was renewed.
-            guard BloomSignVPNRecovery.canRetryBatch(error, baseline: originalSnapshot) else {
+            guard !Task.isCancelled, UIApplication.shared.applicationState == .active,
+                  BloomSignVPNRecovery.canRetryBatch(error, baseline: originalSnapshot) else {
                 throw error
             }
             try await BloomSignVPNRecovery.repairConnection()
+            try Task.checkCancellation()
+            // Configuration can change the published list while the task is suspended.
+            guard UIApplication.shared.applicationState == .active,
+                  BloomSignVPNRecovery.canRetryBatch(error, baseline: originalSnapshot) else {
+                throw error
+            }
             try await BloomSignSourceAdapter.refresh(progress: progress)
             // Second failure propagates without another repair or retry.
         }

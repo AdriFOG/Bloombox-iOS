@@ -15,11 +15,14 @@ assert "layout.moveToDock(key, at: slot, fallbackPage: homePageIndex)" in home
 composition = (ui / "BloomBoxHomeComposition.swift").read_text()
 assert "BloomBoxHomeDockSurface(style: style" in home
 assert "bloomBoxHomeDockGlass(radius: 33)" in composition and "if style.dockStyle == .glass" in composition
-assert "if style.dockStyle == .translucent" in composition
-assert "if preview {" in composition
+assert "if style.usesDockStrip" in composition
+assert "if style.dockStyle == .gaussian" in composition
+assert "wallpaper.staticLayer.blur(radius: CGFloat(radius) * scale, opaque: true)" in composition
+assert composition.count("BloomBoxAnimatedWallpaper(") == 1
+assert "Rectangle().fill(motionMaterial(radius))" in composition
 assert ".anchorPreference(key: BloomBoxDockStripBounds.self, value: .bounds)" in composition
 assert "style.stripHeight(large: largeIcons) + dockInsets.bottom" in composition
-assert 'BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)' in composition
+assert 'BloomBoxDockStrip(style: style, wallpaper: wallpaper, scale: scale)' in composition
 assert 'Color.bloomBoxDockTint(tintRGB, scheme: scheme)' in composition
 assert 'home.weather.movePinnedToGrid' in composition
 conversion = home.split("private func movePinnedWeatherToGrid", 1)[1].split("private func addPlacedWidget", 1)[0]
@@ -31,14 +34,25 @@ assert "LinearGradient" not in strip and ".fill(.regularMaterial)" in strip
 assert "if reduceTransparency" in strip and ".opacity(strength)" in strip
 surface = home.split("private func standardDesktop", 1)[1].split("private func desktopPages", 1)[0]
 assert "max(safe.bottom, full.size.height - size.height)" in surface
-assert ".backgroundPreferenceValue(BloomBoxDockStripBounds.self)" in surface
-assert "viewport[bound].intersection(frame)" in surface
-assert "path.addRect(visible)" in surface
+viewport = home.split("private func desktopViewport", 1)[1].split("private func desktopInteraction", 1)[0]
+backdrop = composition.split("struct BloomBoxDockBackdrop:", 1)[1].split("struct BloomBoxDockStrip:", 1)[0]
+assert viewport.index(".frame(width: size.width, height: size.height)") < viewport.index(".backgroundPreferenceValue(BloomBoxDockStripBounds.self)")
+assert "BloomBoxDockBackdrop(" in viewport and ".ignoresSafeArea()" in viewport
+assert "canvas[bound], canvas: canvas.size" in backdrop and "path.addRect(visible)" in backdrop
+assert backdrop.index("if !regions.isEmpty") < backdrop.index("BloomBoxDockStrip(")
+assert ".allowsHitTesting(false)" in backdrop and ".accessibilityHidden(true)" in backdrop
+assert "Button { page = homeNavigation.firstVisiblePage }" in home
+assert "page = homeNavigation.firstVisiblePage" in home.split("private func applyImportedTheme", 1)[1].split("private func aliveEligibleIconKeys", 1)[0]
+assert "TabView(selection: $page)" in home and ".tag(libraryPageIndex)" in home
 assert "visiblePageIndices.contains(page - 1)" not in surface
 assert 'rows(.top)\n            dock()\n            rows(.bottom)' in composition
 assert 'full.size.height - size.height' in home and 'edges: [.horizontal, .bottom]' in home
 settings = (root / "LiveContainerSwiftUI/Views/Settings/BloomBoxIPhoneAppearanceView.swift").read_text()
 assert 'Slider(value: binding(\\.dockOpacity), in: 0...1, step: 0.01)' in settings
+assert "BloomBoxDockBackdrop(" in settings and ".backgroundPreferenceValue(BloomBoxDockStripBounds.self)" in settings
+assert 'Slider(value: binding(\\.dockBlur), in: 0...40, step: 1)' in settings
+assert "Selector de páginas" in settings and "Minimalista" in settings and ".pickerStyle(.segmented)" in settings
+assert "if !simple {" in home.split("private func pageControl(style:",1)[1].split("private func folderIcon",1)[0]
 assert 'selection: dockTintSelection, supportsOpacity: false' in settings
 themes = (root / "LiveContainerSwiftUI/Views/BloomBoxThemeStore.swift").read_text()
 assert 'dockTintRGB: style.dockTintRGB' in themes and 'validatedDockTint(home.dockTintRGB)' in themes

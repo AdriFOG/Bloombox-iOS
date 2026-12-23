@@ -231,7 +231,7 @@ for dock in BloomBoxLaunchPreferences.DockStyle.allCases {
                     let rowSpace = CGFloat(rows.count) * 52
                     precondition(height >= 52 + icons + 4 + rowSpace)
                     let strip = style.stripHeight(large: large)
-                    if dock == .translucent {
+                    if dock == .translucent || dock == .gaussian {
                         let beforeIcons = strip - icons - 4 - CGFloat(below.count) * 52
                         precondition(beforeIcons == CGFloat(above.filter { $0 != .date }.count) * 52)
                         precondition(strip <= height - 52)
@@ -254,5 +254,43 @@ for dock in BloomBoxLaunchPreferences.DockStyle.allCases {
         }
     }
 }
-precondition(checked == 108)
+precondition(checked == 144)
 print("PASS: legacy migration and \(checked) Dock layouts, position, order, date, strip bounds and profiles")
+
+let blurSamples = HomeAppearance.read(Data(#"{"a":{"dockBlur":-2,"translucentDock":true},"b":{"dockBlur":99,"gaussianDock":true,"translucentDock":true},"c":{"dockBlur":"bad","novaDock":true,"gaussianDock":true}}"#.utf8))
+precondition(blurSamples["a"]?.dockBlur == 0 && blurSamples["a"]?.dockStyle == .translucent)
+precondition(blurSamples["b"]?.dockBlur == 40 && blurSamples["b"]?.dockStyle == .gaussian)
+precondition(blurSamples["c"]?.dockBlur == HomeAppearance.defaultDockBlur && blurSamples["c"]?.dockStyle == .compact)
+precondition(HomeAppearance.clampedDockBlur(.nan) == HomeAppearance.defaultDockBlur)
+var gaussian = HomeAppearance()
+gaussian.dockStyle = .gaussian
+gaussian.dockBlur = 26
+gaussian.dockOpacity = 0
+gaussian.dockTintRGB = 0xFFAA32
+gaussian.navigationStyle = .hidden
+let pair = ["a": gaussian, "b": HomeAppearance()]
+precondition(HomeAppearance.read(HomeAppearance.write(pair)!) == pair)
+gaussian.dockStyle = .translucent
+precondition(gaussian.dockBlur == 26 && gaussian.dockStyle == .translucent)
+gaussian.dockStyle = .glass
+precondition(!gaussian.usesDockStrip)
+for canvas in [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390),
+               CGSize(width: 200, height: 426)] {
+    let w = canvas.width, h = canvas.height
+    for gap: CGFloat in [0, 15, 19.5, 34, 49] {
+        func strip(_ x: CGFloat) -> CGRect? {
+            HomeAppearance.visibleStrip(CGRect(x: x, y: h - 180, width: w, height: 180 - gap), canvas: canvas)
+        }
+        precondition(strip(0) == CGRect(x: 0, y: h - 180, width: w, height: 180))
+        precondition(strip(-w) == nil && strip(w) == nil)
+        for progress: CGFloat in [0.25, 0.5, 0.75] {
+            let left = strip(-w * progress)!, right = strip(w * (1 - progress))!
+            precondition(left.maxY == h && right.maxY == h && left.maxX == right.minX)
+            precondition(left.width + right.width == w && left.minX == 0 && right.maxX == w)
+            precondition(left.width == w * (1 - progress) && right.width == w * progress)
+        }
+    }
+    precondition(HomeAppearance.visibleStrip(CGRect(x: 0, y: h + 30, width: w, height: 80), canvas: canvas) == nil)
+    precondition(HomeAppearance.visibleStrip(CGRect(x: 0, y: -100, width: w, height: 80), canvas: canvas) == nil)
+}
+print("PASS: Gaussian legacy, profiles, hidden selector, physical bottom, page transitions and offscreen anchors")

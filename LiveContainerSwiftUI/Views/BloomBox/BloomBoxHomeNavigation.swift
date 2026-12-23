@@ -23,6 +23,7 @@ struct BloomBoxHomeNavigation: Equatable {
 
     var libraryPage: Int { pageCount + 1 }
     var visible: [Int] { (0..<pageCount).filter { !hidden.contains($0) } }
+    var firstVisiblePage: Int { (visible.first ?? 0) + 1 }
     var encodedHidden: String {
         guard let bytes = try? JSONEncoder().encode(hidden.sorted()),
               let text = String(data: bytes, encoding: .utf8) else { return "[]" }

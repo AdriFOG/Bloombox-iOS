@@ -124,6 +124,7 @@ var carryover = src
 carryover.navigationStyle = .hidden
 carryover.novaSearchBar = true
 carryover.dockStyle = .translucent
+carryover.dockBlur = 37
 carryover.dockTintRGB = 0x22AA77
 carryover.dockOpacity = 0.49
 for path in CommandLine.arguments.dropFirst(2) {
@@ -132,7 +133,7 @@ for path in CommandLine.arguments.dropFirst(2) {
     let profiles = Style.load(defaults)
     let result = profiles["to"]!
     precondition(!result.mediaBar && !result.novaSearchBar && result.dockStyle == .glass)
-    precondition(result.navigationStyle == .glass)
+    precondition(result.navigationStyle == .glass && result.dockBlur == Style.defaultDockBlur)
     precondition(!result.widgets.showsWeather && !result.widgets.showsDate && !result.widgets.showsGreeting)
     precondition(result.widgets.phrases == carryover.widgets.phrases
                  && result.widgets.rotation == carryover.widgets.rotation
@@ -176,6 +177,9 @@ for dock in BloomBoxLaunchPreferences.DockStyle.allCases {
     var from = src
     from.dockStyle = dock
     from.navigationStyle = .simple
+    from.dockBlur = 31
+    from.dockTintRGB = 0x81A4BC
+    from.dockOpacity = 0.21
     from.novaSearchBar = true
     from.barPosition = .top
     from.mediaBar = true
@@ -190,8 +194,28 @@ for dock in BloomBoxLaunchPreferences.DockStyle.allCases {
     let result = Style.load(defaults)["to"]!
     precondition(result.dockStyle == dock && result.rows(at: .top) == [.search] && result.rows(at: .bottom) == [.media])
     precondition(result.navigationStyle == .simple)
+    precondition(result.dockBlur == 31 && result.dockOpacity == 0.21 && result.dockTintRGB == 0x81A4BC)
     precondition(result.city == receiver.city && result.novaSearchShortcut == receiver.novaSearchShortcut)
     precondition(!result.widgets.showsGreeting && result.widgets.greeting == receiver.widgets.greeting)
 }
-print("PASS: single and dual controls, all three Dock styles and recipient privacy")
+print("PASS: single and dual controls, all four Dock styles and recipient privacy")
 print("PASS: legacy prototype, malformed settings rejected, Kirby Pink and Yellow Bowser (media codecs stubbed)")
+
+var gaussian = carryover
+gaussian.dockStyle = .gaussian
+defaults.set(Style.write(["from": gaussian, "to": receiver]), forKey: key)
+let pack = try BloomBoxThemePackage.capture(defaults: defaults, profileID: "from", wallpaperURL: wallpaper)
+_ = try apply(pack)
+let imported = Style.load(defaults)["to"]!
+precondition(imported.dockStyle == .gaussian && imported.navigationStyle == .hidden && imported.dockBlur == 37)
+_ = try apply(wallpaperOnly)
+precondition(Style.load(defaults)["to"] == imported)
+_ = try apply(wrapped(#"{"novaDock":false,"novaDrawer":false,"novaTopBar":false,"novaSearchBar":false,"dockStyle":"translucent"}"#))
+let replaced = Style.load(defaults)["to"]!
+precondition(replaced.dockStyle == .translucent && replaced.navigationStyle == .glass)
+precondition(replaced.dockTintRGB == nil && replaced.dockOpacity == Style.defaultDockOpacity && replaced.dockBlur == Style.defaultDockBlur)
+_ = try apply(wrapped(#"{"novaDock":false,"novaDrawer":false,"novaTopBar":false,"novaSearchBar":false,"dockStyle":"translucent","gaussianDock":true,"dockBlur":900,"dockTintRGB":16777216,"dockOpacity":-1}"#))
+let bounded = Style.load(defaults)["to"]!
+precondition(bounded.dockStyle == .gaussian && bounded.dockBlur == 40 && bounded.dockOpacity == 0 && bounded.dockTintRGB == nil)
+precondition(Style.load(defaults)["from"] == gaussian)
+print("PASS: Gaussian theme, hidden navigation, wallpaper-only preservation, fallback and bounds")

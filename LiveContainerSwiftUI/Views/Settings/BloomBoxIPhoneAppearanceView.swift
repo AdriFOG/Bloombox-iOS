@@ -137,6 +137,7 @@ struct BloomBoxIPhoneAppearanceView: View {
         switch choice {
         case .glass: return "Liquid Glass"
         case .translucent: return phrase("Translúcido", "Translucent", "Translúcido")
+        case .gaussian: return phrase("Gaussiano", "Gaussian", "Gaussiano")
         case .compact: return phrase("Compacto", "Compact", "Compacto")
         }
     }
@@ -178,6 +179,52 @@ struct BloomBoxIPhoneAppearanceView: View {
         }
     }
 
+    private var pageSelector: some View {
+        let title = phrase("Selector de páginas", "Page selector", "Seletor de páginas")
+        return VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: "ellipsis.circle").font(.headline)
+            Picker(title, selection: binding(\.navigationStyle)) {
+                Text("Liquid Glass").tag(BloomBoxLaunchPreferences.HomeNavigationStyle.glass)
+                Text(phrase("Minimalista", "Minimalist", "Minimalista")).tag(BloomBoxLaunchPreferences.HomeNavigationStyle.simple)
+                Text(phrase("Oculto", "Hidden", "Oculto")).tag(BloomBoxLaunchPreferences.HomeNavigationStyle.hidden)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("bloombox.appearance.ios.navigationStyle")
+            Text(style.navigationStyle == .hidden
+                 ? phrase("Desliza para cambiar de página y acceder a la Biblioteca de apps.",
+                          "Swipe to switch pages and access the App Library.",
+                          "Deslize para mudar de página e acessar a Biblioteca de Apps.")
+                 : phrase("Controla los iconos y puntos que aparecen sobre el Dock.",
+                          "Choose how the icons and dots above the Dock appear.",
+                          "Escolha como exibir os ícones e pontos acima do Dock."))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private var gaussianControl: some View {
+        let title = phrase("Intensidad del desenfoque", "Blur strength", "Intensidade do desfoque")
+        let value = style.dockBlur.formatted(.number.precision(.fractionLength(0))) + " pt"
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(verbatim: value).monospacedDigit().foregroundStyle(.secondary)
+            }.accessibilityHidden(true)
+            Slider(value: binding(\.dockBlur), in: 0...40, step: 1) { Text(title) }
+                .accessibilityValue(Text(verbatim: value))
+                .accessibilityIdentifier("bloombox.appearance.ios.dockBlur")
+            if wallpaperStyle == "motion" {
+                Text(phrase("Los fondos animados usan niveles de material de iOS.",
+                            "Animated wallpapers use iOS material levels.",
+                            "Fundos animados usam níveis de material do iOS."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var widgets: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -192,8 +239,11 @@ struct BloomBoxIPhoneAppearanceView: View {
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("bloombox.appearance.ios.dockStyle")
             }
-            if style.dockStyle == .translucent {
-                let title = phrase("Opacidad del Dock", "Dock opacity", "Opacidade do Dock")
+            if style.usesDockStrip {
+                if style.dockStyle == .gaussian { gaussianControl }
+                let title = style.dockStyle == .gaussian
+                    ? phrase("Opacidad del color", "Tint opacity", "Opacidade da cor")
+                    : phrase("Opacidad del Dock", "Dock opacity", "Opacidade do Dock")
                 let percent = style.dockOpacity.formatted(.percent.precision(.fractionLength(0)))
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
@@ -214,20 +264,6 @@ struct BloomBoxIPhoneAppearanceView: View {
                         binding(\.dockTintRGB).wrappedValue = nil
                     }
                 }
-            }
-            Picker(phrase("Barra de navegación", "Navigation bar", "Barra de navegação"),
-                   selection: binding(\.navigationStyle)) {
-                Text(phrase("Cristal", "Glass", "Vidro")).tag(BloomBoxLaunchPreferences.HomeNavigationStyle.glass)
-                Text(phrase("Simple", "Simple", "Simples")).tag(BloomBoxLaunchPreferences.HomeNavigationStyle.simple)
-                Text(phrase("Oculta", "Hidden", "Oculta")).tag(BloomBoxLaunchPreferences.HomeNavigationStyle.hidden)
-            }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("bloombox.appearance.ios.navigationStyle")
-            if style.navigationStyle == .hidden {
-                Text(phrase("Desliza hasta la Biblioteca de apps para buscar.",
-                            "Swipe to the App Library to search.",
-                            "Deslize até a Biblioteca de Apps para buscar."))
-                    .font(.caption).foregroundStyle(.secondary)
             }
             dockControl(BloomBoxL10n.t("Buscar"), enabled: \.novaSearchBar,
                         position: \.barPosition, identifier: "search")
@@ -280,6 +316,7 @@ struct BloomBoxIPhoneAppearanceView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                pageSelector
                 widgets
                 BloomBoxThemeActions()
                     .padding(16)
@@ -408,9 +445,10 @@ struct BloomBoxIPhoneAppearanceView: View {
             Capsule().fill(.white.opacity(0.8)).frame(width: 72, height: 3)
                 .padding(.bottom, 6).allowsHitTesting(false)
         }
-        .background {
-            BloomBoxHomeWallpaper(style: wallpaperStyle, motion: motion, image: wallpaper, fit: fit,
-                                  dim: dim, paused: true)
+        .backgroundPreferenceValue(BloomBoxDockStripBounds.self) { bounds in
+            BloomBoxDockBackdrop(wallpaper: BloomBoxHomeWallpaper(style: wallpaperStyle,
+                motion: motion, image: wallpaper, fit: fit, dim: dim, paused: true),
+                style: style, bounds: showingDrawer ? [] : bounds, scale: 200.0 / 390.0)
         }
         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
         .overlay {
@@ -457,12 +495,18 @@ struct BloomBoxIPhoneAppearanceView: View {
                     Spacer(minLength: 0)
                 }
             } navigation: {
-                HStack {
-                    Image(systemName: "house.fill")
-                    if !style.novaSearchBar { Image(systemName: "magnifyingglass") }
-                    Circle().frame(width: 6, height: 6)
-                    Image(systemName: "square.grid.2x2.fill")
-                }.font(.footnote).frame(height: 40)
+                let simple = style.navigationStyle == .simple
+                HStack(spacing: simple ? 0 : 5) {
+                    Image(systemName: simple ? "house" : "house.fill").frame(width: simple ? 44 : 32)
+                    if !style.novaSearchBar { Image(systemName: "magnifyingglass").frame(width: simple ? 44 : 28) }
+                    if !simple { Rectangle().fill(.white.opacity(0.22)).frame(width: 0.5, height: 12) }
+                    ForEach(0..<2) { i in
+                        Circle().fill(.white.opacity(i == 1 ? 1 : 0.35))
+                            .frame(width: 6, height: 6).frame(width: simple ? 44 : 27)
+                    }
+                    Image(systemName: simple ? "square.grid.2x2" : "square.grid.2x2.fill")
+                        .frame(width: simple ? 44 : 21)
+                }.font(.footnote).padding(.horizontal, 8).frame(height: simple ? 44 : 40)
             } dock: {
                 BloomBoxHomeDockSurface(style: style, large: largeIcons, width: 366) {
                     HStack(spacing: 0) {

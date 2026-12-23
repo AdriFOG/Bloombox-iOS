@@ -117,21 +117,14 @@ struct BloomBoxHomeComposition<Grid: View, Navigation: View, Dock: View, Shortcu
         .padding(sides)
         .padding(.bottom, 4 + dockInsets.bottom)
         .background(alignment: .bottom) {
-            if style.dockStyle == .translucent {
-                let stripHeight = style.stripHeight(large: largeIcons) + dockInsets.bottom
-                if preview {
-                    BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)
-                        .frame(height: stripHeight)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                } else {
-                    // Measure just the material area, including the home-indicator inset.
-                    Color.clear
-                        .frame(height: stripHeight)
-                        .anchorPreference(key: BloomBoxDockStripBounds.self, value: .bounds) { [$0] }
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+            if style.usesDockStrip {
+                // Both hosts resolve this in the wallpaper's coordinate space.
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: style.stripHeight(large: largeIcons) + dockInsets.bottom)
+                    .anchorPreference(key: BloomBoxDockStripBounds.self, value: .bounds) { [$0] }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -216,18 +209,73 @@ struct BloomBoxDockStripBounds: PreferenceKey {
     }
 }
 
-/// A dark backdrop blur with an optional uniform tint, not a gradient.
+/// Resolve all visible pages in a single wallpaper-sized canvas. Only the mask
+/// travels horizontally. A static image is sampled in the original fit/fill
+/// coordinates, before masking, never resized to the strip or to an individual page.
+struct BloomBoxDockBackdrop: View {
+    let wallpaper: BloomBoxHomeWallpaper
+    let style: BloomBoxLaunchPreferences.HomeAppearance
+    let bounds: [Anchor<CGRect>]
+    var scale: CGFloat = 1
+    var wallpaperBlur: CGFloat = 0
+    var libraryVisible = false
+    var animate = false
+
+    var body: some View {
+        ZStack {
+            wallpaper
+                .blur(radius: wallpaperBlur)
+                .animation(animate ? .easeInOut(duration: 0.38) : nil, value: libraryVisible)
+            if style.usesDockStrip && !bounds.isEmpty {
+                GeometryReader { canvas in
+                    let regions = bounds.compactMap { bound in
+                        BloomBoxLaunchPreferences.HomeAppearance.visibleStrip(canvas[bound], canvas: canvas.size)
+                    }
+                    // TabView may retain adjacent pages. Avoid rendering their
+                    // full-screen blur while News or the library fills the canvas.
+                    if !regions.isEmpty {
+                        BloomBoxDockStrip(style: style, wallpaper: wallpaper, scale: scale)
+                            .mask {
+                                Path { path in
+                                    for visible in regions { path.addRect(visible) }
+                                }
+                            }
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Uniform coverage with an independent tint for Gaussian mode.
 struct BloomBoxDockStrip: View {
-    let opacity: Double
-    let tintRGB: UInt32?
+    let style: BloomBoxLaunchPreferences.HomeAppearance
+    let wallpaper: BloomBoxHomeWallpaper
+    let scale: CGFloat
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let strength = BloomBoxLaunchPreferences.HomeAppearance.clampedDockOpacity(opacity)
+        let strength = BloomBoxLaunchPreferences.HomeAppearance.clampedDockOpacity(style.dockOpacity)
+        let tintRGB = style.dockTintRGB
+        let radius = BloomBoxLaunchPreferences.HomeAppearance.clampedDockBlur(style.dockBlur)
         if reduceTransparency {
             Rectangle().fill(tintRGB.map { Color.bloomBoxDockTint($0, scheme: scheme) }
                 ?? Color(red: 0.12, green: 0.12, blue: 0.16))
+        } else if style.dockStyle == .gaussian {
+            ZStack {
+                if radius > 0 {
+                    if wallpaper.style == "motion" {
+                        // iOS 15 has no public continuous backdrop radius.
+                        Rectangle().fill(motionMaterial(radius))
+                    } else if wallpaper.style == "photo", wallpaper.image != nil {
+                        wallpaper.staticLayer.blur(radius: CGFloat(radius) * scale, opaque: true)
+                    }
+                }
+                Color.bloomBoxDockTint(tintRGB, scheme: scheme).opacity(strength)
+            }
         } else {
             Rectangle()
                 .fill(.regularMaterial)
@@ -238,6 +286,16 @@ struct BloomBoxDockStrip: View {
                     }
                 }
                 .opacity(strength)
+        }
+    }
+
+    private func motionMaterial(_ radius: Double) -> Material {
+        switch radius {
+        case ...8: return .ultraThin
+        case ...16: return .thin
+        case ...24: return .regular
+        case ...32: return .thick
+        default: return .ultraThick
         }
     }
 }
@@ -491,20 +549,33 @@ struct BloomBoxHomeWallpaper: View {
             .appendingPathComponent("LiveBoard", isDirectory: true).appendingPathComponent("wallpaper.jpg")
     }
 
-    var body: some View {
+    // Reuse the decoded UIImage. This branch cannot instantiate a video player.
+    var staticLayer: some View {
         GeometryReader { geometry in
             ZStack {
                 Color.black
-                if style == "motion", let url = BloomBoxMotionMedia.url(motion) {
-                    BloomBoxAnimatedWallpaper(url: url, fit: fit, paused: paused)
-                        .id(motion)
-                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                } else if style == "photo", let image {
+                if style == "photo", let image {
                     Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill)
                         .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                 }
                 Color.black.opacity(dim)
             }
+        }
+    }
+
+    var body: some View {
+        if style == "motion", let url = BloomBoxMotionMedia.url(motion) {
+            GeometryReader { geometry in
+                ZStack {
+                    Color.black
+                    BloomBoxAnimatedWallpaper(url: url, fit: fit, paused: paused)
+                        .id(motion)
+                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                    Color.black.opacity(dim)
+                }
+            }
+        } else {
+            staticLayer
         }
     }
 }

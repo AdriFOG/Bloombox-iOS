@@ -26,7 +26,7 @@ enum BloomBoxLaunchPreferences {
 
     enum BarContent: String, Codable, CaseIterable { case search, media, none }
     enum BarPosition: String, Codable { case top, bottom }
-    enum DockStyle: String, Codable, CaseIterable { case glass, translucent, compact }
+    enum DockStyle: String, Codable, CaseIterable { case glass, translucent, gaussian, compact }
     enum DockRow: Hashable { case search, media, date }
 
     struct GreetingPosition: Codable, Equatable {
@@ -103,6 +103,27 @@ enum BloomBoxLaunchPreferences {
         var mediaBar = false
         var mediaPosition: BarPosition = .bottom
         private var translucentDock = false
+        private var gaussianDock = false
+        static let defaultDockBlur = 18.0
+        var dockBlur = HomeAppearance.defaultDockBlur
+
+        static func clampedDockBlur(_ value: Double) -> Double {
+            value.isFinite ? min(40, max(0, value)) : defaultDockBlur
+        }
+
+        var usesDockStrip: Bool { dockStyle == .translucent || dockStyle == .gaussian }
+
+        // The page gives us the top and horizontal travel only. Its bottom
+        // can be inset by the paging host. The wallpaper owns the lower edge.
+        static func visibleStrip(_ anchor: CGRect, canvas: CGSize) -> CGRect? {
+            let frame = CGRect(origin: .zero, size: canvas)
+            guard anchor.width > 0, anchor.height > 0, anchor.intersects(frame) else { return nil }
+            let x = max(0, anchor.minX)
+            let right = min(canvas.width, anchor.maxX)
+            let y = max(0, anchor.minY)
+            guard right > x, canvas.height > y, anchor.maxY > 0 else { return nil }
+            return CGRect(x: x, y: y, width: right - x, height: canvas.height - y)
+        }
         static let defaultDockOpacity = 0.38
         var dockOpacity = HomeAppearance.defaultDockOpacity
         var dockTintRGB: UInt32?
@@ -116,10 +137,15 @@ enum BloomBoxLaunchPreferences {
             value.isFinite ? min(1, max(0, value)) : defaultDockOpacity
         }
         var dockStyle: DockStyle {
-            get { novaDock ? .compact : (translucentDock ? .translucent : .glass) }
+            get {
+                if novaDock { return .compact }
+                if gaussianDock { return .gaussian }
+                return translucentDock ? .translucent : .glass
+            }
             set {
                 novaDock = newValue == .compact
-                translucentDock = newValue == .translucent
+                gaussianDock = newValue == .gaussian
+                translucentDock = newValue == .translucent || gaussianDock
             }
         }
 
@@ -150,6 +176,7 @@ enum BloomBoxLaunchPreferences {
 
         private enum CodingKeys: String, CodingKey {
             case novaDock, novaDrawer, novaTopBar, novaSearchBar, novaSearchShortcut
+            case gaussianDock, dockBlur
             case barPosition, widgets, mediaBar, city, mediaPosition, translucentDock, dockOpacity, dockTintRGB, navigationStyle
         }
 
@@ -164,6 +191,8 @@ enum BloomBoxLaunchPreferences {
             mediaBar = (try? fields.decode(Bool.self, forKey: .mediaBar)) ?? false
             mediaPosition = (try? fields.decode(BarPosition.self, forKey: .mediaPosition)) ?? barPosition
             translucentDock = !novaDock && ((try? fields.decode(Bool.self, forKey: .translucentDock)) ?? false)
+            gaussianDock = !novaDock && ((try? fields.decode(Bool.self, forKey: .gaussianDock)) ?? false)
+            dockBlur = Self.clampedDockBlur((try? fields.decode(Double.self, forKey: .dockBlur)) ?? Self.defaultDockBlur)
             dockOpacity = Self.clampedDockOpacity(
                 (try? fields.decode(Double.self, forKey: .dockOpacity)) ?? Self.defaultDockOpacity)
             dockTintRGB = Self.validatedDockTint(try? fields.decode(UInt32.self, forKey: .dockTintRGB))
@@ -218,14 +247,14 @@ enum BloomBoxLaunchPreferences {
             switch dockStyle {
             case .glass: return large ? 112 : 102
             case .compact: return large ? 82 : 68
-            case .translucent: return large ? 96 : 84
+            case .translucent, .gaussian: return large ? 96 : 84
             }
         }
 
         func footerHeight(large: Bool) -> CGFloat {
             let count = rows(at: .top).count + rows(at: .bottom).count
             // Preserve the established desktop grid for glass and compact profiles.
-            let base: CGFloat = dockStyle == .translucent
+            let base: CGFloat = usesDockStrip
                 ? Self.pageControlHeight + dockHeight(large: large) + 4
                 : (large ? 178 : 164)
             return base - (Self.pageControlHeight - navigationHeight) + CGFloat(count) * Self.rowHeight
@@ -233,7 +262,7 @@ enum BloomBoxLaunchPreferences {
 
         // A standalone date never extends the tint above the icons.
         func stripHeight(large: Bool) -> CGFloat {
-            guard dockStyle == .translucent else { return 0 }
+            guard usesDockStrip else { return 0 }
             let bars = (novaSearchBar ? 1 : 0) + (mediaBar ? 1 : 0)
             return dockHeight(large: large) + 4 + CGFloat(bars) * Self.rowHeight
         }

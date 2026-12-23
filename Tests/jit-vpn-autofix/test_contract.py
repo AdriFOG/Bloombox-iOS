@@ -86,6 +86,12 @@ assert recovery.count('action: "app-refresh-host"') == 2
 assert 'canRetryApp(error, bundle: bundle, expiration: expiration)' in recovery
 assert 'canRetryBatch(error, baseline: originalSnapshot)' in signing_adapter
 assert 'let originalSnapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps()' in signing_adapter
+batch = signing_adapter.split("static func renewDirectly(", 1)[1].split("static func openRenewal(", 1)[0]
+repair = batch.index("try await BloomSignVPNRecovery.repairConnection()")
+assert "canRetryBatch(error, baseline: originalSnapshot)" in batch[:repair]
+after = batch[repair:]
+assert after.index("try Task.checkCancellation()") < after.index("canRetryBatch(error, baseline: originalSnapshot)") < after.index("try await BloomSignSourceAdapter.refresh(progress: progress)")
+assert "UIApplication.shared.applicationState == .active" in after
 assert "BloomSignVPNRecovery.renewHost(" in signing_adapter
 assert "BloomSignVPNRecovery.renewApp(" in account_view
 print("PASS: typed VPN failure triggers one safe automatic renewal retry")

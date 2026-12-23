@@ -855,36 +855,13 @@ struct BloomBoxHomeScreen: View {
     @ViewBuilder
     private func standardDesktop(size: CGSize, safe: EdgeInsets) -> some View {
         let style = launcherPreference == "ios" ? iosHomeAppearance : .init()
-        background
-            .blur(radius: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0))
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: page == libraryPageIndex)
-        if style.dockStyle == .translucent {
-            // Keep the blur outside the paged host: it must sample the wallpaper
-            // and cover the physical bottom, including the home-indicator area.
+        if style.usesDockStrip {
             GeometryReader { full in
                 let bottom = max(safe.bottom, full.size.height - size.height)
                 let edges = EdgeInsets(top: 0, leading: safe.leading, bottom: bottom,
                                        trailing: safe.trailing)
                 desktopPages(size: size, style: style, edges: edges)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .backgroundPreferenceValue(BloomBoxDockStripBounds.self) { bounds in
-                        if !bounds.isEmpty {
-                            BloomBoxDockStrip(opacity: style.dockOpacity, tintRGB: style.dockTintRGB)
-                                .mask {
-                                    GeometryReader { viewport in
-                                        Path { path in
-                                            let frame = CGRect(origin: .zero, size: viewport.size)
-                                            for bound in bounds {
-                                                let visible = viewport[bound].intersection(frame)
-                                                if !visible.isEmpty { path.addRect(visible) }
-                                            }
-                                        }
-                                    }
-                                }
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                    }
             }
             .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
         } else {
@@ -995,9 +972,19 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func desktopViewport(size: CGSize, safe: EdgeInsets) -> some View {
-        desktopCanvas(size: size, safe: safe)
+        let appearance = launcherPreference == "ios" ? iosHomeAppearance : .init()
+        return desktopCanvas(size: size, safe: safe)
             .foregroundColor(.white)
             .frame(width: size.width, height: size.height)
+            .backgroundPreferenceValue(BloomBoxDockStripBounds.self) { bounds in
+                // Outside the fixed viewport and TabView, with exactly the same
+                // physical edges as the wallpaper, including the home indicator.
+                BloomBoxDockBackdrop(wallpaper: wallpaperContent(paused: pageManager),
+                    style: appearance, bounds: bounds,
+                    wallpaperBlur: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0),
+                    libraryVisible: page == libraryPageIndex, animate: !reduceMotion)
+                    .ignoresSafeArea()
+            }
             .coordinateSpace(name: "bloombox.alive.viewport")
             .onPreferenceChange(BloomBoxAliveIconFrames.self) { frames in
                 let viewport = CGRect(origin: .zero, size: size)
@@ -1776,13 +1763,14 @@ struct BloomBoxHomeScreen: View {
         if old != name { BloomBoxMotionMedia.remove(old) }
     }
 
-    private var background: some View { wallpaperBackground(paused: pageManager) }
-
     private func wallpaperBackground(paused: Bool) -> some View {
+        wallpaperContent(paused: paused).ignoresSafeArea()
+    }
+
+    private func wallpaperContent(paused: Bool) -> BloomBoxHomeWallpaper {
         BloomBoxHomeWallpaper(style: wallpaperStyle, motion: motionWallpaper, image: wallpaper,
                               fit: wallpaperFit, dim: wallpaperDim,
                               paused: pauseWallpaper || reduceMotion || paused || customizing || wallpaperPreview != nil)
-            .ignoresSafeArea()
     }
 
     /// Native Home page management shows the wallpaper once, behind floating
@@ -2973,7 +2961,7 @@ struct BloomBoxHomeScreen: View {
         savedLayout = newLayout.encoded
         syncImportedThemePreferences()
         wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
-        page = 1
+        page = homeNavigation.firstVisiblePage
         selectedWidgetID = nil
         finishEditing()
     }
@@ -3969,16 +3957,23 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func pageControl(style: BloomBoxLaunchPreferences.HomeAppearance) -> some View {
-        HStack(spacing: 5) {
-            Button { page = 1 } label: { Image(systemName: "house.fill").frame(width: 32, height: 32) }
-                .accessibilityLabel(BloomBoxL10n.pick("Pantalla de inicio", "Home Screen", useEnglish: englishUI))
+        let simple = style.navigationStyle == .simple
+        return HStack(spacing: simple ? 0 : 5) {
+            Button { page = homeNavigation.firstVisiblePage } label: {
+                Image(systemName: simple ? "house" : "house.fill")
+                    .frame(width: simple ? 44 : 32, height: simple ? 44 : 32)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(BloomBoxL10n.homePhraseUI("Pantalla de inicio", "Home Screen", "Tela de Início"))
             if !style.novaSearchBar {
                 Button { beginSearch() } label: {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 32)
+                        .font(.system(size: 12, weight: .semibold)).frame(width: simple ? 44 : 28, height: simple ? 44 : 32).contentShape(Rectangle())
                 }.accessibilityLabel(BloomBoxL10n.t("Buscar apps"))
             }
-            Rectangle().fill(.white.opacity(0.22)).frame(width: 0.5, height: 12).padding(.trailing, 3)
+            if !simple {
+                Rectangle().fill(.white.opacity(0.22)).frame(width: 0.5, height: 12).padding(.trailing, 3)
+            }
             ForEach([0] + visiblePageIndices.map { $0 + 1 }, id: \.self) { index in
                 Button {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
@@ -3987,11 +3982,13 @@ struct BloomBoxHomeScreen: View {
                 } label: {
                     Circle().fill(.white.opacity(page == index ? 1 : 0.35))
                         .frame(width: 6, height: 6)
-                        .frame(width: 27, height: 40)
+                        .frame(minWidth: simple ? 6 : 27, maxWidth: simple ? 44 : 27,
+                               minHeight: simple ? 44 : 40, maxHeight: simple ? 44 : 40)
                         .contentShape(Rectangle())
                 }
+                .accessibilityAddTraits(page == index ? .isSelected : [])
                 .bloomBoxTourAnchor(index == 0 ? "news" : "page-\(index)")
-                .accessibilityLabel(index == 0 ? "Widgets" : (englishUI ? "Page \(index)" : "Página \(index)"))
+                .accessibilityLabel(index == 0 ? BloomBoxL10n.homePhraseUI("Noticias", "News", "Notícias") : (englishUI ? "Page \(index)" : "Página \(index)"))
                 // Do not attach a drop target to navigation buttons; it can
                 // consume taps. Use the widget's "Mover a página" menu instead.
             }
@@ -4000,10 +3997,10 @@ struct BloomBoxHomeScreen: View {
                     page = libraryPageIndex
                 }
             } label: {
-                Image(systemName: "square.grid.2x2.fill")
+                Image(systemName: simple ? "square.grid.2x2" : "square.grid.2x2.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(page == libraryPageIndex ? 1 : 0.55))
-                    .frame(width: 21, height: 32)
+                    .frame(width: simple ? 44 : 21, height: simple ? 44 : 32).contentShape(Rectangle())
             }
             .bloomBoxTourAnchor("library")
             .accessibilityLabel(BloomBoxL10n.t("Biblioteca de apps"))
@@ -4011,18 +4008,18 @@ struct BloomBoxHomeScreen: View {
                 Button { pageManager = true } label: {
                     Image(systemName: "rectangle.stack")
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 24, height: 32)
-                }.accessibilityLabel("Gestionar páginas")
+                        .frame(width: simple ? 44 : 24, height: simple ? 44 : 32).contentShape(Rectangle())
+                }.accessibilityLabel(BloomBoxL10n.homePhraseUI("Gestionar páginas", "Manage pages", "Gerenciar páginas"))
                 Button { addPage() } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 24, height: 32)
-                }.accessibilityLabel("Añadir página")
+                        .frame(width: simple ? 44 : 24, height: simple ? 44 : 32).contentShape(Rectangle())
+                }.accessibilityLabel(BloomBoxL10n.homePhraseUI("Añadir página", "Add page", "Adicionar página"))
             }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
-        .frame(height: 40)
+        .frame(height: simple ? 44 : 40)
         .blur(radius: openFolder == nil ? 0 : 18)
         .accessibilityIdentifier("home.pages")
     }
