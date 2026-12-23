@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 let suite = "BloomBox.ReservedLauncher." + UUID().uuidString
 let defaults = UserDefaults(suiteName: suite)!

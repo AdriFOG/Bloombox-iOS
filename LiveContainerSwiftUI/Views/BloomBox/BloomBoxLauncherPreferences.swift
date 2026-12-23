@@ -4,6 +4,9 @@
 // see LICENSE-ADDITIONAL-TERMS.md.
 
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Persist the preferred experience per BloomBox profile while keeping
 /// LiveBoardMode as a transient on-screen destination (ios/gamebox).
