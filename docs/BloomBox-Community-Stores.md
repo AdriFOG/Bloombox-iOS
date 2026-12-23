@@ -34,7 +34,7 @@ Crea y comparte catálogos de apps o ROMs. BloomBox genera el JSON; cada creador
 ### Importa o administra una tienda
 
 1. En **Tiendas → + Tienda → Añadir tienda externa**, acepta el aviso si aún no lo has hecho. Pega el enlace HTTPS al JSON o importa el archivo desde Archivos. Confirma el catálogo y sus dominios antes de guardarlo.
-2. Activa el catálogo en **Administrar tienda** para que aparezca en Inicio y Tiendas. Apagarlo solo lo oculta. En la versión de prueba, **Quitar tienda** elimina la copia local del catálogo, no lo que ya instalaste o descargaste.
+2. Al confirmar **Guardar y activar**, el nuevo catálogo aparece en Inicio y Tiendas. Puedes desactivarlo en **Mis catálogos** (solo se oculta); actualizarlo no cambia tu elección. **Quitar tienda** elimina la copia local, no lo que ya instalaste o descargaste.
 
 ### Haz que BloomBox pueda encontrar tu tienda
 
@@ -80,7 +80,7 @@ Create and share app or ROM catalogs. BloomBox generates the JSON; creators host
 ### Import or manage a store
 
 1. In **Stores → + Store → Add external store**, accept the notice if you haven't already. Paste the HTTPS JSON link or import the file from Files. Confirm the catalog and its domains before saving.
-2. Enable the catalog in **Manage stores** to show it in Home and Stores. Switching it off only hides it. In the test build, **Remove store** removes the local catalog without deleting installed apps or downloads.
+2. Confirm **Save and enable** to show the new catalog in Home and Stores. You can turn it off in **My catalogs** (this only hides it); refreshing it preserves your choice. **Remove store** removes the local catalog without deleting installed apps or downloads.
 
 ### Help BloomBox discover your store
 

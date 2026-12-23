@@ -608,7 +608,14 @@ actor BBCommunityCache {
         }.sorted { $0.saved > $1.saved }
     }
 
-    func save(_ subscription: BBSubscription) throws {
+    // Only an explicitly reviewed addition may start enabled. Updates retain their saved visibility.
+    func save(_ subscription: BBSubscription, activateNew: Bool = false) throws {
+        if activateNew {
+            try Task.checkCancellation()
+            guard BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)) else {
+                throw BBPublicFetch.Failure.origin
+            }
+        }
         let current = list()
         let prior = current.first(where: { $0.id == subscription.id })
         if let prior {
@@ -630,7 +637,7 @@ actor BBCommunityCache {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let bytes = try encoder.encode(Record(source: subscription.source, data: subscription.data, saved: subscription.saved,
-                                              defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? false,
+                                              defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? activateNew,
                                               radarOrigin: subscription.radarOrigin))
         try bytes.write(to: path(subscription.id), options: .atomic)
         localRevision &+= 1
@@ -644,7 +651,8 @@ actor BBCommunityCache {
             guard saved.radarOrigin?.catalogKey == store.catalogKey else { throw BBPublicFetch.Failure.origin }
             return
         }
-        try save(BBSubscription(source: item.source, data: item.data, saved: item.saved, radarOrigin: store))
+        try save(BBSubscription(source: item.source, data: item.data, saved: item.saved, radarOrigin: store),
+                 activateNew: true)
     }
 
     func remove(_ id: UUID) throws {

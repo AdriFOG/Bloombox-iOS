@@ -26,7 +26,34 @@ import ImageIO
         try await reopened.remove(file.id)
         let remaining = await cache.list()
         precondition(remaining.count == 1 && remaining.first?.source == source)
-        print("PASS: synthetic Community JSON, local and HTTPS schema parity, offline cache and removal")
+        // The default cache write is not consent to enable a store; only the reviewed addition is.
+        do {
+            let defaults = UserDefaults.standard
+            let key = BBExternalStoreConsent.key
+            let previous = defaults.object(forKey: key)
+            defer { defaults.set(previous, forKey: key) }
+            let reviewed = BBCommunityCache(folder: temp.appendingPathComponent("Reviewed"))
+            defaults.removeObject(forKey: key)
+            do { try await reviewed.save(file, activateNew: true); preconditionFailure("Missing consent accepted") }
+            catch BBPublicFetch.Failure.origin {}
+            let denied = await reviewed.list()
+            precondition(denied.isEmpty)
+            defaults.set(BBExternalStoreConsent.currentVersion, forKey: key)
+            try await reviewed.save(file, activateNew: true)
+            try await reviewed.save(online)
+            let added = await reviewed.list()
+            let active = added.first { $0.id == file.id }!
+            let inactive = added.first { $0.id == online.id }!
+            precondition(BBStoreVisibility.onHome(active, overrides: [:], legacyPaused: []))
+            precondition(!BBStoreVisibility.onHome(inactive, overrides: [:], legacyPaused: []))
+            try await reviewed.save(file) // The refresh path retains the initial user-approved setting.
+            try await reviewed.save(online, activateNew: true) // An existing disabled store must not be re-enabled.
+            let refreshed = await reviewed.list()
+            precondition(refreshed.first { $0.id == file.id }?.defaultVisibleOnHome == true)
+            precondition(refreshed.first { $0.id == online.id }?.defaultVisibleOnHome == false)
+            precondition(!BBStoreVisibility.onHome(active, overrides: [active.id.uuidString: false], legacyPaused: []))
+        }
+        print("PASS: synthetic Community JSON, local and HTTPS schema parity, consented additions, offline cache and removal")
         try communityAppFixtures()
         try storeConsentAndROMFixtures()
         try await creatorFixtures(temp, legacy: sample)

@@ -6,6 +6,10 @@ func communityText(_ spanish: String, _ english: String) -> String {
     BloomBoxL10n.pick(spanish, english, useEnglish: BloomBoxL10n.isEnglish)
 }
 
+private func communityText(_ spanish: String, _ english: String, portuguese: String) -> String {
+    BloomBoxL10n.isBrazilianPortuguese ? portuguese : communityText(spanish, english)
+}
+
 struct BBCommunityRoundControl: View {
     @Environment(\.colorScheme) private var scheme
     let symbol: String
@@ -97,16 +101,33 @@ struct BBCommunityView: View {
                 }
                 if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
                 if let draft {
+                    let isNew = !items.contains { $0.id == draft.id }
                     Section {
                         info(draft)
                         Text(domains(draft)).font(.caption).textSelection(.enabled)
-                        Button(communityText("Guardar en este dispositivo", "Save on this device")) {
+                        if isNew {
+                            Text(communityText("Al guardar, esta tienda aparecerá en Inicio y Tiendas. No se instalará nada.",
+                                               "Saving this store will show it in Home and Stores. Nothing will be installed.",
+                                               portuguese: "Ao salvar, esta loja aparecerá no Início e em Lojas. Nada será instalado."))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button(isNew ? communityText("Guardar y activar", "Save and enable", portuguese: "Salvar e ativar")
+                               : communityText("Guardar cambios", "Save changes", portuguese: "Salvar alterações")) {
                             run {
-                                try await cache.save(draft)
+                                try Task.checkCancellation()
+                                guard externalAccepted else { throw BBPublicFetch.Failure.origin }
+                                try await cache.save(draft, activateNew: isNew)
                                 items = await cache.list()
                                 NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
                                 self.draft = nil
                                 address = ""
+                                if isNew, let saved = items.first(where: { $0.id == draft.id }),
+                                   BBStoreVisibility.onHome(saved, overrides: BBStoreVisibility.overrides(homeOverrides),
+                                                            legacyPaused: BBStoreVisibility.paused(pausedStores)) {
+                                    message = communityText("Tienda añadida y activada. Puedes desactivarla en Mis catálogos.",
+                                                            "Store added and enabled. You can turn it off in My catalogs.",
+                                                            portuguese: "Loja adicionada e ativada. Você pode desativá-la em Meus catálogos.")
+                                }
                             }
                         }
                         Button(communityText("Cancelar", "Cancel"), role: .cancel) { self.draft = nil }
@@ -662,12 +683,13 @@ struct BBCommunityDetail: View {
         }
         .confirmationDialog(communityText("¿Añadir esta tienda?", "Add this store?"),
                             isPresented: $confirmRadarSave, titleVisibility: .visible) {
-            Button(communityText("Guardar catálogo", "Save catalog")) { savingRadar = true }
+            Button(communityText("Guardar y activar", "Save and enable", portuguese: "Salvar e ativar")) { savingRadar = true }
             Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
             Text("\(item.catalog.name) · \(radarStore?.repository ?? "")\n" +
-                 communityText("Se guardará el catálogo en Mis tiendas. No se instala nada ni se activa en Inicio.",
-                               "This saves the catalog to My Stores. Nothing is installed or enabled on Home."))
+                 communityText("Se guardará y activará el catálogo en Inicio y Tiendas. No se instalará nada.",
+                               "This saves and enables the catalog in Home and Stores. Nothing will be installed.",
+                               portuguese: "O catálogo será salvo e ativado no Início e em Lojas. Nada será instalado."))
         }
         .confirmationDialog(communityText("¿Abrir en el navegador?", "Open in browser?"),
             isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),

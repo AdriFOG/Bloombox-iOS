@@ -402,16 +402,22 @@ print("PASS: active listings exclude unadded, disabled or retired stores; approv
 
 radar_detail = manual_community.split("struct BBCommunityDetail:", 1)[1].split("private struct BBRomDownloadButton:", 1)[0]
 assert 'Button { confirmRadarSave = true }' in radar_detail
-assert 'Button(communityText("Guardar catálogo", "Save catalog")) { savingRadar = true }' in radar_detail
+assert 'Button(communityText("Guardar y activar", "Save and enable", portuguese: "Salvar e ativar")) { savingRadar = true }' in radar_detail
 reviewed_save = radar_detail.split("private func addRadarStore(", 1)[1].split("private func romListings(", 1)[0]
 assert reviewed_save.index("preview: false") < reviewed_save.index("current.data == item.data") < reviewed_save.index("addReviewedRadar(")
 assert "bloomBoxCommunitySubscriptionsChanged" in reviewed_save
 radar_cache_save = catalog.split("func addReviewedRadar(", 1)[1].split("func remove(", 1)[0]
 assert "BBExternalStoreConsent.accepted" in radar_cache_save and "item.source == store.catalogURL" in radar_cache_save
 assert "saved.radarOrigin?.catalogKey == store.catalogKey" in radar_cache_save
-assert "radarOrigin: record.radarOrigin" in catalog and "defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? false" in catalog
+assert "radarOrigin: record.radarOrigin" in catalog and "defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? activateNew" in catalog
+assert "activateNew: Bool = false" in catalog
+assert "activateNew: true" in radar_cache_save
+manual_save = manual_community.split("if let draft {", 1)[1].split("} header:", 1)[0]
+assert "let isNew = !items.contains" in manual_save
+assert manual_save.index("guard externalAccepted") < manual_save.index("cache.save(draft, activateNew: isNew)")
+assert "Guardar y activar" in manual_save
 assert "catalog(origin, preview: false)" in catalog and "radarOrigin: origin" in catalog
-print("PASS: Radar preview saves only a confirmed catalog, preserves origin, defaults off, and refreshes by signed repository.")
+print("PASS: confirmed additions start enabled; existing preferences and signed origin gates are preserved.")
 
 assert "built-in-store-policy.signed.json" in built_in_policy
 assert "completionHandler(nil)" in built_in_policy and "key.isValidSignature" in built_in_policy
