@@ -3,6 +3,7 @@ import Foundation
 final class UserDefaults {
     static let standard = UserDefaults()
     var menuAnisetteURL = "https://new.ani.sidestore.io"
+    var menuAnisetteList = AnisetteServersManager.defaultSource
     var useOnDeviceAnisette = false
     var isAnisetteOfflineMode = false
     func bool(forKey key: String) -> Bool { false }
@@ -13,11 +14,22 @@ final class AuthManager {
     static let shared = AuthManager()
     var isAuthenticated = false
 }
+struct AnisetteServerItem {
+    let name: String
+    let address: String
+    var isHidden: Bool = false
+}
 actor AnisetteServersManager {
+    static let defaultSource = "https://servers.sidestore.io/servers.json"
+    var items: [AnisetteServerItem]?
+    func loadLocalServers() -> [AnisetteServerItem] {
+        items ?? [AnisetteServerItem(name: "fixture", address: UserDefaults.standard.menuAnisetteURL)]
+    }
+    func saveLocalServers(_ value: [AnisetteServerItem]) { items = value }
     static let shared = AnisetteServersManager()
     var visible = true
     func setVisible(_ flag: Bool) { visible = flag }
-    func getActiveServerURLs() -> [String] { visible ? [UserDefaults.standard.menuAnisetteURL] : [] }
+    func getActiveServerURLs() -> [String] { visible ? loadLocalServers().filter { !$0.isHidden }.map(\.address) : [] }
 }
 struct AnisetteConfig: Codable, Equatable {
     var clientInfo = "old"
@@ -34,7 +46,7 @@ actor AnisetteConfigManager {
     var config = AnisetteConfig()
     var writes = true
     func setWrites(_ value: Bool) { writes = value }
-    func hasConfigFile() -> Bool { FileManager.default.fileExists(atPath: configFileURL.path) }
+    nonisolated func hasConfigFile() -> Bool { FileManager.default.fileExists(atPath: configFileURL.path) }
     func deleteConfigFile() { try? FileManager.default.removeItem(at: configFileURL) }
     func loadConfig() -> AnisetteConfig { config }
     func saveConfig(_ value: AnisetteConfig) {
@@ -50,7 +62,7 @@ enum SideSign {
         var cleared = 0
         func clearCache() { cleared += 1 }
     }
-    enum ServerError: Error { case underlyingError(Int, String) }
+    enum ServerError: Error { case underlyingError(Int, String), invalidResponseFormat(rawPayload: String) }
     enum AnisetteError: Error { case badServerResponse(Int, String) }
 }
 // Match the pinned engine: OperationError.cancelled is a CancellationError, not an OperationError case.
@@ -63,6 +75,23 @@ struct ALTAccount {}
 struct ALTAppleAPISession {}
 class SignInFlowHandler {
     @MainActor var bbLoginVisible = true
+    @MainActor var bbLoginPermit: BBLoginPermit?
+}
+// Compile the real XPC adapter against local stand-ins for upstream types.
+protocol SignInHandler {}
+protocol AnisetteServerHandler {}
+struct ALTTeam { var name: String }
+struct ALTX509Certificate {}
+enum ALTTeamType { case fixture }
+enum RevokeDecision { case keepExisting }
+enum ProvisioningErrorDecision { case cancel }
+enum AccountRepairDecision { case cancel }
+struct CodeSignValidationReason {}
+struct StandaloneOperationContext {}
+struct FixturePhone { let id: String }
+enum TwoFactorRequest { case selectDeliveryMethod(Int, [FixturePhone]), trustedDevice, sms, voice }
+enum TwoFactorResponse {
+    case cancel, requestTrustedDevice, requestSMS(phoneID: String), requestVoice(phoneID: String), verificationCode(String)
 }
 final class SignInOperation {
     var signInHandler: AnyObject = SignInFlowHandler()

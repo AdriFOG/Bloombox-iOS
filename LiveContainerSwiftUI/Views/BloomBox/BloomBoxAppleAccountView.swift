@@ -380,7 +380,16 @@ struct BloomBoxAppleAccountView: View {
                     accountInfo = try? await BloomSignSourceAdapter.accountProfile(verify: false)
                     accountVerified = false
                 } else { accountVerified = true }
-            } catch { failure = t("No se confirmó la configuración completa. Revisa la sesión y el estado de firma; recuperación disponible.", "Full setup was not confirmed. Check session and signing status; recovery is available.") }
+            } catch {
+                let result = error as NSError
+                if result.domain == "BloomSignSource" && ["login-cancelled", "login-reported"].contains(result.localizedDescription) {
+                    return // Keep the stage-specific prompt. Cancellation is not a failed login.
+                }
+                failure = BloomBoxL10n.homePhraseUI(
+                    "Revisa la sesión y el estado de firma antes de volver a iniciar sesión.",
+                    "Check session and signing status before signing in again.",
+                    "Confira a sessão e a assinatura antes de iniciar a sessão novamente.")
+            }
         }
     }
 

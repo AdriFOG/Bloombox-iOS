@@ -30,6 +30,7 @@ core = engine / "SideStore/Core"
 operation = core / "Operations/StandaloneOperations/SignInOperation.swift"
 provider = core / "Anisette/AnisetteProvider.swift"
 flow = engine / "SideStore/Handlers/SignInFlowHandler.swift"
+screen = engine / "AltStore/Authentication/AuthenticationViewController.swift"
 auth = sign / "Sources/DeveloperPortal/Authentication.swift"
 remote = sign / "Sources/Anisette/RemoteAnisetteDataProvider.swift"
 logging = sign / "Sources/Logging.swift"
@@ -43,7 +44,7 @@ for function in ["verboseLog", "debugLog"]:
 
 edit(remote, "if let (data, response) = try? await URLSession.shared.data(for: postReq),", """let reply: (Data, URLResponse)?
                 if let attempt = BBLoginAttempt.current {
-                    let result = try await URLSession.shared.data(for: postReq)
+                    let result = try await URLSession.shared.data(for: postReq, delegate: BBLoginNoRedirect())
                     let http = result.1 as? HTTPURLResponse
                     try attempt.check(http, metadata: true)
                     // A legacy server may not implement v3. Never fall back on
@@ -58,22 +59,26 @@ edit(remote, "if let (data, response) = try? await URLSession.shared.data(for: p
                     reply = try? await URLSession.shared.data(for: postReq)
                 }
                 if let (data, response) = reply,""")
+edit(remote, "let (data, response) = try await URLSession.shared.data(for: request)",
+     """let (data, response) = try await URLSession.shared.data(for: request,
+            delegate: BBLoginAttempt.current == nil ? nil : BBLoginNoRedirect())""")
 edit(remote, "guard let httpResp = response as? HTTPURLResponse, httpResp.isSuccess else {",
      """try BBLoginAttempt.current?.check(response as? HTTPURLResponse)
         guard let httpResp = response as? HTTPURLResponse, httpResp.isSuccess else {""")
 edit(sign / "Sources/DeveloperPortal/DeveloperPortalAPI.swift", "let statusCode = httpResponse?.statusCode ?? 0",
-     "let statusCode = httpResponse?.statusCode ?? 0\n        try BBLoginAttempt.current?.check(httpResponse)", count=2)
+     "let statusCode = httpResponse?.statusCode ?? 0\n        try BBLoginAttempt.current?.check(httpResponse, data: data)", count=2)
 edit(auth, "let account = try await fetchAccount(session: session)",
      "BBLoginAttempt.current?.enter(.portal)\n        let account = try await fetchAccount(session: session)")
 edit(auth, "let statusCode = httpResponse?.statusCode ?? 0",
      """let statusCode = httpResponse?.statusCode ?? 0
-        try BBLoginAttempt.current?.check(httpResponse)""")
+        try BBLoginAttempt.current?.check(httpResponse, data: data)""")
 edit(auth, 'let errorDesc = status["em"] as? String', '''try BBLoginAttempt.current?.rejection(errorCode, operation: requestParameters["o"] as? String,
                                                    status: status, body: dictionary, http: statusCode)
             let errorDesc = status["em"] as? String''')
 for variable in ["httpResponse", "verifyHttpResponse"]:
     marker = f"= {variable}?.safeStatusCode ?? 0"
-    edit(auth, marker, marker + f"\n        try BBLoginAttempt.current?.check({variable})", count=2)
+    body = "verifyData" if variable == "verifyHttpResponse" else "data"
+    edit(auth, marker, marker + f"\n        try BBLoginAttempt.current?.check({variable}, data: {body})", count=2)
 
 # Do not rotate, change preferences or override an explicit choice during a login.
 edit(provider, "servers: UserDefaults.standard.disableAnisetteRotation ?",
@@ -87,7 +92,24 @@ edit(provider, "UserDefaults.standard.menuAnisetteURL = successfulServer.absolut
                     UserDefaults.standard.menuAnisetteURL = successfulServer.absoluteString
                 }""")
 
-edit(flow, "    private var isPresenterAvailable: Bool {", """    @MainActor var bbLoginVisible: Bool {
+# The original viewDidLoad forced a catalog sync even in offline mode. Its
+# saveLocalServers could silently replace the selection before the first tap.
+start = screen.read_text().index("        // fetch anisette servers asap")
+stop = screen.read_text().index("        self.signInButton.activityIndicatorView.style", start)
+edit(screen, screen.read_text()[start:stop], "")
+edit(screen, "    private weak var toastView: ToastView?", """    var bbLoginPermit: BBLoginPermit?
+    private var bbChecking: Task<Void, Never>?
+    private var bbChoice: CheckedContinuation<Int, Error>?
+    private weak var toastView: ToastView?""")
+edit(screen, "    @IBAction func authenticate()", "    func bbSubmit()")
+edit(screen, "    @IBAction func cancel(_ sender: UIBarButtonItem)\n    {",
+     "    @IBAction func cancel(_ sender: UIBarButtonItem)\n    {\n        bbStopCheck()")
+edit(screen, "        super.viewDidDisappear(animated)", """        super.viewDidDisappear(animated)
+        if isBeingDismissed || navigationController?.isBeingDismissed == true { bbStopCheck() }""")
+append(screen, "Screen.swift")
+edit(flow, "    private var isPresenterAvailable: Bool {", """    @MainActor var bbLoginPermit: BBLoginPermit? { presentedAuthVC?.bbLoginPermit }
+
+    @MainActor var bbLoginVisible: Bool {
         guard let screen = presentedAuthVC else { return false }
         return screen.viewIfLoaded?.window != nil && !screen.isBeingDismissed && !navigationController.isBeingDismissed
     }
@@ -117,6 +139,8 @@ edit(operation, r'''self.debugLog("[SignInOperation] finalizeAuthentication: Fai
      '''self.debugLog("[SignInOperation] Closing failed sign-in.")''')
 edit(operation, "let anisetteData = try await self.getAnisetteData()", """let anisetteData = try await self.getAnisetteData()
         try await self.bbCheckLogin()
+        guard let permit = await self.bbPermit else { throw CancellationError() }
+        try permit.validate()
         BBLoginAttempt.current?.enter(.apple)""")
 edit(operation, "AuthManager.shared.adsid = session.dsid",
      "try await self.bbCheckLogin()\n        AuthManager.shared.adsid = session.dsid")
@@ -136,6 +160,7 @@ edit(operation, "let team = try await self.fetchTeam(for: account, session: sess
         }""")
 append(operation, "Policy.swift")
 append(operation, "Interactive.swift")
+append(core / "Anisette/AnisetteConfigManager.swift", "Preflight.swift")
 append(core / "Anisette/AnisetteConfigManager.swift", "Sync.swift")
 
 # Validate every anchor before changing any file. Fail closed on source drift.

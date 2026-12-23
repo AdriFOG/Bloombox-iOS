@@ -56,20 +56,73 @@ enum BBLoginSync {
         return enabled(selected) && servers.contains(selected)
     }
 
-    static func fetch(_ endpoint: URL) async throws -> BBPublicClient {
+    // A single public GET. No application headers, cookies, redirects or URL supplied by a prompt.
+    static func request(_ endpoint: URL) throws -> URLRequest {
+        guard endpoint.absoluteString == AnisetteServersManager.defaultSource ||
+                (BBPublicClient.trusted("https://" + (endpoint.host ?? "")) &&
+                 endpoint.absoluteString == "https://" + (endpoint.host ?? "") + "/v3/client_info") else {
+            throw BBLoginNotice(.sync, action: .configuration)
+        }
+        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        request.httpShouldHandleCookies = false
+        return request
+    }
+
+    static func validate(_ response: URLResponse, endpoint: URL) throws {
+        guard let http = response as? HTTPURLResponse, http.url == endpoint else {
+            throw BBLoginNotice(.sync, action: .response)
+        }
+        let hold = http.value(forHTTPHeaderField: "Retry-After") != nil
+        if hold || http.statusCode == 429 { throw BBLoginNotice(.sync, http.statusCode, wait: true) }
+        if http.statusCode != 200 {
+            if endpoint.absoluteString == AnisetteServersManager.defaultSource && [502, 503].contains(http.statusCode) {
+                throw BBLoginNotice(.sync, http.statusCode, wait: true)
+            }
+            if [404, 405].contains(http.statusCode) {
+                throw BBLoginNotice(.sync, action: .configuration, status: http.statusCode)
+            }
+            throw BBLoginNotice(.sync, http.statusCode)
+        }
+        guard http.expectedContentLength <= 32768 else { throw BBLoginNotice(.sync, action: .response) }
+    }
+
+    static func publicData(_ endpoint: URL) async throws -> Data {
+        let request = try request(endpoint)
         let cfg = URLSessionConfiguration.ephemeral
         cfg.urlCache = nil
         cfg.httpCookieStorage = nil
         cfg.urlCredentialStorage = nil
         cfg.httpShouldSetCookies = false
-        cfg.timeoutIntervalForResource = 12
+        cfg.timeoutIntervalForResource = 6
         let session = URLSession(configuration: cfg, delegate: BBNoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(for: URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8))
-        guard let http = response as? HTTPURLResponse, http.url == endpoint else { throw BBLoginNotice(.sync, nil) }
-        let hold = http.value(forHTTPHeaderField: "Retry-After") != nil
-        guard http.statusCode == 200, !hold else { throw BBLoginNotice(.sync, http.statusCode, wait: hold) }
-        guard let values = BBPublicClient.decode(data) else { throw BBLoginNotice(.sync, nil) }
+        do {
+            try Task.checkCancellation()
+            #if canImport(FoundationNetworking)
+            let (data, response) = try await session.data(for: request)
+            try validate(response, endpoint: endpoint)
+            guard data.count <= 32768 else { throw BBLoginNotice(.sync, action: .response) }
+            #else
+            let (bytes, response) = try await session.bytes(for: request)
+            try validate(response, endpoint: endpoint)
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < 32768 else { throw BBLoginNotice(.sync, action: .response) }
+                data.append(byte)
+            }
+            #endif
+            try Task.checkCancellation()
+            return data
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            throw BBLoginNotice(.sync, error.errorCode)
+        }
+    }
+
+    static func fetch(_ endpoint: URL) async throws -> BBPublicClient {
+        guard let values = BBPublicClient.decode(try await publicData(endpoint)) else {
+            throw BBLoginNotice(.sync, action: .response)
+        }
         return values
     }
 
@@ -97,7 +150,10 @@ final class BBLoginManualSync: NSObject {
     @objc(runWithCheck:completion:)
     static func run(check: @escaping @MainActor @Sendable () -> Bool,
                     completion: @escaping @MainActor @Sendable (Bool) -> Void) {
+        guard !BBLoginPreflight.running else { completion(false); return }
+        BBLoginPreflight.running = true
         Task {
+            defer { BBLoginPreflight.running = false }
             let server = UserDefaults.standard.menuAnisetteURL
             let before = await AnisetteConfigManager.shared.loadConfig()
             let changed = try? await BBLoginSync.repair(server, before: before, check: {

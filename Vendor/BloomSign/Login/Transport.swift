@@ -6,6 +6,14 @@ import Foundation
 import FoundationNetworking
 #endif
 
+// Only interactive remote Anisette calls attach this per-task delegate.
+final class BBLoginNoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 public final class BBLoginAttempt: @unchecked Sendable {
     @TaskLocal public static var current: BBLoginAttempt?
     public enum Stage: Sendable { case anisette, apple, verification, account, sync, portal }
@@ -13,6 +21,10 @@ public final class BBLoginAttempt: @unchecked Sendable {
         public let code: Int
         public let wait: Bool
         public let confirmed: Bool
+    }
+
+    public struct Unreadable: Error, Sendable {
+        public let status: Int
     }
 
     private let lock = NSLock()
@@ -32,7 +44,7 @@ public final class BBLoginAttempt: @unchecked Sendable {
         if phase == .anisette || phase == .apple { phase = next }
     }
 
-    func check(_ response: HTTPURLResponse?, metadata: Bool = false) throws {
+    func check(_ response: HTTPURLResponse?, metadata: Bool = false, data: Data? = nil) throws {
         try Task.checkCancellation()
         guard let response else { throw URLError(.badServerResponse) }
         let status = response.statusCode
@@ -41,6 +53,17 @@ public final class BBLoginAttempt: @unchecked Sendable {
         if wait || [401, 403, 502, 503].contains(status) {
             let exact = response.url?.absoluteString == selected + "/v3/get_headers"
             throw Failure(code: status, wait: wait, confirmed: !wait && metadata && exact && stage == .anisette)
+        }
+        // Never let a gateway's HTML page look like a successful verification.
+        // No body or header values leave the transport.
+        if let data {
+            let start = String(decoding: data.prefix(256), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let html = response.mimeType?.lowercased() == "text/html" && !start.isEmpty &&
+                !start.hasPrefix("<?xml") && !start.hasPrefix("<plist") && !start.hasPrefix("{")
+            if html || start.hasPrefix("<!doctype html") || start.hasPrefix("<html") {
+                throw Unreadable(status: status)
+            }
         }
     }
 
@@ -55,7 +78,7 @@ public final class BBLoginAttempt: @unchecked Sendable {
         // exchange, a challenge, or an HTTP gateway error from Apple.
         if limit || [502, 503, -80045, -22441, -45063, -45061, 1100, 401, 403].contains(code) {
             throw Failure(code: code, wait: limit, confirmed: !limit && stage == .apple &&
-                operation == "init" && plain && http == 200)
+                operation == "init" && plain && http == 200 && ![502, 503].contains(code))
         }
     }
 }

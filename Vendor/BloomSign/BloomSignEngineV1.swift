@@ -44,6 +44,10 @@ final class BloomSignEngineV1: NSObject {
                 }
                 progress(1)
                 completion(nil)
+            } catch is CancellationError where operation == "account-login" {
+                completion("login-cancelled")
+            } catch is BBLoginNotice where operation == "account-login" {
+                completion("login-reported")
             } catch { completion("login-not-confirmed") }
         }
     }

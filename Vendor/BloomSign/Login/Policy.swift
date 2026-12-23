@@ -7,29 +7,48 @@ import FoundationNetworking
 import SideSign
 #endif
 
-struct BBLoginNotice: LocalizedError, Sendable {
+struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
     typealias Stage = BBLoginAttempt.Stage
-    enum Action: Sendable { case sync, wait, offline, timeout, denied, reauthenticate, credentials, code, unknown }
+    enum Action: String, Sendable {
+        case sync, wait, offline, timeout, denied, reauthenticate, credentials, code, unknown
+        case provider, configuration, response, changed, busy, network
+    }
+    enum Check: String, Sendable { case skipped, unchanged, updated, kept, failed }
+    var check: Check = .skipped
+    // Diagnostics are deliberately closed over typed fields, never NSError.userInfo.
+    var debugDescription: String { diagnostic }
+    var diagnostic: String {
+        "stage=\(stage) class=\(action.rawValue) code=\(code.map(String.init) ?? "-") check=\(check.rawValue)"
+    }
     let stage: Stage
     let code: Int?
     let action: Action
 
-    init(_ stage: Stage, action: Action) {
+    init(_ stage: Stage, action: Action, status: Int? = nil) {
         self.stage = stage
-        self.code = nil
+        self.code = status
         self.action = action
+    }
+
+    static func transport(_ stage: Stage, _ failure: BBLoginAttempt.Failure) -> Self {
+        if !failure.wait, [502, 503].contains(failure.code), stage != .anisette {
+            return Self(stage, action: .response, status: failure.code)
+        }
+        return Self(stage, failure.code, wait: failure.wait)
     }
 
     init(_ stage: Stage, _ code: Int?, wait: Bool = false) {
         self.stage = stage
         self.code = code
         if wait { action = .wait; return }
-        switch code {
+        switch code ?? 0 {
         case 429, -22411, -20102, -21668: action = .wait
         case 1100: action = .reauthenticate
         case 401, 403: action = .denied
         case -1001: action = .timeout
         case -1009: action = .offline
+        case -1003, -1004, -1005, -1206...(-1200): action = .network
+        case 502 where stage == .sync, 503 where stage == .sync: action = .provider
         case -22406, -20101, -20209: action = .credentials
         case -21669: action = .code
         case 502, 503, -80045, -22441, -45063, -45061:
@@ -72,12 +91,37 @@ struct BBLoginNotice: LocalizedError, Sendable {
             detail = t("Revisa la cuenta y la contraseña.", "Check your account and password.", "Confira a conta e a senha.")
         case .code:
             detail = t("Revisa el código enviado por Apple.", "Check the code sent by Apple.", "Confira o código enviado pela Apple.")
-        case .sync:
-            detail = t("Revisa el servidor y la configuración de Anisette antes de continuar.", "Check the Anisette server and configuration before continuing.", "Verifique o servidor e a configuração do Anisette antes de continuar.")
-        case .unknown:
-            detail = t("Resultado sin confirmar. Comprueba el estado antes de continuar.", "Result unconfirmed. Check the current status before continuing.", "Resultado não confirmado. Confira o estado antes de continuar.")
+        case .configuration:
+            detail = t("Revisa la selección y los ajustes de Anisette.", "Check your Anisette selection and settings.", "Confira o servidor e os ajustes do Anisette.")
+        case .provider:
+            detail = t("Proveedor no disponible. Espera o elige otro en Anisette.", "Provider unavailable. Wait or choose another in Anisette.", "Provedor indisponível. Aguarde ou escolha outro no Anisette.")
+        case .network:
+            detail = t("No se pudo conectar de forma segura. Revisa la red.", "Secure connection failed. Check the network.", "Falha na conexão segura. Verifique a rede.")
+        case .changed:
+            detail = t("La configuración cambió. Inicia sesión de nuevo.", "Settings changed. Start sign-in again.", "Os ajustes mudaram. Inicie a sessão novamente.")
+        case .busy:
+            detail = t("Ya hay una comprobación en curso.", "A check is already running.", "Já há uma verificação em andamento.")
+        case .sync, .unknown, .response:
+            if stage == .verification {
+                detail = t("Verificación sin confirmar. Espera y no solicites otro código.", "Verification unconfirmed. Wait and do not request another code.", "Verificação não confirmada. Aguarde e não solicite outro código.")
+            } else if stage == .portal || stage == .account {
+                detail = t("Comprueba la sesión más tarde sin cerrarla.", "Check your session later without signing out.", "Confira a sessão mais tarde sem sair.")
+            } else if stage == .apple && (code == 502 || code == 503 || action != .sync) {
+                detail = t("Respuesta de Apple no válida o servicio ocupado. Espera antes de continuar.", "Invalid Apple response or busy service. Wait before continuing.", "Resposta inválida da Apple ou serviço ocupado. Aguarde antes de continuar.")
+            } else if action == .response {
+                detail = t("Respuesta no válida. Revisa el proveedor de Anisette.", "Invalid response. Check the Anisette provider.", "Resposta inválida. Confira o provedor do Anisette.")
+            } else {
+                detail = t("Revisa el servidor y la configuración de Anisette antes de continuar.", "Check the Anisette server and configuration before continuing.", "Verifique o servidor e a configuração do Anisette antes de continuar.")
+            }
         }
-        return name + (code.map { " (\($0))" } ?? "") + " · " + detail
+        let suffix: String
+        switch check {
+        case .updated: suffix = t("Metadatos actualizados.", "Metadata updated.", "Metadados atualizados.")
+        case .unchanged: suffix = t("Metadatos sin cambios.", "Metadata unchanged.", "Metadados sem alterações.")
+        case .kept: suffix = t("Ajustes conservados.", "Settings preserved.", "Ajustes preservados.")
+        case .failed, .skipped: suffix = ""
+        }
+        return name + (code.map { " (\($0))" } ?? "") + " · " + detail + (suffix.isEmpty ? "" : " " + suffix)
     }
 }
 
@@ -94,6 +138,10 @@ struct BBPublicClient: Equatable, Sendable {
     let client: String
     let agent: String
     let xcode: String?
+
+    func matches(_ config: AnisetteConfig) -> Bool {
+        client == config.clientInfo && agent == config.userAgent && (xcode == nil || xcode == config.customXcodeVersion)
+    }
 
     static func trusted(_ address: String) -> Bool {
         ["https://new.ani.sidestore.io", "https://mac-ani.jkcoxson.com", "https://ani.sidestore.io"].contains(address)
@@ -131,7 +179,7 @@ enum BBLoginBudget {
             do {
                 return try await BBLoginAttempt.$current.withValue(trace) { try await attempt(trace) }
             } catch let failure as BBLoginAttempt.Failure {
-                let issue = BBLoginNotice(trace.stage, failure.code, wait: failure.wait)
+                let issue = BBLoginNotice.transport(trace.stage, failure)
                 guard pass == 0, failure.confirmed, issue.action == .sync,
                       BBPublicClient.trusted(selected) else { throw issue }
                 try await check()

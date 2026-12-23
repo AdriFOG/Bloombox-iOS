@@ -8,50 +8,74 @@ private extension SignInOperation {
         }
     }
 
+    @MainActor private var bbPermit: BBLoginPermit? {
+        if let native = signInHandler as? SignInFlowHandler { return native.bbLoginPermit }
+        return (signInHandler as? BloomSignAuthHandler)?.bbLoginPermit
+    }
+
     func bbAuthenticate(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {
-        let selected = UserDefaults.standard.menuAnisetteURL
+        guard let permit = await bbPermit else { throw CancellationError() }
+        try permit.validate()
+        let selected = permit.selected
         let before = await AnisetteConfigManager.shared.loadConfig()
         let initiallyEligible = await BBLoginSync.active(selected)
+        let manager = AnisetteConfigManager.shared
+        // Compare the original in-memory provisioning state only during this submission.
+        let initialBlob = initiallyEligible && permit.allowRepair ? manager.anisetteAdiBlob : nil
         func identity() -> String? {
-            let manager = AnisetteConfigManager.shared
-            return BBLoginIdentity.existing(manager.anisetteIdentifier, manager.anisetteAdiBlob)
+            guard let initialBlob, manager.anisetteAdiBlob == initialBlob else { return nil }
+            return BBLoginIdentity.existing(manager.anisetteIdentifier, initialBlob)
         }
-        let original = initiallyEligible ? identity() : nil
+        let original = identity()
         var repaired = false
-        return try await BBLoginBudget.run(selected: selected, check: {
-            try await self.bbCheckLogin()
-            if repaired {
-                guard await BBLoginSync.active(selected), let original, identity() == original else {
-                    throw BBLoginNotice(.sync, nil)
+        do {
+            return try await BBLoginBudget.run(selected: selected, check: {
+                try await self.bbCheckLogin()
+                try permit.validate()
+                if repaired {
+                    guard await BBLoginSync.active(selected), let original, identity() == original else {
+                        throw BBLoginNotice(.sync, nil)
+                    }
                 }
-            }
-        }, attempt: { trace in
-            do {
-                return try await self.signIn(appleID: appleID, password: password)
-            } catch let failure as BBLoginAttempt.Failure {
-                throw failure
-            } catch {
-                throw Self.bbClassify(error, stage: trace.stage)
-            }
-        }, repair: {
-            guard let original, identity() == original else { return false }
-            repaired = try await BBLoginSync.repair(selected, before: before, check: self.bbCheckLogin)
-            return repaired
-        })
+            }, attempt: { trace in
+                do {
+                    return try await self.signIn(appleID: appleID, password: password)
+                } catch let failure as BBLoginAttempt.Failure {
+                    throw failure
+                } catch {
+                    throw Self.bbClassify(error, stage: trace.stage)
+                }
+            }, repair: {
+                guard let original, identity() == original else { return false }
+                repaired = try await BBLoginSync.repair(selected, before: before, check: {
+                    try await self.bbCheckLogin()
+                    try permit.validate()
+                    guard identity() == original else { throw BBLoginNotice(.sync, action: .changed) }
+                })
+                return repaired
+            })
+        } catch var notice as BBLoginNotice {
+            notice.check = notice.stage == .sync ? .failed : (repaired ? .updated : permit.status)
+            throw notice
+        }
     }
 
     static func bbClassify(_ error: Error, stage: BBLoginAttempt.Stage) -> Error {
         if let issue = error as? BBLoginNotice { return issue }
+        if let failure = error as? BBLoginAttempt.Unreadable {
+            return BBLoginNotice(stage, action: .response, status: failure.status)
+        }
         if let failure = error as? BBLoginAttempt.Failure {
-            return BBLoginNotice(stage, failure.code, wait: failure.wait)
+            return BBLoginNotice.transport(stage, failure)
         }
         if error is CancellationError { return OperationError.cancelled }
         if let network = error as? URLError {
             if network.code == .cancelled { return OperationError.cancelled }
             return BBLoginNotice(stage, network.errorCode)
         }
-        if let server = error as? SideSign.ServerError, case .underlyingError(let code, _) = server {
-            return BBLoginNotice(stage, code)
+        if let server = error as? SideSign.ServerError {
+            if case .underlyingError(let code, _) = server { return BBLoginNotice(stage, code) }
+            return BBLoginNotice(stage, action: .response)
         }
         if let anisette = error as? SideSign.AnisetteError, case .badServerResponse(let status, _) = anisette {
             return BBLoginNotice(stage, status)
@@ -79,7 +103,7 @@ extension SignInOperation {
             return try await BBLoginAttempt.$current.withValue(trace) { try await work() }
         } catch {
             let safe = bbClassify(error, stage: .portal)
-            guard let notice = safe as? BBLoginNotice, notice.action != .unknown else { throw error }
+            guard let notice = safe as? BBLoginNotice, notice.action != .unknown || notice.code != nil else { throw error }
             throw notice
         }
     }

@@ -11,10 +11,11 @@ with tempfile.TemporaryDirectory() as tmp:
     target = Path(tmp) / "login"
     subprocess.run(["swiftc", "-swift-version", "6", "-typecheck", vendor / "Transport.swift"], check=True)
     joined = Path(tmp) / "Interactive.swift"
-    joined.write_text((here / "Stubs.swift").read_text() + "\n" + (vendor / "Interactive.swift").read_text()
-                      + "\n" + (here / "Tests.swift").read_text())
+    bridge = (vendor.parent / "BloomSignAuthHandler.swift").read_text().replace("import SideSign", "")
+    joined.write_text((here / "Stubs.swift").read_text() + "\n" + bridge + "\n" + (vendor / "Interactive.swift").read_text()
+                      + "\n" + (here / "Tests.swift").read_text() + "\n" + (here / "PreflightTests.swift").read_text())
     subprocess.run(["swiftc", "-swift-version", "5", "-parse-as-library", vendor / "Transport.swift",
-                    vendor / "Policy.swift", vendor / "Sync.swift", joined, "-o", target], check=True)
+                    vendor / "Policy.swift", vendor / "Preflight.swift", vendor / "Sync.swift", joined, "-o", target], check=True)
     subprocess.run([target, Path(tmp) / "config.json"], check=True)
 
 for name in ["build", "fast-fixes"]:
@@ -38,5 +39,11 @@ if len(sys.argv) > 1:
     assert 'codeAlreadySent: pushedCode' in auth and 'PushedCodeState.handled' in auth
     assert 'try BBLoginAttempt.current?.rejection' in auth
     assert 'guard BBLoginAttempt.current == nil' in (src / "Logging.swift").read_text()
-    assert 'metadata: true' in (src / "Anisette/RemoteAnisetteDataProvider.swift").read_text()
+    remote = (src / "Anisette/RemoteAnisetteDataProvider.swift").read_text()
+    assert "metadata: true" in remote and remote.count("BBLoginNoRedirect()") == 2
+    screen = (tree / "AltStore/Authentication/AuthenticationViewController.swift").read_text()
+    assert "forceRemote: true" not in screen and "bbStopCheck()" in screen
+    assert screen.index("BBLoginPreflight.prepare") < screen.index("                bbSubmit()")
+    assert bridge.index("BBLoginPreflight.prepare") < bridge.index('ask("credentials")')
+    assert "try permit.validate()" in op and "data: verifyData" in auth
     print("PASS: two login entry points share one guarded engine; existing pushed-code path intact")

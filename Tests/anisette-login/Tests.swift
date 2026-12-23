@@ -6,6 +6,7 @@ import FoundationNetworking
 @main struct LoginChecks {
     static func main() async throws {
         try await verify()
+        try await verifyPreflight()
     }
 
     static func verify() async throws {
