@@ -40,7 +40,7 @@ struct BloomNotchPreferences: Codable, Equatable {
     static let key = "BloomBox.GuestNavigation.v1"
     static let changed = Notification.Name("BloomBox.GuestNavigationChanged")
     static let defaultSlots: [String] = ["home", "recent", "quick"]
-    private static var store: UserDefaults { LCUtils.appGroupUserDefault ?? .standard }
+    private static var store: UserDefaults { LiveContainerPreferencesAdapter.guestNavigationDefaults }
 
     var style = Style.classic
     var slots = BloomNotchPreferences.defaultSlots
@@ -834,17 +834,9 @@ public final class BloomNotchHostView: UIView {
     }
 
     private func recentWindows() -> [BloomNotchRecent] {
-        let manager = MultitaskDockManager.shared
-        let windows = manager.windowHostingView.subviews
-        let byView = Dictionary(manager.apps.compactMap { app in
-            app.view.map { (ObjectIdentifier($0), app) }
-        }, uniquingKeysWith: { first, _ in first })
-        return windows.reversed().compactMap { view in
-            guard let app = byView[ObjectIdentifier(view)],
-                  let controller = view._viewDelegate() as? DecoratedAppSceneViewController else { return nil }
-            return BloomNotchRecent(id: app.appUUID, name: app.appName,
-                                    running: controller.appSceneVC?.isAppRunning == true,
-                                    current: app.appUUID == identifier, minimized: view.isHidden)
+        BloomBoxNikaidoGuestWindowAdapter.recentWindows().map { item in
+            BloomNotchRecent(id: item.id, name: item.name, running: item.running,
+                             current: item.id == identifier, minimized: item.minimized)
         }
     }
 
@@ -862,7 +854,7 @@ public final class BloomNotchHostView: UIView {
                 guard let self, self.panelAction == .recent,
                       self.recentWindows().contains(where: { $0.id == id && $0.running }) else { return }
                 self.dismissImmediately()
-                _ = MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: id)
+                BloomBoxNikaidoGuestWindowAdapter.bringToFront(id)
             }, dismiss: { [weak self] in
                 guard self?.panelAction == action else { return }
                 self?.collapse(animated: true)

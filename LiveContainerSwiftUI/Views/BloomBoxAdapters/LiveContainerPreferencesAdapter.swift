@@ -8,6 +8,8 @@ enum LiveContainerPreferencesAdapter {
         LCUtils.appGroupUserDefault
     }
 
+    static var guestNavigationDefaults: UserDefaults { LCUtils.appGroupUserDefault ?? .standard }
+
     // The reset engine may delete only host-private storage. A known or
     // ambiguous app group is always treated as shared, even if inaccessible.
     static var privateDocuments: URL { LCPath.docPath }
