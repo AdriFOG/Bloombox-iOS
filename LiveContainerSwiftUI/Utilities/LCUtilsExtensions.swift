@@ -24,6 +24,39 @@ extension LCUtils {
             : "JITLess necesita un certificado de firma en iOS 26 y posteriores, incluso con JIT activado. Abre Ajustes de BloomBox > Seguridad e importa el certificado de SideStore o tu P12. Si aún no tienes certificado, configura tu cuenta Apple en BloomBox. El pairing por sí solo no proporciona un certificado."
     }
 
+    static var bloomBoxJITLessRepairLabel: String {
+        if BloomBoxL10n.isBrazilianPortuguese { return "Resolver" }
+        return BloomBoxL10n.isEnglish ? "Fix" : "Solucionar"
+    }
+
+    static var bloomBoxJITLessRepairPrompt: String {
+        if BloomBoxL10n.isBrazilianPortuguese {
+            return "O certificado de assinatura está ausente. Resolver importa o certificado do SideStore do mesmo time de assinatura e tenta abrir o app novamente."
+        }
+        return BloomBoxL10n.isEnglish
+            ? "The signing certificate is missing or unavailable. Fix imports the bundled SideStore certificate for this signing team and continues the app launch."
+            : "El certificado de firma falta o no está disponible. Solucionar importa el certificado de SideStore del mismo equipo de firma y continúa la apertura de la app."
+    }
+
+    static func bloomBoxJITLessRepairResult(_ success: Bool) -> String {
+        if BloomBoxL10n.isBrazilianPortuguese {
+            return success
+                ? "Certificado importado. Abra o app novamente."
+                : "Não foi possível importar o certificado. Abra Ajustes → Segurança → Importar certificado do SideStore. Se ele não existir, conclua a configuração da conta Apple."
+        }
+        return BloomBoxL10n.isEnglish
+            ? (success ? "Certificate imported. Open the app again."
+                       : "Could not import the certificate. Open Settings → Security → Import certificate from SideStore. If none exists, finish setting up your Apple account.")
+            : (success ? "Certificado importado. Vuelve a abrir la app."
+                       : "No se pudo importar el certificado. Abre Ajustes → Seguridad → Importar certificado de SideStore. Si aún no existe, termina de configurar tu cuenta Apple.")
+    }
+
+    static func bloomBoxIsJITLessCertificateError(_ message: String) -> Bool {
+        message == bloomBoxJITLessSetupMessage ||
+        message.hasPrefix("JITLess needs a signing certificate on iOS 26 and later") ||
+        message.hasPrefix("JITLess mode is required")
+    }
+
     // Reuse only the already-authorized bundled SideStore keychain entries.
     // Automatic recovery never replaces an existing complete certificate,
     // creates/revokes Apple certificates, exports secrets or contacts a server.

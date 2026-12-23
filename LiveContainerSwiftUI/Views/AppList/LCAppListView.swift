@@ -588,6 +588,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var compatibilityForceJIT = false
     
     @StateObject private var runWhenMultitaskAlert = YesNoHelper()
+    @StateObject private var jitlessRepairAlert = YesNoHelper()
+    @State private var jitlessRepairPromptActive = false
     
     @StateObject private var generatedIconStyleSelector = AlertHelper<GeneratedIconStyle>()
     
@@ -1561,7 +1563,19 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     private var launcherInstallPresentation: some View {
         launcherNavigation
         .alert("lc.common.error".loc, isPresented: $errorShow){
-            if errorInfo == LCUtils.bloomBoxJITLessSetupMessage {
+            if LCUtils.bloomBoxIsJITLessCertificateError(errorInfo) {
+                Button(LCUtils.bloomBoxJITLessRepairLabel) {
+                    Task { @MainActor in
+                        // User pressed Fix; reuse the existing same-team import.
+                        let success = LCUtils.bloomBoxImportBundledJITLessCertificate(replaceExisting: true)
+                        // Wait for the system error alert to dismiss before reporting.
+                        do { try await Task.sleep(nanoseconds: 450_000_000) }
+                        catch { return }
+                        guard !errorShow else { return }
+                        errorInfo = LCUtils.bloomBoxJITLessRepairResult(success)
+                        errorShow = true
+                    }
+                }
                 Button(BloomBoxL10n.isEnglish ? "Open settings" : "Abrir ajustes") {
                     sharedModel.selectedTab = .settings
                 }
@@ -1667,6 +1681,16 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             })
         } message: {
             Text("lc.appList.installReplaceTip".loc)
+        }
+        .alert("lc.common.error".loc, isPresented: $jitlessRepairAlert.show) {
+            Button(LCUtils.bloomBoxJITLessRepairLabel) {
+                jitlessRepairAlert.close(result: true)
+            }
+            Button("lc.common.cancel".loc, role: .cancel) {
+                jitlessRepairAlert.close(result: false)
+            }
+        } message: {
+            Text(LCUtils.bloomBoxJITLessRepairPrompt)
         }
         .alert("lc.webView.runApp".loc, isPresented: $runWhenMultitaskAlert.show) {
             Button(role: .destructive) {
@@ -3398,6 +3422,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 }
             }
         }
+    }
+
+    @MainActor func showJITLessRepairAlert() async -> Bool? {
+        guard !jitlessRepairPromptActive else { return false }
+        jitlessRepairPromptActive = true
+        defer { jitlessRepairPromptActive = false }
+        return await jitlessRepairAlert.open()
     }
 
     func showRunWhenMultitaskAlert() async -> Bool? {
