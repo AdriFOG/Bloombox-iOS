@@ -36,7 +36,12 @@ final class BloomSignEngineV1: NSObject {
                 let result = try await signIn.execute()
                 guard AuthManager.shared.isAuthenticated, result.certificate != nil,
                       UserDefaults.standard.isDeviceRegistered else { completion("setup-incomplete"); return }
-                _ = try await DeveloperPortalProxy.shared.fetchAppIDs()
+                do {
+                    _ = try await SignInOperation.bbPortal { try await DeveloperPortalProxy.shared.fetchAppIDs() }
+                } catch let notice as BBLoginNotice {
+                    await handler.handleSignInResult(.failure(notice))
+                    throw notice
+                }
                 progress(1)
                 completion(nil)
             } catch { completion("login-not-confirmed") }

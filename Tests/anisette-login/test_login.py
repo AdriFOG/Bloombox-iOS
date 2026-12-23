@@ -1,0 +1,42 @@
+"""Offline checks. Optional argument is a disposable engine tree after integrate.py."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+here = Path(__file__).resolve().parent
+root = here.parents[1]
+vendor = root / "Vendor/BloomSign/Login"
+with tempfile.TemporaryDirectory() as tmp:
+    target = Path(tmp) / "login"
+    subprocess.run(["swiftc", "-swift-version", "6", "-typecheck", vendor / "Transport.swift"], check=True)
+    joined = Path(tmp) / "Interactive.swift"
+    joined.write_text((here / "Stubs.swift").read_text() + "\n" + (vendor / "Interactive.swift").read_text()
+                      + "\n" + (here / "Tests.swift").read_text())
+    subprocess.run(["swiftc", "-swift-version", "5", "-parse-as-library", vendor / "Transport.swift",
+                    vendor / "Policy.swift", vendor / "Sync.swift", joined, "-o", target], check=True)
+    subprocess.run([target, Path(tmp) / "config.json"], check=True)
+
+for name in ["build", "fast-fixes"]:
+    workflow = (root / f".github/workflows/{name}.yml").read_text()
+    assert workflow.count("python3 Vendor/BloomSign/Login/integrate.py bloomsign-source") == 1
+    assert "044bd72ad4eb270c3900bd04dc6f508d0ac474db" in workflow
+hooks = (root / "SideStoreSupport/SideStoreHooks.m").read_text()
+assert "BBLoginManualSync" in hooks and "startSync:NO" not in hooks and "BBAnisetteShouldAutoSync" not in hooks
+sync = (vendor / "Sync.swift").read_text()
+for forbidden in ("anisetteAdiBlob", "anisetteIdentifier", "resolveDeviceIdentifier", "resetToDefaults",
+                  "saveServerHeaders", "signOut(", "setValue(", "print(", "Keychain", "password"):
+    assert forbidden not in sync
+if len(sys.argv) > 1:
+    tree = Path(sys.argv[1])
+    op = (tree / "SideStore/Core/Operations/StandaloneOperations/SignInOperation.swift").read_text()
+    assert "AuthManager.shared.signOut()" not in op
+    assert "self.bbAuthenticate(" in op and "BBLoginAttempt.current?.enter(.verification)" in op
+    assert op.count("try await self.provision(") == 1
+    src = tree / "Dependencies/SideSign/Sources"
+    auth = (src / "DeveloperPortal/Authentication.swift").read_text()
+    assert 'codeAlreadySent: pushedCode' in auth and 'PushedCodeState.handled' in auth
+    assert 'try BBLoginAttempt.current?.rejection' in auth
+    assert 'guard BBLoginAttempt.current == nil' in (src / "Logging.swift").read_text()
+    assert 'metadata: true' in (src / "Anisette/RemoteAnisetteDataProvider.swift").read_text()
+    print("PASS: two login entry points share one guarded engine; existing pushed-code path intact")

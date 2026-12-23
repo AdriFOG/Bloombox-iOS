@@ -1,0 +1,61 @@
+// BloomBox integration, scoped to the interactive SignInOperation task.
+// Capture status at the point where the transport would otherwise discard it.
+// Never retain request/response bodies, URLs with query strings, or account data.
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public final class BBLoginAttempt: @unchecked Sendable {
+    @TaskLocal public static var current: BBLoginAttempt?
+    public enum Stage: Sendable { case anisette, apple, verification, account, sync, portal }
+    public struct Failure: Error, Sendable {
+        public let code: Int
+        public let wait: Bool
+        public let confirmed: Bool
+    }
+
+    private let lock = NSLock()
+    private var phase: Stage = .anisette
+    public let selected: String
+    public init(selected: String) { self.selected = selected }
+    public var stage: Stage {
+        lock.lock()
+        defer { lock.unlock() }
+        return phase
+    }
+
+    public func enter(_ next: Stage) {
+        lock.lock()
+        defer { lock.unlock() }
+        // A recursive post-2FA authentication must never regain retry eligibility.
+        if phase == .anisette || phase == .apple { phase = next }
+    }
+
+    func check(_ response: HTTPURLResponse?, metadata: Bool = false) throws {
+        try Task.checkCancellation()
+        guard let response else { throw URLError(.badServerResponse) }
+        let status = response.statusCode
+        // A server hold (delta seconds, date, or malformed) always suppresses replay.
+        let wait = response.value(forHTTPHeaderField: "Retry-After") != nil || status == 429
+        if wait || [401, 403, 502, 503].contains(status) {
+            let exact = response.url?.absoluteString == selected + "/v3/get_headers"
+            throw Failure(code: status, wait: wait, confirmed: !wait && metadata && exact && stage == .anisette)
+        }
+    }
+
+    func rejection(_ code: Int, operation: String?, status: [String: any Sendable],
+                   body: [String: any Sendable], http: Int) throws {
+        guard code != 0 else { return }
+        let hint = status["hsc"] as? Int
+        let plain = status["au"] == nil && body["au"] == nil && body["spd"] == nil &&
+            (status["hsc"] == nil || hint == 200)
+        let limit = hint == 429 || [-22411, -20102, -21668, 429].contains(code)
+        // A rejection during init is unambiguous. Never replay complete, token
+        // exchange, a challenge, or an HTTP gateway error from Apple.
+        if limit || [502, 503, -80045, -22441, -45063, -45061, 1100, 401, 403].contains(code) {
+            throw Failure(code: code, wait: limit, confirmed: !limit && stage == .apple &&
+                operation == "init" && plain && http == 200)
+        }
+    }
+}

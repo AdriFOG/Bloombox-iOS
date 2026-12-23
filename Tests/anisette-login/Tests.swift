@@ -1,0 +1,181 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+@main struct LoginChecks {
+    static func main() async throws {
+        try await verify()
+    }
+
+    static func verify() async throws {
+        let ud = UserDefaults.standard
+        let selected = ud.menuAnisetteURL
+        let cache = SideSign.AnisetteDataManager.shared
+        let manager = AnisetteConfigManager.shared
+        let before = await manager.loadConfig()
+        let sample = UUID().uuidString
+        precondition(BBLoginIdentity.existing(nil, "AQ==") == nil)
+        precondition(BBLoginIdentity.existing("unknown", "AQ==") == nil)
+        precondition(BBLoginIdentity.existing(sample, nil) == nil)
+        precondition(BBLoginIdentity.existing(sample, "") == nil)
+        precondition(BBLoginIdentity.existing(sample, "AQ==") == sample)
+        let raw = Data(#"{"client_info":"public","user_agent":"agent","deviceUniqueIdentifier":"reject","token":"reject","X-Apple-I-MD-LU":"reject"}"#.utf8)
+        let incoming = BBPublicClient.decode(raw)!
+        precondition(incoming == BBPublicClient(client: "public", agent: "agent", xcode: nil))
+        for bad in [#"{}"#, #"{"client_info":"a"}"#, #"{"client_info":"a\nb","user_agent":"agent"}"#,
+                    #"{"client_info":42,"user_agent":"agent"}"#,
+                    #"{"client_info":"a","clientInfo":"b","userAgent":"c"}"#, String(repeating: "x", count: 32769)] {
+            precondition(BBPublicClient.decode(Data(bad.utf8)) == nil)
+        }
+        for bad in [selected + ".evil.test", selected + "@evil.test", selected + "/path", "http://new.ani.sidestore.io", "https://other.test"] {
+            precondition(!BBPublicClient.trusted(bad))
+        }
+        typealias Issue = BBLoginNotice
+        let serverError = SideSign.ServerError.underlyingError(-22441, "503")
+        let issue = SignInOperation.bbClassify(serverError, stage: .apple) as? Issue
+        precondition(issue?.code == -22441 && issue?.message("en").contains("503") == false)
+        let cancelled = SignInOperation.bbClassify(URLError(.cancelled), stage: .apple) as? OperationError
+        precondition(cancelled == .cancelled)
+        let credential = SignInOperation.bbClassify(DeveloperPortalError.incorrectCredentials, stage: .apple) as? Issue
+        precondition(credential?.action == .credentials)
+        let gateway = SideSign.AnisetteError.badServerResponse(502, "ignored")
+        let rejected = SignInOperation.bbClassify(gateway, stage: .anisette) as? Issue
+        precondition(rejected?.action == .sync && rejected?.stage == .anisette)
+        let twoFactor = SignInOperation.bbClassify(DeveloperPortalError.tooManyAttempts, stage: .verification) as? Issue
+        precondition(twoFactor?.action == .wait && twoFactor?.stage == .verification)
+        var portalCalls = 0
+        do {
+            let _: Void = try await SignInOperation.bbPortal {
+                portalCalls += 1
+                throw SideSign.ServerError.underlyingError(1100, "ignored")
+            }
+            preconditionFailure("unexpected portal success")
+        } catch let notice as Issue {
+            precondition(notice.stage == .portal && notice.action == .reauthenticate && portalCalls == 1)
+        }
+        for (code, action) in [(401, Issue.Action.denied), (403, .denied), (1100, .reauthenticate),
+                               (-1001, .timeout), (-1009, .offline), (429, .wait), (-22411, .wait),
+                               (-20102, .wait), (-21668, .wait), (-22406, .credentials), (-21669, .code)] {
+            let issue = Issue(.apple, code)
+            precondition(issue.action == action)
+            precondition(Set(["es", "en", "pt-BR"].map { issue.message($0) }).count == 3)
+        }
+        for code in [502, 503, -80045, -22441, -45063, -45061] {
+            precondition(Issue(.apple, code).action == .sync)
+            precondition(Issue(.verification, code).action != .sync)
+            precondition(Issue(.portal, code).action != .sync)
+        }
+        let serverURL = URL(string: selected + "/v3/get_headers")!
+        func http(_ code: Int, _ headers: [String: String] = [:]) -> HTTPURLResponse {
+            HTTPURLResponse(url: serverURL, statusCode: code, httpVersion: nil, headerFields: headers)!
+        }
+        func simulate(_ expected: Int, _ repairs: Int, changed: Bool = true,
+                      address: String? = nil, cancel: Bool = false,
+                      fail: (BBLoginAttempt) throws -> Void) async {
+            var tries = 0, syncs = 0
+            do {
+                let _: Void = try await BBLoginBudget.run(selected: address ?? selected, check: {
+                    if cancel && syncs == 1 { throw CancellationError() }
+                }, attempt: { trace in
+                    precondition(BBLoginAttempt.current === trace)
+                    tries += 1
+                    try fail(trace)
+                    throw URLError(.badServerResponse)
+                }, repair: { syncs += 1; return changed })
+                preconditionFailure("unexpected success")
+            } catch {
+                precondition(tries == expected && syncs == repairs)
+                precondition(BBLoginAttempt.current == nil)
+            }
+        }
+        for code in [503, 502] {
+            await simulate(2, 1) { try $0.check(http(code), metadata: true) }
+            await simulate(1, 1, changed: false) { try $0.check(http(code), metadata: true) }
+            await simulate(1, 1, cancel: true) { try $0.check(http(code), metadata: true) }
+            await simulate(1, 0, address: "https://untrusted.test") { try $0.check(http(code), metadata: true) }
+            await simulate(1, 0) { try $0.check(http(code)) }
+            for hold in ["120", "Wed, 21 Oct 2037 07:28:00 GMT", "invalid"] {
+                await simulate(1, 0) { try $0.check(http(code, ["Retry-After": hold]), metadata: true) }
+            }
+        }
+        for code in [429, 401, 403] { await simulate(1, 0) { try $0.check(http(code), metadata: true) } }
+        for code in [-80045, -22441, -45063, -45061] {
+            await simulate(2, 1) { $0.enter(.apple); try $0.rejection(code, operation: "init", status: [:], body: [:], http: 200) }
+            await simulate(1, 0) { $0.enter(.apple); try $0.rejection(code, operation: "complete", status: [:], body: [:], http: 200) }
+            await simulate(1, 0) { $0.enter(.apple); try $0.rejection(code, operation: "init", status: ["hsc":409], body: [:], http: 200) }
+            await simulate(1, 0) { $0.enter(.verification); $0.enter(.apple); try $0.rejection(code, operation: "init", status: [:], body: [:], http: 200) }
+        }
+        for code in [-22411, -20102, -21668, -22406, 401, 403, 429, 1100] {
+            await simulate(1, 0) { $0.enter(.apple); try $0.rejection(code, operation: "init", status: [:], body: [:], http: 200) }
+        }
+        await simulate(1, 0) { _ in throw URLError(.timedOut) }
+        await simulate(1, 0) { _ in throw URLError(.notConnectedToInternet) }
+        await simulate(1, 0) { _ in throw CancellationError() }
+        print("PASS: typed stages, ES/EN/PT, limits, Retry-After, cancellation, ambiguous results and 2FA")
+        func sync() async throws -> Bool {
+            try await BBLoginSync.repair(selected, before: before, check: {}, download: { url in
+                precondition(url.absoluteString == selected + "/v3/client_info")
+                return incoming
+            })
+        }
+        ud.useOnDeviceAnisette = true
+        var changed = try await sync()
+        precondition(!changed)
+        ud.useOnDeviceAnisette = false
+        ud.isAnisetteOfflineMode = true
+        changed = try await sync()
+        precondition(!changed)
+        ud.isAnisetteOfflineMode = false
+        AuthManager.shared.isAuthenticated = true
+        changed = try await sync()
+        precondition(!changed)
+        AuthManager.shared.isAuthenticated = false
+        await AnisetteServersManager.shared.setVisible(false)
+        changed = try await sync()
+        precondition(!changed)
+        await AnisetteServersManager.shared.setVisible(true)
+        changed = try await BBLoginSync.repair(selected, before: before, check: {}, download: { _ in
+            ud.menuAnisetteURL = "https://mac-ani.jkcoxson.com"
+            return incoming
+        })
+        precondition(!changed)
+        ud.menuAnisetteURL = selected
+        do {
+            _ = try await BBLoginSync.repair(selected, before: before, check: {}, download: { _ in
+                throw URLError(.timedOut)
+            })
+            preconditionFailure("timeout ignored")
+        } catch let notice as Issue { precondition(notice.stage == .sync && notice.action == .timeout) }
+        var checking = 0
+        do {
+            _ = try await BBLoginSync.repair(selected, before: before, check: {
+                checking += 1
+                if checking > 1 { throw CancellationError() }
+            }, download: { _ in incoming })
+            preconditionFailure("dismissal ignored")
+        } catch is CancellationError {}
+        let unchanged = await manager.loadConfig()
+        precondition(unchanged == before)
+        await manager.setWrites(false)
+        changed = try await sync()
+        precondition(!changed)
+        await manager.setWrites(true)
+        var attempts = 0
+        let result = try await BBLoginBudget.run(selected: selected, check: {}, attempt: { trace in
+            attempts += 1
+            if attempts == 1 { try trace.check(http(503), metadata: true) }
+            return 42
+        }, repair: sync)
+        let after = await manager.loadConfig()
+        precondition(result == 42 && attempts == 2 && after.clientInfo == "public" && after.userAgent == "agent")
+        precondition(after.customDeviceID == before.customDeviceID && after.customLocalUserID == before.customLocalUserID)
+        precondition(after.customXcodeVersion == before.customXcodeVersion)
+        changed = try await sync()
+        precondition(!changed)
+        changed = try await BBLoginSync.repair(selected, before: after, check: {}, download: { _ in incoming })
+        let clears = await cache.cleared
+        precondition(!changed && clears == 1)
+        print("PASS: trusted sync, hidden/offline/active account, races, failed write, no-op, readback and single successful replay")
+    }
+}

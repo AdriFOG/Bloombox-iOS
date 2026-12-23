@@ -65,6 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
+          python3 Vendor/BloomSign/Login/integrate.py bloomsign-source
           cat Vendor/BloomSign/BloomSignEngineV1.swift Vendor/BloomSign/BloomSignAuthHandler.swift >> "bloomsign-source/AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
           cat Vendor/BloomSign/BloomSignInstallHandler.swift >> "bloomsign-source/AltStore/Managing Apps/AppManager.swift"
           python3 - <<'PY'

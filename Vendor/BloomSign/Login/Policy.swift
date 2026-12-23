@@ -1,0 +1,144 @@
+// AGPL-3.0-or-later. The policy has no credential, OTP, or identity inputs.
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(SideSign)
+import SideSign
+#endif
+
+struct BBLoginNotice: LocalizedError, Sendable {
+    typealias Stage = BBLoginAttempt.Stage
+    enum Action: Sendable { case sync, wait, offline, timeout, denied, reauthenticate, credentials, code, unknown }
+    let stage: Stage
+    let code: Int?
+    let action: Action
+
+    init(_ stage: Stage, action: Action) {
+        self.stage = stage
+        self.code = nil
+        self.action = action
+    }
+
+    init(_ stage: Stage, _ code: Int?, wait: Bool = false) {
+        self.stage = stage
+        self.code = code
+        if wait { action = .wait; return }
+        switch code {
+        case 429, -22411, -20102, -21668: action = .wait
+        case 1100: action = .reauthenticate
+        case 401, 403: action = .denied
+        case -1001: action = .timeout
+        case -1009: action = .offline
+        case -22406, -20101, -20209: action = .credentials
+        case -21669: action = .code
+        case 502, 503, -80045, -22441, -45063, -45061:
+            action = stage == .apple || stage == .anisette ? .sync : .unknown
+        default: action = .unknown
+        }
+    }
+
+    var errorDescription: String? { message(Locale.preferredLanguages.first ?? "en") }
+    func message(_ language: String) -> String {
+        func t(_ es: String, _ en: String, _ pt: String) -> String {
+            language.hasPrefix("es") ? es : (language.hasPrefix("pt") ? pt : en)
+        }
+        let name: String
+        switch stage {
+        case .anisette: name = "Anisette"
+        case .apple: name = "Apple ID"
+        case .verification: name = t("Verificación de Apple", "Apple verification", "Verificação da Apple")
+        case .account: name = t("Cuenta Apple", "Apple Account", "Conta Apple")
+        case .sync: name = t("Sincronización de Anisette", "Anisette sync", "Sincronização do Anisette")
+        case .portal: name = t("Portal de Apple", "Apple portal", "Portal da Apple")
+        }
+        let detail: String
+        switch action {
+        case .wait:
+            detail = stage == .anisette || stage == .sync ?
+                t("Espera el plazo del servidor antes de continuar.", "Wait for the server limit to expire.", "Aguarde o prazo do servidor antes de continuar.") :
+                t("Espera el plazo del servicio. No pidas otro código.", "Wait for the service limit to expire. Do not request another code.", "Aguarde o prazo do serviço. Não solicite outro código.")
+        case .reauthenticate:
+            detail = t("Sesión caducada. Vuelve a iniciar sesión normalmente.", "Session expired. Sign in again normally.", "Sessão expirada. Inicie a sessão novamente.")
+        case .denied:
+            detail = stage == .anisette || stage == .sync ?
+                t("Acceso denegado. Revisa el servidor seleccionado.", "Access denied. Check the selected server.", "Acesso negado. Verifique o servidor selecionado.") :
+                t("Revisa el acceso de tu cuenta con Apple.", "Check your account access with Apple.", "Verifique o acesso à sua conta com a Apple.")
+        case .offline:
+            detail = t("Sin conexión. Comprueba tu red.", "Offline. Check your network.", "Sem conexão. Verifique a rede.")
+        case .timeout:
+            detail = t("Tiempo agotado. Comprueba la conexión y el estado de la sesión.", "Timed out. Check connectivity and session status.", "Tempo esgotado. Verifique a conexão e o estado da sessão.")
+        case .credentials:
+            detail = t("Revisa la cuenta y la contraseña.", "Check your account and password.", "Confira a conta e a senha.")
+        case .code:
+            detail = t("Revisa el código enviado por Apple.", "Check the code sent by Apple.", "Confira o código enviado pela Apple.")
+        case .sync:
+            detail = t("Revisa el servidor y la configuración de Anisette antes de continuar.", "Check the Anisette server and configuration before continuing.", "Verifique o servidor e a configuração do Anisette antes de continuar.")
+        case .unknown:
+            detail = t("Resultado sin confirmar. Comprueba el estado antes de continuar.", "Result unconfirmed. Check the current status before continuing.", "Resultado não confirmado. Confira o estado antes de continuar.")
+        }
+        return name + (code.map { " (\($0))" } ?? "") + " · " + detail
+    }
+}
+
+// Automatic replay must never trigger fresh provisioning or identity generation.
+enum BBLoginIdentity {
+    static func existing(_ identifier: String?, _ blob: String?) -> String? {
+        guard let identifier, UUID(uuidString: identifier) != nil || Data(base64Encoded: identifier)?.count == 16,
+              let blob, let data = Data(base64Encoded: blob), !data.isEmpty else { return nil }
+        return identifier
+    }
+}
+
+struct BBPublicClient: Equatable, Sendable {
+    let client: String
+    let agent: String
+    let xcode: String?
+
+    static func trusted(_ address: String) -> Bool {
+        ["https://new.ani.sidestore.io", "https://mac-ani.jkcoxson.com", "https://ani.sidestore.io"].contains(address)
+    }
+
+    static func decode(_ data: Data) -> Self? {
+        guard (1...32768).contains(data.count),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        func value(_ keys: [String]) -> String? {
+            let fields = keys.compactMap { json[$0] }
+            guard let first = fields.first as? String, fields.allSatisfy({ ($0 as? String) == first }),
+                  !first.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  first.utf8.count <= 1024, first.utf8.allSatisfy({ (32...126).contains($0) }) else { return nil }
+            return first
+        }
+        let versions = ["custom_xcode_version", "customXcodeVersion", "X-Xcode-Version", "xcodeVersion"]
+        let version = value(versions)
+        guard let client = value(["client_info", "clientInfo", "X-Mme-Client-Info"]),
+              let agent = value(["user_agent", "userAgent", "User-Agent"]),
+              version != nil || !versions.contains(where: { json[$0] != nil }) else { return nil }
+        return Self(client: client, agent: agent, xcode: version)
+    }
+}
+
+enum BBLoginBudget {
+    // This loop is scoped to one explicit credential submission and never
+    // includes team selection, certificate provisioning or registration.
+    static func run<T>(selected: String, check: () async throws -> Void,
+                       attempt: (BBLoginAttempt) async throws -> T,
+                       repair: () async throws -> Bool) async throws -> T {
+        for pass in 0...1 {
+            try await check()
+            try Task.checkCancellation()
+            let trace = BBLoginAttempt(selected: selected)
+            do {
+                return try await BBLoginAttempt.$current.withValue(trace) { try await attempt(trace) }
+            } catch let failure as BBLoginAttempt.Failure {
+                let issue = BBLoginNotice(trace.stage, failure.code, wait: failure.wait)
+                guard pass == 0, failure.confirmed, issue.action == .sync,
+                      BBPublicClient.trusted(selected) else { throw issue }
+                try await check()
+                try Task.checkCancellation()
+                guard try await repair() else { throw issue }
+            }
+        }
+        throw CancellationError()
+    }
+}

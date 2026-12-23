@@ -73,8 +73,8 @@ jobs:
   bloomsign_source:
     name: Compile pinned BloomSign engine from source
     if: >-
-      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') || github.head_ref == 'feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/modules-special-apps' || github.head_ref == 'feature/modules-special-apps') }}
-    runs-on: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') && 'macos-26-intel' || 'macos-latest' }}
+      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (github.ref == 'refs/heads/feature/bloomsign-integration' || (github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') || github.head_ref == 'feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/modules-special-apps' || github.head_ref == 'feature/modules-special-apps') }}
+    runs-on: ${{ (github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
     steps:
@@ -95,6 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
+          python3 Vendor/BloomSign/Login/integrate.py bloomsign-source
           cat Vendor/BloomSign/BloomSignEngineV1.swift Vendor/BloomSign/BloomSignAuthHandler.swift >> "bloomsign-source/AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
           cat Vendor/BloomSign/BloomSignInstallHandler.swift >> "bloomsign-source/AltStore/Managing Apps/AppManager.swift"
           python3 - <<'PY'
@@ -143,7 +144,7 @@ jobs:
       ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')) }}
     name: Build using xcodebuild command
     # The two arm64 attempts for the bridge failed before checkout.
-    runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') && 'macos-26-intel' || 'macos-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || (github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') && 'macos-26-intel' || 'macos-latest' }}
     env:
       scheme: LiveContainer
       archive_path: archive
@@ -545,8 +546,7 @@ jobs:
           "$RUNNER_TEMP/bloombox-account-tests"
       - name: Test SideStore login Anisette policy
         run: |
-          clang -fobjc-arc -framework Foundation Tests/anisette-login/main.m -o "$RUNNER_TEMP/bloombox-anisette-tests"
-          "$RUNNER_TEMP/bloombox-anisette-tests"
+          python3 Tests/anisette-login/test_login.py
       - name: Test remote Game compatibility profiles
         run: |
           swiftc LiveContainerSwiftUI/Utilities/BloomBoxGameProfileSchema.swift Tests/remote-game-profiles/main.swift -o "$RUNNER_TEMP/game-profiles-tests"
@@ -656,7 +656,7 @@ jobs:
           name: BloomSign-source-engine
           path: source-engine
       - name: Require native engine for main and performance builds
-        if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries' || github.ref == 'refs/heads/feature/modules-special-apps') || github.head_ref == 'feature/4.2-bloomperformance' || github.head_ref == 'feature/modules-special-apps'
+        if: (github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries' || github.ref == 'refs/heads/feature/modules-special-apps') || github.head_ref == 'feature/4.2-bloomperformance' || github.head_ref == 'feature/modules-special-apps'
         run: test "${{ needs.bloomsign_source.result }}" = success
       - name: Check out pinned dylibify source for Intel packaging
         if: runner.arch == 'X64'

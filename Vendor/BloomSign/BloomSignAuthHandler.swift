@@ -31,6 +31,8 @@ final class BloomSignAuthHandler: SignInHandler, AnisetteServerHandler, @uncheck
         return values[0]
     }
 
+    @MainActor private(set) var bbMayPromptAgain = false
+
     @MainActor func credentials() async throws -> (String, String) {
         let values = try await ask("credentials")
         guard values.count == 2, !values[0].isEmpty, !values[1].isEmpty,
@@ -64,7 +66,11 @@ final class BloomSignAuthHandler: SignInHandler, AnisetteServerHandler, @uncheck
         return .cancel
     }
     @MainActor func handleSignInResult(_ result: Result<(ALTAccount, ALTAppleAPISession), Error>) async {
-        // Original authentication loop can ask again after failure.
+        bbMayPromptAgain = false
+        guard case .failure(let error) = result, let notice = error as? BBLoginNotice else { return }
+        let reauth = notice.action == .reauthenticate && notice.stage != .portal
+        let reply = try? await ask(reauth ? "login-reauth" : "login-notice", labels: [notice.message(Locale.preferredLanguages.first ?? "en")])
+        bbMayPromptAgain = reauth && reply == ["confirm"]
     }
 
     @MainActor func resolveTeam(_ teams: [ALTTeam]) async throws -> ALTTeam {
