@@ -35,8 +35,9 @@ import FoundationNetworking
         let serverError = SideSign.ServerError.underlyingError(-22441, "503")
         let issue = SignInOperation.bbClassify(serverError, stage: .apple) as? Issue
         precondition(issue?.code == -22441 && issue?.message("en").contains("503") == false)
-        let cancelled = SignInOperation.bbClassify(URLError(.cancelled), stage: .apple) as? OperationError
-        precondition(cancelled == .cancelled)
+        precondition(SignInOperation.bbClassify(URLError(.cancelled), stage: .apple) is CancellationError)
+        precondition(SignInOperation.bbClassify(OperationError.cancelled, stage: .apple) is CancellationError)
+        precondition(SignInOperation.bbClassify(CancellationError(), stage: .verification) is CancellationError)
         let credential = SignInOperation.bbClassify(DeveloperPortalError.incorrectCredentials, stage: .apple) as? Issue
         precondition(credential?.action == .credentials)
         let gateway = SideSign.AnisetteError.badServerResponse(502, "ignored")

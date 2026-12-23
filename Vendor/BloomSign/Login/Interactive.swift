@@ -45,7 +45,7 @@ private extension SignInOperation {
         if let failure = error as? BBLoginAttempt.Failure {
             return BBLoginNotice(stage, failure.code, wait: failure.wait)
         }
-        if error is CancellationError || (error as? OperationError) == .cancelled { return OperationError.cancelled }
+        if error is CancellationError { return OperationError.cancelled }
         if let network = error as? URLError {
             if network.code == .cancelled { return OperationError.cancelled }
             return BBLoginNotice(stage, network.errorCode)

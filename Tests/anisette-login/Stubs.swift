@@ -53,7 +53,8 @@ enum SideSign {
     enum ServerError: Error { case underlyingError(Int, String) }
     enum AnisetteError: Error { case badServerResponse(Int, String) }
 }
-enum OperationError: Error { case cancelled }
+// Match the pinned engine: OperationError.cancelled is a CancellationError, not an OperationError case.
+enum OperationError: Error { static var cancelled: CancellationError { CancellationError() } }
 enum DeveloperPortalError: Error {
     case userCancelled, accountRepairRequired, incorrectCredentials, appSpecificPasswordRequired
     case tooManyAttempts, incorrectVerificationCode, invalid2FAResponse, requiresTwoFactorAuthentication, other

@@ -101,7 +101,7 @@ edit(operation, "try await self.signIn(appleID: appleID, password: password)",
 edit(operation, r'''                self.debugLog("[SignInOperation] authenticationLoop: Attempt failed with error: \(error)")
                 await handler.handleSignInResult(.failure(error))''', '''                try await self.bbCheckLogin()
                 let safe = Self.bbClassify(error, stage: .apple)
-                if (safe as? OperationError) == .cancelled { throw CancellationError() }
+                if safe is CancellationError { throw CancellationError() }
                 await handler.handleSignInResult(.failure(safe))
                 if let bridge = handler as? BloomSignAuthHandler, !(await bridge.bbMayPromptAgain) {
                     throw CancellationError()
