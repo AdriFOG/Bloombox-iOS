@@ -692,9 +692,17 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
     
     let openInterface: () -> Void
+    let directShortcut: URL?
+    let onDirectShortcutFinished: () -> Void
+    @State private var directShortcutStarted = false
+    @State private var directLaunchReturned = false
+    @State private var directGuestKey: String?
 
-    init(openInterface: @escaping () -> Void = {}) {
+    init(openInterface: @escaping () -> Void = {}, directShortcut: URL? = nil,
+         onDirectShortcutFinished: @escaping () -> Void = {}) {
         self.openInterface = openInterface
+        self.directShortcut = directShortcut
+        self.onDirectShortcutFinished = onDirectShortcutFinished
         _installOptions = State(initialValue: [])
     }
     
@@ -1561,7 +1569,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     private var launcherInstallPresentation: some View {
-        launcherNavigation
+        Group {
+            if directShortcut != nil {
+                Color.black.ignoresSafeArea()
+            } else {
+                launcherNavigation
+            }
+        }
         .alert("lc.common.error".loc, isPresented: $errorShow){
             if LCUtils.bloomBoxIsJITLessCertificateError(errorInfo) {
                 Button(LCUtils.bloomBoxJITLessRepairLabel) {
@@ -1787,6 +1801,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             Button("Cancelar", role: .cancel) {
                 compatibilityApp = nil
                 compatibilityProfile = nil
+                if directShortcut != nil { onDirectShortcutFinished() }
             }
         } message: {
             Text(compatibilityMessage)
@@ -1841,6 +1856,98 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     var body: some View {
+        if let directShortcut {
+            // No desktop, ROM index, cover cache, news, store or download overlay.
+            // Preserve the common launch alerts and JIT presentations.
+            launcherAlerts
+                .task { @MainActor in await openDirectShortcut(directShortcut) }
+                .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxDirectShortcutReturnHome"))) { _ in
+                    onDirectShortcutFinished()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxGuestSceneDidExit"))) { note in
+                    guard let key = note.object as? String, key == directGuestKey else { return }
+                    LiveBoardOrientation.endGuest(appKey: key, window: UIApplication.shared.connectedScenes
+                        .compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first { $0.isKeyWindow })
+                    onDirectShortcutFinished()
+                }
+                .onChange(of: errorShow) { showing in
+                    if !showing { scheduleDirectShortcutReturn() }
+                }
+                .onChange(of: emulatorRAMSetup) { showing in
+                    if !showing { scheduleDirectShortcutReturn() }
+                }
+                .onChange(of: emulatorJITSetup) { showing in
+                    if !showing { scheduleDirectShortcutReturn() }
+                }
+                .onChange(of: webViewOpened) { showing in
+                    if !showing { scheduleDirectShortcutReturn() }
+                }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active && directLaunchReturned { scheduleDirectShortcutReturn() }
+                }
+                .onChange(of: sharedModel.selectedTab) { tab in
+                    if tab != .apps { onDirectShortcutFinished() }
+                }
+        } else {
+            normalLauncherBody
+        }
+    }
+
+    @MainActor private func openDirectShortcut(_ url: URL) async {
+        guard !directShortcutStarted else { return }
+        directShortcutStarted = true
+        // Repeat lookup at the actual launch point; never launch a stale or
+        // hidden target, even if the scene connection accepted the URL.
+        guard let target = BBGuestShortcut.target(url),
+              let app = target.resolve(sharedModel.apps) else {
+            directLaunchReturned = true
+            errorInfo = BBGuestShortcut.shortcutText("Acceso no disponible en este perfil.",
+                "Shortcut unavailable for this profile.", "Atalho indisponível neste perfil.")
+            errorShow = true
+            return
+        }
+        directGuestKey = app.appInfo.relativeBundlePath
+        // The normal root performs these setup steps before it can launch a
+        // guest. Preserve them here without creating any launcher view.
+        liveBoardMode = BloomBoxLaunchPreferences.resetForNewProcess(
+            defaults: LCUtils.appGroupUserDefault, profileID: activeLauncherProfileID)
+        let pairingStorage = BloomBoxJITPairingStorage(documentsDirectory: LCPath.docPath)
+        let handoff = pairingStorage.handOffInstallerPairing()
+        UserDefaults.standard.set(handoff.rawValue, forKey: "BloomBoxInstallerPairingHandoffStatus")
+        if handoff == .delivered || handoff == .alreadyDelivered {
+            let anisette = pairingStorage.configureInstallerAnisette()
+            UserDefaults.standard.set(anisette.rawValue, forKey: "BloomBoxInstallerAnisetteStatus")
+        }
+        app.delegate = self
+        let interval = BloomPerformance.begin("DirectShortcutLaunch")
+        defer { BloomPerformance.end("DirectShortcutLaunch", interval) }
+        await launchFromLiveBoard(app)
+    }
+
+    @MainActor private func scheduleDirectShortcutReturn() {
+        guard directShortcut != nil, directLaunchReturned else { return }
+        Task { @MainActor in
+            // A direct restart leaves this process; a virtual window may take
+            // a short time to register after its launch returns. Do not flash Home.
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled, directLaunchReturned, scenePhase == .active,
+                  !errorShow, !compatibilityPrompt, !emulatorRAMSetup, !emulatorJITSetup,
+                  !jitAlert.show, !webViewOpened, !safariViewOpened else { return }
+            if let directShortcut, let target = BBGuestShortcut.target(directShortcut),
+               let app = target.resolve(sharedModel.apps),
+               let container = app.uiSelectedContainer?.folderName,
+               MultitaskManager.isUsing(container: container) {
+                return // Keep the black host until the guest's Home/close action.
+            }
+            if let key = directGuestKey {
+                LiveBoardOrientation.endGuest(appKey: key, window: UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first { $0.isKeyWindow })
+            }
+            onDirectShortcutFinished()
+        }
+    }
+
+    private var normalLauncherBody: some View {
         launcherWithROMRemoval
         .environment(\.bloomBoxROMTiles, .init(games: localROMGames, icons: localROMIcons, open: openLocalROM,
                                                requestRemoval: { pendingROMRemoval = $0 }))
@@ -2188,6 +2295,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @MainActor
     func launchFromLiveBoard(_ app: LCAppModel, forceJIT: Bool = false,
                              compatibilityReviewed: Bool = false) async {
+        if directShortcut != nil { directLaunchReturned = false }
+        defer {
+            if directShortcut != nil {
+                directLaunchReturned = true
+                scheduleDirectShortcutReturn()
+            }
+        }
         // Suggest per-app LiveContainer settings exactly once per catalog
         // revision, then never overwrite later manual changes. No network wait.
         if !compatibilityReviewed,

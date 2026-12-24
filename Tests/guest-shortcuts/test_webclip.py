@@ -62,3 +62,24 @@ assert 'if !didLoadSuccessfully { loadFailure() }' in guide
 assert '.fullScreenCover(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }' in host
 assert 'stored.resolve(model.apps) === app' in guide
 print('PASS: direct Safari presentation, load-failure fallback and current-profile validation.')
+
+# Cold shortcuts use the host launch path without constructing any launcher.
+scene_delegate = (root / "LiveContainerSwiftUI/App/AppDelegate.swift").read_text()
+tab_host = (views / "LCTabView.swift").read_text()
+app_root = (root / "LiveContainerSwiftUI/App/LiveContainerSwiftUIApp.swift").read_text()
+scene_window = (root / "MultitaskSupport/DecoratedAppSceneViewController.m").read_text()
+assert "connectionOptions.urlContexts.count == 1" in scene_delegate
+assert "target.resolve(DataManager.shared.model.apps) != nil" in scene_delegate
+assert "BloomBoxWizardInitialCompletedV1" in scene_delegate and "!BloomBoxCrashJournal.shared.previousInterrupted" in scene_delegate
+assert "LCAppListView(directShortcut: url" in tab_host
+assert "guard sceneDelegate.startupShortcutURL != url else { return }" in tab_host
+assert ".modifier(BBStoreStartupRefresh())" not in app_root
+assert ".modifier(BBStoreStartupRefresh())" in tab_host
+assert "private var normalLauncherBody: some View" in host
+assert "if directShortcut != nil {\n                Color.black.ignoresSafeArea()" in host
+assert "app.delegate = self" in host and "await launchFromLiveBoard(app)" in host
+assert "BloomBoxJITPairingStorage(documentsDirectory: LCPath.docPath)" in host
+assert "DirectShortcutLaunch" in host
+assert "MultitaskManager.isUsing(container: container)" in host
+assert "BloomBoxDirectShortcutReturnHome" in host and 'postNotificationName:@"BloomBoxDirectShortcutReturnHome"' in scene_window
+print("PASS: cold shortcut root, current profile, normal launch path, dedup and return to desktop.")
