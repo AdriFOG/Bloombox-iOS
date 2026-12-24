@@ -309,6 +309,18 @@ struct BBStoreManagement: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
+            Button {
+                dismiss()
+                DataManager.shared.model.selectedTab = .sources
+            } label: {
+                Label(communityText("Fuentes externas", "External sources", portuguese: "Fontes externas"),
+                      systemImage: "plus.rectangle.on.rectangle")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(palette.panel, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("store.manage.externalSources")
             Button(action: refresh) {
                 Group {
                     if refreshing { ProgressView() }

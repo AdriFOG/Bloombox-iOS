@@ -112,6 +112,96 @@ private struct AltStoreSourceAppVersionResponse: Decodable {
     }
 }
 
+// Only the owner-managed directory is fetched here. External source contents
+// are never requested until the person explicitly confirms adding one.
+private enum BBRemoteSourceDirectory {
+    struct Entry: Identifiable, Equatable, Sendable {
+        let id: String
+        let name: String
+        let url: URL
+    }
+
+    private struct Manifest: Decodable {
+        struct Source: Decodable {
+            let id: String
+            let name: String?
+            let sourceURL: String?
+            let format: String?
+            let enabled: Bool?
+            let sourceTrust: String?
+            let requiresUserConfirmation: Bool?
+        }
+        let schemaVersion: Int
+        let sources: [Source]
+    }
+
+    private enum DirectoryError: Error {
+        case invalid, oversized
+    }
+
+    private static let maxBytes = 128 * 1024
+
+    static func canonicalURL(_ raw: String) -> URL? {
+        guard raw.utf8.count <= 2048,
+              var parts = URLComponents(string: raw),
+              parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty, host.contains("."),
+              !host.lowercased().hasSuffix(".local"),
+              parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443,
+              parts.fragment == nil else { return nil }
+        if parts.path.isEmpty { parts.path = "/" }
+        return parts.url
+    }
+
+    static func decode(_ data: Data) throws -> [Entry] {
+        guard data.count <= maxBytes else { throw DirectoryError.oversized }
+        let manifest = try JSONDecoder().decode(Manifest.self, from: data)
+        guard manifest.schemaVersion == 1, manifest.sources.count <= 64 else {
+            throw DirectoryError.invalid
+        }
+        var ids = Set<String>()
+        var urls = Set<URL>()
+        var entries: [Entry] = []
+        for source in manifest.sources {
+            // Accretion remains the existing curated external route; never add
+            // a duplicate or interpret directory flags as user authorization.
+            guard source.id != "accretion", source.enabled == true,
+                  source.format == "altstore",
+                  source.sourceTrust == "third-party-unreviewed",
+                  source.requiresUserConfirmation == true,
+                  !source.id.isEmpty, source.id.utf8.count <= 128,
+                  let name = source.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty, name.utf8.count <= 240,
+                  let raw = source.sourceURL, let url = canonicalURL(raw),
+                  url != canonicalURL(BBExternalCatalog.feedURL.absoluteString),
+                  ids.insert(source.id).inserted, urls.insert(url).inserted else { continue }
+            entries.append(Entry(id: source.id, name: name, url: url))
+        }
+        return entries
+    }
+
+    static func load() async throws -> [Entry] {
+        let url = BBExternalCatalog.manifestURL
+        var request = URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData, timeoutInterval: 15)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        guard let http = response as? HTTPURLResponse, http.url == url,
+              (200...299).contains(http.statusCode),
+              response.expectedContentLength <= Int64(maxBytes) else {
+            throw DirectoryError.invalid
+        }
+        var data = Data()
+        data.reserveCapacity(min(maxBytes, max(0, Int(response.expectedContentLength))))
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count < maxBytes else { throw DirectoryError.oversized }
+            data.append(byte)
+        }
+        return try decode(data)
+    }
+}
+
 @MainActor
 final class AltStoreSourcesViewModel: ObservableObject {
     struct SourceItem: Identifiable, Hashable {
@@ -621,6 +711,14 @@ struct LCSourcesView: View {
                         Text("Importa tus catálogos JSON o un enlace de archive.org/details/ para explorar archivos IPA.")
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
+                        Button {
+                            isManagingSources = true
+                        } label: {
+                            Label(communityText("Ver fuentes disponibles", "Browse available sources",
+                                                portuguese: "Ver fontes disponíveis"), systemImage: "plus.circle")
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
                     .padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -852,6 +950,11 @@ private struct ManageSourcesSheet: View {
     
     @State private var manualSourceValue = ""
     @State private var isAddingManual = false
+    @State private var availableSources: [BBRemoteSourceDirectory.Entry] = []
+    @State private var directoryLoading = false
+    @State private var directoryFailed = false
+    @State private var pendingDirectorySource: BBRemoteSourceDirectory.Entry?
+    @State private var addingDirectorySource = false
     @State private var sourcePendingRemoval: AltStoreSourcesViewModel.SourceItem?
     @FocusState private var isManualFieldFocused: Bool
     
@@ -889,6 +992,7 @@ private struct ManageSourcesSheet: View {
                 } header: {
                     Text("lc.sources.manage.current".loc)
                 }
+                directorySection
                 if !viewModel.sources.isEmpty {
                     Section {
                         Button {
@@ -927,7 +1031,7 @@ private struct ManageSourcesSheet: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(manualSourceValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isAddingManual)
+                        .disabled(manualSourceValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isAddingManual || addingDirectorySource)
                     }
                     .padding(.vertical, 4)
                 } header: {
@@ -964,7 +1068,108 @@ private struct ManageSourcesSheet: View {
         } message: { item in
             Text("lc.sources.removeConfirmation.message %@".localizeWithFormat(item.displayName))
         }
+        .alert(communityText("¿Añadir fuente externa?", "Add external source?",
+                             portuguese: "Adicionar fonte externa?"),
+               isPresented: Binding(get: { pendingDirectorySource != nil },
+                                    set: { if !$0 { pendingDirectorySource = nil } }),
+               presenting: pendingDirectorySource) { entry in
+            Button(communityText("Añadir", "Add", portuguese: "Adicionar")) {
+                guard !alreadyAdded(entry), !addingDirectorySource, !isAddingManual else { return }
+                addingDirectorySource = true
+                pendingDirectorySource = nil
+                Task {
+                    _ = await onAdd(entry.url.absoluteString)
+                    addingDirectorySource = false
+                }
+            }
+            Button("lc.common.cancel".loc, role: .cancel) {}
+        } message: { entry in
+            Text(entry.name + "\n" + entry.url.absoluteString + "\n\n" +
+                 communityText("Fuente externa sin verificar. BloomBox no audita ni aloja los archivos. Solo añade fuentes de confianza; las apps pueden no ser compatibles o poner tus datos en riesgo.",
+                               "Unverified external source. BloomBox does not audit or host the files. Only add sources you trust; apps may be incompatible or put your data at risk.",
+                               portuguese: "Fonte externa não verificada. O BloomBox não audita nem hospeda os arquivos. Adicione apenas fontes de confiança; os apps podem ser incompatíveis ou colocar seus dados em risco."))
+        }
+        .task { await refreshDirectory() }
         .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    private var directorySection: some View {
+        Section {
+            if directoryLoading {
+                ProgressView(communityText("Cargando fuentes…", "Loading sources…",
+                                           portuguese: "Carregando fontes…"))
+            } else if directoryFailed {
+                Text(communityText("No se pudo consultar el catálogo remoto.", "Could not load the remote directory.",
+                                   portuguese: "Não foi possível carregar o catálogo remoto."))
+                    .foregroundStyle(.secondary)
+            } else if availableSources.isEmpty {
+                Text(communityText("No hay fuentes disponibles.", "No available sources.",
+                                   portuguese: "Nenhuma fonte disponível."))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(availableSources) { entry in
+                Button {
+                    pendingDirectorySource = entry
+                } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(entry.name).font(.headline).foregroundStyle(.primary)
+                            Text(entry.url.host ?? "").font(.caption).foregroundStyle(.secondary)
+                            Label(communityText("Sin verificar", "Unverified", portuguese: "Não verificada"),
+                                  systemImage: "exclamationmark.shield")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if alreadyAdded(entry) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                .accessibilityLabel(communityText("Añadida", "Added", portuguese: "Adicionada"))
+                        } else {
+                            Image(systemName: "plus.circle.fill").font(.title2)
+                                .accessibilityLabel(communityText("Añadir", "Add", portuguese: "Adicionar"))
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .disabled(alreadyAdded(entry) || addingDirectorySource || isAddingManual)
+                .accessibilityIdentifier("sources.directory." + entry.id)
+            }
+            Button {
+                Task { await refreshDirectory() }
+            } label: {
+                Label(communityText("Actualizar lista", "Refresh list", portuguese: "Atualizar lista"),
+                      systemImage: "arrow.clockwise")
+            }
+            .disabled(directoryLoading)
+        } header: {
+            Text(communityText("Fuentes disponibles", "Available sources", portuguese: "Fontes disponíveis"))
+        } footer: {
+            Text(communityText("Añade únicamente las fuentes que elijas. No se activa ninguna automáticamente.",
+                               "Only add the sources you choose. None are activated automatically.",
+                               portuguese: "Adicione apenas as fontes que escolher. Nenhuma é ativada automaticamente."))
+        }
+    }
+
+    private func alreadyAdded(_ entry: BBRemoteSourceDirectory.Entry) -> Bool {
+        viewModel.sources.contains { item in
+            BBRemoteSourceDirectory.canonicalURL(item.url.absoluteString) == entry.url
+        }
+    }
+
+    @MainActor private func refreshDirectory() async {
+        guard !directoryLoading else { return }
+        directoryLoading = true
+        directoryFailed = false
+        defer { directoryLoading = false }
+        do {
+            let entries = try await BBRemoteSourceDirectory.load()
+            guard !Task.isCancelled else { return }
+            availableSources = entries
+        } catch {
+            guard !Task.isCancelled else { return }
+            availableSources = []
+            directoryFailed = true
+        }
     }
     
     private func resolvedIconURL(for item: AltStoreSourcesViewModel.SourceItem) -> URL? {
@@ -981,7 +1186,7 @@ private struct ManageSourcesSheet: View {
     
     private func attemptManualAdd() {
         let trimmed = manualSourceValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isAddingManual else { return }
+        guard !trimmed.isEmpty, !isAddingManual, !addingDirectorySource else { return }
         isAddingManual = true
         Task {
             let success = await onAdd(trimmed)
