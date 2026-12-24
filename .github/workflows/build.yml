@@ -164,6 +164,8 @@ jobs:
           submodules: recursive
       - name: Test remote source directory and opt-in policy
         run: python3 Tests/remote-source-directory/test_directory.py
+      - name: Test Pre Shortcut presentation and cold launch fallback
+        run: python3 Tests/guest-shortcuts/test_webclip.py
       - name: Test IPA extraction, cancellation and write failures
         run: python3 Tests/bloom-scheduler/test_extraction.py
       - name: Test update channel filtering and asset validation
