@@ -77,6 +77,8 @@ struct BloomBoxModulesPanel: View {
     }
     @AppStorage("BloomBoxRAMPlusExperimentalControls", store: LCUtils.appGroupUserDefault)
     private var ramExperimentalControlsEnabled = false
+    @AppStorage(BBGuestShortcut.webClipExperimentKey, store: .standard)
+    private var webClipExperimentEnabled = false
     @AppStorage("BloomBoxJITTryMeloNXScriptForOtherAppsV2", store: LCUtils.appGroupUserDefault)
     private var melonScriptCrossAppEnabled = false
     @AppStorage("BloomBoxJITUseLegacyLaunchUI", store: LCUtils.appGroupUserDefault)
@@ -654,6 +656,19 @@ struct BloomBoxModulesPanel: View {
                     }
                     .accessibilityIdentifier("bloombox.experiments.language.picker")
                     Text("Elige el idioma de BloomBox y sus noticias. Automático usa el idioma del iPhone; no modifica el idioma del sistema.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Divider()
+                    Toggle(BBGuestShortcut.shortcutText(
+                        "Accesos al escritorio con Web Clip",
+                        "Web Clip Home Screen shortcuts",
+                        "Atalhos da Tela de Início via Web Clip"), isOn: $webClipExperimentEnabled)
+                        .tint(.purple)
+                        .accessibilityIdentifier("bloombox.experiments.webclip.toggle")
+                    Text(BBGuestShortcut.shortcutText(
+                        "Muestra el método experimental de LiveContainer junto al acceso con Atajos. Desactivado por defecto. No instala perfiles al encenderlo ni elimina los que ya instalaste.",
+                        "Shows the experimental LiveContainer method alongside Shortcuts. Off by default. Enabling it installs no profiles; disabling it removes none.",
+                        "Mostra o método experimental do LiveContainer ao lado de Atalhos. Desativado por padrão. Ativar não instala perfis; desativar não remove os existentes."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Divider()
