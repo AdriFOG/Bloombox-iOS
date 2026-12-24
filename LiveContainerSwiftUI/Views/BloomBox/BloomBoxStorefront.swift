@@ -110,6 +110,12 @@ struct BloomBoxAppStore: View {
 }
 
 struct BBStoreManagement: View {
+    let openSources: () -> Void
+
+    init(openSources: @escaping () -> Void) {
+        self.openSources = openSources
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
@@ -311,7 +317,7 @@ struct BBStoreManagement: View {
         VStack(spacing: 10) {
             Button {
                 dismiss()
-                DataManager.shared.model.selectedTab = .sources
+                openSources()
             } label: {
                 Label(communityText("Fuentes externas", "External sources", portuguese: "Fontes externas"),
                       systemImage: "plus.rectangle.on.rectangle")

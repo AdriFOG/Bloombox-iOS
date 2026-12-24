@@ -1,5 +1,13 @@
 import SwiftUI
 
+extension BBStoreManagement {
+    @MainActor init() {
+        self.init(openSources: {
+            DataManager.shared.model.selectedTab = .sources
+        })
+    }
+}
+
 extension BloomBoxAppStore {
     init(apps: [LCAppModel], focusedListingID: String? = nil, embedded: Bool = false,
          minimalInset: CGFloat = 0, openSources: @escaping () -> Void) {

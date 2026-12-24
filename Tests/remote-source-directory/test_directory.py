@@ -62,3 +62,13 @@ assert "await onAdd(entry.url.absoluteString)" in source
 assert ".task { await refreshDirectory() }" in source
 assert "directorySection" in source
 print("PASS: explicit directory selection and confirmation wiring")
+
+# The host owns tab navigation; the portable storefront only emits the action.
+front = (root / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxStorefront.swift").read_text()
+adapter = (root / "LiveContainerSwiftUI/Views/BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift").read_text()
+assert "DataManager" not in front
+assert "init(openSources: @escaping () -> Void)" in front
+assert "dismiss()\n                openSources()" in front
+assert "extension BBStoreManagement {" in adapter
+assert "DataManager.shared.model.selectedTab = .sources" in adapter
+print("PASS: source management navigation stays behind the host adapter")
