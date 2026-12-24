@@ -96,6 +96,7 @@ struct BloomBoxAppStore: View {
     let embedded: Bool
     var minimalInset: CGFloat = 0
     let openSources: () -> Void
+    var externalDirectory: (() -> AnyView)? = nil
     @AppStorage(BBStoreVisibility.bloomKey) private var bloomPreference = true
     @ObservedObject private var builtInGate = BBBuiltInStoreGate.shared
     private var bloomEnabled: Bool { bloomPreference && builtInGate.allows(.bloomBox) }
@@ -104,7 +105,7 @@ struct BloomBoxAppStore: View {
         if let focusedListingID, bloomEnabled {
             curated(.init(focusedListingID: focusedListingID, openSources: openSources))
         } else {
-            BBStoreFront(curated: curated, embedded: embedded, minimalInset: minimalInset, openSources: openSources)
+            BBStoreFront(curated: curated, embedded: embedded, minimalInset: minimalInset, openSources: openSources, externalDirectory: externalDirectory)
         }
     }
 }
@@ -319,7 +320,7 @@ struct BBStoreManagement: View {
                 dismiss()
                 openSources()
             } label: {
-                Label(communityText("Fuentes externas", "External sources", portuguese: "Fontes externas"),
+                Label(communityText("Fuentes iOS disponibles", "Available iOS sources", portuguese: "Fontes iOS disponíveis"),
                       systemImage: "plus.rectangle.on.rectangle")
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -401,6 +402,7 @@ private struct BBStoreFront: View {
     let embedded: Bool
     let minimalInset: CGFloat
     let openSources: () -> Void
+    var externalDirectory: (() -> AnyView)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -437,6 +439,7 @@ private struct BBStoreFront: View {
     @AppStorage(BBStoreVisibility.pausedKey) private var legacyPaused = Data()
     @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
     @State private var community = false
+    @State private var openSourcesAfterCommunity = false
     @State private var creatingStore = false
     @State private var storeActions = false
     @State private var nextStoreAction: StoreAction?
@@ -572,8 +575,13 @@ private struct BBStoreFront: View {
             .sheet(isPresented: $storeActions, onDismiss: openStoreAction) {
                 storeActionSheet.preferredColorScheme(customScheme)
             }
-            .sheet(isPresented: $community) {
-                if externalAccepted { BBCommunityView().preferredColorScheme(customScheme) }
+            .sheet(isPresented: $community, onDismiss: finishCommunityRoute) {
+                if externalAccepted {
+                    BBCommunityView(openExternalSources: {
+                        openSourcesAfterCommunity = true
+                        community = false
+                    }, externalDirectory: externalDirectory).preferredColorScheme(customScheme)
+                }
             }
             .sheet(isPresented: $creatingStore) { BBStoreStudio().preferredColorScheme(customScheme) }
             .sheet(isPresented: $externalNotice, onDismiss: finishExternalNotice) {
@@ -597,6 +605,7 @@ private struct BBStoreFront: View {
             }
             .onChange(of: externalAccepted) { accepted in
                 if !accepted {
+                    openSourcesAfterCommunity = false
                     community = false; communitySelection = nil; romSelection = nil; addedStoreSelection = nil; approvedCommunityKeys = []
                     approvedSearchStores = []; previewSearchCatalogs = [:]; previewSearchSelection = nil
                 }
@@ -666,6 +675,14 @@ private struct BBStoreFront: View {
                 guard minimalTabVisible, appliedSearch != request || searching else { return }
                 await runSearch(request)
             }
+    }
+
+    private func finishCommunityRoute() {
+        let shouldOpen = openSourcesAfterCommunity
+        openSourcesAfterCommunity = false
+        guard shouldOpen, externalAccepted else { return }
+        if !embedded { dismiss() }
+        openSources()
     }
 
     private func openStoreAction() {

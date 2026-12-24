@@ -49,7 +49,8 @@ assert "try? fm.removeItem(at: directory)" in fetch and "count < 3" in fetch
 
 community = (b / "BloomBoxCommunityView.swift").read_text()
 catalog = (b / "BloomBoxCommunityCatalog.swift").read_text()
-assert "BBCommunityView()" in store and "store.community" in store
+assert "BBCommunityView(openExternalSources:" in store and "store.community" in store
+assert "externalDirectory: externalDirectory" in store
 assert "Abrir enlace de la ROM" in community and ".fileImporter" in community
 assert "BBSubscription.localCopy(file, existing: local)" in community
 assert "let item = try Self(source: nil, data: BBCommunityCatalog.read(file))" in catalog
@@ -240,7 +241,8 @@ assert 'Text("08 / 09")' in store and 'Text("09 / 09")' in wizard
 assert "BBExternalStoreConsent.finishWizard(" in wizard
 assert "if !externalAccepted { BBExternalStoreNotice { externalNotice = true } }" in storefront
 assert "BBExternalStoreOptInSheet(savedAccretion: accretionPreference)" in storefront
-assert "if externalAccepted { BBCommunityView()" in storefront
+assert "if externalAccepted {\n                    BBCommunityView(openExternalSources:" in storefront
+assert ".sheet(isPresented: $community, onDismiss: finishCommunityRoute)" in storefront
 assert "guard externalAccepted else { return [] }" in storefront and "guard externalAccepted else { return [] }" in home
 assert ".task(id: externalAccepted)" in home and "guard externalAccepted else { return }" in home
 assert "BBExternalStoreConsent.permits(suggestions, version: externalVersion)" in native

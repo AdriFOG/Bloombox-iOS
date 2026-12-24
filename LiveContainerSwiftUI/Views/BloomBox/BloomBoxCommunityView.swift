@@ -85,6 +85,17 @@ struct BBUnavailableStoreRow: View {
 }
 
 struct BBCommunityView: View {
+    // The native host owns the separate AltStore source browser.
+    // Portable community views only emit a navigation intent.
+    let openExternalSources: (() -> Void)?
+    let externalDirectory: (() -> AnyView)?
+    init(openExternalSources: (() -> Void)? = nil, externalDirectory: (() -> AnyView)? = nil) {
+        self.openExternalSources = openExternalSources
+        self.externalDirectory = externalDirectory
+    }
+    @AppStorage(BBStoreVisibility.bloomKey) private var builtinBloom = true
+    @AppStorage(BBStoreVisibility.accretionHomeKey) private var builtinAccretion = true
+    @ObservedObject private var builtinGate = BBBuiltInStoreGate.shared
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
@@ -130,6 +141,55 @@ struct BBCommunityView: View {
                                         portuguese: "Fontes não verificadas. JSON até 100 itens e 256 KiB. BloomStore até 10.000 itens e 16 MiB."),
                           systemImage: "exclamationmark.triangle")
                         .textCase(nil)
+                }
+                Section {
+                    Toggle(isOn: Binding(get: { builtinGate.allows(.bloomBox) && builtinBloom },
+                                         set: { builtinBloom = $0 })) {
+                        Label("BloomBox Store", systemImage: "shippingbox.fill")
+                    }.disabled(!builtinGate.allows(.bloomBox))
+                    Toggle(isOn: Binding(get: { externalAccepted && builtinGate.allows(.accretion) && builtinAccretion },
+                                         set: { builtinAccretion = $0 })) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Label("Accretion", systemImage: "link")
+                            Text(communityText("Sin verificar", "Unverified", portuguese: "Não verificada"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.disabled(!externalAccepted || !builtinGate.allows(.accretion))
+                } header: {
+                    Text(communityText("Catálogos integrados", "Built-in catalogs", portuguese: "Catálogos integrados"))
+                }
+                if let externalDirectory { externalDirectory() }
+                if let openExternalSources {
+                    Section {
+                        Button(action: openExternalSources) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "link.badge.plus")
+                                    .font(.title2)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(communityText("Fuentes iOS disponibles", "Available iOS sources",
+                                                       portuguese: "Fontes iOS disponíveis")).font(.headline)
+                                    Text(communityText("Ver catálogos externos disponibles para añadir",
+                                                       "Browse external catalogs available to add",
+                                                       portuguese: "Ver catálogos externos disponíveis para adicionar"))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .disabled(busy || draft != nil)
+                        .accessibilityIdentifier("store.community.externalSources")
+                    } header: {
+                        Text(communityText("Catálogos externos", "External catalogs",
+                                           portuguese: "Catálogos externos"))
+                    } footer: {
+                        Text(communityText("Son fuentes independientes sin verificar. Añádelas individualmente.",
+                                           "Independent, unverified sources. Add them individually.",
+                                           portuguese: "Fontes independentes não verificadas. Adicione-as individualmente."))
+                    }
                 }
                 BBVerifiedDirectorySection(stores: recommendedStores)
                 if busy {

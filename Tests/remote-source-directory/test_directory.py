@@ -72,3 +72,23 @@ assert "dismiss()\n                openSources()" in front
 assert "extension BBStoreManagement {" in adapter
 assert "DataManager.shared.model.selectedTab = .sources" in adapter
 print("PASS: source management navigation stays behind the host adapter")
+
+# There is also a clear route from the community sheet and the saved sources list.
+community = (root / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxCommunityView.swift").read_text()
+assert 'store.community.externalSources' in community
+assert 'Button(action: openExternalSources)' in community
+assert 'onDismiss: finishCommunityRoute' in front
+assert 'openSourcesAfterCommunity = true' in front
+assert 'guard shouldOpen, externalAccepted else { return }' in front
+assert 'sources.directory.browse' in source
+print("PASS: available iOS catalogs are reachable from community and saved sources")
+
+assert 'if let externalDirectory { externalDirectory() }' in community
+assert 'BBCommunityIOSSourceSection()' in adapter
+assert 'ForEach(entries)' in source
+assert 'let fresh = try await BBRemoteSourceDirectory.load()' in source
+assert 'guard fresh.contains(entry)' in source
+assert 'await model.addConfirmedDirectorySource(entry)' in source
+assert 'builtinGate.allows(.bloomBox)' in community
+assert 'builtinGate.allows(.accretion)' in community
+print("PASS: live directory in community, revalidation before confirmed addition, integrated catalogs remain gated")

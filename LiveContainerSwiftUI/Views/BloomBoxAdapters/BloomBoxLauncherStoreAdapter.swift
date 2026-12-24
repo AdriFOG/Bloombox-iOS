@@ -14,7 +14,8 @@ extension BloomBoxAppStore {
         self.init(curated: { route in
             AnyView(BloomBoxCuratedCollection(apps: apps, focusedListingID: route.focusedListingID,
                                                openSources: route.openSources))
-        }, focusedListingID: focusedListingID, embedded: embedded, minimalInset: minimalInset, openSources: openSources)
+        }, focusedListingID: focusedListingID, embedded: embedded, minimalInset: minimalInset, openSources: openSources,
+                    externalDirectory: { AnyView(BBCommunityIOSSourceSection()) })
     }
 }
 
