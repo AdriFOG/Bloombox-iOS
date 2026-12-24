@@ -745,7 +745,7 @@ struct BloomBoxMinimalView: View {
                             positions(key, order: order)
                             if let shortcut = app.shortcut {
                                 Button { shortcut() } label: {
-                                    Label(BloomBoxL10n.pick("Añadir al inicio del iPhone", "Add to iPhone Home Screen", useEnglish: english), systemImage: "plus.app")
+                                    Label(BloomBoxL10n.homePhraseUI("Añadir al inicio del iPhone", "Add to iPhone Home Screen", "Adicionar à Tela de Início do iPhone"), systemImage: "plus.app")
                                 }
                             }
                             if let uninstall = app.uninstall {

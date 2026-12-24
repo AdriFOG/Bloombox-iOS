@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import SafariServices
 import UniformTypeIdentifiers
 
 struct BBGuestShortcut: Codable, Identifiable {
@@ -25,8 +26,10 @@ struct BBGuestShortcut: Codable, Identifiable {
     func register(scheme: String) -> URL? {
         guard !scheme.isEmpty else { return nil }
         var targets = Self.all
-        let target = targets.first { $0.key == key && $0.bundle == bundle && $0.profile == profile } ?? self
-        if target.id == id {
+        let existing = targets.first { $0.key == key && $0.bundle == bundle && $0.profile == profile }
+        let target = existing ?? self
+        if existing == nil {
+            guard !targets.contains(where: { $0.id == id }) else { return nil }
             targets.append(target)
             guard let encoded = try? JSONEncoder().encode(targets) else { return nil }
             UserDefaults.standard.set(encoded, forKey: Self.storage)
@@ -40,6 +43,83 @@ struct BBGuestShortcut: Codable, Identifiable {
               url.absoluteString == "\(scheme)://bb-guest/\(id.uuidString)" else { return nil }
         return all.first { $0.id == id }
     }
+}
+
+// The HTTPS resource is constant. Only the fragment contains per-shortcut data.
+enum BBPreShortcut {
+    static let page = "https://adrifog.github.io/Bloombox-iOS-Installer/shortcut/index.html"
+
+    static func title(_ raw: String) -> String {
+        guard raw.utf8.count <= 256 else { return "BloomBox" }
+        let name = raw.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespaces)
+        guard UUID(uuidString: name) == nil,
+              name.range(of: #"^[\p{L}\p{M}\p{N} _+&'()!-]+\z"#, options: .regularExpression) != nil,
+              name.range(of: "[0-9]{7}", options: .regularExpression) == nil else { return "BloomBox" }
+        let short = String(name.prefix(24)).trimmingCharacters(in: .whitespaces)
+        guard short.utf8.count <= 96, short.range(of: #"\p{L}"#, options: .regularExpression) != nil else { return "BloomBox" }
+        return short
+    }
+
+    private static func encode(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    static func url(link: URL, name: String, png: Data?, language: String) -> URL? {
+        guard let scheme = link.scheme, ["livecontainer", "bloombox"].contains(scheme),
+              let id = UUID(uuidString: link.lastPathComponent),
+              link.absoluteString == "\(scheme)://bb-guest/\(id.uuidString)",
+              ["es", "en", "pt-BR"].contains(language), (png?.count ?? 0) <= 5600 else { return nil }
+        let fields = ["1", scheme, id.uuidString, language, encode(Data(title(name).utf8)), png.map(encode) ?? ""]
+        let value = page + "#" + fields.joined(separator: ".")
+        guard value.utf8.count <= 8000 else { return nil }
+        return URL(string: value)
+    }
+
+    // Render only pixels, never copy the guest's original file or metadata.
+    @MainActor static func thumbnail(_ image: UIImage?) -> Data? {
+        guard let image = image, let cg = image.cgImage,
+              cg.width > 0, cg.height > 0, cg.width <= 2048, cg.height <= 2048,
+              cg.bytesPerRow <= 16384, cg.bytesPerRow * cg.height <= 16_777_216 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        for size in [96, 64, 48, 32] {
+            let side = CGFloat(size)
+            let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            let data = UIGraphicsImageRenderer(size: bounds.size, format: format).pngData { context in
+                UIColor.black.setFill()
+                context.fill(bounds)
+                UIImage(cgImage: cg, scale: 1, orientation: image.imageOrientation).draw(in: bounds)
+            }
+            if data.count <= 5600 { return data }
+        }
+        return nil
+    }
+}
+
+private struct BBShortcutSafari: UIViewControllerRepresentable, Identifiable {
+    let url: URL
+    let id = UUID()
+
+    @Environment(\.dismiss) private var dismiss
+
+    final class Coordinator: NSObject, SFSafariViewControllerDelegate {
+        let finish: () -> Void
+        init(_ finish: @escaping () -> Void) { self.finish = finish }
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) { finish() }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator { dismiss() } }
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let controller = SFSafariViewController(url: url)
+        controller.delegate = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 
     // The Web Clip is an alternative carrier for the exact same registered
@@ -116,27 +196,41 @@ struct BBShortcutGuide: View {
     @State private var exportingWebClip = false
     @State private var webClipExported = false
     @State private var webClipFailed = false
-    private var en: Bool { BloomBoxL10n.isEnglish }
+    @State private var safari: BBShortcutSafari?
+    private func tr(_ es: String, _ en: String, _ pt: String) -> String {
+        BBGuestShortcut.shortcutText(es, en, pt)
+    }
 
     var body: some View {
         NavigationView {
             Form {
                 Section {
-                    Text(target.title).font(.headline)
-                    Text(en ? "The link only works in the current BloomBox profile." : "El enlace solo funciona en el perfil actual de BloomBox.")
+                    Text(verbatim: BBPreShortcut.title(target.title)).font(.headline)
+                    Text(tr("Solo funciona en el perfil actual de BloomBox.",
+                            "Only works in the current BloomBox profile.",
+                            "Funciona apenas no perfil atual do BloomBox."))
                 }
-                Section {
-                    Text(en ? "1. Copy the link and open the Shortcuts editor." : "1. Copia el enlace y abre el editor de Atajos.")
-                    Text(en ? "2. Add Open URLs, paste the link and name the shortcut." : "2. Añade la acción Abrir URLs, pega el enlace y pon nombre al atajo.")
-                    Text(en ? "3. In Details, choose Add to Home Screen and confirm Add." : "3. En Detalles, elige Añadir a pantalla de inicio y confirma Añadir.")
-                    Button(en ? "Copy link and open Shortcuts" : "Copiar enlace y abrir Atajos") {
-                        guard target.resolve(model.apps) != nil, let link = target.register(),
-                              let editor = URL(string: "shortcuts://create-shortcut") else { failed = true; return }
-                        UIPasteboard.general.setItems([["public.utf8-plain-text": link.absoluteString]],
-                            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
-                        UIApplication.shared.open(editor) { opened in failed = !opened }
+                if #available(iOS 17.0, *) {
+                    Section {
+                        Text(tr("Safari puede conservar el enlace, el nombre y el icono. Necesitas conexión para cargar la página.",
+                                "Safari may keep the link, name and icon. Loading the page requires a connection.",
+                                "O Safari pode guardar o link, o nome e o ícone. É preciso conexão para carregar a página."))
+                        Button { start() } label: {
+                            Label(tr("Continuar en Safari", "Continue in Safari", "Continuar no Safari"), systemImage: "safari")
+                        }
                     }
-                    if failed { Text(en ? "Check the profile, installed app and Shortcuts." : "Comprueba el perfil, la app instalada y Atajos.") }
+                    Section {
+                        DisclosureGroup(tr("Usar Atajos si Safari falla", "Use Shortcuts if Safari fails", "Usar Atalhos se o Safari falhar")) {
+                            manual
+                        }
+                    }
+                } else {
+                    Section { manual }
+                }
+                if failed {
+                    Text(tr("Comprueba el perfil, la app y el método de apertura.",
+                            "Check the profile, app and opening method.",
+                            "Confira o perfil, o app e o método de abertura."))
                 }
                 if webClipExperimentEnabled {
                     Section(header: Text(BBGuestShortcut.shortcutText("Perfil Web Clip (LiveContainer)", "Web Clip profile (LiveContainer)", "Perfil Web Clip (LiveContainer)"))) {
@@ -164,11 +258,12 @@ struct BBShortcutGuide: View {
                     }
                 }
             }
-            .navigationTitle(en ? "iPhone Home Screen" : "Inicio del iPhone")
+            .navigationTitle(tr("Inicio del iPhone", "iPhone Home Screen", "Tela de Início do iPhone"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(en ? "Done" : "Listo") { dismiss() } }
+            .toolbar { Button(tr("Listo", "Done", "OK")) { dismiss() } }
         }
         .navigationViewStyle(.stack)
+        .fullScreenCover(item: $safari) { browser in browser.ignoresSafeArea() }
         // SafariView's data: URL from upstream is not part of Apple's
         // supported HTTP(S) initializer contract. Export the local profile
         // instead; iOS alone decides whether it can be installed.
@@ -181,6 +276,35 @@ struct BBShortcutGuide: View {
             case .success: webClipExported = true
             case .failure: webClipFailed = true
             }
+        }
+    }
+
+    @MainActor private func start() {
+        failed = false
+        guard safari == nil, let app = target.resolve(model.apps),
+              let link = target.register(), let stored = BBGuestShortcut.target(link),
+              stored.resolve(model.apps) === app else { failed = true; return }
+        let icon = BBPreShortcut.thumbnail(app.appInfo.generateLiveContainerWrappedIcon(with: .Light))
+        guard let url = BBPreShortcut.url(link: link, name: app.displayName, png: icon,
+                                         language: tr("es", "en", "pt-BR")) else { failed = true; return }
+        safari = BBShortcutSafari(url: url)
+    }
+
+    @ViewBuilder private var manual: some View {
+        Text(tr("1. Copia el enlace y abre el editor de Atajos.", "1. Copy the link and open the Shortcuts editor.",
+                "1. Copie o link e abra o editor de Atalhos."))
+        Text(tr("2. Añade Abrir URLs, pega el enlace y pon nombre al atajo.",
+                "2. Add Open URLs, paste the link and name the shortcut.",
+                "2. Adicione Abrir URLs, cole o link e dê um nome ao atalho."))
+        Text(tr("3. En Detalles, elige Añadir a pantalla de inicio y confirma Añadir.",
+                "3. In Details, choose Add to Home Screen and confirm Add.",
+                "3. Em Detalhes, escolha Adicionar à Tela de Início e confirme Adicionar."))
+        Button(tr("Copiar enlace y abrir Atajos", "Copy link and open Shortcuts", "Copiar link e abrir Atalhos")) {
+            guard target.resolve(model.apps) != nil, let link = target.register(),
+                  let editor = URL(string: "shortcuts://create-shortcut") else { failed = true; return }
+            UIPasteboard.general.setItems([["public.utf8-plain-text": link.absoluteString]],
+                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+            UIApplication.shared.open(editor) { opened in failed = !opened }
         }
     }
 

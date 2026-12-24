@@ -3793,7 +3793,7 @@ struct BloomBoxHomeScreen: View {
             BloomBoxGuestPrivacyMenu(app: app, english: englishUI)
             if let shortcut, BBGuestShortcut.eligible(app) {
                 Button { shortcut(app) } label: {
-                    Label(BloomBoxL10n.pick("Añadir al inicio del iPhone", "Add to iPhone Home Screen", useEnglish: englishUI), systemImage: "plus.app")
+                    Label(BloomBoxL10n.homePhraseUI("Añadir al inicio del iPhone", "Add to iPhone Home Screen", "Adicionar à Tela de Início do iPhone"), systemImage: "plus.app")
                 }
             }
         }

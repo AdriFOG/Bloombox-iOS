@@ -1866,12 +1866,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))
         .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
-        .alert(BloomBoxL10n.isEnglish ? "Add a shortcut to your iPhone Home Screen?" :
-                "¿Añadir un acceso directo a la pantalla de inicio del iPhone?",
+        .alert(BBGuestShortcut.shortcutText("¿Añadir un acceso directo a la pantalla de inicio del iPhone?",
+                "Add a shortcut to your iPhone Home Screen?", "Adicionar um atalho à Tela de Início do iPhone?"),
                isPresented: Binding(get: { shortcutOffer != nil }, set: { if !$0 { shortcutOffer = nil } }),
                presenting: shortcutOffer) { target in
-            Button(BloomBoxL10n.isEnglish ? "Add shortcut" : "Añadir acceso") { shortcutGuide = target }
-            Button(BloomBoxL10n.isEnglish ? "Not now" : "Ahora no", role: .cancel) {}
+            Button(BBGuestShortcut.shortcutText("Añadir acceso", "Add shortcut", "Adicionar atalho")) { shortcutGuide = target }
+            Button(BBGuestShortcut.shortcutText("Ahora no", "Not now", "Agora não"), role: .cancel) {}
         } message: { target in Text(target.title) }
         .sheet(isPresented: $helpPresent) {
             LCHelpView(isPresent: $helpPresent)
@@ -3605,7 +3605,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         if url.host == "bb-guest" {
             guard let target = BBGuestShortcut.target(url), target.resolve(sharedModel.apps) != nil else {
-                errorInfo = BloomBoxL10n.isEnglish ? "Shortcut unavailable for this profile." : "Acceso no disponible en este perfil."
+                errorInfo = BBGuestShortcut.shortcutText("Acceso no disponible en este perfil.", "Shortcut unavailable for this profile.", "Atalho indisponível neste perfil.")
                 errorShow = true
                 return
             }
