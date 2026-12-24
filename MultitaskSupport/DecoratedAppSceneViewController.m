@@ -812,9 +812,6 @@ static const NSInteger BloomClassicHitboxTag = 7416;
 }
 
 - (void)returnToLauncher {
-    // The cold shortcut host has not built a desktop yet. Request it before
-    // minimizing the guest. Normal launcher sessions have no observer.
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"BloomBoxDirectShortcutReturnHome" object:nil];
     [self.bloomNotch dismissImmediately];
     [MultitaskDockManager.shared minimizeAllWindowsExcept:nil];
     [MultitaskDockManager.shared showSessionDock];
@@ -1005,8 +1002,6 @@ static const NSInteger BloomClassicHitboxTag = 7416;
 - (void)appSceneVC:(AppSceneViewController*)vc didInitializeWithError:(NSError *)error {
     dispatch_async(dispatch_get_main_queue(), ^{
         if(error) {
-            // A failed initial guest cannot leave the cold shortcut host black.
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"BloomBoxDirectShortcutReturnHome" object:nil];
             [vc appTerminationCleanUp];
             if (@available(iOS 16.1, *)) {
                 if (self.recoveryHost || (self.pid > 0 && !self.isAppTerminationRequested &&

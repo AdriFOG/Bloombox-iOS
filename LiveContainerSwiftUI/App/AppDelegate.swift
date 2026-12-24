@@ -69,22 +69,9 @@ import Intents
 
 class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make SceneDelegate conform ObservableObject
     var window: UIWindow?
-    @Published private(set) var startupConnected = false
-    @Published var startupShortcutURL: URL?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         self.window = (scene as? UIWindowScene)?.keyWindow
-        // Only an explicit, canonical shortcut to a visible current-profile guest
-        // can opt into the cold-start path. Keep onboarding/recovery on the normal root.
-        if connectionOptions.urlContexts.count == 1,
-           let url = connectionOptions.urlContexts.first?.url,
-           UserDefaults.standard.bool(forKey: "BloomBoxWizardInitialCompletedV1"),
-           !BloomBoxCrashJournal.shared.previousInterrupted,
-           let target = BBGuestShortcut.target(url),
-           target.resolve(DataManager.shared.model.apps) != nil {
-            startupShortcutURL = url
-        }
-        startupConnected = true
     }
     
 }

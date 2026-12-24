@@ -22,26 +22,9 @@ struct LCTabView: View {
 
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     
-    // The incoming URL is available from the scene connection before the launcher
-    // is constructed. Only the normal branch mounts the desktop and store refresh.
-    @ViewBuilder private var startupContent: some View {
-        if let url = sceneDelegate.startupShortcutURL {
-            LCAppListView(directShortcut: url, onDirectShortcutFinished: {
-                if sceneDelegate.startupShortcutURL == url {
-                    sceneDelegate.startupShortcutURL = nil
-                }
-            })
-        } else if sceneDelegate.startupConnected {
-            LiveBoardRootView()
-                .modifier(BloomBoxMainBar())
-                .modifier(BBStoreStartupRefresh())
-        } else {
-            Color.black.ignoresSafeArea()
-        }
-    }
-
     var body: some View {
-        startupContent
+        LiveBoardRootView()
+        .modifier(BloomBoxMainBar())
         .downloadAlert(helper: downloadHelper)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
@@ -151,8 +134,6 @@ struct LCTabView: View {
             }
         }
         .onOpenURL { url in
-            // UIKit and SwiftUI can both deliver the cold-start URL.
-            guard sceneDelegate.startupShortcutURL != url else { return }
             dispatchURL(url: url)
         }
     }
