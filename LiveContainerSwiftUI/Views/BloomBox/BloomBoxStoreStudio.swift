@@ -2,6 +2,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
+extension UTType {
+    static let bloomStoreCatalog = UTType(exportedAs: "com.bloombox.store", conformingTo: .zip)
+}
+
 struct BBStoreStudio: View {
     @Environment(\.dismiss) private var dismiss
     @State private var editing: BBStoredDraft?
@@ -45,11 +49,12 @@ private struct BBStoreShelf: View {
                     Label(communityText("Crear otra tienda", "Create another store"), systemImage: "plus")
                 }
                 Button { importing = true } label: {
-                    Label(communityText("Editar copia de JSON", "Edit JSON copy"), systemImage: "doc.badge.plus")
+                    Label(communityText("Editar copia de JSON o .bstore", "Edit JSON or .bstore copy", portuguese: "Editar cópia de JSON ou .bstore"), systemImage: "doc.badge.plus")
                 }
             } footer: {
-                Text(communityText("Hasta 24 borradores locales. Abrir un JSON crea una copia sin cambiar tus suscripciones.",
-                                   "Up to 24 local drafts. Opening JSON creates a copy without changing subscriptions."))
+                Text(communityText("Hasta 24 copias locales de 100 fichas y 1 MiB cada una. Tus originales y suscripciones se conservan.",
+                                   "Up to 24 local copies of 100 listings and 1 MiB each. Originals and subscriptions are preserved.",
+                                   portuguese: "Até 24 cópias locais de 100 itens e 1 MiB cada. Originais e assinaturas são preservados."))
             }.disabled(loading || records.count >= BBStoreDraftLibrary.limit)
             if let message { Text(message).font(.callout) }
             if loading { ProgressView() }
@@ -84,7 +89,7 @@ private struct BBStoreShelf: View {
             }
             Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
         } message: { Text($0.content.name) }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .bloomStoreCatalog]) { result in
             guard case .success(let url) = result else { return }
             Task { @MainActor in
                 loading = true
@@ -93,14 +98,14 @@ private struct BBStoreShelf: View {
                     let copy = try await Task.detached(priority: .userInitiated) {
                         let scoped = url.startAccessingSecurityScopedResource()
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                        let catalog = try BBCommunityCatalog.decode(BBCommunityCatalog.read(url))
-                        return BBStoredDraft(content: catalog.editableCopy)
+                        return try BBStoredDraft.editableFile(url)
                     }.value
                     try await BBStoreDraftLibrary.shared.save(copy)
                     open(copy)
                 } catch {
-                    message = communityText("No se pudo abrir la copia. Revisa el archivo y el espacio disponible.",
-                                            "Could not open copy. Check the file and available space.")
+                    message = communityText("Revisa el archivo y el espacio. El editor admite 100 fichas y 1 MiB por borrador.",
+                                            "Check file and storage. The editor accepts 100 listings and 1 MiB per draft.",
+                                            portuguese: "Confira o arquivo e o espaço. O editor aceita 100 itens e 1 MiB por rascunho.")
                 }
             }
         }
@@ -121,7 +126,7 @@ private struct BBStoreShelf: View {
 }
 
 private struct BBStoreFile: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
+    static var readableContentTypes: [UTType] { [.json, .bloomStoreCatalog] }
     let data: Data
     init(data: Data) { self.data = data }
     init(configuration: ReadConfiguration) throws {
@@ -146,6 +151,10 @@ private struct BBStoreEditor: View {
     @State private var discard = false
     @State private var photo: Photo?
     @State private var message: String?
+    @State private var choosingFormat = false
+    @State private var sizeEstimate: String?
+    @State private var asArchive = false
+    @State private var preparing = false
     @State private var file: BBStoreFile?
     @State private var exporting = false
     @State private var shareURL: URL?
@@ -245,10 +254,19 @@ private struct BBStoreEditor: View {
                 Spacer(minLength: 0)
                 headerButton(communityText("Exportar tienda", "Export store"), icon: "square.and.arrow.up",
                              background: Color(red: 10.0 / 255, green: 132.0 / 255, blue: 1)) {
-                    prepare(share: false)
+                    choosingFormat = true
                 }
                 .disabled(closing || exporting || sharing)
                 .accessibilityIdentifier("store.creator.exportToolbar")
+                .confirmationDialog(communityText("Formato de exportación", "Export format", portuguese: "Formato de exportação"),
+                                    isPresented: $choosingFormat, titleVisibility: .visible) {
+                    Button("JSON Legacy (.json)") { asArchive = false; prepare(share: false) }
+                    Button("BloomStore (.bstore)") { asArchive = true; prepare(share: false) }
+                } message: {
+                    Text(communityText("JSON conserva compatibilidad con 5.1 y omite la revisión y el inventario. Los enlaces son públicos.",
+                                       "JSON supports 5.1 and omits the revision and inventory. Links are public.",
+                                       portuguese: "JSON é compatível com 5.1 e omite a revisão e o inventário. Os links são públicos."))
+                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
@@ -316,7 +334,8 @@ private struct BBStoreEditor: View {
     var body: some View {
         editor
         .sheet(item: $photo) { target in picker(target) }
-        .fileExporter(isPresented: $exporting, document: file, contentType: .json,
+        .disabled(preparing)
+        .fileExporter(isPresented: $exporting, document: file, contentType: asArchive ? .bloomStoreCatalog : .json,
                       defaultFilename: exportFilename) { result in
             file = nil
             switch result {
@@ -640,6 +659,9 @@ private struct BBStoreEditor: View {
     @State private var additionalCatalog = false
     @State private var catalogSuffix = ""
     private var exportFilename: String {
+        asArchive ? String(jsonFilename.dropLast(5)) + ".bstore" : jsonFilename
+    }
+    private var jsonFilename: String {
         guard additionalCatalog else { return BBStoreDraft.filename }
         let suffix = catalogSuffix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return suffix.isEmpty ? record.content.additionalFilename : "bloombox-store-" + suffix + ".json"
@@ -647,6 +669,27 @@ private struct BBStoreEditor: View {
 
     private var delivery: some View {
         Section {
+            Picker(communityText("Formato de exportación", "Export format", portuguese: "Formato de exportação"),
+                   selection: $asArchive) {
+                Text("JSON Legacy").tag(false)
+                Text("BloomStore (.bstore)").tag(true)
+            }.accessibilityIdentifier("store.creator.format")
+            if pane == 2 {
+                Text(communityText("Tamaño estimado", "Estimated size", portuguese: "Tamanho estimado") + " · " + (sizeEstimate ?? "—"))
+                    .font(.footnote)
+                    .task(id: asArchive) {
+                        sizeEstimate = nil
+                        let snapshot = record
+                        let format = asArchive
+                        let count = await Task.detached(priority: .utility) {
+                            try? snapshot.prepareExport(archive: format).bytes.count
+                        }.value
+                        if let count, !Task.isCancelled {
+                            sizeEstimate = ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
+                        }
+                    }
+            }
+            if preparing { ProgressView() }
             Toggle(communityText("Tienda adicional del repositorio", "Additional store in this repository"),
                    isOn: $additionalCatalog)
             if additionalCatalog {
@@ -658,25 +701,50 @@ private struct BBStoreEditor: View {
                 Label(communityText("Guardar en Archivos", "Save to Files"), systemImage: "folder")
             }.accessibilityIdentifier("store.creator.export")
             Button { prepare(share: true) } label: {
-                Label(communityText("Compartir JSON", "Share JSON"), systemImage: "square.and.arrow.up")
+                Label(communityText("Compartir catálogo", "Share catalog", portuguese: "Compartilhar catálogo"), systemImage: "square.and.arrow.up")
             }
         } header: { Text(exportFilename).textCase(nil) }
           footer: {
-            Text(communityText("Para publicar, sube este JSON a la raíz de tu repositorio público (hasta seis tiendas por repositorio) y añade el tema bloombox-store manualmente. BloomBox no publica ni conecta tu cuenta.",
+            if asArchive {
+                Text(communityText("Para BloomBox 5.2. Usa enlaces HTTPS públicos sin secretos ni fragmentos. Se crea una copia sin publicar.",
+                                   "For BloomBox 5.2. Use public HTTPS links without secrets or fragments. Saves an unpublished copy.",
+                                   portuguese: "Para BloomBox 5.2. Use links HTTPS públicos sem segredos ou fragmentos. Salva uma cópia sem publicar."))
+            } else {
+                if record.importedRevision != nil {
+                    Text(communityText("JSON omite la revisión y el inventario. El archivo original se conserva.",
+                                       "JSON omits the revision and inventory. The original is preserved.",
+                                       portuguese: "JSON omite a revisão e o inventário. O original é preservado."))
+                }
+                Text(communityText("Para publicar, sube este JSON a la raíz de tu repositorio público (hasta seis tiendas por repositorio) y añade el tema bloombox-store manualmente. BloomBox no publica ni conecta tu cuenta.",
                                "To publish, upload this JSON to the root of your public repository (up to six stores per repository) and add the bloombox-store topic yourself. BloomBox does not publish or connect to your account."))
+            }
           }
     }
 
     private func prepare(share: Bool) {
         guard !closing, !exporting, !sharing else { return }
-        guard BBStoreDraft.validManifestFilename(exportFilename) else {
+        guard BBStoreDraft.validManifestFilename(jsonFilename) else {
             message = communityText("Usa hasta 40 letras sin acentos, números o guiones. Empieza y termina con una letra o un número.",
                                     "Use up to 40 unaccented letters, digits, or hyphens. Start and end with a letter or digit.")
             return
         }
+        guard !preparing else { return }
+        preparing = true
+        let snapshot = record
+        let archive = asArchive
+        Task { @MainActor in
+            defer { preparing = false }
+            await deliver(snapshot, archive: archive, share: share)
+        }
+    }
+
+    @MainActor private func deliver(_ snapshot: BBStoredDraft, archive: Bool, share: Bool) async {
         do {
-            let bytes = try record.content.export()
-            exportSnapshot = record
+            let (bytes, receipt) = try await Task.detached(priority: .userInitiated) {
+                try snapshot.prepareExport(archive: archive)
+            }.value
+            guard !closing, !Task.isCancelled, archive == asArchive, snapshot.content == record.content else { return }
+            exportSnapshot = receipt
             if share {
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -711,7 +779,9 @@ private struct BBStoreEditor: View {
             }
         } catch {
             cleanShare()
-            message = communityText("No se pudo preparar el archivo.", "Could not prepare the file.")
+            message = communityText("Revisa los enlaces públicos, el formato y el espacio disponible.",
+                                    "Check public links, format and available storage.",
+                                    portuguese: "Confira os links públicos, o formato e o espaço disponível.")
         }
     }
 
@@ -732,6 +802,7 @@ private struct BBStoreEditor: View {
         guard let snapshot = exportSnapshot else { return }
         exportSnapshot = nil
         guard completed else { return }
+        record.importedRevision = snapshot.importedRevision
         Task { @MainActor in
             do {
                 try await BBStoreDraftLibrary.shared.markExported(snapshot)

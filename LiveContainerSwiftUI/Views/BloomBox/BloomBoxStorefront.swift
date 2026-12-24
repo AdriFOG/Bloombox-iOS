@@ -423,13 +423,13 @@ private struct BBStoreFront: View {
     @State private var previewSearchLimit = 6
     @State private var previewSearchLoading = false
 
-    private struct SearchPreview: Identifiable {
+    private struct SearchPreview: Identifiable, Sendable {
         let source: BBVerifiedDirectory.Store
         let row: BBCommunityListing
         var id: String { source.catalogKey + ":" + row.entry.id }
     }
 
-    private enum UnifiedResult: Identifiable {
+    private enum UnifiedResult: Identifiable, Sendable {
         case builtIn(BBStoreRecord), community(BBCommunityListing), rom(BBROMSearchResult), preview(SearchPreview)
         var id: String {
             switch self {
@@ -503,7 +503,7 @@ private struct BBStoreFront: View {
     private var discovery: Bool { filter == .all && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var transition: Animation? { reduceMotion ? nil : .easeOut(duration: 0.3) }
 
-    private struct Search: Equatable {
+    private struct Search: Equatable, Sendable {
         let text: String
         let filter: BBStoreFilter
         let reverse: Bool
@@ -625,7 +625,7 @@ private struct BBStoreFront: View {
             }
             .task(id: minimalTabVisible ? search : nil) {
                 let request = search
-                guard minimalTabVisible, appliedSearch != request else { return }
+                guard minimalTabVisible, appliedSearch != request || searching else { return }
                 await runSearch(request)
             }
     }
@@ -767,6 +767,7 @@ private struct BBStoreFront: View {
 
     private var storeWithROMSearch: some View {
         store
+            .task(id: catalogQuery) { await refreshMatches() }
             .sheet(item: $romSelection) { result in
                 if enabledCommunityStores.contains(where: { $0.id == result.item.id }) {
                     BBCommunityDetail(item: result.item, focusedEntryID: result.entry.id,
@@ -847,17 +848,8 @@ private struct BBStoreFront: View {
     }
 
     private var store: some View {
-        let communityRows: [BBCommunityListing]
-        if filter == .favorites {
-            let favoriteIDs = BBStoreFavorites.read(saved)
-            communityRows = favoriteIDs.isEmpty ? [] : BBCommunityListing
-                .matching(enabledCommunityStores, query: query, reverse: reverse)
-                .filter { favoriteIDs.contains("community:" + $0.id) }
-        } else {
-            communityRows = hasSearchText && filter == .all
-                ? BBCommunityListing.matching(enabledCommunityStores, query: query, reverse: reverse) : []
-        }
-        let romRows = hasSearchText && searchingROMs ? BBROMSearchResult.matching(query, activeStores: enabledCommunityStores) : []
+        let current = matches?.key == catalogQuery ? matches : nil
+        let communityRows = current?.favorites ?? []
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
@@ -867,7 +859,7 @@ private struct BBStoreFront: View {
                     sources
                     chips
                     if hasSearchText {
-                        unifiedSearch(communityRows, roms: romRows)
+                        unifiedSearch(current?.rows ?? [], loading: current == nil)
                     } else if discovery {
                         BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHighlightKeys) { id in
                             AnyView(curated(.init(focusedListingID: id, openSources: openSources))
@@ -1167,27 +1159,88 @@ private struct BBStoreFront: View {
         }.accessibilityIdentifier("store.myStores")
     }
 
-    private func unifiedSearch(_ community: [BBCommunityListing], roms: [BBROMSearchResult]) -> some View {
-        let previews: [UnifiedResult] = unaddedSearchStores.prefix(previewSearchLimit).flatMap { source -> [UnifiedResult] in
-            guard let item = previewSearchCatalogs[source.catalogKey] else { return [] }
-            let rows: [BBCommunityListing]
-            if item.catalog.isROMStore {
-                rows = BBROMSearchResult.matching(query, activeStores: [item]).map {
-                    BBCommunityListing(store: $0.item, entry: $0.entry)
-                }
+    // Keep the interactive search and favorites paths off the UI thread.
+    // Never display a snapshot after its source, approval, filters or consent change.
+    private struct CatalogQuery: Equatable, Sendable {
+        let search: Search
+        let enabled: [UUID]
+        let saved: [Date]
+        let previews: [String]
+        let previewIDs: [UUID]
+        let applied: Search?
+        let searching, bloom, accretion, accepted: Bool
+    }
+    private struct CatalogMatches: Sendable {
+        let key: CatalogQuery
+        let favorites: [BBCommunityListing]
+        let rows: [UnifiedResult]
+    }
+    @State private var matches: CatalogMatches?
+    private var catalogQuery: CatalogQuery? {
+        guard minimalTabVisible, hasSearchText || filter == .favorites else { return nil }
+        let stores = enabledCommunityStores
+        let keys = searchPreviewTaskID
+        return CatalogQuery(search: search, enabled: stores.map(\.id), saved: stores.map(\.saved),
+                            previews: keys, previewIDs: keys.compactMap { previewSearchCatalogs[$0]?.id },
+                            applied: appliedSearch, searching: searching, bloom: bloomEnabled,
+                            accretion: accretionEnabled, accepted: externalAccepted)
+    }
+
+    @MainActor private func refreshMatches() async {
+        guard let request = catalogQuery else { matches = nil; return }
+        guard !request.searching, request.applied == request.search else { return }
+        let enabledCommunityStores = self.enabledCommunityStores
+        let unaddedSearchStores = Array(self.unaddedSearchStores.prefix(previewSearchLimit))
+        let previewSearchCatalogs = self.previewSearchCatalogs
+        let visibleResults = self.visibleResults
+        let hasSearchText = self.hasSearchText
+        let searchingROMs = self.searchingROMs
+        let worker = Task.detached(priority: .userInitiated) { () -> CatalogMatches? in
+            let query = request.search.text
+            let reverse = request.search.reverse
+            let filter = request.search.filter
+            let searching = request.searching
+            let communityRows: [BBCommunityListing]
+            if filter == .favorites {
+                let favoriteIDs = BBStoreFavorites.read(request.search.favorites)
+                communityRows = favoriteIDs.isEmpty ? [] : BBCommunityListing
+                    .matching(enabledCommunityStores, query: query, reverse: reverse)
+                    .filter { favoriteIDs.contains("community:" + $0.id) }
             } else {
-                rows = BBCommunityListing.matching([item], query: query)
+                communityRows = hasSearchText && filter == .all
+                    ? BBCommunityListing.matching(enabledCommunityStores, query: query, reverse: reverse) : []
             }
-            return rows.map { UnifiedResult.preview(SearchPreview(source: source, row: $0)) }
+            let romRows = hasSearchText && searchingROMs ? BBROMSearchResult.matching(query, activeStores: enabledCommunityStores) : []
+            guard !Task.isCancelled else { return nil }
+            if !hasSearchText { return CatalogMatches(key: request, favorites: communityRows, rows: []) }
+            let previews: [UnifiedResult] = unaddedSearchStores.flatMap { source -> [UnifiedResult] in
+                guard let item = previewSearchCatalogs[source.catalogKey] else { return [] }
+                let rows: [BBCommunityListing]
+                if item.catalog.isROMStore {
+                    rows = BBROMSearchResult.matching(query, activeStores: [item]).map {
+                        BBCommunityListing(store: $0.item, entry: $0.entry)
+                    }
+                } else {
+                    rows = BBCommunityListing.matching([item], query: query)
+                }
+                return rows.map { UnifiedResult.preview(SearchPreview(source: source, row: $0)) }
+            }
+            // During the index debounce don't mix the previous query's hits into this query.
+            let builtIn = searching ? [] : visibleResults.map(UnifiedResult.builtIn)
+            let added = communityRows.map(UnifiedResult.community) + romRows.map(UnifiedResult.rom)
+            let results = (builtIn + added + previews).sorted { lhs, rhs in
+                let order = lhs.title.localizedStandardCompare(rhs.title)
+                if order == .orderedSame { return lhs.id < rhs.id }
+                return reverse ? order == .orderedDescending : order == .orderedAscending
+            }
+            return CatalogMatches(key: request, favorites: [], rows: results)
         }
-        // During the index debounce don't mix the previous query's hits into this query.
-        let builtIn = searching ? [] : visibleResults.map(UnifiedResult.builtIn)
-        let added = community.map(UnifiedResult.community) + roms.map(UnifiedResult.rom)
-        let results = (builtIn + added + previews).sorted { lhs, rhs in
-            let order = lhs.title.localizedStandardCompare(rhs.title)
-            if order == .orderedSame { return lhs.id < rhs.id }
-            return reverse ? order == .orderedDescending : order == .orderedAscending
-        }
+        let next = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+        guard !Task.isCancelled, request == catalogQuery else { return }
+        matches = next
+    }
+
+    private func unifiedSearch(_ results: [UnifiedResult], loading: Bool) -> some View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(storeLocalized("Resultados", "Results") + " · " + String(results.count)).font(.title3.bold())
@@ -1218,8 +1271,8 @@ private struct BBStoreFront: View {
                     }
                 }
             }
-            if searching || previewSearchLoading { ProgressView().frame(maxWidth: .infinity) }
-            if !searching && !previewSearchLoading && results.isEmpty {
+            if loading || searching || previewSearchLoading { ProgressView().frame(maxWidth: .infinity) }
+            if !loading && !searching && !previewSearchLoading && results.isEmpty {
                 Text(storeLocalized("Sin resultados en los catálogos cargados.", "No results in the loaded catalogs."))
                     .foregroundStyle(.secondary).padding(.vertical, 14)
             }

@@ -2,6 +2,8 @@
 
 [Español](#español) · [English](#english) · [Guía web / Web guide](https://adrifog.github.io/Bloombox-iOS-Installer/tiendas.html)
 
+> **5.2 · BloomStore** — [Guía, límites y compatibilidad de .bstore / Guide / Guia](BloomStore-v1.md). Las instrucciones JSON de esta página siguen siendo válidas para Legacy.
+
 ## Español
 
 Crea y comparte catálogos de apps o ROMs. BloomBox genera el JSON; cada creador aloja y publica su propio catálogo.

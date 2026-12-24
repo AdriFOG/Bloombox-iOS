@@ -51,7 +51,9 @@ community = (b / "BloomBoxCommunityView.swift").read_text()
 catalog = (b / "BloomBoxCommunityCatalog.swift").read_text()
 assert "BBCommunityView()" in store and "store.community" in store
 assert "Abrir enlace de la ROM" in community and ".fileImporter" in community
-assert "BBCommunityCatalog.read(file)" in community and "BBCommunityCatalog.read(file)" in catalog
+assert "BBSubscription.localCopy(file, existing: local)" in community
+assert "let item = try Self(source: nil, data: BBCommunityCatalog.read(file))" in catalog
+assert 'allowedContentTypes: [.json, .bloomStoreCatalog]' in community
 for name in ["BBPackageReview", "InstallAppNotification", "requestGuestInstall", "installFromUrl", "WKWebView"]:
     assert name not in community + catalog, name
 # Manual imports do not hard-code a third-party store. Only the signed directory
@@ -66,6 +68,7 @@ import re
 from collections import Counter
 assert Counter(re.findall(r'"(https://[^"]+)"', verified)) == Counter([
     "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/community-stores.signed.json",
+    r"https://raw.githubusercontent.com/\(repository)/\(commit)/\(filename)",
     "https://api.github.com/repos/",
     r"https://api.github.com/repositories/\(repoID)/contents/\(filename)",
     "https://github.com/",
@@ -293,6 +296,13 @@ assert 'headerButton(communityText("Exportar tienda", "Export store")' in editor
 assert "prepare(share: false)" in editor_toolbar and "close(toShelf: true)" in editor_toolbar
 assert "close(toShelf: false)" not in editor_toolbar
 assert ".fileExporter(isPresented: $exporting" in studio and "finishExport(completed: true)" in studio
+assert 'Button("JSON Legacy (.json)")' in editor_toolbar and 'Button("BloomStore (.bstore)")' in editor_toolbar
+assert 'snapshot.prepareExport(archive: archive)' in studio and 'BBStoredDraft.editableFile(url)' in studio
+assert 'contentType: asArchive ? .bloomStoreCatalog : .json' in studio
+assert 'case .bstore: allowed' in fetch and 'guard kind != .bstore' in fetch
+assert 'BBArchiveRows(catalog: item.catalog' in community and 'snapshot.page(offset: offset' in community
+assert community.count('await store.permitsTransfer(preview: preview)') == 2
+assert 'await subscription.permitsTransfer(preview: radarStore)' in community
 print("PASS: store toolbar exports through Files without closing the editor.")
 
 assert "case .summary(let n):" in studio and "repairListing = item.id" in studio

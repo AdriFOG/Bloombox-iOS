@@ -166,7 +166,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         return nil
     }
 
-    fileprivate func checkedApps(exporting: Bool = false) throws -> [BBCommunityCatalog.Entry] {
+    fileprivate func checkedApps(exporting: Bool = false, archive: Bool = false) throws -> [BBCommunityCatalog.Entry] {
         guard schemaVersion == 2, Self.validID(id), Self.valid(name, Self.nameLimit) else { throw Problem.name }
         guard Self.valid(author, Self.nameLimit) else { throw Problem.author }
         guard Self.valid(description, exporting ? Self.descriptionLimit : 1200, multiline: true) else { throw Problem.description }
@@ -177,10 +177,11 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
                   groups.insert(group.id).inserted, titles.insert(group.name.lowercased()).inserted
             else { throw Problem.category(n + 1) }
         }
-        guard (1...100).contains(apps.count) else { throw Problem.appCount }
+        guard (1...(archive ? 10000 : 100)).contains(apps.count) else { throw Problem.appCount }
         var seen = Set<String>()
         var result = [BBCommunityCatalog.Entry]()
         for (index, app) in apps.enumerated() {
+            if archive { try Task.checkCancellation() }
             let n = index + 1
             guard Self.validID(app.id), seen.insert(app.id).inserted,
                   Self.valid(app.name, Self.nameLimit) else { throw Problem.appName(n) }
@@ -207,7 +208,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
         return result
     }
 
-    func export() throws -> Data {
+    func export(archiveRevision: Int64? = nil) throws -> Data {
         var exported = self
         let trim = CharacterSet.whitespacesAndNewlines
         exported.name = name.trimmingCharacters(in: trim)
@@ -233,7 +234,8 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
                       address: $0.address.trimmingCharacters(in: trim))
             }
         }
-        _ = try exported.checkedApps(exporting: true)
+        _ = try exported.checkedApps(exporting: true, archive: archiveRevision != nil)
+        if let revision = archiveRevision { return try BBStoreArchive.encode(exported, revision: revision) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(exported)
@@ -341,6 +343,27 @@ struct BBCommunityCatalog: Sendable {
     let author: String
     let apps: [Entry]
     var design: BBStoreDraft? = nil
+    var archive: BBStoreArchive? = nil
+
+    func metadata(_ id: String) -> BBStoreDraft.App? {
+        if let index = archive?.positions[id] { return design?.apps[index] }
+        return design?.apps.first { $0.id == id }
+    }
+
+    func listing(_ id: String) -> BBStoreDraft.App? {
+        guard var app = metadata(id) else { return nil }
+        if let archive { app.iconJPEG = archive.image(id) }
+        return app
+    }
+
+    func page(offset: Int, category: String?) throws -> [Entry] {
+        guard let archive else { throw BBPublicFetch.Failure.format }
+        return try archive.page(offset: offset, category: category).map { id in
+            guard let position = archive.positions[id] else { throw BBPublicFetch.Failure.format }
+            return apps[position]
+        }
+    }
+
     static let maxBytes = 262144
     var isROMStore: Bool { design?.isROMStore == true }
 
@@ -351,7 +374,12 @@ struct BBCommunityCatalog: Sendable {
     }
 
     var editableCopy: BBStoreDraft {
-        if let design { return design }
+        if var design {
+            if let archive {
+                for i in design.apps.indices { design.apps[i].iconJPEG = archive.image(design.apps[i].id) }
+            }
+            return design
+        }
         var draft = BBStoreDraft()
         draft.id = id
         draft.name = name
@@ -376,13 +404,14 @@ struct BBCommunityCatalog: Sendable {
               url.query == nil, !url.path.contains("\\"), !url.path.contains("%"),
               !url.path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
               !url.pathComponents.contains(".."), !url.pathComponents.contains(".") else { throw BBPublicFetch.Failure.origin }
-        guard url.pathExtension.lowercased() == "json" else {
+        guard url.pathExtension.lowercased() == "json" || url.pathExtension.lowercased() == "bstore" else {
             throw BBPublicFetch.Failure.format
         }
         return url
     }
 
     static func decode(_ data: Data) throws -> Self {
+        if data.starts(with: [80, 75, 3, 4]) { return try BBStoreArchive.open(data) }
         typealias Object = [String: Any]
         guard data.count <= maxBytes, let raw = String(data: data, encoding: .utf8),
               raw.trimmingCharacters(in: .whitespacesAndNewlines).first == "{",
@@ -425,13 +454,21 @@ struct BBCommunityCatalog: Sendable {
                         author: field(root, "author", 100), apps: apps)
     }
 
-    static func read(_ file: URL) throws -> Data {
+    static func read(_ file: URL, mapped: Bool = false) throws -> Data {
+        let archive = file.pathExtension.lowercased() == "bstore"
+        let maxBytes = archive ? BBStoreArchive.limit : Self.maxBytes
         let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard info.isRegularFile == true, info.isSymbolicLink == false, let size = info.fileSize,
               size > 0, size <= maxBytes else { throw BBPublicFetch.Failure.size }
+        if mapped && archive {
+            let data = try Data(contentsOf: file, options: .alwaysMapped)
+            guard data.count == size, data.starts(with: [80, 75, 3, 4]) else { throw BBPublicFetch.Failure.format }
+            return data
+        }
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
-        guard let data = try handle.read(upToCount: maxBytes + 1), data.count == size else { throw BBPublicFetch.Failure.format }
+        guard let data = try handle.read(upToCount: maxBytes + 1), data.count == size,
+              archive == data.starts(with: [80, 75, 3, 4]) else { throw BBPublicFetch.Failure.format }
         return data
     }
 }
@@ -445,6 +482,45 @@ struct BBSubscription: Identifiable, Sendable {
     let defaultVisibleOnHome: Bool
     let radarOrigin: BBVerifiedDirectory.Store?
 
+    // Shared revocation check for queued work, retries, and the final handoff.
+    func permitsTransfer(preview: BBVerifiedDirectory.Store?) async -> Bool {
+        guard !Task.isCancelled,
+              BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)) else { return false }
+        if preview == nil {
+            let saved = await BBCommunityCache.shared.list()
+            guard saved.contains(where: { $0.id == id && $0.source == source && $0.data == data }) else { return false }
+        }
+        if let store = preview ?? radarOrigin {
+            guard source == store.catalogURL, store.valid,
+                  store.catalogSHA256 == catalog.archive?.digest,
+                  store.catalogRevision == catalog.archive?.revision else { return false }
+            let approved = await BBVerifiedDirectory.shared.refresh()
+            guard approved.contains(where: { $0.catalogKey == store.catalogKey }) else { return false }
+        }
+        return !Task.isCancelled && BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+    }
+
+    static func localCopy(_ file: URL, existing: [BBSubscription]) throws -> Self {
+        let item = try Self(source: nil, data: BBCommunityCatalog.read(file))
+        if let incoming = item.catalog.archive, let prior = existing.first(where: {
+            $0.source == nil && $0.catalog.archive != nil && $0.catalog.id == item.catalog.id
+        }), let previous = prior.catalog.archive {
+            try requireStore(incoming.revision > previous.revision)
+            return Self(replacing: prior, with: item)
+        }
+        return item
+    }
+
+    private init(replacing prior: Self, with item: Self) {
+        id = prior.id
+        source = prior.source
+        saved = item.saved
+        data = item.data
+        catalog = item.catalog
+        defaultVisibleOnHome = prior.defaultVisibleOnHome
+        radarOrigin = nil
+    }
+
     init(id: UUID = UUID(), source: URL?, data: Data, saved: Date = Date(),
          defaultVisibleOnHome: Bool = false, radarOrigin: BBVerifiedDirectory.Store? = nil) throws {
         if let source { _ = try BBCommunityCatalog.link(source.absoluteString, feed: true) }
@@ -456,6 +532,13 @@ struct BBSubscription: Identifiable, Sendable {
         self.source = source
         self.data = data
         self.catalog = try BBCommunityCatalog.decode(data)
+        if let source {
+            try requireStore((source.pathExtension.lowercased() == "bstore") == (catalog.archive != nil))
+        }
+        if let radarOrigin {
+            try requireStore(radarOrigin.catalogSHA256 == catalog.archive?.digest &&
+                             radarOrigin.catalogRevision == catalog.archive?.revision)
+        }
         self.saved = saved
         self.defaultVisibleOnHome = defaultVisibleOnHome
     }
@@ -523,7 +606,7 @@ struct BBCommunityListing: Identifiable, Sendable {
     let store: BBSubscription
     let entry: BBCommunityCatalog.Entry
     var id: String { store.id.uuidString + ":" + entry.id }
-    var designApp: BBStoreDraft.App? { store.catalog.design?.apps.first { $0.id == entry.id } }
+    var designApp: BBStoreDraft.App? { store.catalog.listing(entry.id) }
 
     var sourceLine: String {
         [store.catalog.name, store.catalog.author].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -543,6 +626,7 @@ struct BBCommunityListing: Identifiable, Sendable {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
         return stores.filter { !$0.catalog.isROMStore }.flatMap { store in
             store.catalog.apps.compactMap { entry -> Self? in
+                guard !Task.isCancelled else { return nil }
                 let fields = [entry.name, entry.description, store.catalog.name, store.catalog.author]
                 return terms.allSatisfy { term in fields.contains { $0.range(of: term, options: options) != nil } }
                     ? Self(store: store, entry: entry) : nil
@@ -588,6 +672,13 @@ actor BBCommunityCache {
         let saved: Date
         let defaultVisibleOnHome: Bool?
         let radarOrigin: BBVerifiedDirectory.Store?
+        var archiveHash: String? = nil
+    }
+
+    private var decoded = [UUID: (record: Data, item: BBSubscription)]()
+    private func blob(_ id: UUID, _ digest: String) -> URL {
+        folder.appendingPathComponent("Packages", isDirectory: true)
+            .appendingPathComponent(id.uuidString + "-" + digest + ".bstore")
     }
 
     private func path(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".plist") }
@@ -602,9 +693,23 @@ actor BBCommunityCache {
                   info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? Int.max) < 300000,
                   let bytes = try? Data(contentsOf: url), bytes.count < 300000,
                   let record = try? PropertyListDecoder().decode(Record.self, from: bytes) else { return nil }
-            return try? BBSubscription(id: id, source: record.source, data: record.data, saved: record.saved,
+            var data = record.data
+            if let digest = record.archiveHash {
+                guard data.isEmpty, digest.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil else { return nil }
+                let url = blob(id, digest)
+                guard (try? url.deletingLastPathComponent().resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+                      (try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]).isRegularFile) == true,
+                      (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return nil }
+                if let hit = decoded[id], hit.record == bytes { return hit.item }
+                guard let package = try? BBCommunityCatalog.read(url, mapped: true) else { return nil }
+                data = package
+            }
+            let item = try? BBSubscription(id: id, source: record.source, data: data, saved: record.saved,
                                        defaultVisibleOnHome: record.defaultVisibleOnHome ?? true,
                                        radarOrigin: record.radarOrigin)
+            guard item?.catalog.archive?.digest == record.archiveHash else { return nil }
+            if let item, record.archiveHash != nil { decoded[id] = (bytes, item) }
+            return item
         }.sorted { $0.saved > $1.saved }
     }
 
@@ -617,14 +722,20 @@ actor BBCommunityCache {
             }
         }
         let current = list()
+        try Task.checkCancellation()
         let prior = current.first(where: { $0.id == subscription.id })
         if let prior {
             guard prior.source == subscription.source, prior.catalog.id == subscription.catalog.id,
-                  prior.radarOrigin?.catalogKey == subscription.radarOrigin?.catalogKey else {
+                  prior.radarOrigin?.identityKey == subscription.radarOrigin?.identityKey else {
                 throw BBPublicFetch.Failure.origin
             }
+            if let old = prior.catalog.archive {
+                guard let new = subscription.catalog.archive, new.revision > old.revision ||
+                        (new.revision == old.revision && new.digest == old.digest) else { throw BBPublicFetch.Failure.origin }
+            }
         } else {
-            guard current.count < 12, !current.contains(where: { $0.source == subscription.source &&
+            guard !FileManager.default.fileExists(atPath: path(subscription.id).path),
+                  current.count < 12, !current.contains(where: { $0.source == subscription.source &&
                 ($0.source != nil || $0.catalog.id == subscription.catalog.id) }) else { throw BBPublicFetch.Failure.size }
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -636,10 +747,31 @@ actor BBCommunityCache {
         #endif
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        let bytes = try encoder.encode(Record(source: subscription.source, data: subscription.data, saved: subscription.saved,
+        let digest = subscription.catalog.archive?.digest
+        let bytes = try encoder.encode(Record(source: subscription.source, data: digest == nil ? subscription.data : Data(), saved: subscription.saved,
                                               defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? activateNew,
-                                              radarOrigin: subscription.radarOrigin))
-        try bytes.write(to: path(subscription.id), options: .atomic)
+                                              radarOrigin: subscription.radarOrigin, archiveHash: digest))
+        let old = prior?.catalog.archive?.digest
+        var staged: URL?
+        do {
+            if let digest, digest != old {
+                let url = blob(subscription.id, digest)
+                let parent = url.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+                try requireStore(try parent.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false)
+                try BBPublicFetch.checkDisk(parent, stored: 0, target: subscription.data.count)
+                try subscription.data.write(to: url, options: .atomic)
+                staged = url
+            }
+            try Task.checkCancellation()
+            try bytes.write(to: path(subscription.id), options: .atomic)
+        } catch {
+            if let staged { try? FileManager.default.removeItem(at: staged) }
+            throw error
+        }
+        decoded[subscription.id] = nil
+        if let old, old != digest { try? FileManager.default.removeItem(at: blob(subscription.id, old)) }
         localRevision &+= 1
     }
 
@@ -648,6 +780,12 @@ actor BBCommunityCache {
         guard BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)),
               item.source == store.catalogURL else { throw BBPublicFetch.Failure.origin }
         if let saved = list().first(where: { $0.source == store.catalogURL }) {
+            if store.catalogFormat != nil, saved.radarOrigin?.identityKey == store.identityKey,
+               saved.radarOrigin?.catalogKey != store.catalogKey {
+                try save(BBSubscription(id: saved.id, source: item.source, data: item.data,
+                                        saved: item.saved, radarOrigin: store))
+                return
+            }
             guard saved.radarOrigin?.catalogKey == store.catalogKey else { throw BBPublicFetch.Failure.origin }
             return
         }
@@ -656,8 +794,10 @@ actor BBCommunityCache {
     }
 
     func remove(_ id: UUID) throws {
-        guard list().contains(where: { $0.id == id }) else { throw BBPublicFetch.Failure.format }
+        guard let item = list().first(where: { $0.id == id }) else { throw BBPublicFetch.Failure.format }
         try FileManager.default.removeItem(at: path(id))
+        decoded[id] = nil
+        if let archive = item.catalog.archive { try? FileManager.default.removeItem(at: blob(id, archive.digest)) }
         localRevision &+= 1
     }
 
@@ -686,17 +826,24 @@ actor BBCommunityCache {
         attempts = attempts.filter { Date().timeIntervalSince($0.value) < 60 }
         guard attempts.count < 12, attempts[source] == nil else { throw BBPublicFetch.Failure.busy }
         attempts[source] = Date()
-        if let previous, let origin = previous.radarOrigin {
-            _ = await BBVerifiedDirectory.shared.refresh()
+        if let previous, let savedOrigin = previous.radarOrigin {
+            let approved = await BBVerifiedDirectory.shared.refresh()
+            guard let origin = approved.first(where: { $0.identityKey == savedOrigin.identityKey }) else {
+                throw BBPublicFetch.Failure.origin
+            }
             let item = try await BBVerifiedDirectory.shared.catalog(origin, preview: false)
             guard source == item.source, previous.catalog.id == item.catalog.id else { throw BBPublicFetch.Failure.origin }
             return try BBSubscription(id: previous.id, source: source, data: item.data, saved: item.saved,
                                       radarOrigin: origin)
         }
-        return try await BBPublicFetch.staged(source, kind: .catalog) { file, destination in
+        return try await BBPublicFetch.staged(source, kind: source.pathExtension.lowercased() == "bstore" ? .bstore : .catalog) { file, destination in
             _ = try BBCommunityCatalog.link(destination.absoluteString, feed: true)
             let item = try BBSubscription(id: previous?.id ?? UUID(), source: source, data: BBCommunityCatalog.read(file))
-            if let previous, previous.catalog.id != item.catalog.id { throw BBPublicFetch.Failure.origin }
+            if let previous {
+                guard previous.catalog.id == item.catalog.id, previous.source == source else {
+                    throw BBPublicFetch.Failure.origin
+                }
+            }
             return item
         }
     }
@@ -708,6 +855,22 @@ struct BBStoredDraft: Codable, Identifiable, Equatable, Sendable {
     var content = BBStoreDraft()
     var modified = Date()
     var exportedAt: Date?
+    var importedRevision: Int64?
+
+    static func editableFile(_ url: URL) throws -> Self {
+        let catalog = try BBCommunityCatalog.decode(BBCommunityCatalog.read(url))
+        guard catalog.apps.count <= 100 else { throw BBPublicFetch.Failure.size }
+        return Self(content: catalog.editableCopy, importedRevision: catalog.archive?.revision)
+    }
+
+    func prepareExport(archive: Bool, now: Date = Date()) throws -> (bytes: Data, receipt: Self) {
+        guard archive else { return (try content.export(), self) }
+        let next = max(Int64(now.timeIntervalSince1970 * 1000),
+                       min(importedRevision ?? 0, BBStoreArchive.highestRevision) + 1)
+        var receipt = self
+        receipt.importedRevision = next
+        return (try content.export(archiveRevision: next), receipt)
+    }
 }
 
 actor BBStoreDraftLibrary {
@@ -769,6 +932,7 @@ actor BBStoreDraftLibrary {
     func markExported(_ record: BBStoredDraft, at date: Date = Date()) throws {
         var latest = savedRecord(record.id) ?? record
         latest.exportedAt = max(latest.exportedAt ?? date, date)
+        if let revision = record.importedRevision { latest.importedRevision = max(latest.importedRevision ?? 0, revision) }
         try save(latest)
     }
 
@@ -783,8 +947,11 @@ actor BBStoreDraftLibrary {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         var persisted = record
-        if let previous = savedRecord(record.id)?.exportedAt {
-            persisted.exportedAt = max(persisted.exportedAt ?? previous, previous)
+        if let previous = savedRecord(record.id) {
+            if let date = previous.exportedAt { persisted.exportedAt = max(persisted.exportedAt ?? date, date) }
+            if let revision = previous.importedRevision {
+                persisted.importedRevision = max(persisted.importedRevision ?? 0, revision)
+            }
         }
         let data = try encoder.encode(persisted)
         guard data.count <= 1_048_576 else { throw BBPublicFetch.Failure.size }
@@ -829,9 +996,32 @@ actor BBVerifiedDirectory {
         let featured: Bool
         var manifestPath: String? = nil
         var verified: Bool? = nil
+        // Only packagesV1 may supply this all-or-nothing extension.
+        var catalogFormat: String? = nil
+        var catalogRevision: Int64? = nil
+        var catalogSHA256: String? = nil
+        var catalogOrigin: String? = nil
         var filename: String { manifestPath ?? BBStoreDraft.filename }
+        var validTransport: Bool {
+            if catalogFormat == nil && catalogRevision == nil && catalogSHA256 == nil && catalogOrigin == nil {
+                return BBStoreDraft.validManifestFilename(filename)
+            }
+            guard catalogFormat == "bstore-v1", let revision = catalogRevision,
+                  (1...9_007_199_254_740_991).contains(revision), let hash = catalogSHA256,
+                  hash.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+                  filename.hasSuffix(".bstore"),
+                  BBStoreDraft.validManifestFilename(String(filename.dropLast(7)) + ".json"),
+                  let origin = catalogOrigin, let commit = origin.split(separator: "/").dropLast().last,
+                  commit.range(of: #"\A[0-9a-f]{40}\z"#, options: .regularExpression) != nil,
+                  origin == "https://raw.githubusercontent.com/\(repository)/\(commit)/\(filename)" else { return false }
+            return true
+        }
         var id: String { String(repoID) + ":" + filename }
         var catalogKey: String {
+            guard let hash = catalogSHA256, let revision = catalogRevision, let origin = catalogOrigin else { return identityKey }
+            return identityKey + ":" + String(revision) + ":" + hash + ":" + origin
+        }
+        var identityKey: String {
             let legacy = String(repoID) + ":" + String(ownerID) + ":" + repository
             return filename == BBStoreDraft.filename ? legacy : legacy + ":" + filename
         }
@@ -841,7 +1031,7 @@ actor BBVerifiedDirectory {
         }
 
         var valid: Bool {
-            guard repoID > 0, ownerID > 0, BBStoreDraft.validManifestFilename(filename), (1...120).contains(name.utf8.count),
+            guard repoID > 0, ownerID > 0, validTransport, (1...120).contains(name.utf8.count),
                   name == name.trimmingCharacters(in: .whitespacesAndNewlines),
                   !name.unicodeScalars.contains(where: {
                       CharacterSet.controlCharacters.contains($0) || $0.properties.generalCategory == .format
@@ -948,6 +1138,7 @@ actor BBVerifiedDirectory {
         let revision: Int64
         let stores: [Store]
         let storesV2: [Store]?
+        let packagesV1: [Store]?
         let blockedRepoIDs: [Int64]
         let blockedOwnerIDs: [Int64]
         let blockedRepoIDsV2: [Int64]?
@@ -956,7 +1147,7 @@ actor BBVerifiedDirectory {
         let homePicksV3: [HomePick]?
 
         private enum CodingKeys: String, CodingKey {
-            case schemaVersion, revision, stores, storesV2, blockedRepoIDs, blockedRepoIDsV2, blockedOwnerIDs, homePicks, homePicksV2, homePicksV3
+            case schemaVersion, revision, stores, storesV2, packagesV1, blockedRepoIDs, blockedRepoIDsV2, blockedOwnerIDs, homePicks, homePicksV2, homePicksV3
         }
 
         init(from decoder: Decoder) throws {
@@ -964,6 +1155,7 @@ actor BBVerifiedDirectory {
             schemaVersion = try values.decode(Int.self, forKey: .schemaVersion)
             revision = try values.decode(Int64.self, forKey: .revision)
             stores = try values.decode([Store].self, forKey: .stores)
+            packagesV1 = values.contains(.packagesV1) ? try values.decode([Store].self, forKey: .packagesV1) : nil
             storesV2 = values.contains(.storesV2) ? try values.decode([Store].self, forKey: .storesV2) : nil
             blockedRepoIDs = try values.decode([Int64].self, forKey: .blockedRepoIDs)
             blockedRepoIDsV2 = values.contains(.blockedRepoIDsV2) ? try values.decode([Int64].self, forKey: .blockedRepoIDsV2) : nil
@@ -1001,7 +1193,11 @@ actor BBVerifiedDirectory {
                   Set(stores.map(\.repoID)).count == stores.count,
                   Set(stores.map { $0.repository.lowercased() }).count == stores.count
             else { throw Invalid.directory }
-            let catalogs = storesV2 ?? stores
+            let legacy = storesV2 ?? stores
+            let packages = packagesV1 ?? []
+            guard legacy.allSatisfy({ $0.catalogFormat == nil }),
+                  packages.allSatisfy({ $0.catalogFormat == "bstore-v1" }) else { throw Invalid.directory }
+            let catalogs = legacy + packages
             let groups = Dictionary(grouping: catalogs, by: \.repoID)
             let repoNames = Dictionary(grouping: catalogs, by: { $0.repository.lowercased() })
             guard catalogs.count <= 1_000, catalogs.allSatisfy(\.valid),
@@ -1018,7 +1214,9 @@ actor BBVerifiedDirectory {
                 guard store.featured && !featured.contains(store.id) else { return store }
                 // Retain the exact filename and operator decision when clamping recommendations.
                 return Store(repoID: store.repoID, ownerID: store.ownerID, repository: store.repository,
-                             name: store.name, featured: false, manifestPath: store.manifestPath, verified: store.verified)
+                             name: store.name, featured: false, manifestPath: store.manifestPath, verified: store.verified,
+                             catalogFormat: store.catalogFormat, catalogRevision: store.catalogRevision,
+                             catalogSHA256: store.catalogSHA256, catalogOrigin: store.catalogOrigin)
             }
         }
     }
@@ -1054,12 +1252,13 @@ actor BBVerifiedDirectory {
 
     private func stillApproved(_ store: Store) -> Bool {
         cached().contains {
-            $0.id == store.id && $0.ownerID == store.ownerID && $0.repository == store.repository
+            $0.id == store.id && $0.ownerID == store.ownerID && $0.repository == store.repository &&
+                $0.catalogKey == store.catalogKey
         }
     }
 
     func catalog(_ store: Store, preview: Bool, reloadPreview: Bool = false) async throws -> BBSubscription {
-        guard stillApproved(store) else { throw Invalid.directory }
+        guard store.valid, stillApproved(store) else { throw Invalid.directory }
         try Task.checkCancellation()
         let requestKey = store.catalogKey
         if let pending = catalogRequests[requestKey] {
@@ -1101,6 +1300,17 @@ actor BBVerifiedDirectory {
         // Address the repository by its signed numeric ID, not a redirectable name.
         let url = store.catalogURL
         try Task.checkCancellation()
+        if let origin = store.catalogOrigin, let raw = URL(string: origin) {
+            let result = try await BBPublicFetch.staged(raw, kind: .bstore) { file, destination in
+                guard destination == raw else { throw Invalid.directory }
+                let data = try BBCommunityCatalog.read(file)
+                guard BBStoreArchive.sha(data) == store.catalogSHA256 else { throw Invalid.directory }
+                return try BBSubscription(source: url, data: data, radarOrigin: store)
+            }
+            try Task.checkCancellation()
+            _ = try await checkedRepository(store)
+            return result
+        }
         let bytes = try await read(url, limit: 400 * 1024)
         try Task.checkCancellation()
         let file = try JSONDecoder().decode(GitHubCatalogFile.self, from: bytes)
@@ -1360,5 +1570,419 @@ final class BBBuiltInStoreGate: ObservableObject {
             }
             return data
         } catch { return nil }
+    }
+}
+
+// MARK: - BloomStore 1. No entry names from the ZIP reach the filesystem.
+import SQLite3
+
+private enum BSFailure: Error { case invalid }
+private func requireStore(_ condition: Bool) throws {
+    guard condition else { throw BSFailure.invalid }
+}
+
+private extension Data {
+    mutating func word(_ n: Int) {
+        append(UInt8(truncatingIfNeeded: n))
+        append(UInt8(truncatingIfNeeded: n >> 8))
+    }
+    mutating func long(_ n: Int) { word(n); word(n >> 16) }
+
+    func little(_ index: Int, _ count: Int) throws -> Int {
+        try requireStore(index >= 0 && index + count <= endIndex)
+        return (0..<count).reduce(0) { $0 | (Int(self[index + $1]) << (8 * $1)) }
+    }
+}
+
+/// STORE only. Require a canonical directory and local headers (including attributes,
+/// offsets, CRC and sizes). Reject extra fields, aliases, encryption, gaps and trailers.
+private enum BSZip {
+    static let limit = 16 * 1024 * 1024
+    static let maxFiles = 1027
+    static let crcTable: [UInt32] = (0..<256).map { index in
+        var value = UInt32(index)
+        for _ in 0..<8 { value = value & 1 == 0 ? value >> 1 : (value >> 1) ^ 0xedb88320 }
+        return value
+    }
+
+    static func header(_ name: String, _ data: Data, offset: Int, central: inout Data) -> Data {
+        var checksum: UInt32 = .max
+        data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+            for byte in buffer {
+                checksum = (checksum >> 8) ^ crcTable[Int(UInt8(truncatingIfNeeded: checksum) ^ byte)]
+            }
+        }
+        var fields = Data()
+        fields.word(20); fields.word(0); fields.word(0); fields.word(0); fields.word(33)
+        fields.long(Int(~checksum)); fields.long(data.count); fields.long(data.count)
+        fields.word(name.utf8.count); fields.word(0)
+        central.long(0x02014b50); central.word(20); central.append(fields)
+        central.word(0); central.word(0); central.word(0); central.long(0); central.long(offset)
+        central.append(contentsOf: name.utf8)
+        var local = Data()
+        local.long(0x04034b50); local.append(fields); local.append(contentsOf: name.utf8)
+        return local
+    }
+
+    static func finish(_ central: inout Data, count: Int, offset: Int) {
+        let size = central.count
+        central.long(0x06054b50); central.long(0); central.word(count); central.word(count)
+        central.long(size); central.long(offset); central.word(0)
+    }
+
+    static func allowed(_ name: String, _ size: Int) -> Bool {
+        guard size > 0 else { return false }
+        switch name {
+        case "appearance.json": return size <= 65536
+        case "catalog.sqlite": return size <= 12 * 1024 * 1024
+        case "manifest.json": return size <= 262144
+        case "resources/cover.jpg": return size <= 65536
+        case "resources/icon.jpg": return size <= 24576
+        default:
+            return size <= 24576 && name.range(of: #"\Aresources/[0-9a-f]{64}\.jpg\z"#,
+                                                 options: .regularExpression) != nil
+        }
+    }
+
+    static func pack(_ files: [String: Data]) throws -> Data {
+        try requireStore(files.count <= maxFiles)
+        var result = Data(), central = Data()
+        for name in files.keys.sorted() {
+            guard let bytes = files[name], allowed(name, bytes.count),
+                  bytes.count <= limit - result.count else { throw BSFailure.invalid }
+            result.append(header(name, bytes, offset: result.count, central: &central))
+            result.append(bytes)
+        }
+        finish(&central, count: files.count, offset: result.count)
+        try requireStore(result.count + central.count <= limit)
+        result.append(central)
+        return result
+    }
+
+    static func index(_ data: Data) throws -> [String: Range<Int>] {
+        try requireStore(data.startIndex == 0 && data.count <= limit)
+        var ranges = [String: Range<Int>](), central = Data()
+        var cursor = 0
+        while try data.little(cursor, 4) == 0x04034b50 {
+            try Task.checkCancellation()
+            let size = try data.little(cursor + 18, 4)
+            let length = try data.little(cursor + 26, 2)
+            let start = cursor + 30 + length
+            let end = start + size
+            guard ranges.count < maxFiles, length <= 90, end <= data.count,
+                  let name = String(data: data[(cursor + 30)..<start], encoding: .ascii),
+                  allowed(name, size), ranges[name] == nil,
+                  data[cursor..<start] == header(name, data[start..<end], offset: cursor, central: &central)
+            else { throw BSFailure.invalid }
+            ranges[name] = start..<end
+            cursor = end
+        }
+        finish(&central, count: ranges.count, offset: cursor)
+        try requireStore(data[cursor...] == central)
+        return ranges
+    }
+}
+
+private enum BSJSON {
+    static func encode<T: Encodable>(_ value: T) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(value)
+    }
+
+    static func decode<T: Codable>(_ type: T.Type, _ bytes: Data) throws -> T {
+        let value = try JSONDecoder().decode(type, from: bytes)
+        // The v1 wire format has a single spelling. Includes nested objects and duplicate keys.
+        try requireStore(try encode(value) == bytes)
+        return value
+    }
+}
+
+private struct BSRow: Codable {
+    let app: BBStoreDraft.App
+    let image: String?
+}
+
+private final class BSDatabase: Sendable {
+    private static let schema = [
+        "CREATE TABLE listings(pos INTEGER PRIMARY KEY,id TEXT NOT NULL,category TEXT NOT NULL,name TEXT NOT NULL,body BLOB NOT NULL)",
+        "CREATE UNIQUE INDEX byID ON listings(id)",
+        "CREATE INDEX byCategory ON listings(category,pos)",
+        "CREATE INDEX byName ON listings(name,pos)"
+    ]
+    private let folder: URL
+    private var file: URL { folder.appendingPathComponent("catalog.sqlite") }
+
+    init() throws {
+        let manager = FileManager.default
+        folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try BBPublicFetch.checkDisk(manager.temporaryDirectory, stored: 0, target: BSZip.limit)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false,
+                                    attributes: [.posixPermissions: 0o700])
+    }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    private func connection<T>(creating: Bool = false, _ body: (OpaquePointer) throws -> T) throws -> T {
+        var handle: OpaquePointer?
+        let flags = creating ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE : SQLITE_OPEN_READONLY | SQLITE_OPEN_URI
+        let path = creating ? file.path : file.absoluteString + "?immutable=1&mode=ro"
+        let status = sqlite3_open_v2(path, &handle, flags, nil)
+        defer { sqlite3_close(handle) }
+        guard status == SQLITE_OK, let db = handle else { throw BSFailure.invalid }
+        sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 32768)
+        sqlite3_limit(db, SQLITE_LIMIT_SQL_LENGTH, 1024)
+        sqlite3_limit(db, SQLITE_LIMIT_COLUMN, 16)
+        sqlite3_limit(db, SQLITE_LIMIT_ATTACHED, 0)
+        sqlite3_limit(db, SQLITE_LIMIT_EXPR_DEPTH, 20)
+        try execute(db, "PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-1024")
+        if creating {
+            try execute(db, "PRAGMA page_size=4096; PRAGMA max_page_count=3072")
+        } else {
+            try requireStore(sqlite3_db_readonly(db, "main") == 1)
+            try execute(db, "PRAGMA query_only=ON; PRAGMA cell_size_check=ON")
+        }
+        var budget = 30000
+        return try withUnsafeMutablePointer(to: &budget) { remaining in
+            sqlite3_progress_handler(db, 1000, { context in
+                guard let remaining = context?.assumingMemoryBound(to: Int.self) else { return 1 }
+                remaining.pointee -= 1
+                return remaining.pointee <= 0 || Task.isCancelled ? 1 : 0
+            }, remaining)
+            defer { sqlite3_progress_handler(db, 0, nil, nil) }
+            return try body(db)
+        }
+    }
+
+    private func execute(_ db: OpaquePointer, _ sql: String) throws {
+        try requireStore(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+    }
+
+    private func statement(_ db: OpaquePointer, _ sql: String, _ action: (OpaquePointer) throws -> Void) throws {
+        var result: OpaquePointer?
+        let status = sqlite3_prepare_v2(db, sql, -1, &result, nil)
+        defer { sqlite3_finalize(result) }
+        guard status == SQLITE_OK, let result else { throw BSFailure.invalid }
+        try action(result)
+    }
+
+    private func text(_ row: OpaquePointer, _ column: Int32) throws -> String {
+        guard sqlite3_column_type(row, column) == SQLITE_TEXT, let raw = sqlite3_column_text(row, column),
+              let value = String(bytes: UnsafeBufferPointer(start: raw, count: Int(sqlite3_column_bytes(row, column))),
+                                 encoding: .utf8), !value.utf8.contains(0) else { throw BSFailure.invalid }
+        return value
+    }
+
+    func build(_ rows: [BSRow]) throws -> Data {
+        try connection(creating: true) { db in
+            try execute(db, "BEGIN")
+            for sql in Self.schema { try execute(db, sql) }
+            try statement(db, "INSERT INTO listings VALUES(?,?,?,?,?)") { stmt in
+                let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                for (index, row) in rows.enumerated() {
+                    try Task.checkCancellation()
+                    try requireStore(sqlite3_bind_int(stmt, 1, Int32(index)) == SQLITE_OK)
+                    for (i, value) in [row.app.id, row.app.category, row.app.name].enumerated() {
+                        try requireStore(sqlite3_bind_text(stmt, Int32(i + 2), value, -1, transient) == SQLITE_OK)
+                    }
+                    let bytes = try BSJSON.encode(row)
+                    try requireStore(bytes.count <= 16384)
+                    try requireStore(bytes.withUnsafeBytes {
+                        sqlite3_bind_blob(stmt, 5, $0.baseAddress, Int32(bytes.count), transient)
+                    } == SQLITE_OK)
+                    try requireStore(sqlite3_step(stmt) == SQLITE_DONE && sqlite3_reset(stmt) == SQLITE_OK)
+                }
+            }
+            try execute(db, "COMMIT")
+        }
+        return try Data(contentsOf: file)
+    }
+
+    func load(_ bytes: Data, count: Int) throws -> [BSRow] {
+        try requireStore(bytes.count >= 4096 && bytes.count % 4096 == 0 &&
+                         bytes.starts(with: Data("SQLite format 3\0".utf8)) &&
+                         bytes[16..<20].elementsEqual([16, 0, 1, 1]))
+        try bytes.write(to: file, options: .withoutOverwriting)
+        return try connection { db in
+            try statement(db, "SELECT sql FROM sqlite_master ORDER BY rowid") { stmt in
+                for expected in Self.schema {
+                    try requireStore(sqlite3_step(stmt) == SQLITE_ROW)
+                    try requireStore(try text(stmt, 0) == expected)
+                }
+                try requireStore(sqlite3_step(stmt) == SQLITE_DONE)
+            }
+            try statement(db, "PRAGMA integrity_check(1)") { stmt in
+                try requireStore(sqlite3_step(stmt) == SQLITE_ROW)
+                try requireStore(try text(stmt, 0) == "ok")
+                try requireStore(sqlite3_step(stmt) == SQLITE_DONE)
+            }
+            var rows = [BSRow]()
+            try statement(db, "SELECT pos,id,category,name,body FROM listings NOT INDEXED ORDER BY pos") { stmt in
+                for index in 0..<count {
+                    try Task.checkCancellation()
+                    guard sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_type(stmt, 0) == SQLITE_INTEGER,
+                          sqlite3_column_int64(stmt, 0) == Int64(index), sqlite3_column_type(stmt, 4) == SQLITE_BLOB,
+                          let pointer = sqlite3_column_blob(stmt, 4),
+                          (1...16384).contains(sqlite3_column_bytes(stmt, 4)) else { throw BSFailure.invalid }
+                    let bytes = Data(bytes: pointer, count: Int(sqlite3_column_bytes(stmt, 4)))
+                    let row = try BSJSON.decode(BSRow.self, bytes)
+                    try requireStore(try text(stmt, 1) == row.app.id && text(stmt, 2) == row.app.category &&
+                                     text(stmt, 3) == row.app.name && row.app.iconJPEG == nil)
+                    rows.append(row)
+                }
+                try requireStore(sqlite3_step(stmt) == SQLITE_DONE)
+            }
+            return rows
+        }
+    }
+
+    func page(offset: Int, category: String?) throws -> [String] {
+        try requireStore((0...10000).contains(offset))
+        return try connection { db in
+            let filter = category == nil ? "" : " WHERE category=?2"
+            var ids = [String]()
+            try statement(db, "SELECT id FROM listings" + filter + " ORDER BY pos LIMIT 50 OFFSET ?1") { stmt in
+                try requireStore(sqlite3_bind_int(stmt, 1, Int32(offset)) == SQLITE_OK)
+                if let category {
+                    try requireStore(sqlite3_bind_text(stmt, 2, category, -1,
+                                                       unsafeBitCast(-1, to: sqlite3_destructor_type.self)) == SQLITE_OK)
+                }
+                while true {
+                    let status = sqlite3_step(stmt)
+                    if status == SQLITE_DONE { break }
+                    try requireStore(status == SQLITE_ROW && ids.count < 50)
+                    ids.append(try text(stmt, 0))
+                }
+            }
+            return ids
+        }
+    }
+}
+
+/// One immutable snapshot. The catalog keeps validated text for existing search and
+/// favorites. JPEGs are copied out of the ZIP only on demand after validation.
+struct BBStoreArchive: Sendable {
+    static let limit = BSZip.limit
+    static let highestRevision: Int64 = 9_007_199_254_740_991
+    private struct Manifest: Codable {
+        let formatVersion: Int
+        let minimumReader: Int
+        let name: String
+        let author: String
+        let kind: String
+        let id: String
+        let revision: Int64
+        let count: Int
+        struct File: Codable {
+            let path: String
+            let sha256: String
+        }
+        let inventory: [File]
+        let bloomLinkVersion: Int
+    }
+    let revision: Int64
+    let digest: String
+    let positions: [String: Int]
+    private let database: BSDatabase
+    private let data: Data
+    private let images: [String: Range<Int>]
+
+    static func sha(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func image(_ id: String) -> Data? { images[id].map { data.subdata(in: $0) } }
+
+    func page(offset: Int, category: String?) throws -> [String] {
+        try database.page(offset: offset, category: category)
+    }
+
+    private static func checkLinks(_ draft: BBStoreDraft) throws {
+        // v1 only transports public, durable links. No account/session parameters.
+        let links = draft.apps.flatMap { [$0.pageURL, $0.romURL ?? ""] } +
+            (draft.creatorLinks ?? []).map(\.address)
+        for address in links where !address.isEmpty {
+            guard let target = BBExternalCatalog.link(address), BBPublicFetch.valid(target),
+                  let url = URLComponents(string: address), url.user == nil, url.password == nil,
+                  url.fragment == nil, url.scheme?.lowercased() == "https",
+                  url.queryItems?.allSatisfy({ ["id","v","usp","export","download","source","dl"].contains($0.name) }) ?? true
+            else { throw BBPublicFetch.Failure.origin }
+        }
+    }
+
+    fileprivate static func encode(_ draft: BBStoreDraft, revision: Int64) throws -> Data {
+        try requireStore((1...highestRevision).contains(revision))
+        try checkLinks(draft)
+        var appearance = draft
+        appearance.apps = []
+        var files = [String: Data]()
+        files["resources/icon.jpg"] = appearance.iconJPEG
+        files["resources/cover.jpg"] = appearance.coverJPEG
+        appearance.iconJPEG = nil
+        appearance.coverJPEG = nil
+        files["appearance.json"] = try BSJSON.encode(appearance)
+        let rows = draft.apps.map { app -> BSRow in
+            var stripped = app
+            let image = app.iconJPEG.map { "resources/" + sha($0) + ".jpg" }
+            if let image { files[image] = app.iconJPEG }
+            stripped.iconJPEG = nil
+            return BSRow(app: stripped, image: image)
+        }
+        files["catalog.sqlite"] = try BSDatabase().build(rows)
+        let manifest = Manifest(formatVersion: 1, minimumReader: 1, name: draft.name, author: draft.author,
+                                kind: draft.isROMStore ? "roms" : "apps", id: draft.id, revision: revision, count: rows.count,
+                                inventory: files.map { .init(path: $0.key, sha256: sha($0.value)) }
+                                    .sorted { $0.path < $1.path }, bloomLinkVersion: 0)
+        files["manifest.json"] = try BSJSON.encode(manifest)
+        return try BSZip.pack(files)
+    }
+
+    static func open(_ bytes: Data) throws -> BBCommunityCatalog {
+        let ranges = try BSZip.index(bytes)
+        func read(_ name: String) throws -> Data {
+            guard let range = ranges[name] else { throw BSFailure.invalid }
+            return bytes.subdata(in: range)
+        }
+        let manifest = try BSJSON.decode(Manifest.self, read("manifest.json"))
+        try requireStore(manifest.formatVersion == 1 && manifest.minimumReader == 1 && manifest.bloomLinkVersion == 0 &&
+                         (1...highestRevision).contains(manifest.revision) && (1...10000).contains(manifest.count) &&
+                         manifest.inventory.map(\.path) == ranges.keys.filter { $0 != "manifest.json" }.sorted())
+        var verified = [String: String]()
+        for file in manifest.inventory {
+            try Task.checkCancellation()
+            try requireStore(try sha(read(file.path)) == file.sha256)
+            verified[file.path] = file.sha256
+        }
+        var draft = try BSJSON.decode(BBStoreDraft.self, read("appearance.json"))
+        try requireStore(draft.id == manifest.id && draft.name == manifest.name && draft.author == manifest.author &&
+                         manifest.kind == (draft.isROMStore ? "roms" : "apps") && draft.apps.isEmpty &&
+                         draft.iconJPEG == nil && draft.coverJPEG == nil)
+        draft.iconJPEG = ranges["resources/icon.jpg"].map { bytes.subdata(in: $0) }
+        draft.coverJPEG = ranges["resources/cover.jpg"].map { bytes.subdata(in: $0) }
+        let db = try BSDatabase()
+        let rows = try db.load(read("catalog.sqlite"), count: manifest.count)
+        var used = Set<String>(), images = [String: Range<Int>](), positions = [String: Int]()
+        for (index, row) in rows.enumerated() {
+            try Task.checkCancellation()
+            try requireStore(draft.isROMStore || row.app.romURL == nil)
+            if let image = row.image {
+                guard let range = ranges[image], let digest = verified[image],
+                      image == "resources/" + digest + ".jpg" else { throw BSFailure.invalid }
+                if used.insert(image).inserted {
+                    try requireStore(try BBStoreDraft.validImage(read(image), cover: false))
+                }
+                images[row.app.id] = range
+            }
+            positions[row.app.id] = index
+            draft.apps.append(row.app)
+        }
+        try requireStore(Set(ranges.keys).subtracting(["manifest.json", "appearance.json", "catalog.sqlite",
+                                                       "resources/icon.jpg", "resources/cover.jpg"]) == used)
+        try checkLinks(draft)
+        let entries = try draft.checkedApps(archive: true)
+        let archive = Self(revision: manifest.revision, digest: sha(bytes), positions: positions,
+                           database: db, data: bytes, images: images)
+        return BBCommunityCatalog(id: draft.id, name: draft.name, author: draft.author, apps: entries,
+                                  design: draft, archive: archive)
     }
 }

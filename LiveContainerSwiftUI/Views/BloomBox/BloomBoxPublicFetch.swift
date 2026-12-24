@@ -9,9 +9,9 @@ import Darwin
 enum BBPublicFetch {
     enum Failure: Error { case origin, response, size, format, busy, timeout, redirectDenied, space, truncated, connection, drivePage }
     enum Kind {
-        case catalog, package, selection, page, rom, driveROM, driveApp, browserAPK, appArchive
+        case catalog, package, selection, page, rom, driveROM, driveApp, browserAPK, appArchive, bstore
         var isDrive: Bool { self == .driveROM || self == .driveApp }
-        var limit: Int { self == .catalog ? 262144 : (self == .page ? 1048576 : Int.max) }
+        var limit: Int { self == .catalog ? 262144 : (self == .bstore ? 16 * 1024 * 1024 : (self == .page ? 1048576 : Int.max)) }
     }
 
     static func valid(_ url: URL) -> Bool {
@@ -136,7 +136,7 @@ enum BBPublicFetch {
                   next.lastPathComponent == url.lastPathComponent else { throw Failure.redirectDenied }
             return next
         }
-        guard let next = try? redirect(location, from: url, count: count),
+        guard kind != .bstore, let next = try? redirect(location, from: url, count: count),
               kind == .catalog || (kind == .package && url.host != "release-assets.githubusercontent.com") ||
               next.absoluteString == url.absoluteString else { throw Failure.redirectDenied }
         return next
@@ -159,7 +159,7 @@ enum BBPublicFetch {
     static func downloadROM(_ source: URL, console: BBStoreDraft.Category,
                             progress: @escaping @Sendable (Int, Int?) -> Void,
                             publishArchive: @Sendable (URL, String, String) throws -> URL,
-                            willImport: @Sendable () async -> Void = {}) async throws -> URL {
+                            willImport: @Sendable () async throws -> Void = {}) async throws -> URL {
         let drive = BBDriveROMSource(source)
         guard (drive != nil || BBRomFile.link(source.absoluteString, console: console) == source),
               BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
@@ -192,7 +192,7 @@ enum BBPublicFetch {
                   !start.starts(with: [0x7f, 0x45, 0x4c, 0x46]), !start.starts(with: [0x4d, 0x5a]),
                   !start.starts(with: [0xcf, 0xfa, 0xed, 0xfe]),
                   !start.starts(with: [0xfe, 0xed, 0xfa, 0xcf]) else { throw Failure.format }
-            await willImport()
+            try await willImport()
             try Task.checkCancellation()
             guard BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
             else { throw Failure.origin }
@@ -240,13 +240,16 @@ enum BBPublicFetch {
         let fm = FileManager.default
         let directory = try await workspace.allocate()
         defer { try? fm.removeItem(at: directory) }
-        let file = directory.appendingPathComponent(kind == .catalog ? "catalog.json" : ((kind == .rom || kind == .driveROM) ? "rom.part" : "candidate.ipa"))
+        let file = directory.appendingPathComponent(kind == .bstore ? "catalog.bstore" : kind == .catalog ? "catalog.json" : ((kind == .rom || kind == .driveROM) ? "rom.part" : "candidate.ipa"))
         guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw Failure.format }
         var url = source
         for count in 0...3 {
             try Task.checkCancellation()
             guard valid(url) else { throw Failure.origin }
-            if kind == .catalog { _ = try BBCommunityCatalog.link(url.absoluteString, feed: true) }
+            if kind == .catalog || kind == .bstore {
+                _ = try BBCommunityCatalog.link(url.absoluteString, feed: true)
+                guard (kind == .bstore) == (url.pathExtension.lowercased() == "bstore") else { throw Failure.origin }
+            }
             let exchange = Exchange(progress: progress)
             let next = try await exchange.start(url, kind: kind, file: file)
             if let next {
@@ -348,6 +351,7 @@ enum BBPublicFetch {
                 }
                 let allowed: [String]
                 switch kind {
+                case .bstore: allowed = ["application/zip","application/octet-stream","application/vnd.bloombox.store"]
                 case .catalog: allowed = ["application/json","text/plain","application/octet-stream"]
                 case .driveApp: allowed = ["application/zip", "application/x-zip-compressed",
                     "application/x-7z-compressed", "application/x-rar-compressed", "application/vnd.rar",

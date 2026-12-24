@@ -8,10 +8,18 @@ protocol ObservableObject {}
 @propertyWrapper struct Published<Value> { var wrappedValue: Value }
 enum NWError: Error { case posix(POSIXErrorCode), other }
 enum BloomBoxProfileStore { static let active = (id: "test", name: "Test") }
-enum BloomBoxL10n { static let isEnglish = false }
+enum BloomBoxL10n {
+    static let isEnglish = false
+    static func pick(_ es: String, _ en: String, useEnglish: Bool) -> String { useEnglish ? en : es }
+}
 func communityText(_ es: String, _ en: String) -> String { es }
 enum LCPath { static let docPath = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true) }
-struct BBSubscription { let id = 1, source = "fixture", data = Data() }
+struct BBSubscription {
+    let id = 1, source = "fixture", data = Data()
+    func permitsTransfer(preview: BBVerifiedDirectory.Store?) async -> Bool {
+        BBExternalStoreConsent.accepted(1) && preview == nil
+    }
+}
 enum BBVerifiedDirectory {
     struct Store {}
     static let shared = Store()
