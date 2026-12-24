@@ -51,3 +51,14 @@ assert '!app.uiIsHidden' in adapter
 assert 'matches.count == 1' in adapter
 assert 'if url.host == "bb-guest"' in host and 'target.resolve(sharedModel.apps)' in host
 print("PASS: opt-in, shared launch menu, local removable profile, unchanged Shortcuts and profile checks.")
+
+# Normal iOS 17+ entry presents Safari itself, not a second confirmation form.
+assert 'if #available(iOS 17.0, *), !webClipExperimentEnabled {' in guide
+assert 'if let safari {\n                safari.ignoresSafeArea()' in guide
+assert '.task { @MainActor in start() }' in guide
+assert 'else if failed {\n                fallbackGuide' in guide
+assert 'didCompleteInitialLoad didLoadSuccessfully: Bool' in guide
+assert 'if !didLoadSuccessfully { loadFailure() }' in guide
+assert '.fullScreenCover(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }' in host
+assert 'stored.resolve(model.apps) === app' in guide
+print('PASS: direct Safari presentation, load-failure fallback and current-profile validation.')

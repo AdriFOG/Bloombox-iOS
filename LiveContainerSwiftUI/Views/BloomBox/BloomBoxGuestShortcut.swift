@@ -102,16 +102,26 @@ enum BBPreShortcut {
 private struct BBShortcutSafari: UIViewControllerRepresentable, Identifiable {
     let url: URL
     let id = UUID()
+    let onLoadFailure: () -> Void
 
     @Environment(\.dismiss) private var dismiss
 
     final class Coordinator: NSObject, SFSafariViewControllerDelegate {
         let finish: () -> Void
-        init(_ finish: @escaping () -> Void) { self.finish = finish }
+        let loadFailure: () -> Void
+        init(finish: @escaping () -> Void, loadFailure: @escaping () -> Void) {
+            self.finish = finish
+            self.loadFailure = loadFailure
+        }
         func safariViewControllerDidFinish(_ controller: SFSafariViewController) { finish() }
+        func safariViewController(_ controller: SFSafariViewController, didCompleteInitialLoad didLoadSuccessfully: Bool) {
+            if !didLoadSuccessfully { loadFailure() }
+        }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator { dismiss() } }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(finish: { dismiss() }, loadFailure: onLoadFailure)
+    }
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
         let controller = SFSafariViewController(url: url)
@@ -202,6 +212,22 @@ struct BBShortcutGuide: View {
     }
 
     var body: some View {
+        if #available(iOS 17.0, *), !webClipExperimentEnabled {
+            if let safari {
+                safari.ignoresSafeArea()
+            } else if failed {
+                fallbackGuide
+            } else {
+                ProgressView()
+                    .task { @MainActor in start() }
+            }
+        } else {
+            fallbackGuide
+                .fullScreenCover(item: $safari) { browser in browser.ignoresSafeArea() }
+        }
+    }
+
+    private var fallbackGuide: some View {
         NavigationView {
             Form {
                 Section {
@@ -263,7 +289,6 @@ struct BBShortcutGuide: View {
             .toolbar { Button(tr("Listo", "Done", "OK")) { dismiss() } }
         }
         .navigationViewStyle(.stack)
-        .fullScreenCover(item: $safari) { browser in browser.ignoresSafeArea() }
         // SafariView's data: URL from upstream is not part of Apple's
         // supported HTTP(S) initializer contract. Export the local profile
         // instead; iOS alone decides whether it can be installed.
@@ -287,7 +312,10 @@ struct BBShortcutGuide: View {
         let icon = BBPreShortcut.thumbnail(app.appInfo.generateLiveContainerWrappedIcon(with: .Light))
         guard let url = BBPreShortcut.url(link: link, name: app.displayName, png: icon,
                                          language: tr("es", "en", "pt-BR")) else { failed = true; return }
-        safari = BBShortcutSafari(url: url)
+        safari = BBShortcutSafari(url: url, onLoadFailure: {
+            safari = nil
+            failed = true
+        })
     }
 
     @ViewBuilder private var manual: some View {

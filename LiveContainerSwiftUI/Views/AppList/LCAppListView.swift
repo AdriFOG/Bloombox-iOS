@@ -1865,7 +1865,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))
-        .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
+        .fullScreenCover(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
         .alert(BBGuestShortcut.shortcutText("¿Añadir un acceso directo a la pantalla de inicio del iPhone?",
                 "Add a shortcut to your iPhone Home Screen?", "Adicionar um atalho à Tela de Início do iPhone?"),
                isPresented: Binding(get: { shortcutOffer != nil }, set: { if !$0 { shortcutOffer = nil } }),
