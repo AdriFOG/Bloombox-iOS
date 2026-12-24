@@ -473,6 +473,101 @@ struct BBCommunityCatalog: Sendable {
     }
 }
 
+// Limit all live search windows together, including overlapping views during transitions.
+// The directory has its own 32 MiB cache. Search retains at most six maximum-sized ZIPs.
+final class BBPreviewLease: Sendable {
+    private final class Pool: @unchecked Sendable {
+        let lock = NSLock()
+        var used = 0
+        func reserve(_ bytes: Int) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard used + bytes <= 96 * 1024 * 1024 else { return false }
+            used += bytes
+            return true
+        }
+    }
+    private static let pool = Pool()
+    let item: BBSubscription
+    init?(_ item: BBSubscription) {
+        guard Self.pool.reserve(item.data.count) else { return nil }
+        self.item = item
+    }
+    deinit { _ = Self.pool.reserve(-item.data.count) }
+}
+
+// A worst-first heap keeps only the requested prefix. Results carry offsets
+// into immutable inputs until the last step, never a package per match.
+struct BBSearchPrefix {
+    struct Hit {
+        let id: String
+        let title: String
+        let source: UUID?
+        let offset: Int
+    }
+    let limit: Int
+    let reverse: Bool
+    private(set) var total = 0
+    private var heap = [Hit]()
+
+    init(limit: Int, reverse: Bool) {
+        self.limit = max(1, limit)
+        self.reverse = reverse
+    }
+
+    private func before(_ a: Hit, _ b: Hit) -> Bool {
+        let order = a.title.localizedStandardCompare(b.title)
+        if order == .orderedSame { return a.id < b.id }
+        return reverse ? order == .orderedDescending : order == .orderedAscending
+    }
+
+    mutating func add(_ next: Hit) {
+        total += 1
+        if heap.count < limit {
+            heap.append(next)
+            var i = heap.count - 1
+            while i > 0 {
+                let parent = (i - 1) / 2
+                guard before(heap[parent], heap[i]) else { break }
+                heap.swapAt(i, parent)
+                i = parent
+            }
+        } else if before(next, heap[0]) {
+            heap[0] = next
+            var i = 0
+            while i * 2 + 1 < heap.count {
+                var child = i * 2 + 1
+                if child + 1 < heap.count && before(heap[child], heap[child + 1]) { child += 1 }
+                guard before(heap[i], heap[child]) else { break }
+                heap.swapAt(i, child)
+                i = child
+            }
+        }
+    }
+
+    func ordered() throws -> [Hit] {
+        try heap.sorted { a, b in
+            try Task.checkCancellation()
+            return before(a, b)
+        }
+    }
+}
+
+enum BBStoreWork {
+    static func run<Value: Sendable>(priority: TaskPriority,
+                                     _ body: @escaping @Sendable () throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        let worker = Task.detached(priority: priority) {
+            try Task.checkCancellation()
+            return try body()
+        }
+        let result = await withTaskCancellationHandler(operation: { await worker.result },
+                                                       onCancel: { worker.cancel() })
+        try Task.checkCancellation()
+        return try result.get()
+    }
+}
+
 struct BBSubscription: Identifiable, Sendable {
     let id: UUID
     let source: URL?
@@ -486,29 +581,57 @@ struct BBSubscription: Identifiable, Sendable {
     func permitsTransfer(preview: BBVerifiedDirectory.Store?) async -> Bool {
         guard !Task.isCancelled,
               BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)) else { return false }
-        if preview == nil {
-            let saved = await BBCommunityCache.shared.list()
-            guard saved.contains(where: { $0.id == id && $0.source == source && $0.data == data }) else { return false }
-        }
         if let store = preview ?? radarOrigin {
-            guard source == store.catalogURL, store.valid,
+            guard radarOrigin == nil || radarOrigin?.catalogKey == store.catalogKey,
+                  source == store.catalogURL, store.valid,
                   store.catalogSHA256 == catalog.archive?.digest,
                   store.catalogRevision == catalog.archive?.revision else { return false }
             let approved = await BBVerifiedDirectory.shared.refresh()
             guard approved.contains(where: { $0.catalogKey == store.catalogKey }) else { return false }
         }
+        // Check the local record after any network suspension, including saved signed stores.
+        if preview == nil {
+            guard let current = await BBCommunityCache.shared.savedSubscription(id),
+                  current.source == source, current.data == data,
+                  current.radarOrigin?.catalogKey == radarOrigin?.catalogKey,
+                  BBStoreVisibility.onHome(current,
+                    overrides: BBStoreVisibility.overrides(UserDefaults.standard.data(forKey: BBStoreVisibility.homeOverridesKey) ?? Data()),
+                    legacyPaused: BBStoreVisibility.paused(UserDefaults.standard.data(forKey: BBStoreVisibility.pausedKey) ?? Data()))
+            else { return false }
+        }
         return !Task.isCancelled && BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
     }
+
+    // Carry the reviewed prior digest only in memory. A stale review cannot replace a newer record.
+    private(set) var migrationDigest: String?
 
     static func localCopy(_ file: URL, existing: [BBSubscription]) throws -> Self {
         let item = try Self(source: nil, data: BBCommunityCatalog.read(file))
         if let incoming = item.catalog.archive, let prior = existing.first(where: {
-            $0.source == nil && $0.catalog.archive != nil && $0.catalog.id == item.catalog.id
-        }), let previous = prior.catalog.archive {
-            try requireStore(incoming.revision > previous.revision)
-            return Self(replacing: prior, with: item)
+            $0.source == nil && $0.catalog.id == item.catalog.id
+        }) {
+            var replacement = Self(replacing: prior, with: item)
+            if let previous = prior.catalog.archive {
+                try requireStore(incoming.revision > previous.revision)
+            } else {
+                try requireStore(item.isConversion(of: prior))
+                replacement.migrationDigest = BBStoreArchive.sha(prior.data)
+            }
+            return replacement
         }
         return item
+    }
+
+    fileprivate func isConversion(of prior: Self) -> Bool {
+        guard prior.source == nil, source == nil, prior.radarOrigin == nil, radarOrigin == nil,
+              prior.catalog.archive == nil, catalog.archive != nil, prior.catalog.id == catalog.id,
+              prior.catalog.author == catalog.author, prior.catalog.isROMStore == catalog.isROMStore,
+              prior.catalog.apps.count == catalog.apps.count,
+              prior.catalog.design?.creatorLinks ?? [] == catalog.design?.creatorLinks ?? [] else { return false }
+        let old = Dictionary(uniqueKeysWithValues: prior.catalog.apps.map { ($0.id, $0.page) })
+        return catalog.apps.allSatisfy {
+            old[$0.id] == $0.page && prior.catalog.metadata($0.id)?.romURL == catalog.metadata($0.id)?.romURL
+        }
     }
 
     private init(replacing prior: Self, with item: Self) {
@@ -622,19 +745,28 @@ struct BBCommunityListing: Identifiable, Sendable {
     }
 
     static func matching(_ stores: [BBSubscription], query: String, reverse: Bool = false) -> [Self] {
-        let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        return stores.filter { !$0.catalog.isROMStore }.flatMap { store in
-            store.catalog.apps.compactMap { entry -> Self? in
-                guard !Task.isCancelled else { return nil }
-                let fields = [entry.name, entry.description, store.catalog.name, store.catalog.author]
-                return terms.allSatisfy { term in fields.contains { $0.range(of: term, options: options) != nil } }
-                    ? Self(store: store, entry: entry) : nil
-            }
-        }.sorted { a, b in
+        var rows = [Self]()
+        matching(stores, query: query) { store, offset in
+            rows.append(Self(store: store, entry: store.catalog.apps[offset]))
+        }
+        return rows.sorted { a, b in
             let order = a.entry.name.localizedStandardCompare(b.entry.name)
             if order == .orderedSame { return a.id < b.id }
             return reverse ? order == .orderedDescending : order == .orderedAscending
+        }
+    }
+
+    static func matching(_ stores: [BBSubscription], query: String, visit: (BBSubscription, Int) -> Void) {
+        let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        for store in stores where !store.catalog.isROMStore {
+            for (offset, entry) in store.catalog.apps.enumerated() {
+                guard !Task.isCancelled else { return }
+                let fields = [entry.name, entry.description, store.catalog.name, store.catalog.author]
+                if terms.allSatisfy({ term in fields.contains { $0.range(of: term, options: options) != nil } }) {
+                    visit(store, offset)
+                }
+            }
         }
     }
 
@@ -673,9 +805,26 @@ actor BBCommunityCache {
         let defaultVisibleOnHome: Bool?
         let radarOrigin: BBVerifiedDirectory.Store?
         var archiveHash: String? = nil
+        var catalogID: String? = nil
     }
 
-    private var decoded = [UUID: (record: Data, item: BBSubscription)]()
+    private struct Stamp: Equatable {
+        let inode: UInt64
+        let size: Int
+        let modified: Date
+
+        init?(_ url: URL) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  let number = attributes[.systemFileNumber] as? NSNumber,
+                  let bytes = attributes[.size] as? NSNumber,
+                  let date = attributes[.modificationDate] as? Date else { return nil }
+            inode = number.uint64Value
+            size = bytes.intValue
+            modified = date
+        }
+    }
+    private var decoded = [UUID: (record: Data, stamp: Stamp, item: BBSubscription)]()
     private func blob(_ id: UUID, _ digest: String) -> URL {
         folder.appendingPathComponent("Packages", isDirectory: true)
             .appendingPathComponent(id.uuidString + "-" + digest + ".bstore")
@@ -683,45 +832,82 @@ actor BBCommunityCache {
 
     private func path(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".plist") }
 
-    func list() -> [BBSubscription] {
+    // A record remains manageable even if its body cannot be opened. Never treat an
+    // unreadable directory as free capacity when committing a subscription.
+    private func inventory() throws -> [UUID] {
         let fm = FileManager.default
-        guard (try? folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
-              let urls = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
-        return urls.prefix(32).compactMap { url -> BBSubscription? in
-            guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent), url.standardizedFileURL.path == path(id).standardizedFileURL.path,
-                  let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-                  info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? Int.max) < 300000,
-                  let bytes = try? Data(contentsOf: url), bytes.count < 300000,
-                  let record = try? PropertyListDecoder().decode(Record.self, from: bytes) else { return nil }
+        guard fm.fileExists(atPath: folder.path) else { return [] }
+        guard try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false
+        else { throw BBPublicFetch.Failure.origin }
+        return try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).compactMap { url in
+            guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+                  url.lastPathComponent == path(id).lastPathComponent else { return nil }
+            return id
+        }
+    }
+
+    func snapshot() throws -> (items: [BBSubscription], unavailable: [UUID]) {
+        let ids = try inventory().sorted { $0.uuidString < $1.uuidString }
+        try Task.checkCancellation()
+        let items = load(Array(ids.prefix(12)))
+        try Task.checkCancellation()
+        let loaded = Set(items.map(\.id))
+        return (items, ids.filter { !loaded.contains($0) })
+    }
+
+    func list() -> [BBSubscription] { (try? snapshot().items) ?? [] }
+
+    func savedSubscription(_ id: UUID) -> BBSubscription? {
+        guard (try? inventory().contains(id)) == true else { return nil }
+        return load([id]).first
+    }
+
+    private func metadata(_ id: UUID) -> (Data, Record)? {
+        let url = path(id)
+        guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? Int.max) < 300000,
+              let bytes = try? Data(contentsOf: url), bytes.count < 300000,
+              let record = try? PropertyListDecoder().decode(Record.self, from: bytes) else { return nil }
+        return (bytes, record)
+    }
+
+    private func load(_ ids: [UUID]) -> [BBSubscription] {
+        ids.compactMap { id -> BBSubscription? in
+            guard !Task.isCancelled, let (bytes, record) = metadata(id) else { return nil }
             var data = record.data
+            var stamp: Stamp?
             if let digest = record.archiveHash {
                 guard data.isEmpty, digest.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil else { return nil }
                 let url = blob(id, digest)
                 guard (try? url.deletingLastPathComponent().resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
                       (try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]).isRegularFile) == true,
                       (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return nil }
-                if let hit = decoded[id], hit.record == bytes { return hit.item }
+                stamp = Stamp(url)
+                if let hit = decoded[id], hit.record == bytes, hit.stamp == stamp { return hit.item }
+                decoded[id] = nil
                 guard let package = try? BBCommunityCatalog.read(url, mapped: true) else { return nil }
                 data = package
             }
             let item = try? BBSubscription(id: id, source: record.source, data: data, saved: record.saved,
                                        defaultVisibleOnHome: record.defaultVisibleOnHome ?? true,
                                        radarOrigin: record.radarOrigin)
-            guard item?.catalog.archive?.digest == record.archiveHash else { return nil }
-            if let item, record.archiveHash != nil { decoded[id] = (bytes, item) }
+            guard item?.catalog.archive?.digest == record.archiveHash,
+                  record.catalogID == nil || record.catalogID == item?.catalog.id else { return nil }
+            if let item, let stamp { decoded[id] = (bytes, stamp, item) }
             return item
         }.sorted { $0.saved > $1.saved }
     }
 
     // Only an explicitly reviewed addition may start enabled. Updates retain their saved visibility.
-    func save(_ subscription: BBSubscription, activateNew: Bool = false) throws {
+    func save(_ subscription: BBSubscription, activateNew: Bool = false, reviewedMigration: Bool = false) throws {
         if activateNew {
             try Task.checkCancellation()
             guard BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)) else {
                 throw BBPublicFetch.Failure.origin
             }
         }
-        let current = list()
+        let records = try snapshot()
+        let current = records.items
         try Task.checkCancellation()
         let prior = current.first(where: { $0.id == subscription.id })
         if let prior {
@@ -729,13 +915,28 @@ actor BBCommunityCache {
                   prior.radarOrigin?.identityKey == subscription.radarOrigin?.identityKey else {
                 throw BBPublicFetch.Failure.origin
             }
+            if prior.catalog.archive == nil && subscription.catalog.archive != nil {
+                guard reviewedMigration, subscription.isConversion(of: prior),
+                      subscription.migrationDigest == BBStoreArchive.sha(prior.data),
+                      BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+                else { throw BBPublicFetch.Failure.origin }
+            }
             if let old = prior.catalog.archive {
                 guard let new = subscription.catalog.archive, new.revision > old.revision ||
                         (new.revision == old.revision && new.digest == old.digest) else { throw BBPublicFetch.Failure.origin }
             }
         } else {
-            guard !FileManager.default.fileExists(atPath: path(subscription.id).path),
-                  current.count < 12, !current.contains(where: { $0.source == subscription.source &&
+            // Count every record. A missing body still owns its identity. An unreadable
+            // record with unknown identity must be repaired or explicitly removed.
+            guard current.count + records.unavailable.count < 12, subscription.migrationDigest == nil,
+                  !FileManager.default.fileExists(atPath: path(subscription.id).path),
+                  records.unavailable.allSatisfy({ id in
+                      guard let (_, record) = metadata(id) else { return false }
+                      if let source = record.source { return subscription.source != source }
+                      if subscription.source != nil { return true }
+                      guard let catalogID = record.catalogID else { return false }
+                      return catalogID != subscription.catalog.id
+                  }), !current.contains(where: { $0.source == subscription.source &&
                 ($0.source != nil || $0.catalog.id == subscription.catalog.id) }) else { throw BBPublicFetch.Failure.size }
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -750,7 +951,8 @@ actor BBCommunityCache {
         let digest = subscription.catalog.archive?.digest
         let bytes = try encoder.encode(Record(source: subscription.source, data: digest == nil ? subscription.data : Data(), saved: subscription.saved,
                                               defaultVisibleOnHome: prior?.defaultVisibleOnHome ?? activateNew,
-                                              radarOrigin: subscription.radarOrigin, archiveHash: digest))
+                                              radarOrigin: subscription.radarOrigin, archiveHash: digest,
+                                              catalogID: subscription.catalog.id))
         let old = prior?.catalog.archive?.digest
         var staged: URL?
         do {
@@ -765,6 +967,10 @@ actor BBCommunityCache {
                 staged = url
             }
             try Task.checkCancellation()
+            if activateNew || reviewedMigration || subscription.radarOrigin != nil {
+                guard BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
+                else { throw BBPublicFetch.Failure.origin }
+            }
             try bytes.write(to: path(subscription.id), options: .atomic)
         } catch {
             if let staged { try? FileManager.default.removeItem(at: staged) }
@@ -794,10 +1000,24 @@ actor BBCommunityCache {
     }
 
     func remove(_ id: UUID) throws {
-        guard let item = list().first(where: { $0.id == id }) else { throw BBPublicFetch.Failure.format }
-        try FileManager.default.removeItem(at: path(id))
+        let fm = FileManager.default
+        guard try inventory().contains(id),
+              try path(id).resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]).isRegularFile == true,
+              try path(id).resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false
+        else { throw BBPublicFetch.Failure.format }
+        try Task.checkCancellation()
+        try fm.removeItem(at: path(id))
         decoded[id] = nil
-        if let archive = item.catalog.archive { try? FileManager.default.removeItem(at: blob(id, archive.digest)) }
+        let parent = folder.appendingPathComponent("Packages", isDirectory: true)
+        if (try? parent.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+           let files = try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil) {
+            for file in files where file.lastPathComponent.hasPrefix(id.uuidString + "-") {
+                let hash = String(file.deletingPathExtension().lastPathComponent.dropFirst(37))
+                guard hash.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil,
+                      file.lastPathComponent == blob(id, hash).lastPathComponent, Stamp(file) != nil else { continue }
+                try? fm.removeItem(at: file)
+            }
+        }
         localRevision &+= 1
     }
 
@@ -810,9 +1030,11 @@ actor BBCommunityCache {
         for prior in list() where ids?.contains(prior.id) ?? true {
             guard allowed(), !Task.isCancelled else { break }
             guard let source = prior.source, let updated = try? await fetch(source, previous: prior),
-                  allowed(), !Task.isCancelled, updated.data != prior.data,
+                  allowed(), !Task.isCancelled,
+                  updated.data != prior.data || updated.radarOrigin?.catalogKey != prior.radarOrigin?.catalogKey,
                   let current = list().first(where: { $0.id == prior.id }),
-                  current.source == source, current.saved == prior.saved, current.data == prior.data else { continue }
+                  current.source == source, current.saved == prior.saved, current.data == prior.data,
+                  current.radarOrigin?.catalogKey == prior.radarOrigin?.catalogKey else { continue }
             do {
                 try save(updated)
                 changed = true
@@ -955,6 +1177,7 @@ actor BBStoreDraftLibrary {
         }
         let data = try encoder.encode(persisted)
         guard data.count <= 1_048_576 else { throw BBPublicFetch.Failure.size }
+        try Task.checkCancellation()
         try data.write(to: target, options: .atomic)
         localRevision &+= 1
     }
@@ -1093,6 +1316,30 @@ actor BBVerifiedDirectory {
                                      enabled: Bool, id: (Listing) -> String) -> Listing? {
             guard enabled, catalog == source, kind == .app, let entryID else { return nil }
             return rows.first { id($0) == entryID }
+        }
+    }
+
+    // Watermarks survive absence, blocks and repository renames. Never grant
+    // authorization from this local history. Only a verified envelope can do that.
+    struct PackageHistory: Codable, Sendable {
+        struct Version: Codable, Sendable {
+            let revision: Int64
+            let hash: String
+        }
+        private var versions = [String: Version]()
+        mutating func accept(_ approved: [Store]) -> [Store] {
+            var accepted = [Store]()
+            for store in approved {
+                if let revision = store.catalogRevision, let hash = store.catalogSHA256 {
+                    let id = String(store.ownerID) + ":" + store.id
+                    if let old = versions[id] {
+                        guard revision > old.revision || (revision == old.revision && hash == old.hash) else { continue }
+                    } else if versions.count >= 10_000 { continue }
+                    versions[id] = Version(revision: revision, hash: hash)
+                }
+                accepted.append(store)
+            }
+            return accepted
         }
     }
 
@@ -1243,7 +1490,49 @@ actor BBVerifiedDirectory {
         let item: BBSubscription
     }
     private var catalogCache: [String: LoadedCatalog] = [:]
-    private var catalogRequests: [String: Task<BBSubscription, Error>] = [:]
+    private struct PendingCatalog {
+        let token: UUID
+        let task: Task<Void, Never>
+        var waiters: [UUID: CheckedContinuation<BBSubscription, Error>]
+    }
+    private var catalogRequests: [String: PendingCatalog] = [:]
+
+    private func detach(_ key: String, waiter: UUID) {
+        guard let continuation = catalogRequests[key]?.waiters.removeValue(forKey: waiter) else { return }
+        if catalogRequests[key]?.waiters.isEmpty == true {
+            catalogRequests.removeValue(forKey: key)?.task.cancel()
+        }
+        continuation.resume(throwing: CancellationError())
+    }
+
+    private func complete(_ key: String, token: UUID, result: Result<BBSubscription, Error>) {
+        guard catalogRequests[key]?.token == token,
+              let pending = catalogRequests.removeValue(forKey: key) else { return }
+        for waiter in pending.waiters.values { waiter.resume(with: result) }
+    }
+
+    private func sharedCatalog(_ store: Store) async throws -> BBSubscription {
+        let requestKey = store.catalogKey
+        let waiter = UUID()
+        return try await withTaskCancellationHandler(operation: {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                if catalogRequests[requestKey] != nil {
+                    catalogRequests[requestKey]?.waiters[waiter] = continuation
+                    return
+                }
+                let token = UUID()
+                let task = Task {
+                    do {
+                        try Task.checkCancellation()
+                        let item = try await fetchCatalog(store)
+                        complete(requestKey, token: token, result: .success(item))
+                    } catch { complete(requestKey, token: token, result: .failure(error)) }
+                }
+                catalogRequests[requestKey] = PendingCatalog(token: token, task: task, waiters: [waiter: continuation])
+            }
+        }, onCancel: { Task { await self.detach(requestKey, waiter: waiter) } })
+    }
     private var previewAttempts: [Date] = []
 
     func isOperatorVerified(_ store: Store) -> Bool {
@@ -1260,15 +1549,15 @@ actor BBVerifiedDirectory {
     func catalog(_ store: Store, preview: Bool, reloadPreview: Bool = false) async throws -> BBSubscription {
         guard store.valid, stillApproved(store) else { throw Invalid.directory }
         try Task.checkCancellation()
-        let requestKey = store.catalogKey
-        if let pending = catalogRequests[requestKey] {
-            let result = try await pending.value
+        if catalogRequests[store.catalogKey] != nil {
+            let item = try await sharedCatalog(store)
             try Task.checkCancellation()
             guard stillApproved(store) else { throw Invalid.directory }
-            return result
+            return item
         }
         if preview {
             if !reloadPreview, let entry = catalogCache[store.id], entry.ownerID == store.ownerID,
+               entry.item.radarOrigin?.catalogKey == (store.catalogFormat == nil ? nil : store.catalogKey),
                entry.repository == store.repository, Date().timeIntervalSince(entry.item.saved) < 300 {
                 return entry.item
             }
@@ -1276,16 +1565,14 @@ actor BBVerifiedDirectory {
             guard previewAttempts.count < 8 else { throw Invalid.directory }
             previewAttempts.append(Date())
         }
-        let pending = Task<BBSubscription, Error> { try await self.fetchCatalog(store) }
-        catalogRequests[requestKey] = pending
-        defer { catalogRequests[requestKey] = nil }
-        let item = try await pending.value
+        let item = try await sharedCatalog(store)
         try Task.checkCancellation()
         guard stillApproved(store) else { throw Invalid.directory }
-        if catalogCache.count >= 12, let oldest = catalogCache.min(by: { $0.value.item.saved < $1.value.item.saved }) {
+        let previous = catalogCache.removeValue(forKey: store.id)?.item
+        while catalogCache.count >= 12 || catalogCache.values.reduce(item.data.count, { $0 + $1.item.data.count }) > 32 * 1024 * 1024 {
+            guard let oldest = catalogCache.min(by: { $0.value.item.saved < $1.value.item.saved }) else { break }
             catalogCache.removeValue(forKey: oldest.key)
         }
-        let previous = catalogCache[store.id]?.item
         catalogCache[store.id] = LoadedCatalog(ownerID: store.ownerID, repository: store.repository, item: item)
         if let previous, previous.data != item.data {
             await MainActor.run {
@@ -1346,13 +1633,22 @@ actor BBVerifiedDirectory {
         }
     }
 
+    private struct SavedDirectory: Codable {
+        let envelope: Data
+        let history: PackageHistory
+    }
+    private var history = PackageHistory()
     private var last: Snapshot?
     private var initialized = false
     private var refreshing = false
+    private var refreshWaiters = [UUID: CheckedContinuation<[Store], Never>]()
     private var lastAttempt: Date?
     private let revisionKey = "BloomBox.VerifiedCommunityDirectory.Revision.v1"
-    private let cacheURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    private let legacyURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("VerifiedCommunityDirectory-v1.json")
+    private var cacheURL: URL {
+        legacyURL.deletingLastPathComponent().appendingPathComponent("VerifiedCommunityDirectory-v2.plist")
+    }
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 10
@@ -1364,7 +1660,7 @@ actor BBVerifiedDirectory {
         return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
     }()
 
-    private func verify(_ data: Data, key: P256.Signing.PublicKey) throws -> Snapshot {
+    private func verify(_ data: Data, key: P256.Signing.PublicKey, history: inout PackageHistory) throws -> Snapshot {
         guard data.count <= Self.limit else { throw Invalid.directory }
         let decoder = JSONDecoder()
         let envelope = try decoder.decode(Envelope.self, from: data)
@@ -1373,7 +1669,7 @@ actor BBVerifiedDirectory {
                                    for: envelope.payload)
         else { throw Invalid.directory }
         let directory = try decoder.decode(Directory.self, from: envelope.payload)
-        let stores = try directory.approved()
+        let stores = history.accept(try directory.approved())
         return Snapshot(revision: directory.revision, stores: stores,
                         homePicks: try directory.highlights(approved: stores))
     }
@@ -1392,10 +1688,18 @@ actor BBVerifiedDirectory {
         guard let key = loadedKey() else { return [] }
         if !initialized {
             initialized = true
-            if let values = try? cacheURL.resourceValues(forKeys: [.fileSizeKey]),
-               let size = values.fileSize, size <= Self.limit,
-               let data = try? Data(contentsOf: cacheURL),
-               let result = try? verify(data, key: key), result.revision >= revisionFloor {
+            let url = FileManager.default.fileExists(atPath: cacheURL.path) ? cacheURL : legacyURL
+            if let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
+               values.isRegularFile == true, values.isSymbolicLink == false,
+               let size = values.fileSize, size <= 5 * 1024 * 1024,
+               let data = try? Data(contentsOf: url) {
+                // Older installations persisted just the signed JSON envelope.
+                let saved = url == cacheURL ? try? PropertyListDecoder().decode(SavedDirectory.self, from: data) : nil
+                guard url == legacyURL || saved != nil else { return [] }
+                var known = saved?.history ?? PackageHistory()
+                guard let result = try? verify(saved?.envelope ?? data, key: key, history: &known),
+                      result.revision >= revisionFloor else { return [] }
+                history = known
                 last = result
                 UserDefaults.standard.set(String(result.revision), forKey: revisionKey)
             }
@@ -1403,28 +1707,59 @@ actor BBVerifiedDirectory {
         return last?.stores ?? []
     }
 
+    private func cancelWaiter(_ id: UUID) {
+        refreshWaiters.removeValue(forKey: id)?.resume(returning: [])
+    }
+
     func refresh(force: Bool = false) async -> [Store] {
         _ = cached()
-        guard let key = loadedKey(), !refreshing,
+        guard !Task.isCancelled else { return [] }
+        // A transfer must not take the old approval while an incoming withdrawal is being checked.
+        if refreshing {
+            let id = UUID()
+            return await withTaskCancellationHandler(operation: {
+                await withCheckedContinuation { continuation in
+                    refreshWaiters[id] = continuation
+                }
+            }, onCancel: { Task { await self.cancelWaiter(id) } })
+        }
+        guard let key = loadedKey(),
               force || (lastAttempt.map { Date().timeIntervalSince($0) >= 60 } ?? true)
         else { return last?.stores ?? [] }
         refreshing = true
         lastAttempt = Date()
-        defer { refreshing = false }
+        defer {
+            refreshing = false
+            let waiters = refreshWaiters
+            refreshWaiters.removeAll()
+            for waiter in waiters.values { waiter.resume(returning: last?.stores ?? []) }
+        }
         do {
             let data = try await read(Self.freshEndpoint(), limit: Self.limit, fresh: true, firstPartyDirectory: true)
-            let incoming = try verify(data, key: key)
+            var nextHistory = history
+            let incoming = try verify(data, key: key, history: &nextHistory)
             guard incoming.revision > revisionFloor,
                   last.map({ incoming.revision > $0.revision }) ?? true
             else { return last?.stores ?? [] }
             try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
-            try data.write(to: cacheURL, options: .atomic)
+            let encoder = PropertyListEncoder()
+            encoder.outputFormat = .binary
+            let record = try encoder.encode(SavedDirectory(envelope: data, history: nextHistory))
+            guard record.count <= 5 * 1024 * 1024 else { throw Invalid.directory }
+            try Task.checkCancellation()
+            try record.write(to: cacheURL, options: .atomic)
+            history = nextHistory
+            // Keep the signed envelope readable by older clients. It never supplies history for v2.
+            try? data.write(to: legacyURL, options: .atomic)
             UserDefaults.standard.set(String(incoming.revision), forKey: revisionKey)
             last = incoming
             catalogCache.removeAll()
             let approvedKeys = Set(incoming.stores.map(\.catalogKey))
-            for (key, request) in catalogRequests where !approvedKeys.contains(key) { request.cancel() }
+            for (key, request) in catalogRequests where !approvedKeys.contains(key) {
+                request.task.cancel()
+                complete(key, token: request.token, result: .failure(Invalid.directory))
+            }
             await MainActor.run {
                 NotificationCenter.default.post(name: .bloomBoxVerifiedDirectoryUpdated, object: nil)
             }
@@ -1648,6 +1983,7 @@ private enum BSZip {
         try requireStore(files.count <= maxFiles)
         var result = Data(), central = Data()
         for name in files.keys.sorted() {
+            try Task.checkCancellation()
             guard let bytes = files[name], allowed(name, bytes.count),
                   bytes.count <= limit - result.count else { throw BSFailure.invalid }
             result.append(header(name, bytes, offset: result.count, central: &central))
@@ -1713,10 +2049,10 @@ private final class BSDatabase: Sendable {
     private let folder: URL
     private var file: URL { folder.appendingPathComponent("catalog.sqlite") }
 
-    init() throws {
+    init(required: Int = 12 * 1024 * 1024) throws {
         let manager = FileManager.default
         folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try BBPublicFetch.checkDisk(manager.temporaryDirectory, stored: 0, target: BSZip.limit)
+        try BBPublicFetch.checkDisk(manager.temporaryDirectory, stored: 0, target: required)
         try manager.createDirectory(at: folder, withIntermediateDirectories: false,
                                     attributes: [.posixPermissions: 0o700])
     }
@@ -1902,6 +2238,7 @@ struct BBStoreArchive: Sendable {
         let links = draft.apps.flatMap { [$0.pageURL, $0.romURL ?? ""] } +
             (draft.creatorLinks ?? []).map(\.address)
         for address in links where !address.isEmpty {
+            try Task.checkCancellation()
             guard let target = BBExternalCatalog.link(address), BBPublicFetch.valid(target),
                   let url = URLComponents(string: address), url.user == nil, url.password == nil,
                   url.fragment == nil, url.scheme?.lowercased() == "https",
@@ -1959,8 +2296,9 @@ struct BBStoreArchive: Sendable {
                          draft.iconJPEG == nil && draft.coverJPEG == nil)
         draft.iconJPEG = ranges["resources/icon.jpg"].map { bytes.subdata(in: $0) }
         draft.coverJPEG = ranges["resources/cover.jpg"].map { bytes.subdata(in: $0) }
-        let db = try BSDatabase()
-        let rows = try db.load(read("catalog.sqlite"), count: manifest.count)
+        let database = try read("catalog.sqlite")
+        let db = try BSDatabase(required: database.count)
+        let rows = try db.load(database, count: manifest.count)
         var used = Set<String>(), images = [String: Range<Int>](), positions = [String: Int]()
         for (index, row) in rows.enumerated() {
             try Task.checkCancellation()

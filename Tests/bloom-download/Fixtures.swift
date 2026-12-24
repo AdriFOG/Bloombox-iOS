@@ -16,6 +16,7 @@ func communityText(_ es: String, _ en: String) -> String { es }
 enum LCPath { static let docPath = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true) }
 struct BBSubscription {
     let id = 1, source = "fixture", data = Data()
+    var radarOrigin: BBVerifiedDirectory.Store? { nil }
     func permitsTransfer(preview: BBVerifiedDirectory.Store?) async -> Bool {
         BBExternalStoreConsent.accepted(1) && preview == nil
     }

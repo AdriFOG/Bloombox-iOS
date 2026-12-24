@@ -47,6 +47,43 @@ struct BBCommunityRoundControl: View {
         "This removes the catalog from this device. Installed apps, downloaded ROMs, and drafts will not be deleted.")
 }
 
+struct BBUnavailableStoreRow: View {
+    let id: UUID
+    let reload: () -> Void
+    @State private var confirm = false
+    @State private var failed = false
+    @State private var removing = false
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(communityText("Catálogo no disponible. Revisa el espacio o elimina la copia dañada.",
+                               "Catalog unavailable. Check storage or remove the damaged copy.",
+                               portuguese: "Catálogo indisponível. Confira o espaço ou remova a cópia danificada."))
+            Text(verbatim: id.uuidString).font(.caption)
+            Button(communityText("Reintentar", "Retry", portuguese: "Tentar novamente"), action: reload)
+                .buttonStyle(.borderless)
+            Button(communityText("Quitar tienda", "Remove store", portuguese: "Remover loja"), role: .destructive) {
+                confirm = true
+            }.buttonStyle(.borderless)
+        }
+        .disabled(removing)
+        .alert(communityText("¿Quitar esta copia?", "Remove this copy?", portuguese: "Remover esta cópia?"),
+               isPresented: $confirm) {
+            Button(communityText("Quitar", "Remove", portuguese: "Remover"), role: .destructive) {
+                removing = true
+                Task { @MainActor in
+                    defer { removing = false }
+                    do { try await BBCommunityRemoval.remove(id); reload() }
+                    catch { failed = true }
+                }
+            }
+            Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
+        } message: { Text(id.uuidString + "\n\n" + BBCommunityRemoval.warning) }
+        .alert(communityText("No se pudo quitar la tienda", "Could not remove store", portuguese: "Não foi possível remover a loja"),
+               isPresented: $failed) { Button("OK") {} }
+    }
+}
+
 struct BBCommunityView: View {
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
@@ -56,6 +93,7 @@ struct BBCommunityView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
     @State private var items: [BBSubscription] = []
+    @State private var unavailable: [UUID] = []
     @State private var recommendedStores: [BBVerifiedDirectory.Store] = []
     @State private var address = ""
     @State private var files = false
@@ -116,15 +154,24 @@ struct BBCommunityView: View {
                                                portuguese: "Ao salvar, esta loja aparecerá no Início e em Lojas. Nada será instalado."))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Button(isNew ? communityText("Guardar y activar", "Save and enable", portuguese: "Salvar e ativar")
+                        let migrating = draft.migrationDigest != nil
+                        if migrating {
+                            Text(communityText("Reemplazará el JSON local. Se conservan favoritos y visibilidad. El archivo original no cambia.",
+                                               "Replaces the local JSON. Favorites and visibility are kept. The original file is unchanged.",
+                                               portuguese: "Substitui o JSON local e mantém favoritos e visibilidade. O arquivo original não muda."))
+                        }
+                        Button(migrating ? communityText("Confirmar migración", "Confirm migration", portuguese: "Confirmar migração")
+                               : isNew ? communityText("Guardar y activar", "Save and enable", portuguese: "Salvar e ativar")
                                : communityText("Guardar cambios", "Save changes", portuguese: "Salvar alterações")) {
                             run {
                                 try Task.checkCancellation()
                                 guard externalAccepted else { throw BBPublicFetch.Failure.origin }
-                                try await cache.save(draft, activateNew: isNew)
-                                items = await cache.list()
+                                if migrating { try await cache.save(draft, reviewedMigration: true) }
+                                else { try await cache.save(draft, activateNew: isNew) }
+                                try await reloadInventory()
                                 NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
                                 self.draft = nil
+                                guard items.contains(where: { $0.id == draft.id }) else { message = inventoryError; return }
                                 address = ""
                                 if isNew, let saved = items.first(where: { $0.id == draft.id }),
                                    BBStoreVisibility.onHome(saved, overrides: BBStoreVisibility.overrides(homeOverrides),
@@ -141,6 +188,11 @@ struct BBCommunityView: View {
                     }.disabled(busy)
                 }
                 Section {
+                    ForEach(unavailable, id: \.self) { id in
+                        BBUnavailableStoreRow(id: id) {
+                            run { try await reloadInventory() }
+                        }
+                    }
                     ForEach(items) { item in
                         VStack(alignment: .leading, spacing: 4) {
                             if BBStoreVisibility.onHome(item, overrides: BBStoreVisibility.overrides(homeOverrides),
@@ -187,11 +239,11 @@ struct BBCommunityView: View {
                 guard case .success(let file) = result else { return }
                 run {
                     let local = items.filter { $0.source == nil }
-                    let candidate = try await Task.detached(priority: .utility) {
+                    let candidate = try await BBStoreWork.run(priority: .utility) {
                         let access = file.startAccessingSecurityScopedResource()
                         defer { if access { file.stopAccessingSecurityScopedResource() } }
                         return try BBSubscription.localCopy(file, existing: local)
-                    }.value
+                    }
                     try Task.checkCancellation()
                     draft = candidate
                 }
@@ -200,7 +252,12 @@ struct BBCommunityView: View {
                 isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }),
                 titleVisibility: .visible, presenting: request) { url in
                 Button(communityText("Consultar catálogo", "Fetch catalog", portuguese: "Consultar catálogo")) {
-                    run { draft = try await cache.fetch(url, previous: previous) }
+                    run {
+                        let candidate = try await cache.fetch(url, previous: previous)
+                        try Task.checkCancellation()
+                        guard externalAccepted else { return }
+                        draft = candidate
+                    }
                 }
                 Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
             } message: { url in Text(url.absoluteString) }
@@ -210,7 +267,7 @@ struct BBCommunityView: View {
                 Button(communityText("Quitar", "Remove"), role: .destructive) {
                     run {
                         try await BBCommunityRemoval.remove(item.id)
-                        items = await cache.list()
+                        try await reloadInventory()
                     }
                 }
                 Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
@@ -222,11 +279,11 @@ struct BBCommunityView: View {
             Task { @MainActor in recommendedStores = await BBVerifiedDirectory.shared.cached() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
-            Task { @MainActor in items = await cache.list() }
+            Task { @MainActor in run { try await reloadInventory() } }
         }
         .task {
             guard externalAccepted else { dismiss(); return }
-            items = await cache.list()
+            do { try await reloadInventory() } catch { message = inventoryError }
             recommendedStores = await BBVerifiedDirectory.shared.cached()
             guard !Task.isCancelled, externalAccepted else { return }
             // Always recheck the published directory when opening Stores;
@@ -237,6 +294,19 @@ struct BBCommunityView: View {
             if !accepted { job?.cancel(); dismiss() }
         }
         .onDisappear { job?.cancel() }
+    }
+
+    private var inventoryError: String {
+        communityText("No se pudo abrir el catálogo. Revisa el espacio o elimina la copia dañada.",
+                      "Could not open the catalog. Check storage or remove the damaged copy.",
+                      portuguese: "Não foi possível abrir o catálogo. Confira o espaço ou remova a cópia danificada.")
+    }
+
+    @MainActor private func reloadInventory() async throws {
+        let snapshot = try await cache.snapshot()
+        try Task.checkCancellation()
+        items = snapshot.items
+        unavailable = snapshot.unavailable
     }
 
     private var addStoreCard: some View {
@@ -561,12 +631,26 @@ struct BBROMSearchResult: Identifiable, Sendable {
     var id: String { item.id.uuidString + ":" + entry.id }
 
     static func matching(_ query: String, activeStores: [BBSubscription]) -> [Self] {
-        let terms = query.split(whereSeparator: \.isWhitespace)
         var matches: [Self] = []
+        matching(query, activeStores: activeStores) { item, offset in
+            if let result = Self.row(item, offset: offset) { matches.append(result) }
+        }
+        return matches
+    }
+
+    static func row(_ item: BBSubscription, offset: Int) -> Self? {
+        guard let design = item.catalog.design,
+              let console = design.categories.first(where: { $0.id == design.apps[offset].category }) else { return nil }
+        return Self(item: item, entry: item.catalog.apps[offset], console: console)
+    }
+
+    static func matching(_ query: String, activeStores: [BBSubscription], visit: (BBSubscription, Int) -> Void) {
+        let terms = query.split(whereSeparator: \.isWhitespace)
         for item in activeStores {
             guard item.catalog.isROMStore, let design = item.catalog.design else { continue }
-            for (entry, app) in zip(item.catalog.apps, design.apps) {
-                if Task.isCancelled { return [] }
+            for (offset, entry) in item.catalog.apps.enumerated() {
+                if Task.isCancelled { return }
+                let app = design.apps[offset]
                 guard let console = design.categories.first(where: { $0.id == app.category }) else { continue }
                 let suffix = design.directROM(app, console: console)?.pathExtension ?? ""
                 let fields = [entry.name, entry.description, console.name, console.id,
@@ -574,11 +658,10 @@ struct BBROMSearchResult: Identifiable, Sendable {
                 if terms.allSatisfy({ term in
                     fields.contains { $0.range(of: String(term), options: [.caseInsensitive, .diacriticInsensitive]) != nil }
                 }) {
-                    matches.append(Self(item: item, entry: entry, console: console))
+                    visit(item, offset)
                 }
             }
         }
-        return matches
     }
 }
 
@@ -694,7 +777,7 @@ struct BBCommunityDetail: View {
         }
         .task(id: radarStore?.catalogKey) {
             guard let radarStore, externalAccepted else { return }
-            radarSaved = await BBCommunityCache.shared.list().contains { $0.source == radarStore.catalogURL }
+            radarSaved = await BBCommunityCache.shared.list().contains { $0.radarOrigin?.catalogKey == radarStore.catalogKey }
         }
         .task(id: savingRadar) {
             guard savingRadar, let radarStore else { return }
@@ -905,7 +988,7 @@ struct BBCommunityDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
             if let console, let download {
-                BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin,
+                BBRomDownloadButton(subscription: item, radarStore: radarStore,
                                     url: download, console: console, title: entry.name,
                                     artwork: app?.iconJPEG ?? design?.iconJPEG)
             }
@@ -1042,7 +1125,7 @@ private struct BBROMDownload {
 
     @MainActor func run(_ job: BloomDownload) async throws -> BloomDownload.Phase {
         guard Self.consent, BloomBoxProfileStore.active.id == job.profile else { throw BBPublicFetch.Failure.origin }
-        if let radarStore {
+        if let radarStore = radarStore ?? subscription.radarOrigin {
             // Reconfirm the exact signed preview or the saved subscription.
             let current = try await BBVerifiedDirectory.shared.catalog(radarStore, preview: false)
             guard current.source == subscription.source, current.data == subscription.data else {
@@ -1056,12 +1139,17 @@ private struct BBROMDownload {
         }
         try Task.checkCancellation()
         guard Self.consent, BloomBoxProfileStore.active.id == job.profile else { throw BBPublicFetch.Failure.origin }
+        guard await subscription.permitsTransfer(preview: radarStore),
+              Self.consent, BloomBoxProfileStore.active.id == job.profile else { throw BBPublicFetch.Failure.origin }
         let progress = job.progress()
         let saved = try await BBPublicFetch.downloadROM(url, console: console) { received, total in
             progress(received, total)
         } publishArchive: { file, name, folder in
-            try BBDownloadArchive.publishROM(file, filename: name, console: folder,
-                                            store: BloomBoxFileStore.romDocuments()) { Self.consent }
+            try await BBDownloadArchive.publishROM(file, filename: name, console: folder,
+                                                   store: BloomBoxFileStore.romDocuments()) {
+                guard await subscription.permitsTransfer(preview: radarStore) else { return false }
+                return await MainActor.run { Self.consent && BloomBoxProfileStore.active.id == job.profile }
+            }
         } willImport: {
             await job.checking(importing: true)
             guard await subscription.permitsTransfer(preview: radarStore),
@@ -1492,9 +1580,9 @@ private struct BBArchiveRows<Row: View>: View {
                     let snapshot = catalog
                     let filter = category
                     do {
-                        let page = try await Task.detached(priority: .userInitiated) {
+                        let page = try await BBStoreWork.run(priority: .userInitiated) {
                             try snapshot.page(offset: offset, category: filter)
-                        }.value
+                        }
                         guard !Task.isCancelled, entries.count == offset else { return }
                         if page.isEmpty { failed = true } else { entries += page; load = false }
                     } catch { if !Task.isCancelled { failed = true } }

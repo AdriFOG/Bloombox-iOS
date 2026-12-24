@@ -112,6 +112,15 @@
     let direct = try BloomBoxFileStore(root: docs)
     let input = docs.appendingPathComponent("original")
     try Data([23]).write(to: input)
+    do {
+        _ = try await direct.saveROM(input, filename: "Denied.gba", console: "GBA") {
+            throw BBPublicFetch.Failure.origin
+        }
+        fatalError("direct publish after revocation")
+    } catch BBPublicFetch.Failure.origin {}
+    let remaining = try FileManager.default.contentsOfDirectory(atPath: docs.appendingPathComponent("ROMs/GBA").path)
+    precondition(!remaining.contains("Denied.gba") && !remaining.contains { $0.hasSuffix(".part") })
+    print("PASS revocation after copy removes staging before direct rename")
     async let one = Task.detached { try direct.saveROM(input, filename: "Name.gba", console: "GBA") }.value
     async let two = Task.detached { try direct.saveROM(input, filename: "Name.gba", console: "GBA") }.value
     let files = try await [one, two]

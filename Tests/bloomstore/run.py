@@ -72,7 +72,25 @@ struct BBDriveROMSource {
     var snapshot = [Store]()
     func replace(_ list: [Store]) { snapshot = list }
     func refresh() -> [Store] { snapshot }
-    func catalog(_ store: Store, preview: Bool) throws -> BBSubscription { throw Invalid.directory }
+    func cached() -> [Store] { snapshot }
+    private var fetches = 0
+    private var cancelled = 0
+    private var suspended = false
+    func hold(_ value: Bool) { suspended = value }
+    func counts(_ store: Store) -> (Int, Int, Int) {
+        (fetches, cancelled, catalogRequests[store.catalogKey]?.waiters.count ?? 0)
+    }
+    private func fetchCatalog(_ store: Store) async throws -> BBSubscription {
+        fetches += 1
+        do {
+            while suspended { try await Task.sleep(nanoseconds: 1_000_000) }
+            return try BBSubscription(source: store.catalogURL, data: Data(contentsOf:
+                URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("sample.bstore")), radarOrigin: store)
+        } catch is CancellationError { cancelled += 1; throw CancellationError() }
+    }
+    ''',
+    part(catalog, '    private struct LoadedCatalog', '    private func fetchCatalog('),
+    '''
 }''',
     part(catalog, 'enum BBBuiltInStoreID:', 'struct BBBuiltInPolicy:'),
     catalog[catalog.index('// MARK: - BloomStore 1'):],
@@ -84,7 +102,10 @@ struct BBDriveROMSource {
     @MainActor final class StorefrontFixture {
         var enabledCommunityStores = [BBSubscription]()
         var unaddedSearchStores = [BBVerifiedDirectory.Store]()
-        var previewSearchCatalogs = [String: BBSubscription]()
+        var previewSearchCatalogs = [String: BBPreviewLease]()
+        var limit = 48
+        var previewIncomplete = false, previewSearchLoading = false
+        var approvedCommunityKeys = Set<String>()
         var visibleResults = [BBStoreRecord]()
         var previewSearchLimit = 6
         var query = "garden"
@@ -94,13 +115,20 @@ struct BBDriveROMSource {
         var minimalTabVisible = true, bloomEnabled = true, accretionEnabled = true
         var searching = false, externalAccepted = true
         private var appliedSearch: Search? { search }
-        var searchPreviewTaskID: [String] { unaddedSearchStores.map { $0.catalogKey } }
+        func checkRows() async -> ([String], Int) {
+            await refreshMatches()
+            return (matches?.rows.map { $0.id } ?? [], matches?.total ?? -1)
+        }
+        var activePageKeys: [String] { searchPreviewTaskID }
+        func loadPage() async { await loadSearchPreviews() }
         func check(_ expected: Int) async {
             await refreshMatches()
             precondition((matches?.rows.count ?? 0) + (matches?.favorites.count ?? 0) == expected)
         }
     ''',
     part(storefront, '    private struct SearchPreview:', '    private var unaddedSearchStores:'),
+    part(storefront, '    private var searchPreviewTaskID:', '    private var searchingROMs:'),
+    part(storefront, '    @MainActor private func clearSearchPreviews()', '    @MainActor private func refreshLinkedCatalogs()'),
     part(storefront, '    private var searchingROMs:', '    @State private var collections'),
     part(storefront, '    private struct Search: Equatable', '    var body: some View'),
     part(storefront, '    private struct CatalogQuery:', '    private func unifiedSearch').replace('@State ', ''),

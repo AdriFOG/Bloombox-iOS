@@ -61,6 +61,9 @@ func fixture(_ count: Int) -> BBStoreDraft {
         try attacks(bytes, draft)
         try await directory(bytes)
         try await updates(root, file, local, draft)
+        try await inventory(root, file, draft)
+        try await ranking()
+        try await cancellation()
         try await benchmark()
     }
 
@@ -184,6 +187,75 @@ func fixture(_ count: Int) -> BBStoreDraft {
         await BBVerifiedDirectory.shared.replace([])
         let withdrawn = await subscription.permitsTransfer(preview: store)
         precondition(permitted && !withdrawn)
+        let rebound = try approved(["catalogOrigin": origin.replacingOccurrences(of: String(repeating: "a", count: 40),
+                                                                               with: String(repeating: "b", count: 40))])[0]
+        let directory = BBVerifiedDirectory.shared
+        await directory.replace([store])
+        let cache = BBCommunityCache.shared
+        try await cache.save(subscription, activateNew: true)
+        let before = await subscription.permitsTransfer(preview: nil)
+        fixtureDefaults.set(BBStoreVisibility.settingHome(subscription.id, enabled: false, in: Data()),
+                            forKey: BBStoreVisibility.homeOverridesKey)
+        let paused = await subscription.permitsTransfer(preview: nil)
+        fixtureDefaults.removeObject(forKey: BBStoreVisibility.homeOverridesKey)
+        await directory.replace([rebound])
+        let changed = await cache.refreshLinked()
+        let active = await cache.list()
+        let oldAllowed = await subscription.permitsTransfer(preview: nil)
+        precondition(before && !paused && changed && !oldAllowed && active.count == 1)
+        let current = active[0]
+        precondition(current.id == subscription.id && current.defaultVisibleOnHome &&
+                     current.radarOrigin?.catalogKey == rebound.catalogKey && current.data == bytes)
+        let newAllowed = await current.permitsTransfer(preview: nil)
+        try await cache.remove(current.id)
+        let missing = await current.permitsTransfer(preview: nil)
+        let preview = await current.permitsTransfer(preview: rebound)
+        precondition(newAllowed && !missing && preview)
+        print("PASS saved signed source, pause, exact rebind, removal, independent preview")
+
+        let higher = try approved(["catalogRevision": 2])[0]
+        let conflict = try approved(["catalogRevision": 2, "catalogSHA256": String(repeating: "0", count: 64)])[0]
+        var history = BBVerifiedDirectory.PackageHistory()
+        precondition(history.accept([store]).count == 1 && history.accept([rebound]).count == 1)
+        precondition(history.accept([higher]).count == 1 && history.accept([]).isEmpty)
+        let persisted = try PropertyListEncoder().encode(history)
+        var reopened = try PropertyListDecoder().decode(BBVerifiedDirectory.PackageHistory.self, from: persisted)
+        precondition(reopened.accept([store]).isEmpty && reopened.accept([conflict]).isEmpty)
+        precondition(reopened.accept([higher]).count == 1)
+        print("PASS persisted revision and digest floor across withdrawal, rollback and equivocation")
+
+        await directory.hold(true)
+        let baseline = await directory.counts(rebound)
+        let first = Task { try await directory.catalog(rebound, preview: false) }
+        let second = Task { try await directory.catalog(rebound, preview: false) }
+        for _ in 0..<500 {
+            if await directory.counts(rebound).2 == 2 { break }
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        let waiting = await directory.counts(rebound)
+        precondition(waiting.2 == 2)
+        first.cancel()
+        do { _ = try await first.value; fatalError("cancelled waiter delivered") } catch is CancellationError {}
+        await directory.hold(false)
+        _ = try await second.value
+        let completed = await directory.counts(rebound)
+        precondition(completed.0 == baseline.0 + 1 && completed.1 == baseline.1 && completed.2 == 0)
+        await directory.hold(true)
+        let last = Task { try await directory.catalog(rebound, preview: false) }
+        for _ in 0..<500 {
+            if await directory.counts(rebound).0 > completed.0 { break }
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        last.cancel()
+        do { _ = try await last.value; fatalError("orphan delivered") } catch is CancellationError {}
+        for _ in 0..<500 {
+            if await directory.counts(rebound).1 > completed.1 { break }
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        let end = await directory.counts(rebound)
+        precondition(end.1 == completed.1 + 1 && end.2 == 0)
+        await directory.hold(false)
+        print("PASS one cancelled subscriber leaves the other alive, last waiter cancels the fetch")
         print("PASS signed payload extension, origin pin, revision, repository/owner block, digest replacement")
     }
 
@@ -245,6 +317,107 @@ func fixture(_ count: Int) -> BBStoreDraft {
         let empty = await reopened.list()
         precondition(empty.isEmpty)
         print("PASS staged mock, updates, readback, identity, visibility, rollback, cancellation, failed atomic write, removal")
+    }
+
+    static func inventory(_ root: URL, _ file: URL, _ draft: BBStoreDraft) async throws {
+        let dir = root.appendingPathComponent("Inventory")
+        let cache = BBCommunityCache(folder: dir)
+        let original = try BBSubscription(source: nil, data: draft.export())
+        try await cache.save(original, activateNew: true)
+        let incoming = try BBSubscription.localCopy(file, existing: [original])
+        precondition(incoming.id == original.id && incoming.migrationDigest != nil)
+        do { try await cache.save(incoming); fatalError("silent migration") } catch {}
+        var wrong = draft
+        wrong.apps[0].pageURL = "https://example.org/other"
+        let bad = root.appendingPathComponent("unrelated.bstore")
+        try wrong.export(archiveRevision: 2).write(to: bad)
+        rejects { try BBSubscription.localCopy(bad, existing: [original]) }
+        try FileManager.default.removeItem(at: bad)
+        try await cache.save(incoming, reviewedMigration: true)
+        let items = await cache.list()
+        precondition(items[0].id == original.id && items[0].defaultVisibleOnHome)
+        let id = "community:" + original.id.uuidString + ":app-0"
+        precondition("community:" + BBCommunityListing(store: items[0], entry: items[0].catalog.apps[0]).id == id)
+        do { try await cache.save(original); fatalError("downgrade accepted") } catch {}
+        let blob = dir.appendingPathComponent("Packages/" + original.id.uuidString + "-" + incoming.catalog.archive!.digest + ".bstore")
+        try Data([1, 2]).write(to: blob, options: .atomic)
+        let broken = try await cache.snapshot()
+        precondition(broken.items.isEmpty && broken.unavailable == [original.id])
+        do { try await cache.save(original); fatalError("damaged record replaced") } catch {}
+        do { try await cache.save(BBSubscription(source: nil, data: original.data)); fatalError("duplicate") } catch {}
+        var other = draft
+        other.id = "separate-catalog"
+        let unrelated = try BBSubscription(source: nil, data: other.export())
+        try await cache.save(unrelated)
+        try await cache.remove(unrelated.id)
+        try await cache.remove(original.id)
+        let cleared = try await cache.snapshot()
+        precondition(cleared.unavailable.isEmpty && !FileManager.default.fileExists(atPath: blob.path))
+        for n in 0..<12 {
+            var copy = draft
+            copy.id = "catalog-\(n)"
+            try await cache.save(BBSubscription(source: nil, data: copy.export()))
+        }
+        let first = await cache.list()[0]
+        try Data([0]).write(to: dir.appendingPathComponent(first.id.uuidString + ".plist"), options: .atomic)
+        do { try await cache.save(original); fatalError("invisible quota bypass") } catch {}
+        try await cache.remove(first.id)
+        try await cache.save(original)
+        let final = await cache.list()
+        precondition(final.count == 12)
+        let free = 133 * 1024 * 1024
+        precondition(BBPublicFetch.spaceFits(free: free, stored: 0, target: 40960))
+        precondition(!BBPublicFetch.spaceFits(free: free, stored: 0, target: BSZip.limit))
+        print("PASS reviewed migration, favorite identity, downgrade, damaged blob/plist, inventory quota and removal")
+    }
+
+    @MainActor static func ranking() async throws {
+        var draft = fixture(169)
+        for i in draft.apps.indices { draft.apps[i].name = "Garden \(i % 37)" }
+        let source = try BBSubscription(source: nil, data: draft.export(archiveRevision: 1))
+        let ui = StorefrontFixture()
+        ui.enabledCommunityStores = [source]
+        for reverse in [false, true] {
+            ui.reverse = reverse
+            let expected = BBCommunityListing.matching([source], query: "garden", reverse: reverse)
+            for size in [1, 48, 96, 192] {
+                ui.limit = size
+                let (ids, total) = await ui.checkRows()
+                precondition(total == 169 && ids == expected.prefix(size).map { "community:" + $0.id })
+            }
+        }
+        let stores = (1...12).map { BBVerifiedDirectory.Store(repoID: Int64($0), ownerID: 7,
+            repository: "example/r\($0)", name: "Test", featured: false) }
+        ui.unaddedSearchStores = stores
+        ui.approvedCommunityKeys = Set(stores.map(\.catalogKey))
+        for page in [6, 12, 6] {
+            ui.previewSearchLimit = page
+            for key in ui.activePageKeys { ui.previewSearchCatalogs[key] = BBPreviewLease(source) }
+            await ui.loadPage()
+            precondition(ui.previewSearchCatalogs.count == 6 && Set(ui.previewSearchCatalogs.keys) == Set(ui.activePageKeys))
+        }
+        ui.unaddedSearchStores = []
+        await ui.loadPage()
+        precondition(ui.previewSearchCatalogs.isEmpty)
+        print("PASS ascending/descending prefixes, ties, exact totals, preview eviction and back navigation")
+    }
+
+    static func cancellation() async throws {
+        let runner = Task {
+            try await BBStoreWork.run(priority: .utility) {
+                for _ in 0..<5000 {
+                    try Task.checkCancellation()
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
+                return 1
+            }
+        }
+        try await Task.sleep(nanoseconds: 10_000_000)
+        let started = Date()
+        runner.cancel()
+        do { _ = try await runner.value; fatalError("cancelled worker returned") } catch is CancellationError {}
+        precondition(Date().timeIntervalSince(started) < 3)
+        print("PASS detached work cancellation")
     }
 
     static func benchmark() async throws {

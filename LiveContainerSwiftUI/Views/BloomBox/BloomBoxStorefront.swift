@@ -126,6 +126,8 @@ struct BBStoreManagement: View {
     @State private var communityRevision = 0
     @State private var snapshot = BBStoreRepository.Snapshot(rows: [], state: .unavailable)
     @State private var refreshing = false
+    @State private var unavailable = [UUID]()
+    @State private var inventoryFailed = false
     @State private var removeCandidate: BBSubscription?
     @State private var removingCatalog = false
     @State private var removeFailed = false
@@ -176,8 +178,13 @@ struct BBStoreManagement: View {
         }
         .task { snapshot = await BBStoreRepository.shared.offline() }
         .task(id: communityRevision) {
-            let stores = await BBCommunityCache.shared.list()
-            if !Task.isCancelled { communityStores = stores }
+            do {
+                let result = try await BBCommunityCache.shared.snapshot()
+                guard !Task.isCancelled else { return }
+                communityStores = result.items
+                unavailable = result.unavailable
+                inventoryFailed = false
+            } catch { if !Task.isCancelled { inventoryFailed = true } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
             communityRevision += 1
@@ -199,6 +206,13 @@ struct BBStoreManagement: View {
                  id: "accretion") {
                 builtinIcon("A", color: .blue)
             }.disabled(!accretionAvailable || !externalAccepted)
+            if inventoryFailed {
+                Button(communityText("Reintentar lectura de catálogos", "Retry reading catalogs",
+                                     portuguese: "Tentar ler os catálogos novamente")) { communityRevision += 1 }
+            }
+            ForEach(unavailable, id: \.self) { id in
+                BBUnavailableStoreRow(id: id) { communityRevision += 1 }
+            }
             ForEach(communityStores) { item in
                 let origin = item.source?.host ?? storeLocalized("Local", "Local")
                 card(item.catalog.name,
@@ -418,7 +432,9 @@ private struct BBStoreFront: View {
     @State private var romSelection: BBROMSearchResult?
     @State private var approvedCommunityKeys: Set<String> = []
     @State private var approvedSearchStores: [BBVerifiedDirectory.Store] = []
-    @State private var previewSearchCatalogs: [String: BBSubscription] = [:]
+    @State private var previewSearchCatalogs: [String: BBPreviewLease] = [:]
+    @State private var previewIncomplete = false
+    @State private var previewRetry = 0
     @State private var previewSearchSelection: SearchPreview?
     @State private var previewSearchLimit = 6
     @State private var previewSearchLoading = false
@@ -459,7 +475,11 @@ private struct BBStoreFront: View {
     }
 
     private var searchPreviewTaskID: [String] {
-        Array(unaddedSearchStores.prefix(previewSearchLimit)).map(\.catalogKey)
+        previewBatch.map(\.catalogKey)
+    }
+
+    private var previewBatch: [BBVerifiedDirectory.Store] {
+        Array(unaddedSearchStores.dropFirst(max(0, previewSearchLimit - 6)).prefix(6))
     }
 
 
@@ -754,10 +774,10 @@ private struct BBStoreFront: View {
         if !request.text.isEmpty { try? await Task.sleep(nanoseconds: 140_000_000) }
         guard !Task.isCancelled else { return }
         let current = index
-        let found = await Task.detached(priority: .userInitiated) {
+        guard let found = try? await BBStoreWork.run(priority: .userInitiated, {
             current.results(request.text, filter: request.filter,
                             favorites: BBStoreFavorites.read(request.favorites), reverse: request.reverse)
-        }.value
+        }) else { return }
         guard !Task.isCancelled, minimalTabVisible, request == search else { return }
         appliedSearch = request
         results = found
@@ -793,10 +813,15 @@ private struct BBStoreFront: View {
             .onChange(of: hasSearchText) { searching in
                 if !searching { previewSearchLimit = 6 }
             }
-            .task(id: minimalTabVisible ? searchPreviewTaskID : nil) {
-                guard minimalTabVisible else { return }
+            .task(id: minimalTabVisible ? searchPreviewTaskID + [String(previewRetry)] : nil) {
+                guard minimalTabVisible else { clearSearchPreviews(); return }
+                if previewSearchLimit > 6 && previewBatch.isEmpty {
+                    previewSearchLimit = 6
+                    return
+                }
                 await loadSearchPreviews()
             }
+            .onDisappear { clearSearchPreviews() }
             .sheet(item: $previewSearchSelection) { hit in
                 if externalAccepted && approvedCommunityKeys.contains(hit.source.catalogKey) {
                     BBCommunityDetail(item: hit.row.store, focusedEntryID: hit.row.entry.id,
@@ -815,21 +840,38 @@ private struct BBStoreFront: View {
         if let hit = previewSearchSelection, !keys.contains(hit.source.catalogKey) { previewSearchSelection = nil }
     }
 
+    @MainActor private func clearSearchPreviews() {
+        previewSearchCatalogs.removeAll()
+        previewSearchLoading = false
+        previewIncomplete = false
+        matches = nil
+    }
+
     @MainActor private func loadSearchPreviews() async {
         // New batches are user-initiated; never refetch every earlier store on "more".
-        let sources = Array(unaddedSearchStores.dropFirst(max(0, previewSearchLimit - 6)).prefix(6))
+        let sources = previewBatch
+        let keys = Set(searchPreviewTaskID)
+        if previewSearchCatalogs.keys.contains(where: { !keys.contains($0) }) { matches = nil }
+        previewSearchCatalogs = previewSearchCatalogs.filter { keys.contains($0.key) }
+        previewIncomplete = false
         guard !sources.isEmpty else { previewSearchLoading = false; return }
         previewSearchLoading = true
         defer { if !Task.isCancelled { previewSearchLoading = false } }
         for source in sources {
             guard !Task.isCancelled, externalAccepted else { return }
-            if let cached = previewSearchCatalogs[source.catalogKey],
+            if let cached = previewSearchCatalogs[source.catalogKey]?.item,
                Date().timeIntervalSince(cached.saved) < 300 { continue }
             // Only load a bounded batch while searching. Additional batches require a tap.
             guard let item = try? await BBVerifiedDirectory.shared.catalog(source, preview: previewSearchLimit == 6),
                   !Task.isCancelled, externalAccepted, approvedCommunityKeys.contains(source.catalogKey)
-            else { continue }
-            previewSearchCatalogs[source.catalogKey] = item
+            else {
+                if !Task.isCancelled { previewIncomplete = true }
+                continue
+            }
+            guard searchPreviewTaskID.contains(source.catalogKey) else { return }
+            previewSearchCatalogs[source.catalogKey] = nil
+            guard let lease = BBPreviewLease(item) else { previewIncomplete = true; continue }
+            previewSearchCatalogs[source.catalogKey] = lease
         }
     }
 
@@ -848,7 +890,9 @@ private struct BBStoreFront: View {
     }
 
     private var store: some View {
-        let current = matches?.key == catalogQuery ? matches : nil
+        var previous = matches?.key
+        previous?.pageSize = limit
+        let current = previous == catalogQuery ? matches : nil
         let communityRows = current?.favorites ?? []
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
@@ -859,7 +903,7 @@ private struct BBStoreFront: View {
                     sources
                     chips
                     if hasSearchText {
-                        unifiedSearch(current?.rows ?? [], loading: current == nil)
+                        unifiedSearch(current?.rows ?? [], total: current?.total ?? 0, loading: current == nil)
                     } else if discovery {
                         BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHighlightKeys) { id in
                             AnyView(curated(.init(focusedListingID: id, openSources: openSources))
@@ -871,7 +915,7 @@ private struct BBStoreFront: View {
                         ForEach(communityRows.prefix(limit)) { row in
                             Button { communitySelection = row } label: { BBCommunityListingLabel(row: row) }
                         }
-                        if communityRows.count > limit {
+                        if (current?.total ?? 0) > limit {
                             Button(storeLocalized("Ver más resultados", "Show more results")) { limit += 48 }
                                 .frame(minHeight: 44)
                         }
@@ -1167,11 +1211,13 @@ private struct BBStoreFront: View {
         let saved: [Date]
         let previews: [String]
         let previewIDs: [UUID]
+        var pageSize: Int
         let applied: Search?
         let searching, bloom, accretion, accepted: Bool
     }
     private struct CatalogMatches: Sendable {
         let key: CatalogQuery
+        let total: Int
         let favorites: [BBCommunityListing]
         let rows: [UnifiedResult]
     }
@@ -1181,7 +1227,7 @@ private struct BBStoreFront: View {
         let stores = enabledCommunityStores
         let keys = searchPreviewTaskID
         return CatalogQuery(search: search, enabled: stores.map(\.id), saved: stores.map(\.saved),
-                            previews: keys, previewIDs: keys.compactMap { previewSearchCatalogs[$0]?.id },
+                            previews: keys, previewIDs: keys.compactMap { previewSearchCatalogs[$0]?.item.id }, pageSize: limit,
                             applied: appliedSearch, searching: searching, bloom: bloomEnabled,
                             accretion: accretionEnabled, accepted: externalAccepted)
     }
@@ -1190,60 +1236,76 @@ private struct BBStoreFront: View {
         guard let request = catalogQuery else { matches = nil; return }
         guard !request.searching, request.applied == request.search else { return }
         let enabledCommunityStores = self.enabledCommunityStores
-        let unaddedSearchStores = Array(self.unaddedSearchStores.prefix(previewSearchLimit))
-        let previewSearchCatalogs = self.previewSearchCatalogs
+        let previews = previewBatch
+        let leases = previewSearchCatalogs
         let visibleResults = self.visibleResults
         let hasSearchText = self.hasSearchText
         let searchingROMs = self.searchingROMs
-        let worker = Task.detached(priority: .userInitiated) { () -> CatalogMatches? in
+        let next = try? await BBStoreWork.run(priority: .userInitiated) { () throws -> CatalogMatches in
             let query = request.search.text
-            let reverse = request.search.reverse
             let filter = request.search.filter
-            let searching = request.searching
-            let communityRows: [BBCommunityListing]
-            if filter == .favorites {
-                let favoriteIDs = BBStoreFavorites.read(request.search.favorites)
-                communityRows = favoriteIDs.isEmpty ? [] : BBCommunityListing
-                    .matching(enabledCommunityStores, query: query, reverse: reverse)
-                    .filter { favoriteIDs.contains("community:" + $0.id) }
-            } else {
-                communityRows = hasSearchText && filter == .all
-                    ? BBCommunityListing.matching(enabledCommunityStores, query: query, reverse: reverse) : []
-            }
-            let romRows = hasSearchText && searchingROMs ? BBROMSearchResult.matching(query, activeStores: enabledCommunityStores) : []
-            guard !Task.isCancelled else { return nil }
-            if !hasSearchText { return CatalogMatches(key: request, favorites: communityRows, rows: []) }
-            let previews: [UnifiedResult] = unaddedSearchStores.flatMap { source -> [UnifiedResult] in
-                guard let item = previewSearchCatalogs[source.catalogKey] else { return [] }
-                let rows: [BBCommunityListing]
-                if item.catalog.isROMStore {
-                    rows = BBROMSearchResult.matching(query, activeStores: [item]).map {
-                        BBCommunityListing(store: $0.item, entry: $0.entry)
-                    }
+            let favoriteIDs = BBStoreFavorites.read(request.search.favorites)
+            var prefix = BBSearchPrefix(limit: request.pageSize, reverse: request.search.reverse)
+            var stores = [UUID: BBSubscription]()
+            var origins = [UUID: BBVerifiedDirectory.Store]()
+            func add(_ store: BBSubscription, _ offset: Int) {
+                let entry = store.catalog.apps[offset]
+                let id: String
+                if let origin = origins[store.id] {
+                    id = "preview:" + origin.catalogKey + ":" + entry.id
                 } else {
-                    rows = BBCommunityListing.matching([item], query: query)
+                    id = (store.catalog.isROMStore ? "rom:" : "community:") + store.id.uuidString + ":" + entry.id
+                    if filter == .favorites && !favoriteIDs.contains(id) { return }
                 }
-                return rows.map { UnifiedResult.preview(SearchPreview(source: source, row: $0)) }
+                prefix.add(.init(id: id, title: entry.name, source: store.id, offset: offset))
             }
-            // During the index debounce don't mix the previous query's hits into this query.
-            let builtIn = searching ? [] : visibleResults.map(UnifiedResult.builtIn)
-            let added = communityRows.map(UnifiedResult.community) + romRows.map(UnifiedResult.rom)
-            let results = (builtIn + added + previews).sorted { lhs, rhs in
-                let order = lhs.title.localizedStandardCompare(rhs.title)
-                if order == .orderedSame { return lhs.id < rhs.id }
-                return reverse ? order == .orderedDescending : order == .orderedAscending
+            for item in enabledCommunityStores { stores[item.id] = item }
+            if (filter == .favorites && !favoriteIDs.isEmpty) || (hasSearchText && filter == .all) {
+                BBCommunityListing.matching(enabledCommunityStores, query: query, visit: add)
             }
-            return CatalogMatches(key: request, favorites: [], rows: results)
+            if hasSearchText {
+                if searchingROMs {
+                    BBROMSearchResult.matching(query, activeStores: enabledCommunityStores, visit: add)
+                }
+                for source in previews {
+                    try Task.checkCancellation()
+                    guard let item = leases[source.catalogKey]?.item else { continue }
+                    stores[item.id] = item
+                    origins[item.id] = source
+                    if item.catalog.isROMStore {
+                        BBROMSearchResult.matching(query, activeStores: [item], visit: add)
+                    } else {
+                        BBCommunityListing.matching([item], query: query, visit: add)
+                    }
+                }
+                for (offset, item) in visibleResults.enumerated() {
+                    try Task.checkCancellation()
+                    prefix.add(.init(id: "builtin:" + item.id, title: item.title, source: nil, offset: offset))
+                }
+            }
+            var rows = [UnifiedResult]()
+            var favorites = [BBCommunityListing]()
+            for hit in try prefix.ordered() {
+                try Task.checkCancellation()
+                guard let id = hit.source else { rows.append(.builtIn(visibleResults[hit.offset])); continue }
+                guard let store = stores[id] else { continue }
+                let row = BBCommunityListing(store: store, entry: store.catalog.apps[hit.offset])
+                if !hasSearchText { favorites.append(row) }
+                else if let origin = origins[id] { rows.append(.preview(SearchPreview(source: origin, row: row))) }
+                else if store.catalog.isROMStore, let rom = BBROMSearchResult.row(store, offset: hit.offset) {
+                    rows.append(.rom(rom))
+                } else { rows.append(.community(row)) }
+            }
+            return CatalogMatches(key: request, total: prefix.total, favorites: favorites, rows: rows)
         }
-        let next = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
         guard !Task.isCancelled, request == catalogQuery else { return }
         matches = next
     }
 
-    private func unifiedSearch(_ results: [UnifiedResult], loading: Bool) -> some View {
+    private func unifiedSearch(_ results: [UnifiedResult], total: Int, loading: Bool) -> some View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(storeLocalized("Resultados", "Results") + " · " + String(results.count)).font(.title3.bold())
+                Text(storeLocalized("Resultados", "Results") + " · " + String(total)).font(.title3.bold())
                 Spacer()
                 Button { reverse.toggle() } label: {
                     Label(reverse ? "Z–A" : "A–Z", systemImage: "arrow.up.arrow.down")
@@ -1276,13 +1338,30 @@ private struct BBStoreFront: View {
                 Text(storeLocalized("Sin resultados en los catálogos cargados.", "No results in the loaded catalogs."))
                     .foregroundStyle(.secondary).padding(.vertical, 14)
             }
-            if results.count > limit {
+            if total > limit {
                 Button { limit += 48 } label: {
                     Text(storeLocalized("Ver más resultados", "Show more results")).font(.subheadline.bold())
                 }
             }
+            if previewIncomplete && !previewSearchLoading {
+                Button(communityText("Reintentar tiendas pendientes", "Retry missing stores",
+                                     portuguese: "Tentar lojas pendentes novamente")) { previewRetry += 1 }
+            }
+            if unaddedSearchStores.count > 6, !previewBatch.isEmpty {
+                let first = previewSearchLimit - 5
+                let last = first + previewBatch.count - 1
+                Text(communityText("Tiendas en vista previa", "Stores in preview", portuguese: "Lojas em prévia")
+                     + " · " + String(first) + "–" + String(last) + " / " + String(unaddedSearchStores.count))
+                    .font(.caption)
+            }
+            if previewSearchLimit > 6 {
+                Button(communityText("Tiendas anteriores", "Previous stores", portuguese: "Lojas anteriores")) {
+                    previewSearchLimit -= 6
+                    limit = 48
+                }
+            }
             if unaddedSearchStores.count > previewSearchLimit {
-                Button { previewSearchLimit += 6 } label: {
+                Button { previewSearchLimit += 6; limit = 48 } label: {
                     Text(storeLocalized("Buscar en más tiendas aprobadas", "Search more approved stores")).font(.subheadline.bold())
                 }.disabled(previewSearchLoading)
             }

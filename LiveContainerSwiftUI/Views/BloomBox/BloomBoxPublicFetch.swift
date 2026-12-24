@@ -158,7 +158,7 @@ enum BBPublicFetch {
     // Only a completed download is copied into the ROMs folder at BloomBox's document root.
     static func downloadROM(_ source: URL, console: BBStoreDraft.Category,
                             progress: @escaping @Sendable (Int, Int?) -> Void,
-                            publishArchive: @Sendable (URL, String, String) throws -> URL,
+                            publishArchive: @Sendable (URL, String, String) async throws -> URL,
                             willImport: @Sendable () async throws -> Void = {}) async throws -> URL {
         let drive = BBDriveROMSource(source)
         guard (drive != nil || BBRomFile.link(source.absoluteString, console: console) == source),
@@ -197,10 +197,10 @@ enum BBPublicFetch {
             guard BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key))
             else { throw Failure.origin }
             if ["zip", "7z", "rar"].contains((filename as NSString).pathExtension.lowercased()) {
-                return try publishArchive(file, filename, BBRomFile.folder(console))
+                return try await publishArchive(file, filename, BBRomFile.folder(console))
             }
-            return try BloomBoxFileStore.romDocuments().saveROM(file, filename: filename,
-                                                           console: BBRomFile.folder(console))
+            return try await BloomBoxFileStore.romDocuments().saveROM(file, filename: filename,
+                console: BBRomFile.folder(console), beforePublish: willImport)
         }
     }
 

@@ -69,6 +69,20 @@ struct BloomBoxFileStore {
 
     /// Downloads publish only a complete, regular file, never overwrite, and don't invoke an installer.
     func saveROM(_ source: URL, filename: String, console: String) throws -> URL {
+        let partial = try stageROM(source, console: console)
+        defer { try? fm.removeItem(at: partial) }
+        return try commitROM(partial, filename: filename, console: console)
+    }
+
+    func saveROM(_ source: URL, filename: String, console: String,
+                 beforePublish: @Sendable () async throws -> Void) async throws -> URL {
+        let partial = try stageROM(source, console: console)
+        defer { try? fm.removeItem(at: partial) }
+        try await beforePublish()
+        return try commitROM(partial, filename: filename, console: console)
+    }
+
+    private func stageROM(_ source: URL, console: String) throws -> URL {
         let flags = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
         guard flags.isRegularFile == true, flags.isSymbolicLink != true, (flags.fileSize ?? 0) > 0 else {
             throw Failure.invalidFile
@@ -76,9 +90,20 @@ struct BloomBoxFileStore {
         try Task.checkCancellation()
         let folder = try romFolder(console: console)
         let partial = folder.appendingPathComponent("." + UUID().uuidString + ".part")
-        defer { try? fm.removeItem(at: partial) }
-        try fm.copyItem(at: source, to: partial)
-        try Task.checkCancellation()
+        do {
+            try fm.copyItem(at: source, to: partial)
+            return partial
+        } catch {
+            try? fm.removeItem(at: partial)
+            throw error
+        }
+    }
+
+    private func commitROM(_ partial: URL, filename: String, console: String) throws -> URL {
+        let folder = try romFolder(console: console)
+        guard partial.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL else {
+            throw Failure.invalidFile
+        }
         Self.romPublishLock.lock()
         defer { Self.romPublishLock.unlock() }
         try Task.checkCancellation()

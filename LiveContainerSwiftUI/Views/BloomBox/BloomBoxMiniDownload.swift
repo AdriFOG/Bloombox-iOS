@@ -176,7 +176,7 @@ private struct BBAppDownload: Sendable {
 
     @MainActor private func stillAllowed() async -> Bool {
         func permitted() -> Bool {
-            profile == BloomBoxProfileStore.active.id && (!request.needsExternalConsent ||
+            !Task.isCancelled && profile == BloomBoxProfileStore.active.id && (!request.needsExternalConsent ||
                 BBExternalStoreConsent.accepted(UserDefaults.standard.integer(forKey: BBExternalStoreConsent.key)))
         }
         guard permitted(), await request.stillAllowed() else { return false }
@@ -200,7 +200,7 @@ private struct BBAppDownload: Sendable {
                     job.checking()
                     guard await stillAllowed() else { throw BBPublicFetch.Failure.origin }
                     let package = pending.apps.candidates[index]
-                    let file = try await Self.verify(package, in: pending, bundle: bundle, digest: digest)
+                    let file = try await Self.verify(package, in: pending, bundle: bundle, digest: digest, allowed: { await stillAllowed() })
                     guard await stillAllowed() else { throw BBPublicFetch.Failure.origin }
                     try Task.checkCancellation()
                     return .app(file, stillAllowed)
@@ -222,7 +222,7 @@ private struct BBAppDownload: Sendable {
                 guard await stillAllowed() else { throw BBPublicFetch.Failure.origin }
                 try Task.checkCancellation()
                 return try await Self.prepare(local, final: final, kind: kind, allowsAPK: allowsAPK,
-                                              bundle: bundle, digest: digest)
+                                              bundle: bundle, digest: digest, allowed: { await stillAllowed() })
             }
         }
         return try await BBPublicFetch.downloadDriveApp(choice.url, progress: progress) { local, final, filename in
@@ -233,20 +233,20 @@ private struct BBAppDownload: Sendable {
             guard await stillAllowed() else { throw BBPublicFetch.Failure.origin }
             try Task.checkCancellation()
             return try await Self.prepare(local, final: final, kind: kind, allowsAPK: allowsAPK,
-                                          bundle: bundle, digest: digest, filename: filename)
+                                          bundle: bundle, digest: digest, filename: filename, allowed: { await stillAllowed() })
         }
     }
 
     nonisolated private static func prepare(_ local: URL, final: URL, kind: BBMiniDownloadKind,
                                             allowsAPK: Bool, bundle: String?, digest: String?,
-                                            filename: String? = nil) async throws -> Download {
+                                            filename: String? = nil, allowed: @Sendable () async -> Bool) async throws -> Download {
         if kind.isArchive {
             guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             else { throw BBPublicFetch.Failure.format }
-            let apps = try BBDownloadArchive.stageApps(local, kind: kind, allowsAPK: allowsAPK, documents: documents, filename: filename)
+            let apps = try await BBDownloadArchive.stageApps(local, kind: kind, allowsAPK: allowsAPK, documents: documents, filename: filename, allowed: allowed)
             let pending = Selection(apps: apps, final: final)
             if apps.candidates.count == 1, let only = apps.candidates.first {
-                return .checked(try await verify(only, in: pending, bundle: bundle, digest: digest))
+                return .checked(try await verify(only, in: pending, bundle: bundle, digest: digest, allowed: allowed))
             }
             return .select(pending)
         }
@@ -272,8 +272,8 @@ private struct BBAppDownload: Sendable {
     }
 
     nonisolated private static func verify(_ package: BBDownloadArchive.Package, in pending: Selection,
-                                           bundle: String?, digest: String?) async throws -> BBMiniDownloadFile {
-        try pending.apps.review(package) { url, kind in
+                                           bundle: String?, digest: String?, allowed: @Sendable () async -> Bool) async throws -> BBMiniDownloadFile {
+        try await pending.apps.review(package, allowed: allowed) { url, kind in
             try checkedFile(url, kind: kind, final: pending.final, bundle: bundle, digest: digest, moving: true)
         }
     }

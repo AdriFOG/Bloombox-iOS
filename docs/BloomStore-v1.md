@@ -32,6 +32,27 @@ Se propone un arreglo adicional `packagesV1` en el payload firmado schemaVersion
 
 Cada registro añade al modelo Store los campos obligatorios del ejemplo generado en `directory-unsigned.json`. Usa manifestPath `bloombox-store.bstore` o la variante con sufijo Legacy, catalogFormat `bstore-v1`, catalogRevision igual a la interna, catalogSHA256 del ZIP completo y catalogOrigin exactamente `https://raw.githubusercontent.com/<propietario>/<repo>/<commit de 40 hex>/<manifestPath>`. El origen es inmutable. La URL numérica de Contents se conserva como identidad estable de la suscripción. Las revisiones se descargan del origen firmado por el transporte acotado, sin base64. Se verifica la identidad pública de repositorio y propietario antes y después, además del hash antes de abrir. El indicador verified sigue siendo explícito. El directorio exige firma P-256 y revisión creciente. La identidad autorizada para transferencias incluye revisión, hash y origen. Tras una retirada, la copia local puede conservarse aunque deje de estar autorizada. Un fallo de red mantiene la política previa de última instantánea firmada. Una retirada aún no recibida no se puede detectar sin conexión.
 
+## Recuperar, convertir y buscar
+
+**Tiendas** y **Mis catálogos** conservan el UUID de las copias que no pueden abrir. Libera espacio o recupera el archivo y pulsa **Reintentar**. Quitar la copia requiere confirmación y conserva aplicaciones, ROMs y borradores. Los registros pendientes cuentan para el máximo de 12. Si un registro ilegible impide comprobar la identidad, resuélvelo antes de añadir otra tienda. La reserva de lectura usa el tamaño real del SQLite.
+
+Para migrar una suscripción JSON local, abre una copia del JSON en Borradores, expórtala como BloomStore e impórtala desde Archivos. Revisa autor y dominios antes de **Confirmar migración**. Deben coincidir identificador, autor, tipo, fichas y destinos, incluidos enlaces del creador. La operación conserva UUID, favoritos y visibilidad. Los cambios de contenido se publican después con una revisión superior. La conversión no vincula un origen HTTPS diferente ni concede la marca **Verificado por BloomBox**.
+
+La búsqueda combina fuentes activas con la página indicada de hasta seis tiendas en vista previa. Usa los controles de página para consultar otras tiendas. El recuento indica resultados de las fuentes cargadas. Cada ampliación muestra hasta 48 resultados más en orden global dentro del conjunto actual. Las vistas previas comparten un máximo de 96 MiB de bytes de catálogo y la caché del directorio conserva hasta 32 MiB y 12 entradas. Estos límites excluyen texto decodificado, índices, descargas en curso y fichas abiertas. No son una garantía sobre la memoria total del proceso.
+
+**English** — Retry unavailable copies from Stores or My catalogs. Confirm a local JSON migration only after reviewing its identity and links. Search covers active sources and the displayed page of preview stores.
+
+**Português (Brasil)** — Tente abrir as cópias indisponíveis em Lojas ou Meus catálogos. Confirme a migração do JSON local depois de conferir a identidade e os links. A busca inclui as fontes ativas e a página de lojas em prévia exibida.
+
+## Publicación futura del directorio
+
+El productor externo deberá validar el paquete y mantener un historial por propietario numérico, repositorio numérico y nombre de archivo. Al firmar un nuevo directorio debe incrementar la revisión global, conservar los campos Legacy y aplicar los bloqueos a ambos formatos. El máximo conjunto es de seis tiendas por repositorio. Mantén los destacados en JSON mientras el selector de destacados solo admita esos nombres.
+
+* Cada paquete nuevo usa una revisión mayor. Se permite una nueva ubicación firmada con igual revisión y SHA-256 idéntico. Un cambio de bytes requiere subir la revisión. Para retirar contenido, elimina su entrada o aplica el bloqueo y firma una revisión global superior. Una restauración de contenido previo también debe avanzar la revisión del paquete.
+* La aplicación conserva los máximos aceptados aunque se retire una entrada. Omite una revisión inferior o un hash contradictorio sin impedir la retirada de otras tiendas. La instantánea firmada y el historial local se reemplazan juntos. El historial local solo puede restringir autorizaciones. Se conserva además la copia del sobre JSON para lectores antiguos.
+* Se admiten hasta 10 000 identidades históricas de paquetes. Si se alcanza ese límite se omiten identidades nuevas. La primera instalación y la pérdida del almacenamiento local requieren que el productor mantenga su propia política de revisiones.
+* Antes de publicar, comprueba con consumidores 5.1 y 5.2 la lectura Legacy, las credenciales públicas de repositorio y propietario, el hash del ZIP completo, el origen fijado, una retirada durante una descarga y la recuperación ante una instantánea no válida. La última instantánea firmada puede seguir vigente sin red.
+
 ## BloomLink Protect
 
 Versión 0 significa enlaces públicos. Evita credenciales, fragmentos y parámetros temporales. Se rechazan usuario y contraseña en URL, fragmentos y parámetros fuera de id, v, usp, export, download, source y dl. El creador debe revisar que el texto y los valores permitidos sean públicos. Los hashes detectan corrupción y solo autentican procedencia si una fuente confiable los vincula al paquete. La importación directa no confiere autenticidad.
@@ -44,6 +65,7 @@ Desde la raíz usa Python 3 y Swift en modo 5. En macOS utiliza el SDK con Crypt
 
 ```sh
 python3 Tests/bloomstore/run.py --fixtures /tmp/bloomstore-fixtures
+python3 Tests/bloomstore/signed.py
 python3 Tests/community-multi/run.py
 bash Tests/community-directory/test-wire.sh LiveContainerSwiftUI/Views/BloomBox/BloomBoxCommunityCatalog.swift
 python3 Tests/native-store/routes.py
@@ -54,4 +76,4 @@ python3 Tests/bloom-download/test_sheet.py
 python3 Tests/drive-rom/run.py
 ```
 
-Los ejemplos de prueba usan solo fichas ficticias. La respuesta HTTP, el almacenamiento y las aprobaciones se aíslan en el arnés. Linux reemplaza ImageIO con un JPEG conocido. La firma se comprueba con el fixture independiente. El ejemplo de contrato generado es un payload sin firmar y no se debe publicar. Antes de integrar prueba en iPhone los selectores, la hoja de compartir, VoiceOver, idiomas, archivos dañados, cancelación y espacio insuficiente. Comprueba también TLS, cambios de propietario, retirada mientras hay una descarga pendiente y apertura sin conexión.
+Los ejemplos de prueba usan solo fichas ficticias. La respuesta HTTP, el almacenamiento y las aprobaciones se aíslan en el arnés. Linux reemplaza ImageIO con un JPEG conocido. El ensayo signed.py crea una clave P-256 efímera de prueba y verifica los sobres con Python. Swift usa una lista cerrada de esos bytes para ejercitar la persistencia y la coordinación de solicitudes. Aún hay que validar CryptoKit y el canal de distribución real en Apple. El ejemplo de contrato generado es un payload sin firmar y no se debe publicar. Antes de integrar prueba en iPhone los selectores, la hoja de compartir, VoiceOver, idiomas, archivos dañados, cancelación y espacio insuficiente. Comprueba también TLS, cambios de propietario, retirada mientras hay una descarga pendiente y apertura sin conexión.

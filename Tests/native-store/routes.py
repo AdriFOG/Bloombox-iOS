@@ -101,12 +101,12 @@ assert radar_views.count(r'ForEach(stores, id: \.catalogKey)') == 1
 assert '.task(id: checking)' in radar_views and 'guard !Task.isCancelled, allowed else' in radar_views
 assert 'let requestKey = store.catalogKey' in verified and 'let approvedKeys = Set(' in verified
 assert 'BBCommunityDetail(item: item, closeSheet: { selected = nil }, radarStore: store)' in radar_views
-assert 'BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin,' in manual_community
+assert 'BBRomDownloadButton(subscription: item, radarStore: radarStore,' in manual_community
 assert 'url: download, console: console, title: entry.name' in manual_community
 rom_button = manual_community.split('private struct BBRomDownloadButton:', 1)[1]
 assert '.confirmationDialog(' in rom_button and 'action: start' in rom_button
 before_download = rom_button.split('@MainActor private func start()', 1)[1].split('BBPublicFetch.downloadROM(', 1)[0]
-radar_check, local_check = before_download.split('if let radarStore {', 1)[1].split('} else {', 1)
+radar_check, local_check = before_download.split('if let radarStore = radarStore ?? subscription.radarOrigin {', 1)[1].split('} else {', 1)
 assert 'BBVerifiedDirectory.shared.catalog(radarStore, preview: false)' in radar_check
 assert 'current.source == subscription.source, current.data == subscription.data' in radar_check
 assert 'throw BBPublicFetch.Failure.origin' in radar_check and 'BBCommunityCache' not in radar_check
@@ -200,7 +200,12 @@ assert "_ = community" not in shelf and "selectedCommunity = row" in shelf
 assert "BBCommunityListingSheet(row: row)" in shelf
 assert "communitySelection = row" in storefront and "BBCommunityListingLabel(row: row)" in storefront
 assert "if externalAccepted { BBCommunityListingSheet(row: $0)" in storefront
-assert 'let results = (builtIn + added + previews)' in storefront
+assert "BBSearchPrefix(limit: request.pageSize" in storefront and "for hit in try prefix.ordered()" in storefront
+for kind in ["builtIn", "community", "rom", "preview"]:
+    assert "rows.append(." + kind + "(" in storefront
+assert "BBPreviewLease(item)" in storefront and "clearSearchPreviews()" in storefront
+assert "try await beforePublish()" in (b / "BloomBoxFileStore.swift").read_text()
+assert "guard await allowed() else" in (b / "BloomBoxDownloadArchive.swift").read_text()
 assert 'case .preview(let hit): return "preview:" + hit.id' in storefront
 assert 'source.catalogKey + ":" + row.entry.id' in storefront
 assert 'seen.insert($0.id).inserted' in index and 'seen.insert($0.bundle).inserted' not in index
@@ -228,6 +233,8 @@ print("PASS: full community cards and app-specific, confirmed browser action in 
 
 wizard = (b / "BloomBoxProfileScreens.swift").read_text()
 studio = (b / "BloomBoxStoreStudio.swift").read_text()
+assert "BBUnavailableStoreRow(id: id)" in community and "BBUnavailableStoreRow(id: id)" in store
+assert "BBStoreWork.run(priority:" in studio and "importTask?.cancel()" in studio and "exportTask?.cancel()" in studio
 assert "BBWizardStoreChoice(" in wizard and "case 7:" in wizard and "forward(to: 8)" in wizard
 assert 'Text("08 / 09")' in store and 'Text("09 / 09")' in wizard
 assert "BBExternalStoreConsent.finishWizard(" in wizard
@@ -368,7 +375,7 @@ print("PASS: Store Studio header swipe uses the save-before-dismiss path without
 rom_search = community.split("struct BBROMSearchResult:", 1)[1].split("struct BBCommunityDetail:", 1)[0]
 assert "item.catalog.isROMStore" in rom_search and "console.name" in rom_search and "pathExtension" in rom_search
 assert "terms.allSatisfy" in rom_search and ".caseInsensitive" in rom_search
-assert "BBROMSearchResult.matching(query, activeStores: enabledCommunityStores)" in storefront
+assert "BBROMSearchResult.matching(query, activeStores: enabledCommunityStores, visit: add)" in storefront
 assert "recommendedROMStores" not in storefront and "for item in activeStores" in rom_search
 assert "BBStoreVisibility.activeInListings" in storefront
 assert "approved.contains($0.catalogKey)" in catalog

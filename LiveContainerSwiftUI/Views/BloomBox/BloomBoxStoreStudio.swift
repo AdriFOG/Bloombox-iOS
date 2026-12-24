@@ -39,6 +39,7 @@ private struct BBStoreShelf: View {
     @State private var records: [BBStoredDraft] = []
     @State private var removing: BBStoredDraft?
     @State private var importing = false
+    @State private var importTask: Task<Void, Never>?
     @State private var loading = true
     @State private var message: String?
 
@@ -89,20 +90,24 @@ private struct BBStoreShelf: View {
             }
             Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
         } message: { Text($0.content.name) }
+        .onDisappear { importTask?.cancel() }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .bloomStoreCatalog]) { result in
             guard case .success(let url) = result else { return }
-            Task { @MainActor in
+            importTask?.cancel()
+            importTask = Task { @MainActor in
                 loading = true
-                defer { loading = false }
+                defer { if !Task.isCancelled { loading = false } }
                 do {
-                    let copy = try await Task.detached(priority: .userInitiated) {
+                    let copy = try await BBStoreWork.run(priority: .userInitiated) {
                         let scoped = url.startAccessingSecurityScopedResource()
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                         return try BBStoredDraft.editableFile(url)
-                    }.value
+                    }
                     try await BBStoreDraftLibrary.shared.save(copy)
+                    try Task.checkCancellation()
                     open(copy)
                 } catch {
+                    guard !Task.isCancelled else { return }
                     message = communityText("Revisa el archivo y el espacio. El editor admite 100 fichas y 1 MiB por borrador.",
                                             "Check file and storage. The editor accepts 100 listings and 1 MiB per draft.",
                                             portuguese: "Confira o arquivo e o espaço. O editor aceita 100 itens e 1 MiB por rascunho.")
@@ -155,6 +160,7 @@ private struct BBStoreEditor: View {
     @State private var sizeEstimate: String?
     @State private var asArchive = false
     @State private var preparing = false
+    @State private var exportTask: Task<Void, Never>?
     @State private var file: BBStoreFile?
     @State private var exporting = false
     @State private var shareURL: URL?
@@ -335,6 +341,7 @@ private struct BBStoreEditor: View {
         editor
         .sheet(item: $photo) { target in picker(target) }
         .disabled(preparing)
+        .onDisappear { exportTask?.cancel() }
         .fileExporter(isPresented: $exporting, document: file, contentType: asArchive ? .bloomStoreCatalog : .json,
                       defaultFilename: exportFilename) { result in
             file = nil
@@ -416,6 +423,7 @@ private struct BBStoreEditor: View {
 
     private func close(toShelf: Bool) {
         guard !closing else { return }
+        exportTask?.cancel()
         guard saving || failed else { finish(toShelf); return }
         closing = true
         saveTask?.cancel()
@@ -681,9 +689,9 @@ private struct BBStoreEditor: View {
                         sizeEstimate = nil
                         let snapshot = record
                         let format = asArchive
-                        let count = await Task.detached(priority: .utility) {
-                            try? snapshot.prepareExport(archive: format).bytes.count
-                        }.value
+                        let count = try? await BBStoreWork.run(priority: .utility) {
+                            try snapshot.prepareExport(archive: format).bytes.count
+                        }
                         if let count, !Task.isCancelled {
                             sizeEstimate = ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
                         }
@@ -732,7 +740,7 @@ private struct BBStoreEditor: View {
         preparing = true
         let snapshot = record
         let archive = asArchive
-        Task { @MainActor in
+        exportTask = Task { @MainActor in
             defer { preparing = false }
             await deliver(snapshot, archive: archive, share: share)
         }
@@ -740,9 +748,9 @@ private struct BBStoreEditor: View {
 
     @MainActor private func deliver(_ snapshot: BBStoredDraft, archive: Bool, share: Bool) async {
         do {
-            let (bytes, receipt) = try await Task.detached(priority: .userInitiated) {
+            let (bytes, receipt) = try await BBStoreWork.run(priority: .userInitiated) {
                 try snapshot.prepareExport(archive: archive)
-            }.value
+            }
             guard !closing, !Task.isCancelled, archive == asArchive, snapshot.content == record.content else { return }
             exportSnapshot = receipt
             if share {
@@ -757,7 +765,8 @@ private struct BBStoreEditor: View {
                 file = BBStoreFile(data: bytes)
                 exporting = true
             }
-        } catch let problem as BBStoreDraft.Problem {
+        } catch is CancellationError { return }
+        catch let problem as BBStoreDraft.Problem {
             switch problem {
             case .summary(let n):
                 showListingProblem(n, fallback: problem.hint, detail: communityText(
