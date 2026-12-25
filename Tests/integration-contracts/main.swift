@@ -284,3 +284,23 @@ precondition(BloomBoxAutomaticPolicy.dueApps(in: nativeSnapshot, selected: [], c
 precondition(!BloomBoxAutomaticPolicy.canAutomaticallyRenew(companion, currentHostID: companion.id))
 renewalPreferences.removeObject(forKey: BloomBoxAutomaticPolicy.appRenewalKey)
 print("PASS: exact opt-in companions, due window, inactive/expired exclusion and independent host policy.")
+
+// The isolated reminder tracks BloomBox, not the nearest-expiring companion.
+let reminderDay = BloomBoxHostRenewalReminderPolicy.day
+let signedAt = snapshotNow
+let normalExpiry = signedAt.addingTimeInterval(7 * reminderDay)
+let deadline = signedAt.addingTimeInterval(3 * reminderDay)
+precondition(BloomBoxHostRenewalReminderPolicy.deadline(creation: signedAt, expiry: normalExpiry, now: signedAt) == deadline)
+precondition(BloomBoxHostRenewalReminderPolicy.deadline(creation: nil, expiry: normalExpiry, now: signedAt) == deadline)
+precondition(BloomBoxHostRenewalReminderPolicy.deadline(creation: signedAt, expiry: normalExpiry, now: signedAt.addingTimeInterval(reminderDay)) == deadline)
+precondition(BloomBoxHostRenewalReminderPolicy.deadline(creation: signedAt, expiry: signedAt.addingTimeInterval(365 * reminderDay), now: signedAt) == signedAt.addingTimeInterval(361 * reminderDay))
+precondition(BloomBoxHostRenewalReminderPolicy.deadline(creation: signedAt, expiry: signedAt, now: signedAt) == nil)
+precondition(BloomBoxHostRenewalReminderPolicy.shouldSchedule(deadline: deadline, expiry: normalExpiry, scheduledExpiry: nil, now: deadline))
+precondition(!BloomBoxHostRenewalReminderPolicy.shouldSchedule(deadline: deadline, expiry: normalExpiry, scheduledExpiry: normalExpiry, now: deadline))
+precondition(BloomBoxHostRenewalReminderPolicy.shouldSchedule(deadline: deadline, expiry: normalExpiry, scheduledExpiry: normalExpiry, now: signedAt))
+precondition(BloomBoxHostRenewalReminderPolicy.host(in: nativeSnapshot, currentBundle: "com.kdt.livecontainer") == nativeHost)
+let standaloneSigner = BloomSignPublishedApp(id: "com.sidestore", name: "SideStore", expiration: normalExpiry, isActive: true)
+let onlySigner = BloomSignPublishedApps(apps: [standaloneSigner], includesInactiveApps: false, count: 1, nearestExpiration: normalExpiry, publishedAt: snapshotNow)
+precondition(BloomBoxHostRenewalReminderPolicy.host(in: onlySigner, currentBundle: "com.kdt.livecontainer.SIGNED") == nil)
+precondition(BloomBoxHostRenewalReminderPolicy.realID != BloomBoxHostRenewalReminderPolicy.demoID)
+print("PASS: host-only reminder milestone, deduplication, paid-profile timing and isolated demo.")

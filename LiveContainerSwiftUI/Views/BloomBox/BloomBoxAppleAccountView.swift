@@ -489,13 +489,16 @@ struct BloomSignNativeAppsView: View {
     let dashboard: Bool
     let guestContent: AnyView?
     let accentHex: String
-    init(showAdvancedActions: Bool = false, dashboard: Bool = false, guestContent: AnyView? = nil, accentHex: String = "8A6CF4") {
+    let hostRenewalOnly: Bool
+    init(showAdvancedActions: Bool = false, dashboard: Bool = false, guestContent: AnyView? = nil, accentHex: String = "8A6CF4", hostRenewalOnly: Bool = false) {
         self.showAdvancedActions = showAdvancedActions
         self.dashboard = dashboard
         self.guestContent = guestContent
         self.accentHex = accentHex
+        self.hostRenewalOnly = hostRenewalOnly
     }
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
     @State private var snapshot: BloomSignSnapshot?
     @State private var busy = false
     @State private var failed = false
@@ -526,7 +529,44 @@ struct BloomSignNativeAppsView: View {
         }
     }
 
+    @ViewBuilder private var hostRenewalHeader: some View {
+                bloomSignPanel(glass: true, accentHex: accentHex) {
+                    Label(BloomBoxHostRenewalReminder.text(
+                        "Activa tu VPN y renueva BloomBox antes de que caduque.",
+                        "Enable your VPN and refresh BloomBox before it expires.",
+                        "Ative sua VPN e renove o BloomBox antes que expire."),
+                        systemImage: "bell.badge")
+                    if let data = snapshot?.publishedApps,
+                       let host = BloomBoxHostRenewalReminderPolicy.host(in: data, currentBundle: Bundle.main.bundleIdentifier) {
+                        Text(host.name).font(.headline)
+                        Text(host.expiration, style: .date).font(.caption).foregroundStyle(.secondary)
+                        Button {
+                            action = .refresh
+                            actionApp = host
+                            confirmAction = true
+                        } label: {
+                            Label(BloomBoxHostRenewalReminder.text("Renovar BloomBox", "Renew BloomBox", "Renovar o BloomBox"),
+                                  systemImage: "arrow.clockwise")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(busy || autoRenewal.running || BloomSignSourceAdapter.operationInProgress ||
+                                  !BloomSignSourceAdapter.available || !BloomSignAppAction.permits(host.id, action: .refresh))
+                    } else {
+                        Text(BloomBoxHostRenewalReminder.text("No se encontró la firma de BloomBox. Actualiza la lista.",
+                            "BloomBox signing record not found. Update the list.",
+                            "Registro de assinatura do BloomBox não encontrado. Atualize a lista."))
+                            .foregroundStyle(.secondary)
+                    }
+                    Button(BloomBoxHostRenewalReminder.text("Actualizar lista", "Update app list", "Atualizar lista")) { updateInventory() }
+                        .disabled(busy || autoRenewal.running || !BloomSignSourceAdapter.available)
+                }
+    }
+
     @ViewBuilder private var appSections: some View {
+            if hostRenewalOnly {
+                hostRenewalHeader
+            } else {
             if !dashboard {
             bloomSignPanel(glass: dashboard, accentHex: accentHex) {
                 if let data = snapshot?.publishedApps {
@@ -584,9 +624,10 @@ struct BloomSignNativeAppsView: View {
                     Text(english ? "No signing record yet. Update the list." : "Aún no hay registro de firma. Actualiza la lista.").foregroundStyle(.secondary)
                 } header: { Text(english ? "On iOS" : "En iOS") }
             }
+            }
             bloomSignPanel(glass: dashboard, accentHex: accentHex) {
                 Group {
-                if dashboard {
+                if dashboard && !hostRenewalOnly {
                     Button { confirmAll = true } label: {
                         Label(english ? "Refresh all applications" : "Renovar todas las aplicaciones", systemImage: "arrow.clockwise")
                             .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 9)
@@ -611,14 +652,16 @@ struct BloomSignNativeAppsView: View {
                 else if done { Text(english ? "Engine confirmed operation." : "El motor confirmó la operación.").foregroundStyle(.green) }
                 if failed { Text(english ? "Operation not confirmed. Check app state before retrying." : "Operación no confirmada. Revisa el estado de la app antes de reintentar.").foregroundStyle(.orange) }
                 if dashboard { Divider() }
-                Button(english ? "Update app list" : "Actualizar lista") { updateInventory() }
-                    .disabled(busy || !BloomSignSourceAdapter.available)
+                if !hostRenewalOnly {
+                    Button(english ? "Update app list" : "Actualizar lista") { updateInventory() }
+                        .disabled(busy || !BloomSignSourceAdapter.available)
+                }
                 if !BloomSignSourceAdapter.available {
                     Text(english ? "Source engine unavailable." : "Motor desde fuente no disponible.").foregroundStyle(.secondary)
                 }
                 }
             }
-            if dashboard {
+            if dashboard && !hostRenewalOnly {
                 bloomSignPanel(glass: dashboard, accentHex: accentHex) {
                     NavigationLink {
                         BloomSignNativePreferencesView(keys: [.autoLaunch, .backgroundRefresh, .cellularRefresh],
@@ -647,9 +690,18 @@ struct BloomSignNativeAppsView: View {
             }
         }
         .tint(BloomBoxWizardPalette.color(accentHex))
-        .navigationTitle(dashboard ? (english ? "Applications" : "Aplicaciones") : (english ? "Native apps" : "Apps nativas"))
+        .navigationTitle(hostRenewalOnly ? BloomBoxHostRenewalReminder.text("Renovar BloomBox", "Renew BloomBox", "Renovar o BloomBox") : (dashboard ? (english ? "Applications" : "Aplicaciones") : (english ? "Native apps" : "Apps nativas")))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(busy)
+        .interactiveDismissDisabled(hostRenewalOnly && (busy || autoRenewal.running))
+        .toolbar {
+            if hostRenewalOnly {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(BloomBoxHostRenewalReminder.text("Listo", "Done", "Concluído")) { dismiss() }
+                        .disabled(busy || autoRenewal.running)
+                }
+            }
+        }
         .alert(label(action) + " · " + (actionApp?.name ?? ""), isPresented: $confirmAction) {
             Button(label(action), role: action.destructive ? .destructive : nil) { executeAction() }
             Button(english ? "Cancel" : "Cancelar", role: .cancel) {}
@@ -707,8 +759,10 @@ struct BloomSignNativeAppsView: View {
         progress = 0
         Task { @MainActor in
             defer { busy = false; reload() }
-            do { try await BloomSignSourceAdapter.refreshPublishedApps() }
-            catch { failed = true }
+            do {
+                try await BloomSignSourceAdapter.refreshPublishedApps()
+                await BloomBoxHostRenewalReminder.shared.synchronize()
+            } catch { failed = true }
         }
     }
 
@@ -722,6 +776,20 @@ struct BloomSignNativeAppsView: View {
     }
     @MainActor private func executeAction() {
         guard !busy, !autoRenewal.running, let app = actionApp else { return }
+        if hostRenewalOnly {
+            guard action == .refresh, !BloomSignSourceAdapter.operationInProgress,
+                  let data = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
+                  let host = BloomBoxHostRenewalReminderPolicy.host(in: data, currentBundle: Bundle.main.bundleIdentifier),
+                  host.id == app.id, host.expiration == app.expiration else {
+                reload()
+                individualResult = BloomBoxHostRenewalReminder.text(
+                    "La firma cambió; revisa la fecha antes de volver a renovar.",
+                    "The signing record changed. Check the date before trying again.",
+                    "O registro de assinatura mudou. Confira a data antes de tentar novamente.")
+                done = false
+                return
+            }
+        }
         busy = true
         failed = false
         done = false

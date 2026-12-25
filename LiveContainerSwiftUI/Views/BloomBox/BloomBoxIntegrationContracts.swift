@@ -553,3 +553,43 @@ enum BloomBoxAutomaticPolicy {
         expiry > now && expiry.timeIntervalSince(now) <= 3 * 24 * 3600
     }
 }
+
+
+// A host-only local reminder. A seven-day provisioning profile reaches this
+// milestone 72 hours after creation (four days before expiration).
+enum BloomBoxHostRenewalReminderPolicy {
+    static let realID = "BloomBoxHostRenewal72h"
+    static let demoID = "BloomBoxHostRenewal72h.demo"
+    static let day: TimeInterval = 86400
+
+    static func host(in snapshot: BloomSignPublishedApps, currentBundle: String?) -> BloomSignPublishedApp? {
+        guard let currentBundle else { return nil }
+        let active = snapshot.apps.filter { $0.isActive }
+        if let exact = active.first(where: { $0.id == currentBundle }),
+           BloomSignAppAction.permits(exact.id, action: .refresh) { return exact }
+        // The published ID is sometimes the original, not resigned, bundle ID.
+        // Standalone SideStore/AltStore are not BloomBox.
+        let candidates = active.filter {
+            ["com.kdt.livecontainer", "com.bloombox", "org.bloombox"].contains($0.id.lowercased())
+        }
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
+    static func deadline(creation: Date?, expiry: Date, now: Date = Date()) -> Date? {
+        guard expiry.timeIntervalSinceReferenceDate.isFinite, expiry > now else { return nil }
+        if let creation, creation.timeIntervalSinceReferenceDate.isFinite,
+           creation <= now.addingTimeInterval(300), creation < expiry,
+           expiry.timeIntervalSince(creation) <= 8 * day {
+            // If an unusually short profile expires earlier, warn before then.
+            return min(creation.addingTimeInterval(3 * day), expiry.addingTimeInterval(-day))
+        }
+        // For longer-lived profiles, avoid a misleading three-day nag. When
+        // creation is unavailable the published expiry gives a conservative
+        // four-day remaining milestone for the usual free seven-day profile.
+        return expiry.addingTimeInterval(-4 * day)
+    }
+
+    static func shouldSchedule(deadline: Date, expiry: Date, scheduledExpiry: Date?, now: Date) -> Bool {
+        expiry > now && (deadline > now || scheduledExpiry != expiry)
+    }
+}

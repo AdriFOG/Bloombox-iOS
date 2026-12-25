@@ -221,6 +221,7 @@ import BackgroundTasks
     }
 
     func syncSigningAlerts() async {
+        await BloomBoxHostRenewalReminder.shared.synchronize()
         let center = UNUserNotificationCenter.current()
         let identifiers = ["BloomBoxSigningExpiry24h", "BloomBoxSigningExpiry1h"]
         guard BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.alertsKey) else {
@@ -299,6 +300,7 @@ import BackgroundTasks
         if await center.notificationSettings().authorizationStatus == .notDetermined {
             _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
         }
+        await BloomBoxHostRenewalReminder.shared.synchronize()
     }
     func skip(_ release: BloomBoxUpdateRelease) {
         guard release.channel != .stable else { return }

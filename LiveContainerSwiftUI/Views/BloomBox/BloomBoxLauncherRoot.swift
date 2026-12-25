@@ -14,6 +14,8 @@ struct BloomBoxLauncherRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var updater = BloomBoxUpdater.shared
     @ObservedObject private var autoRenewal = BloomBoxAutoRenewal.shared
+    @ObservedObject private var hostRenewalReminder = BloomBoxHostRenewalReminder.shared
+    @State private var showHostRenewal = false
     @State private var automationRunning = false
     @State private var introProfile: BloomBoxUserProfile?
     @State private var introSequence = 0
@@ -221,6 +223,16 @@ struct BloomBoxLauncherRootView: View {
                     } }
             }.navigationViewStyle(.stack)
         }
+        .sheet(isPresented: $showHostRenewal) {
+            NavigationView {
+                BloomSignNativeAppsView(dashboard: true, hostRenewalOnly: true)
+            }.navigationViewStyle(.stack)
+        }
+        .task(id: hostRenewalReminder.openRequested && canPresentHostRenewal) {
+            guard hostRenewalReminder.openRequested && canPresentHostRenewal else { return }
+            hostRenewalReminder.openRequested = false
+            showHostRenewal = true
+        }
         .task(id: wizardCompleted) {
             if wizardCompleted && scenePhase == .active { await foregroundAutomation() }
         }
@@ -380,11 +392,17 @@ struct BloomBoxLauncherRootView: View {
         }
     }
 
+    private var canPresentHostRenewal: Bool {
+        ready && wizardCompleted && scenePhase == .active && !showFirstRunWizard &&
+        !showRecoveryNotice && !showModeSheet && !showDestination && !showDiagnostics &&
+        !showMinimalUpdateChoice && !tourVisible && !tourProfiles && !updater.showPanel && !showHostRenewal
+    }
+
     private var canOfferMinimalUpdateChoice: Bool {
         ready && wizardCompleted && minimalUpdatePreview?.profileID == activeProfileID &&
             scenePhase == .active && mode == "ios" && sharedModel.selectedTab == .apps &&
             !showFirstRunWizard && !showRecoveryNotice && !showModeSheet && !showDestination &&
-            !showDiagnostics && !showMinimalUpdateChoice && !tourVisible && !tourProfiles && !updater.showPanel
+            !showDiagnostics && !showMinimalUpdateChoice && !tourVisible && !tourProfiles && !updater.showPanel && !showHostRenewal
     }
 
     private var isMinimalUpdatePresentationBusy: Bool {
@@ -416,6 +434,7 @@ struct BloomBoxLauncherRootView: View {
         guard !automationRunning, !showFirstRunWizard, wizardCompleted else { return }
         automationRunning = true
         defer { automationRunning = false }
+        await hostRenewalReminder.synchronize()
         await autoRenewal.check()
         guard scenePhase == .active else { return }
         await updater.foregroundAutomation()

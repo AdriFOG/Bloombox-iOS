@@ -1,8 +1,9 @@
 import UIKit
 import SwiftUI
 import Intents
+import UserNotifications
 
-@objc class AppDelegate: UIResponder, UIApplicationDelegate {
+@objc class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         LiveBoardOrientation.mask
     }
@@ -12,6 +13,7 @@ import Intents
         // Arm a locally persisted recovery trail before any guest is opened.
         BloomBoxCrashJournal.shared.beginHostSession()
         BloomBoxUpdater.registerBackgroundRefresh()
+        UNUserNotificationCenter.current().delegate = self
         if #available(iOS 13.0, *) { BloomBoxMetricKitSink.shared.start() }
         application.shortcutItems = nil
         UserDefaults.standard.removeObject(forKey: "LCNeedToAcquireJIT")
@@ -52,6 +54,26 @@ import Intents
         return true
     }
     
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let id = notification.request.identifier
+        let reminder = id == BloomBoxHostRenewalReminderPolicy.realID || id == BloomBoxHostRenewalReminderPolicy.demoID
+        // Keep existing foreground behavior for other notification types.
+        completionHandler(reminder ? [.banner, .list, .sound] : [])
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let id = response.notification.request.identifier
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier &&
+            (id == BloomBoxHostRenewalReminderPolicy.realID || id == BloomBoxHostRenewalReminderPolicy.demoID) {
+            Task { @MainActor in BloomBoxHostRenewalReminder.shared.open(from: response) }
+        }
+        completionHandler()
+    }
+
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         configuration.delegateClass = SceneDelegate.self
@@ -72,6 +94,9 @@ class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         self.window = (scene as? UIWindowScene)?.keyWindow
+        if let response = connectionOptions.notificationResponse {
+            Task { @MainActor in BloomBoxHostRenewalReminder.shared.open(from: response) }
+        }
     }
     
 }

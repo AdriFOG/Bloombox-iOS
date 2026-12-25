@@ -90,6 +90,8 @@ struct BloomBoxModulesPanel: View {
     private var profileAccent: Color {
         BloomBoxProfileTheme.color(activeID: themeActiveID, profilesData: themeProfilesData)
     }
+    @State private var renewalDemoStatus: String?
+    @State private var renewalDemoBusy = false
     @State private var showWizardPreview = false
     @State private var showJITDemo = false
     @State private var showNativeSettings = false
@@ -669,6 +671,27 @@ struct BloomBoxModulesPanel: View {
                         "Muestra el método experimental de LiveContainer junto al acceso con Atajos. Desactivado por defecto. No instala perfiles al encenderlo ni elimina los que ya instalaste.",
                         "Shows the experimental LiveContainer method alongside Shortcuts. Off by default. Enabling it installs no profiles; disabling it removes none.",
                         "Mostra o método experimental do LiveContainer ao lado de Atalhos. Desativado por padrão. Ativar não instala perfis; desativar não remove os existentes."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Divider()
+                    Button {
+                        renewalDemoBusy = true
+                        Task { @MainActor in
+                            renewalDemoStatus = await BloomBoxHostRenewalReminder.shared.demo()
+                            renewalDemoBusy = false
+                        }
+                    } label: {
+                        Label(BloomBoxHostRenewalReminder.text(
+                            "Probar recordatorio de renovación", "Test renewal reminder", "Testar lembrete de renovação"),
+                            systemImage: "bell.badge")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .disabled(renewalDemoBusy)
+                    .accessibilityIdentifier("bloombox.experiments.renewalReminder.demo")
+                    Text(renewalDemoStatus ?? BloomBoxHostRenewalReminder.text(
+                        "Envía un aviso en 5 segundos sin modificar la firma ni el recordatorio real.",
+                        "Send a test alert in 5 seconds without modifying the signature or the real reminder.",
+                        "Envia um aviso em 5 segundos sem modificar a assinatura nem o lembrete real."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Divider()
