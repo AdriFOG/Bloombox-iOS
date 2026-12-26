@@ -19,6 +19,39 @@ struct BBLoginPermit: Sendable {
     }
 }
 
+extension AnisetteConfigManager {
+    func bbRecoveryConfigSnapshot() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try encoder.encode(loadConfig())
+    }
+
+    func bbEnrollmentStillValid(_ enrollment: BBLoginAttempt.RecoveryEnrollment, selected: String) -> Bool {
+        !Task.isCancelled && BBLoginSync.enabled(selected) && BBLoginSync.unlinkedAccount &&
+            anisetteIdentifier == enrollment.previousIdentifier &&
+            anisetteAdiBlob == enrollment.previousBlob &&
+            (try? bbRecoveryConfigSnapshot()) == enrollment.configSnapshot
+    }
+
+    // Called only after successful authentication, before storing the Apple
+    // session. Compare the exact prior local state and rollback failed writes.
+    func bbCommitEnrollment(_ enrollment: BBLoginAttempt.RecoveryEnrollment, selected: String) -> Bool {
+        guard bbEnrollmentStillValid(enrollment, selected: selected) else { return false }
+        let identifier = enrollment.identifier.uuidString
+        let blob = enrollment.blob.base64EncodedString()
+        anisetteIdentifier = identifier
+        anisetteAdiBlob = blob
+        guard anisetteIdentifier == identifier, anisetteAdiBlob == blob,
+              BBLoginSync.enabled(selected), BBLoginSync.unlinkedAccount, !Task.isCancelled,
+              (try? bbRecoveryConfigSnapshot()) == enrollment.configSnapshot else {
+            anisetteIdentifier = enrollment.previousIdentifier
+            anisetteAdiBlob = enrollment.previousBlob
+            return false
+        }
+        return true
+    }
+}
+
 extension BBLoginSync {
     static var offline: Bool {
         UserDefaults.standard.isAnisetteOfflineMode ||

@@ -44,3 +44,15 @@ Desde la raíz, ejecutar `python3 Tests/anisette-login/test_login.py` con Swift 
 3. Simular un proveedor 503. Cancelar, después confirmar uno visible y comprobar que la nueva selección se verifica antes del login. Simular otro 503, 429 y Retry-After. Esperar que se detenga. Cambiar manualmente la selección mientras se espera y comprobar que se descarta la respuesta anterior.
 4. En simulación, probar Apple 503, HTML y error posterior al código. No solicitar un segundo envío. Verificar 1100 con confirmación y cancelación. Usar únicamente un código real si se prueba un desafío normal autorizado. Evitar provocar límites reales de Apple.
 5. Con sesión vinculada, confirmar que las fechas, el acceso a Solucionar de JITLess y la selección de renovación individual siguen intactos. Revisar únicamente diagnósticos sanitizados. Quedan pendientes la interfaz UIKit/XPC en dispositivo y la compilación con SDK de iOS.
+
+
+## Hotfix 5.1 · Apple ID -29004 (26 de diciembre)
+
+Los reportes [SideStore #1857](https://github.com/SideStore/SideStore/issues/1857) y [SideInstaller #231](https://github.com/FrizzleM/SideInstaller/issues/231) describen un rechazo del entorno de autenticación. No se interpreta como contraseña incorrecta ni como HTTP 503. El cambio de servidor por sí solo no diagnostica este caso.
+
+- El código se captura de la respuesta estructurada de Apple. Solo la etapa inicial, sin desafío, sin límite de espera, en un proveedor autorizado, habilita la recuperación; no se reintenta si ya empezó 2FA o el portal.
+- Un único reintento mediante el aprovisionamiento normal del proveedor seleccionado, aislado en memoria en un primer vínculo sin cuenta, contraseña o token guardados. No se rotan servidores, no se alteran cabeceras privadas ni se crean intentos ilimitados. Se conservan la validación y el código de Apple.
+- La identidad y el estado anterior se verifican antes de guardar el aprovisionamiento nuevo, y solo después de la autenticación correcta. Un error, cancelación o cambio de configuración no modifica el aprovisionamiento original ni inicia otra reparación. Se aplica una pausa local de 15 minutos entre recuperaciones automáticas en el proceso.
+- Los casos activos, personalizados, offline o ambiguos siguen el aviso localizado ES / EN / PT-BR y la recuperación original. No se borran certificados, emparejamiento ni datos de cuenta.
+
+Pruebas sintéticas de etapa, reto, presupuesto, límite, persistencia y estado de cuenta añadidas a la suite existente. No se prueban credenciales reales ni se garantiza la aceptación de Apple. La validación nativa y de dispositivo es necesaria antes de publicar.

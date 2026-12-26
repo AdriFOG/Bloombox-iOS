@@ -30,7 +30,38 @@ public final class BBLoginAttempt: @unchecked Sendable {
     private let lock = NSLock()
     private var phase: Stage = .anisette
     public let selected: String
-    public init(selected: String) { self.selected = selected }
+    // An isolated first-login enrollment. Never publish it until Apple has
+    // authenticated successfully; its credentials and blob are not logged.
+    public let recoveryIdentifier: UUID?
+    public struct RecoveryEnrollment: Sendable {
+        public let identifier: UUID
+        public let blob: Data
+        public let previousIdentifier: String?
+        public let previousBlob: String?
+        public let configSnapshot: Data
+    }
+    private var enrollment: RecoveryEnrollment?
+    public init(selected: String, recoverEnvironment: Bool = false) {
+        self.selected = selected
+        self.recoveryIdentifier = recoverEnvironment ? UUID() : nil
+    }
+
+    public func stageRecovery(blob: Data?, previousIdentifier: String?, previousBlob: String?, configSnapshot: Data) throws {
+        guard let recoveryIdentifier, let blob, !blob.isEmpty, blob.count <= 1_048_576
+        else { throw URLError(.badServerResponse) }
+        lock.lock()
+        defer { lock.unlock() }
+        guard enrollment == nil else { throw URLError(.badServerResponse) }
+        enrollment = RecoveryEnrollment(identifier: recoveryIdentifier, blob: blob,
+                                        previousIdentifier: previousIdentifier, previousBlob: previousBlob,
+                                        configSnapshot: configSnapshot)
+    }
+
+    public func recoveryEnrollment() -> RecoveryEnrollment? {
+        lock.lock()
+        defer { lock.unlock() }
+        return enrollment
+    }
     public var stage: Stage {
         lock.lock()
         defer { lock.unlock() }
@@ -76,7 +107,7 @@ public final class BBLoginAttempt: @unchecked Sendable {
         let limit = hint == 429 || [-22411, -20102, -21668, 429].contains(code)
         // A rejection during init is unambiguous. Never replay complete, token
         // exchange, a challenge, or an HTTP gateway error from Apple.
-        if limit || [502, 503, -80045, -22441, -45063, -45061, 1100, 401, 403].contains(code) {
+        if limit || [502, 503, -80045, -22441, -45063, -45061, -29004, 1100, 401, 403].contains(code) {
             throw Failure(code: code, wait: limit, confirmed: !limit && stage == .apple &&
                 operation == "init" && plain && http == 200 && ![502, 503].contains(code))
         }

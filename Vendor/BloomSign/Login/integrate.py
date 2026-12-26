@@ -88,6 +88,29 @@ edit(provider, "let provider = SideSign.AnisetteDataManager.shared", """if let a
             throw AnisetteError.noServersConfigured
         }
         let provider = SideSign.AnisetteDataManager.shared""")
+# A confirmed first-login mismatch may use a single isolated enrollment.
+# The original identity/blob are untouched until Apple authenticates.
+edit(provider, "let existingBlob = AnisetteConfigManager.shared.anisetteAdiBlob.flatMap { Data(base64Encoded: $0) }",
+     """let recovery = BBLoginAttempt.current
+        let previousIdentifier = AnisetteConfigManager.shared.anisetteIdentifier
+        let previousBlob = AnisetteConfigManager.shared.anisetteAdiBlob
+        var recoveryConfigSnapshot: Data?
+        if let recovery, recovery.recoveryIdentifier != nil {
+            guard BBLoginSync.enabled(recovery.selected), BBLoginSync.unlinkedAccount else {
+                throw BBLoginNotice(.sync, action: .changed)
+            }
+            recoveryConfigSnapshot = try await AnisetteConfigManager.shared.bbRecoveryConfigSnapshot()
+        }
+        let existingBlob = recovery?.recoveryIdentifier == nil ?
+            previousBlob.flatMap { Data(base64Encoded: $0) } : nil""")
+edit(provider, "let identifier = await AnisetteConfigManager.shared.resolveDeviceIdentifier()", """let identifier: UUID
+        if let fresh = recovery?.recoveryIdentifier { identifier = fresh }
+        else { identifier = await AnisetteConfigManager.shared.resolveDeviceIdentifier() }""")
+edit(provider, "if let freshBlob = newAdiBlob {", """if let recovery, recovery.recoveryIdentifier != nil {
+            guard let recoveryConfigSnapshot else { throw BBLoginNotice(.sync, action: .changed) }
+            try recovery.stageRecovery(blob: newAdiBlob, previousIdentifier: previousIdentifier,
+                                       previousBlob: previousBlob, configSnapshot: recoveryConfigSnapshot)
+        } else if let freshBlob = newAdiBlob {""")
 edit(provider, "UserDefaults.standard.menuAnisetteURL = successfulServer.absoluteString", """if BBLoginAttempt.current == nil || UserDefaults.standard.menuAnisetteURL.isEmpty {
                     UserDefaults.standard.menuAnisetteURL = successfulServer.absoluteString
                 }""")
@@ -141,9 +164,22 @@ edit(operation, "let anisetteData = try await self.getAnisetteData()", """let an
         try await self.bbCheckLogin()
         guard let permit = await self.bbPermit else { throw CancellationError() }
         try permit.validate()
+        if let recovery = BBLoginAttempt.current, recovery.recoveryIdentifier != nil {
+            guard let enrollment = recovery.recoveryEnrollment(),
+                  await AnisetteConfigManager.shared.bbEnrollmentStillValid(enrollment, selected: recovery.selected)
+            else { throw BBLoginNotice(.sync, action: .changed) }
+        }
         BBLoginAttempt.current?.enter(.apple)""")
 edit(operation, "AuthManager.shared.adsid = session.dsid",
-     "try await self.bbCheckLogin()\n        AuthManager.shared.adsid = session.dsid")
+     """try await self.bbCheckLogin()
+        if let recovery = BBLoginAttempt.current, recovery.recoveryIdentifier != nil {
+            guard let enrollment = recovery.recoveryEnrollment(),
+                  await BBLoginSync.active(recovery.selected) else { throw BBLoginNotice(.sync, action: .changed) }
+            try permit.validate()
+            guard await AnisetteConfigManager.shared.bbCommitEnrollment(enrollment, selected: recovery.selected)
+            else { throw BBLoginNotice(.sync, action: .changed) }
+        }
+        AuthManager.shared.adsid = session.dsid""")
 edit(operation, "await handler.accountRepair(url: url, message: message)", """BBLoginAttempt.current?.enter(.account)
                 return await handler.accountRepair(url: url, message: message)""")
 edit(operation, "try await handler.verificationCode(for: request)", """BBLoginAttempt.current?.enter(.verification)
