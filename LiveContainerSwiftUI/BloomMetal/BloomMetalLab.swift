@@ -4,7 +4,7 @@ import UIKit
 import Combine
 
 func bloomMetalText(_ es: String, _ en: String) -> String {
-    BloomBoxL10n.isEnglish ? en : es
+    BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish)
 }
 
 extension BloomMetal.Effect {
@@ -166,6 +166,12 @@ struct BloomMetalLab: View {
                          ? bloomMetalText("Referencia calculada a medio paso", "Rendered midpoint reference")
                          : bloomMetalText("Referencia a resolución de entrada", "Input resolution reference"))
                     preview(sample.reference, sample.referenceWidth, sample.referenceHeight)
+                    if let error = sample.midpointError {
+                        let value = String(format: "%.2f", error)
+                        Text(bloomMetalText("Error absoluto medio RGB respecto al punto medio: \(value) de 255. Revisa también el borde del poste.",
+                                            "RGB mean absolute error against the midpoint: \(value) out of 255. Also inspect the post’s edge."))
+                            .font(.footnote)
+                    }
                 }
             }
         }

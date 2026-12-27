@@ -41,6 +41,7 @@ final class BloomMetalRenderer {
         let referenceWidth, referenceHeight: Int
         let width, height: Int
         let real, generated: Int
+        let midpointError: Double?
     }
 
     private let gpu: MTLDevice
@@ -106,11 +107,13 @@ final class BloomMetalRenderer {
             throw Failure.command
         }
         let reference = Scene(portrait: portrait, time: effect == .interpolation ? 0.5 : 1)
-        return Sample(rgba: data, reference: reference.color.withUnsafeBytes { Data($0) },
+        let expected = reference.color.withUnsafeBytes { Data($0) }
+        let error = effect == .interpolation ? BloomMetalComparison.meanRGBError(data, expected) : nil
+        return Sample(rgba: data, reference: expected,
                       referenceWidth: reference.width, referenceHeight: reference.height,
                       width: image.width, height: image.height,
                       real: effect == .temporal ? 4 : (effect == .interpolation ? 2 : 1),
-                      generated: effect == .interpolation ? 1 : 0)
+                      generated: effect == .interpolation ? 1 : 0, midpointError: error)
     }
 
     private func check() throws {

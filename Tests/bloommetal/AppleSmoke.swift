@@ -25,6 +25,7 @@ import Metal
                     precondition(sample.rgba.count == sample.width * sample.height * 4)
                     precondition(sample.real == (mode == .temporal ? 4 : (mode == .interpolation ? 2 : 1)))
                     precondition(sample.generated == (mode == .interpolation ? 1 : 0))
+                    precondition((sample.midpointError != nil) == (mode == .interpolation))
                     if mode == .nearest {
                         for y in 0..<sample.height {
                             for x in 0..<sample.width {

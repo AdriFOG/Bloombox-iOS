@@ -78,3 +78,17 @@ struct BloomMetalScene {
         motion = vectors
     }
 }
+
+// Offline image comparison only. Compare equal-size RGB planes in display space,
+// skipping alpha. A lower value can still hide local errors around an occlusion.
+enum BloomMetalComparison {
+    static func meanRGBError(_ image: Data, _ reference: Data) -> Double? {
+        guard image.count == reference.count, image.count > 0, image.count % 4 == 0,
+              image.count <= 640 * 384 * 4 else { return nil }
+        var sum = 0
+        for (offset, pair) in zip(image, reference).enumerated() where offset % 4 != 3 {
+            sum += abs(Int(pair.0) - Int(pair.1))
+        }
+        return Double(sum) / Double(image.count / 4 * 3)
+    }
+}

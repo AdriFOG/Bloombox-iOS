@@ -27,6 +27,12 @@ def run(*args):
 if sys.argv[1:] not in ([], ["--apple"]):
     sys.exit("usage: python3 Tests/bloommetal/run.py [--apple]")
 
+# Parse the SDK 26 branch even when the local Swift parser predates 6.2.
+with tempfile.TemporaryDirectory() as scratch:
+    enabled = Path(scratch) / "Interpolation.swift"
+    enabled.write_text(renderer.read_text().replace("#if compiler(>=6.2)", "#if true"))
+    run("swiftc", "-frontend", "-parse", "-swift-version", "5", enabled)
+
 run("swiftc", "-frontend", "-parse", "-swift-version", "5",
     *sorted(source.glob("*.swift")), panel, dashboard, app, tests / "AppleSmoke.swift")
 assert "BloomMetalModule()" in panel.read_text()
