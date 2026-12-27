@@ -13,7 +13,7 @@ concurrency:
 jobs:
   ios:
     if: github.repository == 'AdriFOG/Bloombox-iOS' && contains(github.event.head_commit.message, '[ra-build]')
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 K=$(cd "$(dirname "$0")" && pwd)
-[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]]
+[[ "$(uname -s)" == Darwin ]]
+case "$(uname -m)" in arm64|x86_64) ;; *) exit 1 ;; esac
 mkdir -p out
 export PYTHONDONTWRITEBYTECODE=1
 {
