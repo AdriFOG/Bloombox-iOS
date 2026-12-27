@@ -38,6 +38,14 @@ if len(sys.argv) > 1:
     auth = (src / "DeveloperPortal/Authentication.swift").read_text()
     assert 'codeAlreadySent: pushedCode' in auth and 'PushedCodeState.handled' in auth
     assert 'try BBLoginAttempt.current?.rejection' in auth
+    assert "bbEnrollmentStillValid(enrollment, selected: recovery.selected)" in op
+    assert op.index("bbCommitEnrollment(enrollment, selected: recovery.selected)") < op.index("AuthManager.shared.adsid = session.dsid")
+    provider = (tree / "SideStore/Core/Anisette/AnisetteProvider.swift").read_text()
+    assert "recovery.stageRecovery(blob: newAdiBlob" in provider
+    assert "else if let freshBlob = newAdiBlob" in provider
+    assert "BBLoginSync.unlinkedAccount" in provider
+    assert "recovery?.recoveryIdentifier == nil" in provider
+
     assert 'guard BBLoginAttempt.current == nil' in (src / "Logging.swift").read_text()
     remote = (src / "Anisette/RemoteAnisetteDataProvider.swift").read_text()
     assert "metadata: true" in remote and remote.count("BBLoginNoRedirect()") == 2

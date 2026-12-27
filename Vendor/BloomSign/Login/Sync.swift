@@ -1,5 +1,5 @@
 // Appended to the pinned AnisetteConfigManager. Keep writes on its actor.
-// Never reset provisioning, replace identifiers, or persist a server response.
+// Metadata-only repair remains separate from the guarded first-login enrollment.
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -44,6 +44,12 @@ private final class BBNoRedirect: NSObject, URLSessionTaskDelegate, @unchecked S
 }
 
 enum BBLoginSync {
+    static var unlinkedAccount: Bool {
+        let auth = AuthManager.shared
+        return !auth.isAuthenticated && !auth.hasStoredPassword && !auth.hasStoredXcodeToken &&
+            auth.currentAppleID == nil && auth.adsid == nil
+    }
+
     static func enabled(_ selected: String) -> Bool {
         let ud = UserDefaults.standard
         return BBPublicClient.trusted(selected) && selected == ud.menuAnisetteURL &&

@@ -13,6 +13,10 @@ final class UserDefaults {
 final class AuthManager {
     static let shared = AuthManager()
     var isAuthenticated = false
+    var hasStoredPassword = false
+    var hasStoredXcodeToken = false
+    var currentAppleID: String?
+    var adsid: String?
 }
 struct AnisetteServerItem {
     let name: String
@@ -41,8 +45,8 @@ struct AnisetteConfig: Codable, Equatable {
 actor AnisetteConfigManager {
     static let shared = AnisetteConfigManager()
     let configFileURL = URL(fileURLWithPath: CommandLine.arguments[1])
-    nonisolated var anisetteIdentifier: String? { nil }
-    nonisolated var anisetteAdiBlob: String? { nil }
+    nonisolated(unsafe) var anisetteIdentifier: String?
+    nonisolated(unsafe) var anisetteAdiBlob: String?
     var config = AnisetteConfig()
     var writes = true
     func setWrites(_ value: Bool) { writes = value }

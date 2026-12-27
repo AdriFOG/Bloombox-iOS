@@ -1,4 +1,14 @@
 // Appended to SignInOperation. Preserve SideStore's original auth and 2FA callbacks.
+@MainActor private enum BBEnvironmentRecovery {
+    private static var lastAttempt: Date?
+    static func reserve() -> Bool {
+        let now = Date()
+        if let lastAttempt, now.timeIntervalSince(lastAttempt) < 900 { return false }
+        lastAttempt = now
+        return true
+    }
+}
+
 private extension SignInOperation {
     func bbCheckLogin() async throws {
         try Task.checkCancellation()
@@ -28,10 +38,15 @@ private extension SignInOperation {
         }
         let original = identity()
         var repaired = false
+        var recoveredEnvironment = false
         do {
             return try await BBLoginBudget.run(selected: selected, check: {
                 try await self.bbCheckLogin()
                 try permit.validate()
+                if recoveredEnvironment {
+                    guard await BBLoginSync.active(selected), BBLoginSync.unlinkedAccount,
+                          await manager.loadConfig() == before else { throw BBLoginNotice(.sync, action: .changed) }
+                }
                 if repaired {
                     guard await BBLoginSync.active(selected), let original, identity() == original else {
                         throw BBLoginNotice(.sync, nil)
@@ -53,10 +68,22 @@ private extension SignInOperation {
                     guard identity() == original else { throw BBLoginNotice(.sync, action: .changed) }
                 })
                 return repaired
+            }, recoverEnvironment: {
+                try await self.bbCheckLogin()
+                try permit.validate()
+                guard permit.allowRepair, await BBLoginSync.active(selected),
+                      BBLoginSync.unlinkedAccount, await manager.loadConfig() == before,
+                      await BBEnvironmentRecovery.reserve() else { return false }
+                recoveredEnvironment = true
+                return true
             })
         } catch var notice as BBLoginNotice {
+            if recoveredEnvironment { await SideSign.AnisetteDataManager.shared.clearCache() }
             notice.check = notice.stage == .sync ? .failed : (repaired ? .updated : permit.status)
             throw notice
+        } catch {
+            if recoveredEnvironment { await SideSign.AnisetteDataManager.shared.clearCache() }
+            throw error
         }
     }
 

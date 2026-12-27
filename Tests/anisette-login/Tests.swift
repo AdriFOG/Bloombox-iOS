@@ -114,6 +114,63 @@ import FoundationNetworking
         await simulate(1, 0) { _ in throw URLError(.timedOut) }
         await simulate(1, 0) { _ in throw URLError(.notConnectedToInternet) }
         await simulate(1, 0) { _ in throw CancellationError() }
+        // -29004 is eligible only for an explicit, unambiguous init rejection.
+        precondition(Issue(.apple, -29004).action == .environmentMismatch)
+        precondition(Issue(.verification, -29004).action == .unknown)
+        precondition(Set(["es", "en", "pt-BR"].map { Issue(.apple, -29004).message($0) }).count == 3)
+        func mismatch(_ operation: String, stage: BBLoginAttempt.Stage = .apple,
+                      fields: [String: any Sendable] = [:], body: [String: any Sendable] = [:],
+                      status: Int = 200, eligible: Bool = true,
+                      expected: Int, expectedRecovery: Int) async {
+            var calls = 0, recoveries = 0
+            do {
+                let _: Void = try await BBLoginBudget.run(selected: selected, check: {}, attempt: { trace in
+                    calls += 1
+                    precondition((trace.recoveryIdentifier != nil) == (calls == 2))
+                    trace.enter(stage)
+                    try trace.rejection(-29004, operation: operation, status: fields, body: body, http: status)
+                    throw URLError(.badServerResponse)
+                }, repair: { preconditionFailure("metadata repair chosen for mismatch") },
+                   recoverEnvironment: { recoveries += 1; return eligible })
+                preconditionFailure("unexpected success")
+            } catch {
+                precondition(calls == expected && recoveries == expectedRecovery)
+            }
+        }
+        await mismatch("init", expected: 2, expectedRecovery: 1)
+        await mismatch("init", eligible: false, expected: 1, expectedRecovery: 1)
+        await mismatch("complete", expected: 1, expectedRecovery: 0)
+        await mismatch("init", stage: .verification, expected: 1, expectedRecovery: 0)
+        await mismatch("init", stage: .account, expected: 1, expectedRecovery: 0)
+        await mismatch("init", fields: ["hsc": 429], expected: 1, expectedRecovery: 0)
+        await mismatch("init", fields: ["au": "challenge"], expected: 1, expectedRecovery: 0)
+        await mismatch("init", body: ["spd": Data([1])], expected: 1, expectedRecovery: 0)
+        await mismatch("init", status: 503, expected: 1, expectedRecovery: 0)
+
+        let oldID = UUID().uuidString
+        let oldBlob = "AQ=="
+        manager.anisetteIdentifier = oldID
+        manager.anisetteAdiBlob = oldBlob
+        let temporary = BBLoginAttempt(selected: selected, recoverEnvironment: true)
+        let configSnapshot = try await manager.bbRecoveryConfigSnapshot()
+        try temporary.stageRecovery(blob: Data([2]), previousIdentifier: oldID,
+                                    previousBlob: oldBlob, configSnapshot: configSnapshot)
+        let enrollment = temporary.recoveryEnrollment()!
+        precondition(manager.anisetteIdentifier == oldID && manager.anisetteAdiBlob == oldBlob)
+        AuthManager.shared.hasStoredXcodeToken = true
+        let deniedEnrollment = await manager.bbCommitEnrollment(enrollment, selected: selected)
+        precondition(!deniedEnrollment && manager.anisetteIdentifier == oldID && manager.anisetteAdiBlob == oldBlob)
+        AuthManager.shared.hasStoredXcodeToken = false
+        manager.anisetteAdiBlob = "Aw=="
+        let staleEnrollment = await manager.bbCommitEnrollment(enrollment, selected: selected)
+        precondition(!staleEnrollment && manager.anisetteIdentifier == oldID && manager.anisetteAdiBlob == "Aw==")
+        manager.anisetteAdiBlob = oldBlob
+        let committedEnrollment = await manager.bbCommitEnrollment(enrollment, selected: selected)
+        precondition(committedEnrollment && manager.anisetteIdentifier == enrollment.identifier.uuidString &&
+                     manager.anisetteAdiBlob == "Ag==")
+        manager.anisetteIdentifier = nil
+        manager.anisetteAdiBlob = nil
+        print("PASS: one guarded -29004 recovery; preserve account, reject challenge/limit and stale state")
         print("PASS: typed stages, ES/EN/PT, limits, Retry-After, cancellation, ambiguous results and 2FA")
         func sync() async throws -> Bool {
             try await BBLoginSync.repair(selected, before: before, check: {}, download: { url in

@@ -11,7 +11,7 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
     typealias Stage = BBLoginAttempt.Stage
     enum Action: String, Sendable {
         case sync, wait, offline, timeout, denied, reauthenticate, credentials, code, unknown
-        case provider, configuration, response, changed, busy, network
+        case provider, configuration, response, changed, busy, network, environmentMismatch
     }
     enum Check: String, Sendable { case skipped, unchanged, updated, kept, failed }
     var check: Check = .skipped
@@ -51,6 +51,7 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
         case 502 where stage == .sync, 503 where stage == .sync: action = .provider
         case -22406, -20101, -20209: action = .credentials
         case -21669: action = .code
+        case -29004: action = stage == .apple ? .environmentMismatch : .unknown
         case 502, 503, -80045, -22441, -45063, -45061:
             action = stage == .apple || stage == .anisette ? .sync : .unknown
         default: action = .unknown
@@ -95,6 +96,10 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
             detail = t("Revisa la selección y los ajustes de Anisette.", "Check your Anisette selection and settings.", "Confira o servidor e os ajustes do Anisette.")
         case .provider:
             detail = t("Proveedor no disponible. Espera o elige otro en Anisette.", "Provider unavailable. Wait or choose another in Anisette.", "Provedor indisponível. Aguarde ou escolha outro no Anisette.")
+        case .environmentMismatch:
+            detail = t("Apple rechazó el entorno de autenticación. Si la recuperación no funciona, espera antes de volver a intentar.",
+                       "Apple rejected the authentication environment. If recovery fails, wait before trying again.",
+                       "A Apple rejeitou o ambiente de autenticação. Se a recuperação falhar, aguarde antes de tentar novamente.")
         case .network:
             detail = t("No se pudo conectar de forma segura. Revisa la red.", "Secure connection failed. Check the network.", "Falha na conexão segura. Verifique a rede.")
         case .changed:
@@ -125,7 +130,7 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
     }
 }
 
-// Automatic replay must never trigger fresh provisioning or identity generation.
+// Ordinary metadata-only retries must preserve provisioning and identity.
 enum BBLoginIdentity {
     static func existing(_ identifier: String?, _ blob: String?) -> String? {
         guard let identifier, UUID(uuidString: identifier) != nil || Data(base64Encoded: identifier)?.count == 16,
@@ -171,20 +176,30 @@ enum BBLoginBudget {
     // includes team selection, certificate provisioning or registration.
     static func run<T>(selected: String, check: () async throws -> Void,
                        attempt: (BBLoginAttempt) async throws -> T,
-                       repair: () async throws -> Bool) async throws -> T {
+                       repair: () async throws -> Bool,
+                       recoverEnvironment: () async throws -> Bool = { false }) async throws -> T {
+        var recoveringEnvironment = false
         for pass in 0...1 {
             try await check()
             try Task.checkCancellation()
-            let trace = BBLoginAttempt(selected: selected)
+            let trace = BBLoginAttempt(selected: selected, recoverEnvironment: recoveringEnvironment)
             do {
                 return try await BBLoginAttempt.$current.withValue(trace) { try await attempt(trace) }
             } catch let failure as BBLoginAttempt.Failure {
                 let issue = BBLoginNotice.transport(trace.stage, failure)
-                guard pass == 0, failure.confirmed, issue.action == .sync,
-                      BBPublicClient.trusted(selected) else { throw issue }
+                guard pass == 0, failure.confirmed, BBPublicClient.trusted(selected) else { throw issue }
                 try await check()
                 try Task.checkCancellation()
-                guard try await repair() else { throw issue }
+                switch issue.action {
+                case .sync:
+                    guard try await repair() else { throw issue }
+                case .environmentMismatch:
+                    // One recovery on an explicitly submitted first login, no
+                    // server rotation, no replay after verification or limits.
+                    guard try await recoverEnvironment() else { throw issue }
+                    recoveringEnvironment = true
+                default: throw issue
+                }
             }
         }
         throw CancellationError()
