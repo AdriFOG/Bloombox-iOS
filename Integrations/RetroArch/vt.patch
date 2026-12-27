@@ -38,7 +38,7 @@
 +#ifdef BMRA_VT
 +            bmra_cancel(_context->bmStats);
 +            if (session)
-+               session->requestVT = [[[NSProcessInfo processInfo] arguments] containsObject:@"-BloomMetalVT"];
++               session->requestVT = [[NSUserDefaults standardUserDefaults] boolForKey:@"BloomMetalVT"] || [[[NSProcessInfo processInfo] arguments] containsObject:@"-BloomMetalVT"];
 +#endif
              RARCH_STRUCT_ASSIGN(_context->bmStats, session);
           }

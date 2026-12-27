@@ -1,0 +1,10 @@
+pixman https://cairographics.org/releases/pixman-0.46.4.tar.gz d09c44ebc3bd5bee7021c79f922fe8fb2fb57f7320f55e97ff9914d2346a591c
+inih https://codeload.github.com/benhoyt/inih/tar.gz/refs/tags/r63 5d7967de62c5bfdc4f9f5ab06ce44c9e498bae021c7dac5792c0696e76aa9963
+fmt https://codeload.github.com/fmtlib/fmt/tar.gz/refs/tags/12.1.0 ea7de4299689e12b6dddd392f9896f08fb0777ac7168897a244a6d6085043fea
+png https://codeload.github.com/pnggroup/libpng/tar.gz/refs/tags/v1.6.59 2540302a1844ad2b2b501977abecfa850f265f97b78f065a712ab4074a89f5b5
+ogg https://downloads.xiph.org/releases/ogg/libogg-1.3.6.tar.xz 5c8253428e181840cd20d41f3ca16557a9cc04bad4a3d04cce84808677fa1061
+vorbis https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.xz b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b
+speex https://downloads.xiph.org/releases/speex/speexdsp-1.2.1.tar.gz 8c777343e4a6399569c72abc38a95b24db56882c83dbdb6c6424a5f4aeb54d3d
+mpg https://www.mpg123.de/download/mpg123-1.34.1.tar.bz2 e96ff1978a60511fa2e23c06bcd056d81f57e2a11de7d3dcbbaca71975fcb0ad
+icu https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-sources.tgz 3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0
+json https://codeload.github.com/nlohmann/json/tar.gz/refs/tags/v3.12.0 4b92eb0c06d10683f7447ce9406cb97cd4b453be18d7279320f7b2f025c10187

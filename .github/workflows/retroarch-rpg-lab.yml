@@ -1,0 +1,87 @@
+name: RetroArch BM RPG Lab
+on:
+  push:
+    branches: [feature/retroarch-bloommetal-test]
+    paths:
+      - .github/workflows/retroarch-rpg-lab.yml
+      - Integrations/RetroArch/**
+permissions:
+  contents: read
+concurrency:
+  group: isolated-ra-easyrpg-lab
+  cancel-in-progress: false
+jobs:
+  ios:
+    if: github.repository == 'AdriFOG/Bloombox-iOS' && contains(github.event.head_commit.message, '[ra-build]')
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: Integrations/RetroArch
+      - name: Verify pinned sources and build only RetroArch and EasyRPG
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/lab"
+          cd "$RUNNER_TEMP/lab"
+          bash "$GITHUB_WORKSPACE/Integrations/RetroArch/build.sh"
+      - name: Encrypt unsigned IPA for private delivery
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/lab/out"
+          cat > "$RUNNER_TEMP/recipient.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEOzCCAqOgAwIBAgIUdtYsCl31T31zK9R9gyFr1iNl2p8wDQYJKoZIhvcNAQEL
+          BQAwLTErMCkGA1UEAwwiUkEtQk0tdGVtcG9yYXJ5LWFydGlmYWN0LXJlY2lwaWVu
+          dDAeFw0yNjEyMjcxMzE2NTRaFw0yNzAxMTExMzE2NTRaMC0xKzApBgNVBAMMIlJB
+          LUJNLXRlbXBvcmFyeS1hcnRpZmFjdC1yZWNpcGllbnQwggGiMA0GCSqGSIb3DQEB
+          AQUAA4IBjwAwggGKAoIBgQCkrHZM3s57fRv7yWIsyEDb9JN6i0LH/tAAEwcBNOa5
+          3x6D4RR82Btdx2GUhW2xYiaDZqcuxFgjxfdZ1fZGJeZkNvgMq7gGem8BOevc4wW6
+          3CsuDgrSV2g/ISCLNMRivcY20o7J05EPRdIKetvGm0xf70HmAUvRS1QTrx5hBYGF
+          kd9PM06GilyhqFRgO2ug8KSGgx7f5D6pcnfHFUlgtOKC8iEMRSAs6tzHZ96+aNnq
+          QxrUY6f+a8N7xp3XG7YUEVYjw7Vrs1vSkav1yUWkSwq4m/nYvB2PW9yC0Xtqb5Nk
+          zxwtHGG7VRM5bJwZIaNlquz49j4zJU0Sm1U72t4DgO3FkoWpmrXImLmBKvPr7a+F
+          x1DNBhRzbGeSJDlwBC6ugo5ds7O5gOSRwcxE+9UWuiivCG6racLIDhTNoMeuXiMj
+          91Ra1sx1ZURDKzWOxrIuE+cxpwwfUrGVkVMYiwvwwGB+TQF1T6hOTeKy2nQeo3VY
+          SOxHhUp3G/QFAUMdErJEVaMCAwEAAaNTMFEwHQYDVR0OBBYEFPWjqBifu8bk7Vo8
+          gAY7Ckxn82RBMB8GA1UdIwQYMBaAFPWjqBifu8bk7Vo8gAY7Ckxn82RBMA8GA1Ud
+          EwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBABaaapSQAfqvDrZr2FDa+Yge
+          SM4EpER+S8JMQkMVEkw2Fp9w82OIKeWJLVCGdCLfoWTGIS0Y0UMEdz3FHSJG6uX3
+          VjzwZInS0qssiiD8D3Kyx4ezsIschCpO0FwIP6TmK3t0jDNLlgWqtzzQ/HZSU1FI
+          nOI4CvxgegAnADHuXvtjcsT9TjbVUK2dy1NT6WYLBhv5phxMAVHawS0JbCPhzp/y
+          7cN5Quuk2JgXDzojwTyEzR3pL8+LYHJmWHcGFtP6bl+9Xyy5QwAcF0H3aEcyGJo9
+          11kVsgCk2iK9bRxZi/pVEUm8N5QLYxpe/1aGSzAyP1q84dN6ptVX6Ay0H7czRsCU
+          PZYxv5bKxgdXrClYXI6hag2sX58dhRTC5doT1ydHuMJf8J8PQ8QsNO/xVMJ7wOdN
+          Ny8hiM4IdCT36qOT4IidxFaaxThCN4GI2PrR7+2wjV8+MZ0rncqFY1eynbMZOSnS
+          S/wwcmFCylTX2SpQYPnjsYmDaeERF1LqhO+EcdKIaw==
+          -----END CERTIFICATE-----
+          CERT
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -binary -aes256 -in BM-RPG-Lab.ipa -outform DER -out BM-RPG-Lab.cms "$RUNNER_TEMP/recipient.pem"
+          test -s BM-RPG-Lab.cms
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - name: Encrypted app and checksums only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: BM-RPG-Lab-encrypted
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/lab/out/BM-RPG-Lab.cms
+            ${{ runner.temp }}/lab/out/SHA256SUMS
+      - name: Corresponding GPL sources and build inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: BM-RPG-Lab-sources
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/lab/out/BM-sources.tar.gz
+            ${{ runner.temp }}/lab/out/manifest.txt
+            ${{ runner.temp }}/lab/out/SHA256SUMS
