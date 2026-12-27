@@ -89,6 +89,22 @@ struct BloomControlDashboard: View {
                          status: protectionText)
                 }
                 specialTile
+                NavigationLink(destination: detail(.bloomMetal)) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "viewfinder").font(.title).frame(width: 62, height: 60)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("BloomMetal").font(.headline)
+                            Text(tr("Filtros y laboratorio MetalFX", "Filters and MetalFX lab"))
+                                .font(.footnote).foregroundStyle(secondary)
+                        }
+                        Spacer(minLength: 2)
+                        arrow
+                    }
+                    .modifier(BloomControlGlass(accent: .mint, lit: false))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bloombox.modules.bloomMetal")
                 settingsTile
             }
             .padding(.horizontal, 16)
@@ -155,7 +171,7 @@ struct BloomControlDashboard: View {
                 .foregroundStyle(ink)
                 .accessibilityLabel(tr("Opciones de Módulos", "Module options"))
             }
-            Label(tr("6 herramientas", "6 tools"), systemImage: "square.grid.2x2")
+            Label(tr("7 herramientas", "7 tools"), systemImage: "square.grid.2x2")
                 .font(.caption.weight(.semibold)).foregroundStyle(secondary)
         }
     }

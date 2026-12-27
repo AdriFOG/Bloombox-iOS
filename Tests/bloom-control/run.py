@@ -17,7 +17,7 @@ assert "embeddedInMinimal && !classicMinimalModules && initialModule == nil" in 
 assert "classicMinimalModules = false" in panel and "moduleRow(module)" in panel
 assert all(f"tile(.{x}" in dashboard for x in ("ram", "jit", "connectivity", "privacy"))
 assert "detail(.specialApps)" in dashboard and "Button(action: openSettings)" in dashboard
-assert "LCStorageManagementView(model: storage)" in dashboard and "6 herramientas" in dashboard
+assert "LCStorageManagementView(model: storage)" in dashboard and "7 herramientas" in dashboard and "detail(.bloomMetal)" in dashboard
 assert "LCStorageSummarySection.displayItems(for: breakdown)" in summary and "reuseSnapshot" in storage
 assert "activeTab == .modulos && launcherVisualsActive" in minimal
 assert "visible && selected && !installing && scene == .active" in dashboard
@@ -29,7 +29,9 @@ assert ".padding(.bottom, bottomInset)" in dashboard_body.split(".background {",
 assert "bottomInset: minimalInset" in panel
 assert ".padding(.bottom, useBloomControl ? 0 : minimalInset)" in panel
 assert dashboard.count("NWPathMonitor()") == 1 and "pathUpdateHandler" in dashboard
-assert "ramPlus.validation.confirmed" in panel and "filter(\\.containerGuardEnabled)" in dashboard
+adapter = (views / "BloomBoxAdapters/LiveContainerHomeAdapter.swift").read_text()
+assert "ramPlus.validation.confirmed" in panel and "LiveContainerHomeAdapter.dashboardProtection(shared)" in dashboard
+assert "containers.filter(\\.containerGuardEnabled).count" in adapter
 assert "result == 0 &&" in dashboard and "bloomBoxCanDebug" not in dashboard
 assert all(token not in dashboard for token in ("setRequested(", "activateJIT", "Toggle(", "Task.sleep"))
 assert 'status: jitStatus' in dashboard

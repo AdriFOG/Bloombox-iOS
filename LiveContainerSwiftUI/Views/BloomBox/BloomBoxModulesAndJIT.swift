@@ -103,11 +103,12 @@ struct BloomBoxModulesPanel: View {
 
     enum Destination { case jit, desktop, interface, wallpaper, apps, settings, tweaks, sidestore }
     enum Module: String, CaseIterable, Identifiable {
-        case ram, jit, connectivity, specialApps, desktop, privacy, experimental
+        case ram, jit, connectivity, specialApps, desktop, privacy, experimental, bloomMetal
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .bloomMetal: return "BloomMetal"
             case .ram: return "RAM+"
             case .jit: return "JIT"
             case .desktop: return "Escritorio"
@@ -119,6 +120,7 @@ struct BloomBoxModulesPanel: View {
         }
         var subtitle: String {
             switch self {
+            case .bloomMetal: return bloomMetalText("Filtros y laboratorio MetalFX", "Filters and MetalFX lab")
             case .ram: return "Memoria ampliada"
             case .jit: return "Setup y proveedores"
             case .desktop: return "Personalización"
@@ -130,6 +132,7 @@ struct BloomBoxModulesPanel: View {
         }
         var symbol: String {
             switch self {
+            case .bloomMetal: return "viewfinder"
             case .ram: return "cpu"
             case .jit: return "bolt.fill"
             case .desktop: return "display"
@@ -141,6 +144,7 @@ struct BloomBoxModulesPanel: View {
         }
         var tint: Color {
             switch self {
+            case .bloomMetal: return .mint
             case .ram: return Color(red: 0.80, green: 0.48, blue: 1)
             case .jit: return Color(red: 1, green: 0.73, blue: 0.43)
             case .desktop: return Color(red: 0.31, green: 0.78, blue: 1)
@@ -214,7 +218,7 @@ struct BloomBoxModulesPanel: View {
     private var classicMinimalModules = false
     private var useBloomControl: Bool { embeddedInMinimal && !classicMinimalModules && initialModule == nil }
 
-    private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps, .privacy]
+    private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps, .privacy, .bloomMetal]
     var body: some View {
         NavigationView {
             Group {
@@ -376,6 +380,8 @@ struct BloomBoxModulesPanel: View {
 
     @ViewBuilder private func detail(for module: Module) -> some View {
         switch module {
+        case .bloomMetal:
+            BloomMetalModule()
         case .ram:
             ramDetail
         case .jit:
@@ -639,7 +645,7 @@ struct BloomBoxModulesPanel: View {
                 case .connectivity, .privacy: onSelect(.apps)
                 case .specialApps: break
                 case .experimental: onSelect(.settings)
-                case .ram: break
+                case .ram, .bloomMetal: break
                 }
             } label: {
                 Label(BloomBoxL10n.t(detailButton(module)), systemImage: "arrow.up.right.square")
@@ -823,7 +829,7 @@ struct BloomBoxModulesPanel: View {
         case .specialApps: return BloomBoxL10n.pick("Abre las herramientas de SideStore, Husk y RetroArch.", "Open tools for SideStore, Husk and RetroArch.", useEnglish: BloomBoxL10n.isEnglish)
         case .privacy: return "Revisa las opciones de aislamiento disponibles en cada aplicación instalada. Estas funciones no modifican permisos de iOS."
         case .experimental: return "Consulta las herramientas y opciones avanzadas que ya están disponibles en BloomBox."
-        case .ram: return ""
+        case .ram, .bloomMetal: return ""
         }
     }
 
@@ -834,7 +840,7 @@ struct BloomBoxModulesPanel: View {
         case .connectivity, .privacy: return "Administrar aplicaciones"
         case .specialApps: return "Abrir apps especiales"
         case .experimental: return "Abrir ajustes avanzados"
-        case .ram: return ""
+        case .ram, .bloomMetal: return ""
         }
     }
 }
