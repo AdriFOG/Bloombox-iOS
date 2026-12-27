@@ -109,6 +109,15 @@ struct BloomMetalLab: View {
     var body: some View {
         Form {
             Section {
+                NavigationLink {
+                    BloomMetalFPSView()
+                } label: {
+                    Label(bloomMetalText("Prueba dinámica de FPS", "Live FPS test"), systemImage: "speedometer")
+                }
+                .disabled(experiment.running || experiment.blocked)
+                .accessibilityIdentifier("bloombox.metal.lab.fps")
+            }
+            Section {
                 Text(bloomMetalText("Escena propia sin acceso a las apps. Cada prueba genera una muestra estática. No mide FPS ni altera la partida.",
                                     "Own scene with no app access. Each test generates one still sample. It does not measure FPS or change gameplay."))
                 if experiment.blocked {

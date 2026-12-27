@@ -12,6 +12,12 @@ struct BloomMetalModule: View {
                 }
                 .accessibilityIdentifier("bloombox.metal.lab")
                 NavigationLink {
+                    BloomMetalFPSView()
+                } label: {
+                    Label(bloomMetalText("FPS del laboratorio", "Lab FPS"), systemImage: "speedometer")
+                }
+                .accessibilityIdentifier("bloombox.metal.fps")
+                NavigationLink {
                     BloomMetalRetroGuide(preset: .original)
                 } label: {
                     Label("RetroArch · Metal & Slang", systemImage: "gamecontroller")
@@ -31,6 +37,8 @@ private struct BloomMetalRetroGuide: View {
     var body: some View {
         Form {
             Section("Metal") {
+                Text(bloomMetalText("FPS de RetroArch: no disponible. El controlador Metal no entrega a BloomBox confirmaciones de presentación ni datos de interpolación.",
+                                    "RetroArch FPS unavailable. The Metal driver does not provide BloomBox with presentation confirmations or interpolation data."))
                 Text(bloomMetalText("En RetroArch, anota el controlador actual. En Ajustes → Controladores → Vídeo, elige metal solo si aparece. Guarda la configuración y reinicia RetroArch.",
                                     "In RetroArch, note the current driver. In Settings → Drivers → Video, select metal only if listed. Save the configuration and restart RetroArch."))
                 Text(bloomMetalText("Prueba mGBA o Gambatte. Comprueba el controlador tras cargar el núcleo. Permite el cambio de controlador si un núcleo necesita OpenGL o Vulkan.",
@@ -156,6 +164,9 @@ private struct BloomMetalPreferences: View {
                 Section {
                     Text(bloomMetalText("Salida de la app sin cambios. Este perfil solo recuerda una prueba del laboratorio y, si procede, una guía manual.",
                                         "App output stays unchanged. This profile only remembers a lab test and, when applicable, a manual guide."))
+                    Text(bloomMetalText("FPS de la app: no disponible. No hay un adaptador de presentación conectado.",
+                                        "App FPS unavailable. No presentation adapter is connected."))
+                        .font(.footnote).foregroundStyle(.secondary)
                     Picker(bloomMetalText("Vista previa", "Preview"), selection: setting(\.preview)) {
                         ForEach(BloomMetal.Effect.allCases, id: \.self) { mode in
                             Text(mode.title).tag(mode)
