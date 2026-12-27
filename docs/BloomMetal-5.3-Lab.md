@@ -2,6 +2,8 @@
 
 Base estable [v5.2.0](https://github.com/AdriFOG/Bloombox-iOS/commit/1a74caf3c4835cbd2bde9883b0360007faf1294b). Código y pruebas de este inventario en [6e09651e4b4767d7e0af1ec1af5b08ed8f41c240](https://github.com/AdriFOG/Bloombox-iOS/commit/6e09651e4b4767d7e0af1ec1af5b08ed8f41c240). Rama aislada `feature/bloombox-5.3-bloommetal`. No se cambia la versión comercial ni la configuración de compilación.
 
+Este documento describe las muestras estáticas originales. La [prueba dinámica de FPS](BloomMetal-FPS.md) tiene controles y validación independientes.
+
 ## Qué se puede probar
 
 1. Abrir Módulos → BloomMetal → BloomMetal Lab. El estado inicial es Desactivado. Al entrar se consultan las capacidades de la GPU. Solo «Generar muestra» envía trabajo al motor.
