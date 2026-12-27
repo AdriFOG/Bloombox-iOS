@@ -132,6 +132,14 @@ private struct BloomMetalPreferences: View {
                       schemes: (model.appInfo.urlSchemes() as? [String]) ?? [], visible: true)
     }
 
+    private var guide: BloomMetal.RetroPreset {
+        // Guidance is independent of host GPU support. Never infer the guest's renderer.
+        let plan = BloomMetal.Plan.resolve(adapter: adapter, profile: profile, device: .init(),
+                                           budget: .current, recovering: false)
+        if case .guide(let preset) = plan { return preset }
+        return .original
+    }
+
     private func setting<Value>(_ key: WritableKeyPath<BloomMetal.Profile, Value>) -> Binding<Value> {
         Binding(get: { profile[keyPath: key] }, set: { value in
             guard ready, valid() else { return }
@@ -168,7 +176,7 @@ private struct BloomMetalPreferences: View {
                             Text("Slang").tag(BloomMetal.RetroPreset.slang)
                         }
                         NavigationLink {
-                            BloomMetalRetroGuide(preset: profile.preset)
+                            BloomMetalRetroGuide(preset: guide)
                         } label: {
                             Text(bloomMetalText("Ver instrucciones", "View instructions"))
                         }

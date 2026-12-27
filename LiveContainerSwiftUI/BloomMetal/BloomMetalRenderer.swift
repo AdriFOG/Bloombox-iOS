@@ -6,12 +6,12 @@ extension BloomMetal.Device {
     static func probe(_ gpu: MTLDevice?) -> Self {
         guard let gpu else { return Self() }
         var result = Self(metal: true)
-        if #available(iOS 16.0, macCatalyst 16.0, *) {
+        if #available(iOS 16.0, macCatalyst 16.0, macOS 13.0, *) {
             result.spatial = MTLFXSpatialScalerDescriptor.supportsDevice(gpu)
             result.temporal = MTLFXTemporalScalerDescriptor.supportsDevice(gpu)
         }
         #if compiler(>=6.2)
-        if #available(iOS 26.0, macCatalyst 26.0, *) {
+        if #available(iOS 26.0, macCatalyst 26.0, macOS 26.0, *) {
             result.interpolation = MTLFXFrameInterpolatorDescriptor.supportsDevice(gpu)
         }
         #endif
@@ -68,14 +68,14 @@ final class BloomMetalRenderer {
         case .nearest, .linear, .sharp:
             image = try filter(Scene(portrait: portrait, time: 1))
         case .spatial:
-            guard #available(iOS 16.0, macCatalyst 16.0, *) else { throw Failure.unavailable }
+            guard #available(iOS 16.0, macCatalyst 16.0, macOS 13.0, *) else { throw Failure.unavailable }
             image = try spatial(Scene(portrait: portrait, time: 1))
         case .temporal:
-            guard #available(iOS 16.0, macCatalyst 16.0, *) else { throw Failure.unavailable }
+            guard #available(iOS 16.0, macCatalyst 16.0, macOS 13.0, *) else { throw Failure.unavailable }
             image = try temporal()
         case .interpolation:
             #if compiler(>=6.2)
-            guard #available(iOS 26.0, macCatalyst 26.0, *) else { throw Failure.unavailable }
+            guard #available(iOS 26.0, macCatalyst 26.0, macOS 26.0, *) else { throw Failure.unavailable }
             image = try interpolate()
             #else
             throw Failure.unavailable
@@ -116,7 +116,7 @@ final class BloomMetalRenderer {
     private func check() throws {
         guard !cancelled(), BloomMetal.Budget.current.allows(effect) else { throw Failure.budget }
         // Extra headroom for opaque framework allocations. Fixed scene sizes bound our own textures.
-        if #available(iOS 16.0, macCatalyst 16.0, *) {
+        if #available(iOS 16.0, macCatalyst 16.0, macOS 13.0, *) {
             let limit = gpu.recommendedMaxWorkingSetSize
             if limit > 0 && UInt64(gpu.currentAllocatedSize) >= limit - limit / 4 { throw Failure.budget }
         }
@@ -172,10 +172,10 @@ final class BloomMetalRenderer {
                            texture2d<float, access::write> dst [[texture(1)]],
                            constant uint &mode [[buffer(0)]], uint2 p [[thread_position_in_grid]]) {
         if (p.x >= dst.get_width() || p.y >= dst.get_height()) return;
-        constexpr sampler point(coord::normalized, address::clamp_to_edge, filter::nearest);
+        constexpr sampler nearestSample(coord::normalized, address::clamp_to_edge, filter::nearest);
         constexpr sampler smoothSample(coord::normalized, address::clamp_to_edge, filter::linear);
         float2 uv = (float2(p) + 0.5f) / float2(dst.get_width(), dst.get_height());
-        float4 value = mode == 0 ? src.sample(point, uv) : src.sample(smoothSample, uv);
+        float4 value = mode == 0 ? src.sample(nearestSample, uv) : src.sample(smoothSample, uv);
         if (mode == 2) {
             float2 d = 1.0f / float2(src.get_width(), src.get_height());
             float4 sum = src.sample(smoothSample, uv + float2(d.x, 0.0f))
@@ -208,7 +208,7 @@ final class BloomMetalRenderer {
         return out
     }
 
-    @available(iOS 16.0, macCatalyst 16.0, *)
+    @available(iOS 16.0, macCatalyst 16.0, macOS 13.0, *)
     private func spatial(_ scene: Scene) throws -> MTLTexture {
         let desc = MTLFXSpatialScalerDescriptor()
         desc.inputWidth = scene.width
@@ -243,9 +243,9 @@ final class BloomMetalRenderer {
         }
     }
 
-    @available(iOS 16.0, macCatalyst 16.0, *)
+    @available(iOS 16.0, macCatalyst 16.0, macOS 13.0, *)
     private func temporal() throws -> MTLTexture {
-        if #available(iOS 17.0, macCatalyst 17.0, *) {
+        if #available(iOS 17.0, macCatalyst 17.0, macOS 14.0, *) {
             guard MTLFXTemporalScalerDescriptor.supportedInputContentMinScale(device: gpu) <= 2,
                   MTLFXTemporalScalerDescriptor.supportedInputContentMaxScale(device: gpu) >= 2 else {
                 throw Failure.unavailable
@@ -273,6 +273,16 @@ final class BloomMetalRenderer {
         fx.motionVectorScaleY = 1
         fx.isDepthReversed = false
         fx.preExposure = 1
+        // Our synthetic lighting has constant exposure. R16Float 0x3c00 is 1.0.
+        let exposureDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float,
+            width: 1, height: 1, mipmapped: false)
+        exposureDesc.storageMode = .shared
+        exposureDesc.usage = .shaderRead
+        guard let exposure = gpu.makeTexture(descriptor: exposureDesc) else { throw Failure.allocation }
+        var unity: UInt16 = 0x3c00
+        exposure.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0,
+                         withBytes: &unity, bytesPerRow: 2)
+        fx.exposureTexture = exposure
         for (i, offset) in offsets.enumerated() {
             let cmd = try command()
             let frame = i == 0 ? first : Scene(portrait: portrait, time: Float(i-2), jitter: offset, aa: false)
@@ -293,7 +303,7 @@ final class BloomMetalRenderer {
     }
 
     #if compiler(>=6.2)
-    @available(iOS 26.0, macCatalyst 26.0, *)
+    @available(iOS 26.0, macCatalyst 26.0, macOS 26.0, *)
     private func interpolate() throws -> MTLTexture {
         let a = Scene(portrait: portrait, time: 0)
         let b = Scene(portrait: portrait, time: 1)
