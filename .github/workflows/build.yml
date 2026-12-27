@@ -164,6 +164,12 @@ jobs:
           submodules: recursive
       - name: Test remote source directory and opt-in policy
         run: python3 Tests/remote-source-directory/test_directory.py
+      - name: Test BloomStore round trip, validation, anchors and legacy export
+        run: python3 Tests/bloomstore/run.py
+      - name: Test host renewal reminder
+        run: python3 Tests/renewal-reminder/test_contract.py
+      - name: Verify release metadata
+        run: python3 Tests/branding-tests/test_versions.py
       - name: Test Pre Shortcut presentation and cold launch fallback
         run: python3 Tests/guest-shortcuts/test_webclip.py
       - name: Test IPA extraction, cancellation and write failures
