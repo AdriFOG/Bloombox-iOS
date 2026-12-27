@@ -6,6 +6,7 @@ on:
     branches:
       - feature/bloombox-next-20261207
       - feature/modules-special-apps
+      - hotfix/bloomsign-29004
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
@@ -66,6 +67,7 @@ jobs:
           set -euo pipefail
           test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
           python3 Vendor/BloomSign/Login/integrate.py bloomsign-source
+          python3 Tests/anisette-login/test_login.py bloomsign-source
           cat Vendor/BloomSign/BloomSignEngineV1.swift Vendor/BloomSign/BloomSignAuthHandler.swift >> "bloomsign-source/AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
           cat Vendor/BloomSign/BloomSignInstallHandler.swift >> "bloomsign-source/AltStore/Managing Apps/AppManager.swift"
           python3 - <<'PY'
@@ -230,6 +232,9 @@ jobs:
             Vendor/HuskRPPairing/libhusk_rppairing.a
             Vendor/HuskRPPairing/libhusk_rppairing.a.sha256
           key: ${{ steps.pairing.outputs.cache-primary-key }}
+
+      - name: Verify release version metadata
+        run: python3 Tests/branding-tests/test_versions.py
 
       - name: Render BloomBox icon
         run: swift Scripts/generate-bloombox-icon.swift
