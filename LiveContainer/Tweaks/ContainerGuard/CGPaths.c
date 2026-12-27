@@ -27,7 +27,7 @@ ORIGINAL(access); ORIGINAL(fopen); ORIGINAL(opendir); ORIGINAL(realpath);
 ORIGINAL(unlink); ORIGINAL(unlinkat); ORIGINAL(rename); ORIGINAL(renameat);
 ORIGINAL(remove); ORIGINAL(mkdir); ORIGINAL(mkdirat); ORIGINAL(rmdir);
 ORIGINAL(truncate); ORIGINAL(link); ORIGINAL(symlink); ORIGINAL(creat);
-ORIGINAL(readdir); ORIGINAL(readdir_r);
+ORIGINAL(readdir); ORIGINAL(readdir_r); ORIGINAL(symlinkat);
 
 typedef char Path[PATH_MAX];
 static struct {
@@ -236,7 +236,31 @@ static int cg_rmdir(const char *p) { return CGMayWrite(p) ? sys_rmdir(p) : -1; }
 static int cg_truncate(const char *p,off_t length) { return CGMayWrite(p) ? sys_truncate(p,length) : -1; }
 static int cg_creat(const char *p,mode_t mode) { return CGMayWrite(p) ? sys_creat(p,mode) : -1; }
 static int cg_link(const char *a,const char *b) { return CGMayWrite(a) && CGMayWrite(b) ? sys_link(a,b) : -1; }
-static int cg_symlink(const char *a,const char *b) { return CGMayWrite(b) ? sys_symlink(a,b) : -1; }
+static bool symlinkTargetAllowed(const char *target, const char *linkpath) {
+    if (!target || !linkpath) return false;
+    if (target[0] == '/') return CGVisible(target);
+    Path parent, resolved;
+    if (!directoryPath(AT_FDCWD, parent)) return false;
+    if (linkpath[0] == '/') {
+        strcpy(parent, linkpath);
+    } else if (!join(parent, parent, linkpath)) {
+        return false;
+    }
+    char *slash = strrchr(parent, '/');
+    if (!slash) return CGVisible(target);
+    if (slash == parent) parent[1] = 0; else *slash = 0;
+    return join(resolved, parent, target) && CGVisible(resolved);
+}
+static int cg_symlink(const char *a,const char *b) {
+    return CGMayWrite(b) && symlinkTargetAllowed(a,b) ? sys_symlink(a,b) : -1;
+}
+static int cg_symlinkat(const char *a,int fd,const char *b) {
+    Path absolute;
+    if (!b) return -1;
+    if (b[0] == '/') strcpy(absolute, b);
+    else if (!directoryPath(fd, absolute) || !join(absolute, absolute, b)) return -1;
+    return CGMayWrite(absolute) && symlinkTargetAllowed(a, absolute) ? sys_symlinkat(a, fd, b) : -1;
+}
 static DIR *cg_opendir(const char *p) { return CGVisible(p) ? sys_opendir(p) : NULL; }
 static char *cg_realpath(const char *p, char *buffer) {
     if (!roots.active || resolving || !p || !*p) return sys_realpath(p,buffer);
@@ -336,7 +360,7 @@ bool CGStartPaths(const char *host, const char *process, const char *group,
         {"opendir$INODE64", (void *)cg_opendir, NULL},
         BIND(unlink), BIND(unlinkat), BIND(rename), BIND(renameat),
         BIND(remove), BIND(mkdir), BIND(mkdirat), BIND(rmdir),
-        BIND(truncate), BIND(creat), BIND(link), BIND(symlink)
+        BIND(truncate), BIND(creat), BIND(link), BIND(symlink), BIND(symlinkat)
     };
     size_t count = sizeof hooks / sizeof hooks[0];
     if (!grantCount) {

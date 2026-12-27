@@ -19,6 +19,10 @@ void initDead10ccFix(void);
 void IDFVHookInit(NSUUID* uuid);
 void NSExtensionGuestHooksInit(NSURL *appURL, NSURL *containerURL);
 void GuestExtensionHooksInit(void);
+BOOL GSGInstall(NSString *home, NSString *bundle, NSString *appGroupRoot,
+                NSString *parentContainer, NSString *sharedGroupRoot,
+                NSString *translator);
+unsigned GSGScanGuestExecutable(NSString *path);
 
 @interface NSBundle(LiveContainer)
 - (instancetype)initWithPathForMainBundle:(NSString *)path;

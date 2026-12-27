@@ -1,0 +1,18 @@
+name: GuestSandboxGuard policy
+on:
+  push:
+    branches: [cursor/guest-sandbox-escape-guard-69bd]
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Run portable GuestSandboxGuard policy tests
+        run: bash Tests/guest-sandbox-guard/run.sh

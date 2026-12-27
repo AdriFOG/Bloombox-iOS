@@ -19,6 +19,7 @@
 #import "Tweaks/ContainerGuard/ContainerGuard.h"
 #import "Tweaks/ContainerGuard/CGFolders.h"
 #import "Tweaks/ContainerGuard/CGPaths.h"
+#import "Tweaks/GuestSandboxGuard/GuestSandboxGuard.h"
 #include <mach-o/ldsyms.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -378,6 +379,20 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
             return @"ContainerGuard could not protect the extension.";
     }
     DyldHooksInit(false, true, 0);
+    if (!isSideStore) {
+        NSString *sharedGroup = lcAppGroupPath.length
+            ? [lcAppGroupPath stringByAppendingPathComponent:@"LiveContainer/Data/AppGroup"]
+            : [@(getenv("LC_HOME_PATH")) stringByAppendingPathComponent:@"Documents/Data/AppGroup"];
+        BBInspectorMark("native.guest.sandbox.guard.begin");
+        if (!GSGInstall(homePath, request[@"appBundlePath"] ?: bundlePath, lcAppGroupPath,
+                        request[@"parentContainerPath"], sharedGroup, nil)) {
+            BBInspectorMark("native.guest.sandbox.guard.failed");
+            return @"GuestSandboxGuard could not initialize. Guest launch stopped.";
+        }
+        unsigned indicators = GSGScanGuestExecutable(bundle.executablePath);
+        if (indicators) BBInspectorMark("native.guest.sandbox.guard.indicators");
+        BBInspectorMark("native.guest.sandbox.guard.ready");
+    }
     appMainImageIndex = _dyld_image_count();
     __block void *handle = NULL;
     void (^load)(void) = ^{
@@ -817,6 +832,19 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
             return @"ContainerGuard could not initialize. Guest launch stopped.";
         }
         BBInspectorMark("native.container.guard.ready");
+    }
+    if (!isSideStore) {
+        NSString *sharedGroup = lcAppGroupPath.length
+            ? [lcAppGroupPath stringByAppendingPathComponent:@"LiveContainer/Data/AppGroup"]
+            : [docPath stringByAppendingPathComponent:@"Data/AppGroup"];
+        BBInspectorMark("native.guest.sandbox.guard.begin");
+        if (!GSGInstall(newHomePath, bundlePath, lcAppGroupPath, nil, sharedGroup, translatorPath)) {
+            BBInspectorMark("native.guest.sandbox.guard.failed");
+            return @"GuestSandboxGuard could not initialize. Guest launch stopped.";
+        }
+        unsigned indicators = GSGScanGuestExecutable(appBundle.executablePath);
+        if (indicators) BBInspectorMark("native.guest.sandbox.guard.indicators");
+        BBInspectorMark("native.guest.sandbox.guard.ready");
     }
     BBInspectorMark("native.dlopen.begin");
     // Preload executable to bypass RT_NOLOAD

@@ -9,6 +9,7 @@
 #include <sys/mman.h>
 #import "../../litehook/src/litehook.h"
 #import "LCMachOUtils.h"
+#import "GuestSandboxGuard/GuestSandboxGuard.h"
 #include "mach_excServer.h"
 #import "../utils.h"
 #import "../dyld_bypass_validation.h"
@@ -82,6 +83,9 @@ static inline int translateImageIndex(int origin) {
 }
 
 void* hook_dlsym(void * __handle, const char * __symbol) {
+    if (GSGShouldHideSymbol(__symbol, __builtin_return_address(0))) {
+        return 0;
+    }
     if(__handle == (void*)RTLD_MAIN_ONLY) {
         if(strcmp(__symbol, MH_EXECUTE_SYM) == 0) {
             if(!appExecutableFileTypeOverwritten) {
@@ -572,6 +576,9 @@ void *exception_handler(void *unused) {
 }
 
 void *jitless_hook_dlopen(const char *path, int mode) {
+    if (GSGShouldDenyDlopen(path, __builtin_return_address(0))) {
+        return NULL;
+    }
     searchDyldFunctions();
     if (!excPort) {
         ensureBreakpointExceptionHandler();

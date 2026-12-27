@@ -81,6 +81,8 @@ int main(int argc, char **argv) {
     DENIED(cg_openat(parent, "A/../AB/secret", O_RDONLY) < 0);
     DENIED(cg_open("data/A/dangling", O_CREAT|O_WRONLY, 0600) < 0);
     DENIED(cg_open("data/AB/new", O_CREAT|O_WRONLY, 0600) < 0);
+    DENIED(cg_symlink("../../AB/secret", "data/A/tmp/escape") < 0);
+    DENIED(cg_symlinkat("../../AB/secret", AT_FDCWD, "data/A/tmp/escapeat") < 0);
     DENIED(cg_open("data/A/LCContainerInfo.plist", O_RDONLY) < 0);
     DENIED(cg_fopen("group/LiveContainer/config", "w") == NULL);
     DENIED(cg_opendir("host/Documents/Applications/Other.app") == NULL);

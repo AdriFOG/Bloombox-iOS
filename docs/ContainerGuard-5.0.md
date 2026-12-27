@@ -52,6 +52,8 @@ Las rutas parten de la raíz del repositorio. Xcode ya incorpora el grupo sincro
 
 ## Límites y prueba en dispositivo
 
+El escape de sandbox del proceso anfitrión (`worse_query`, `bad_query`, `hotd0g`) se trata aparte en [GuestSandboxGuard](GuestSandboxGuard.md). Esa capa se instala en cada invitada aunque ContainerGuard esté apagado.
+
 El filtro opera dentro del mismo proceso. Las llamadas directas al sistema mediante `svc`, otras API sin interceptar, descriptores abiertos y cambios de ruta entre la comprobación y el uso quedan fuera de su alcance. Los objetos y punteros originales del proceso tampoco quedan aislados. Desactivar el filtro recupera el comportamiento previo, incluido el posible acceso a datos compartidos.
 
 Algunas apps pedirán iniciar sesión de nuevo. La protección conserva las credenciales antiguas sin copiarlas al nuevo espacio. El llavero reserva la etiqueta del elemento. Las apps que distinguen elementos por etiqueta o utilizan referencias persistentes pueden tener problemas. El portapapeles privado limita el intercambio habitual con otras apps. La protección de suites y portapapeles se limita a las llamadas interceptadas.
