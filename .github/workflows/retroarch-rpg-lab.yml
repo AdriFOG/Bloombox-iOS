@@ -22,6 +22,17 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: Integrations/RetroArch
+      - name: Install official Xcode Metal compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! xcrun --sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --sdk iphoneos metal --version
+          printf '#include <metal_stdlib>\nusing namespace metal;\nkernel void bm_probe(device uint *out [[buffer(0)]], uint id [[thread_position_in_grid]]) { out[id] = id; }\n' > "$RUNNER_TEMP/bm_probe.metal"
+          xcrun --sdk iphoneos metal -c -target air64-apple-ios16.0 "$RUNNER_TEMP/bm_probe.metal" -o "$RUNNER_TEMP/bm_probe.air"
+          test -s "$RUNNER_TEMP/bm_probe.air"
       - name: Verify pinned sources and build only RetroArch and EasyRPG
         shell: bash
         run: |
