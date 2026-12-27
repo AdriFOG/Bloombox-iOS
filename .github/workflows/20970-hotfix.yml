@@ -1,0 +1,798 @@
+name: BloomBox - 5.2.1 Login Hotfix
+
+on:
+  push:
+    branches:
+      - hotfix/bloomsign-20970
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bloom-hotfix-521-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  nightly_preflight:
+    name: Check for new nightly commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          commits=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease and (.tag_name | startswith("nightly-"))) | .target_commitish')
+          if grep -Fxq "$GITHUB_SHA" <<< "$commits"; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+  bloomsign_source:
+    name: Compile pinned BloomSign engine from source
+    if: >-
+      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (github.ref == 'refs/heads/feature/bloomsign-integration' || ((github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/hotfix/bloomsign-20970') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') || github.head_ref == 'feature/4.2-bloomperformance' || github.ref == 'refs/heads/feature/modules-special-apps' || github.head_ref == 'feature/modules-special-apps') }}
+    runs-on: ${{ ((github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/hotfix/bloomsign-20970') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') && 'macos-26-intel' || 'macos-latest' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: LiveContainer/SideStore
+          ref: 044bd72ad4eb270c3900bd04dc6f508d0ac474db
+          path: bloomsign-source
+          submodules: recursive
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+      - name: Verify source and add BloomSign engine API
+        run: |
+          set -euo pipefail
+          test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
+          python3 Vendor/BloomSign/Login/integrate.py bloomsign-source
+          python3 Tests/anisette-login/test_login.py bloomsign-source
+          cat Vendor/BloomSign/BloomSignEngineV1.swift Vendor/BloomSign/BloomSignAuthHandler.swift >> "bloomsign-source/AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
+          cat Vendor/BloomSign/BloomSignInstallHandler.swift >> "bloomsign-source/AltStore/Managing Apps/AppManager.swift"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("bloomsign-source/SideStore/Core/Operations/PipelineOperations/RemoveAppExtensionsOperation.swift")
+          s = p.read_text()
+          old = "if let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {"
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, "if !(handler is BloomSignInstallHandler), let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {"))
+          PY
+      - name: Cache pinned Swift package downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: bloomsign-spm-${{ runner.os }}-${{ runner.arch }}-xcode26.6-044bd72a-${{ hashFiles('bloomsign-source/**/Package.resolved') }}
+      - name: Build source engine and package IPA
+        run: |
+          set -euo pipefail
+          brew install ldid
+          cd bloomsign-source
+          for attempt in 1 2 3; do
+            if make build 2>&1 | tee "$RUNNER_TEMP/bloomsign-build.log"; then
+              break
+            fi
+            if [ "$attempt" = 3 ] || ! grep -Eq 'Could not resolve package dependencies|badResponseStatusCode\(618\)' "$RUNNER_TEMP/bloomsign-build.log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 15))"
+          done
+          app=SideStore.xcarchive/Products/Applications/SideStore.app
+          test -s "$app/SideStore"
+          /usr/libexec/PlistBuddy -c 'Add :BloomSignSourceAPIVersion integer 1' "$app/Info.plist"
+          make fakesign
+          make ipa
+          test -s SideStore.ipa
+          shasum -a 256 SideStore.ipa > SideStore.ipa.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BloomSign-source-engine
+          path: |
+            bloomsign-source/SideStore.ipa
+            bloomsign-source/SideStore.ipa.sha256
+  build:
+    needs: [nightly_preflight, bloomsign_source]
+    if: >-
+      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')) }}
+    name: Build using xcodebuild command
+    # The two arm64 attempts for the bridge failed before checkout.
+    runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || ((github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/hotfix/bloomsign-20970') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') && 'macos-26-intel' || 'macos-latest' }}
+    env:
+      scheme: LiveContainer
+      archive_path: archive
+    outputs:
+      scheme: ${{ steps.scheme.outputs.scheme }}
+      archive_path: ${{ env.archive_path }}
+      artifact: ${{ env.scheme }}.ipa
+      artifact2: ${{ env.scheme }}+SideStore.ipa
+    steps:
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ (github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/hotfix/bloomsign-20970') && '26.6' || '26.2' }}
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Test remote source directory and opt-in policy
+        run: python3 Tests/remote-source-directory/test_directory.py
+      - name: Test BloomStore round trip, validation, anchors and legacy export
+        run: python3 Tests/bloomstore/run.py
+      - name: Test host renewal reminder
+        run: python3 Tests/renewal-reminder/test_contract.py
+      - name: Verify release metadata
+        run: python3 Tests/branding-tests/test_versions.py
+      - name: Test Pre Shortcut presentation and cold launch fallback
+        run: python3 Tests/guest-shortcuts/test_webclip.py
+      - name: Test IPA extraction, cancellation and write failures
+        run: python3 Tests/bloom-scheduler/test_extraction.py
+      - name: Test update channel filtering and asset validation
+        run: |
+          swiftc LiveContainerSwiftUI/Utilities/BloomBoxRAMRelease.swift LiveContainerSwiftUI/Utilities/BloomBoxUpdateRelease.swift Tests/updater/main.swift -o "$RUNNER_TEMP/bloombox-updater-tests"
+          "$RUNNER_TEMP/bloombox-updater-tests"
+      - name: Validate guided tour destinations and topic identifiers
+        run: python3 Tests/guided-tour/test_contract.py
+      - name: Reject stale launcher media types
+        run: |
+          if grep -REn '(ManzanaWallpaperMedia|ManzanaAnimatedWallpaper)' LiveContainerSwiftUI --include='*.swift'; then
+            echo "::error::Obsolete wallpaper references remain in compiled Swift code"
+            exit 1
+          fi
+      - name: Validate LiveContainer 3.8.14 selective backport
+        run: python3 Tests/livecontainer-upstream-backport/test_contract.py
+      - name: Test GameBox compact music bridge
+        run: python3 Tests/gamebox-media-bridge/test_snapshot.py
+      - name: Exercise the Music button and card on an iPhone simulator
+        if: github.ref == 'refs/heads/feature/gamebox-media-bridge'
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          bash Tests/gamebox-media-bridge/simulator.sh
+      - name: Test BloomBox / MediaBloom shared app labels
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxMediaTags.swift Tests/media-labels/main.swift -o "$RUNNER_TEMP/bloombox-media-label-tests"
+          "$RUNNER_TEMP/bloombox-media-label-tests"
+          python3 Tests/media-labels/test_contract.py
+      - name: Validate simultaneous-audio opt-in, guest isolation and session hooks
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxAudioMixStore.swift Tests/audio-mix/main.swift -o "$RUNNER_TEMP/bloombox-audio-mix-tests"
+          "$RUNNER_TEMP/bloombox-audio-mix-tests"
+          python3 Tests/audio-mix/test_contract.py
+      - name: Test BloomBox guest language discovery and per-app JIT routing
+        run: |
+          swiftc -parse-as-library LiveContainerSwiftUI/Models/BloomBoxGuestLanguageCatalog.swift Tests/guest-language/main.swift -o "$RUNNER_TEMP/bloombox-language-tests"
+          "$RUNNER_TEMP/bloombox-language-tests"
+          python3 Tests/guest-language/test_contract.py
+      - name: Test iOS Files IPA destination routing
+        run: python3 Tests/ipa-file-routing/test_routing.py
+      - name: Test Husk APK imports, orientation, and staged JIT launch
+        run: python3 Tests/husk-apk/test_husk_launch.py
+      - name: Test Android Port Store discovery, badges and APK install handoff
+        run: python3 Tests/port-store/test_port_store.py
+      - name: Test iPhone-only port feed in BloomBox App Store
+        run: python3 Tests/ios-port-store/test_ios_ports.py
+      - name: Test Husk Android Files UI and retired orange shortcut
+        run: python3 Tests/android-files/test_android_files.py
+      - name: Test unified Files choices and iOS per-app data access
+        run: python3 Tests/ios-files/test_ios_files.py
+      - name: Test Husk scoped storage and engine -data folders in Swift
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxFileStore.swift Tests/android-files/main.swift -o "$RUNNER_TEMP/bloombox-husk-path-tests"
+          "$RUNNER_TEMP/bloombox-husk-path-tests"
+      - name: Test BloomBox 3.3 GameBox and visual design contracts
+        run: python3 Tests/stability-polish/test_contract.py
+      - name: Test BloomBox 1 GB temporary storage cleanup and safety
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxFileStore.swift Tests/bloombox-temp-cleanup/main.swift -o "$RUNNER_TEMP/bloombox-temp-tests"
+          "$RUNNER_TEMP/bloombox-temp-tests"
+      - name: Test Kirby installation animation, five-second hold and gift reveal
+        run: python3 Tests/ipa-install-celebration/test_install_celebration.py
+      - name: Test independent BloomBox Files engine and legacy data
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxFileStore.swift Tests/manzana-files/main.swift -o "$RUNNER_TEMP/bloombox-files-tests"
+          "$RUNNER_TEMP/bloombox-files-tests"
+      - name: Test backup archive roundtrip and unsafe inputs
+        run: |
+          clang -fobjc-arc -framework Foundation -larchive -I LiveContainerSwiftUI/Utilities Tests/backup-tests/main.m LiveContainerSwiftUI/Utilities/BloomBoxArchive.m -o "$RUNNER_TEMP/bloombox-backup-tests"
+          "$RUNNER_TEMP/bloombox-backup-tests"
+      - name: Test RAM+ validation
+        run: |
+          swiftc LiveContainerSwiftUI/Utilities/BloomBoxRAMValidation.swift Tests/ram-validation/main.swift -o "$RUNNER_TEMP/ram-validation-tests"
+          "$RUNNER_TEMP/ram-validation-tests"
+      - name: Test BloomBox widget picker persisted ordering
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxWidgetGalleryPolicy.swift Tests/widget-gallery/main.swift -o "$RUNNER_TEMP/bloombox-widget-gallery-tests"
+          "$RUNNER_TEMP/bloombox-widget-gallery-tests"
+      - name: Verify BloomBox JIT bridge across Objective-C and Swift
+        run: python3 Tests/jit-bridge-tests/test_bridge.py
+      - name: Audit retired Strata modules and preserve upstream notices
+        run: python3 Scripts/audit-bloombox-independent-launcher.py
+      - name: Test BloomBox original-code attribution terms
+        run: python3 Tests/attribution-tests/test_attribution.py
+      - name: Test localized InfoPlist.strings conversion and branding
+        run: python3 Tests/branding-tests/test_localized_names.py
+      - name: Validate pinned upstream provenance inventory
+        run: python3 Tests/provenance-tests/test_manifest.py
+      - name: Guard new BloomBox code from direct LiveContainer / SideStore coupling
+        run: python3 Tests/upstream-boundaries-tests/test_boundaries.py
+      - name: Verify essential BloomSign settings and hidden Lab routes
+        run: python3 Tests/bloomsign-settings/test_visibility.py
+      - name: Test portable host and signer bridge contracts
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxIntegrationContracts.swift Tests/integration-contracts/main.swift -o "$RUNNER_TEMP/bloombox-integration-tests"
+          "$RUNNER_TEMP/bloombox-integration-tests"
+      - name: Validate offline BloomBox News store logos
+        run: python3 Tests/news-brand-icons/test_icons.py
+      - name: Test BloomBox Home app-policy persistence and localized search
+        run: |
+          swiftc -O LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeAppPolicy.swift Tests/home-app-policy/main.swift -o "$RUNNER_TEMP/bloombox-home-app-policy-tests"
+          set -o pipefail
+          "$RUNNER_TEMP/bloombox-home-app-policy-tests" | tee "$RUNNER_TEMP/order.txt"
+          ls -d /Applications/Xcode*.app >> "$RUNNER_TEMP/order.txt"
+      - name: Preserve synthetic performance checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomPerformance-checks
+          path: ${{ runner.temp }}/order.txt
+      - name: Guard extracted Home app-menu boundary and saved-state keys
+        run: python3 Tests/home-menu-tests/test_bridge.py
+      - name: Guard Home guest and preferences adapter boundary
+        run: python3 Tests/home-adapter-tests/test_adapter.py
+      - name: Test host-independent guest key indexing and duplicate handling
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeGuestIndex.swift Tests/home-guest-index/main.swift -o "$RUNNER_TEMP/bloombox-home-guest-index-tests"
+          "$RUNNER_TEMP/bloombox-home-guest-index-tests"
+      - name: Verify BloomBox expiry reminder module migration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("LiveContainerSwiftUI/Views")
+          center=(root/"BloomBox/BloomBoxExpiryReminderCenter.swift").read_text()
+          settings=(root/"BloomBox/BloomBoxExpiryReminderSettings.swift").read_text()
+          assert "final class BloomBoxExpiryReminderCenter" in center
+          assert "struct BloomBoxExpiryReminderSettings" in settings
+          assert "typealias ManzanaExpiryReminderCenter" in center
+          assert "typealias ManzanaExpiryReminderSettings" in settings
+          assert "ManzanaSideStoreExpiryRemindersEnabled" in center
+          assert "manzana.expiry." in center
+          assert not (root/"ManzanaExpiryReminderCenter.swift").exists()
+          assert not (root/"ManzanaExpiryReminderSettings.swift").exists()
+          print("BloomBox SideStore expiry UI preserves existing notification and Live Activity data")
+          PY
+      - name: Verify BloomBox Home host and future feature reservation
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("LiveContainerSwiftUI/Views")
+          host = (root / "BloomBox/BloomBoxLauncherRoot.swift").read_text()
+          assert "struct BloomBoxLauncherRootView: View" in host
+          assert "typealias LiveBoardRootView = BloomBoxLauncherRootView" in host
+          for term in ("LCAppListView(openInterface:", "BloomBoxLaunchPreferences.resetForNewProcess",
+                       "BloomBoxInterfaceView(", "onSelect: selectInterface", 'BloomBoxLaunchPreferences.setAutoGameBox'):
+              assert term in host, term
+          interface = (root / "BloomBox/BloomBoxInterfaceView.swift").read_text()
+          assert "case ios, minimal, gamebox" in interface
+          assert "return [.ios, .minimal, .gamebox]" in interface
+          assert "onSelect(appearance.rawValue)" in interface
+          assert 'value: "hybrid"' not in host
+          app_list = (root / "AppList/LCAppListView.swift").read_text()
+          assert 'liveBoardMode == "reserved"' in app_list
+          assert "BloomBoxReservedSection(" in app_list
+          assert not (root / "LiveBoard.swift").exists()
+          print("Native Home host has iOS Home/Minimal/GameBox choices and preserves reserved route")
+          PY
+      - name: Reject removed stock ribbon wallpapers from the active launcher
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          home = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeScreen.swift").read_text()
+          visuals = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxLauncherVisuals.swift").read_text()
+          assert 'wallpaperStyle = "black"' in home
+          assert 'LiveBoardRibbonWallpaper' not in home + visuals
+          assert 'Text("Red ribbons")' not in home
+          assert 'Text("Blue ribbons")' not in home
+          assert '@AppStorage("LiveBoardWallpaperStyle"' in home
+          composition = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeComposition.swift").read_text()
+          assert "BloomBoxHomeWallpaper(style: wallpaperStyle" in home
+          assert "BloomBoxAnimatedWallpaper(url:" in composition
+          print("No bundled stock ribbons; user wallpapers and persisted keys retained.")
+          PY
+      - name: Verify BloomBox native Home entry and visual controls
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("LiveContainerSwiftUI/Views")
+          home = (root / "BloomBox/BloomBoxHomeScreen.swift").read_text()
+          chrome = (root / "BloomBox/BloomBoxHomeChrome.swift").read_text()
+          assert "struct BloomBoxHomeScreen: View" in home
+          assert "typealias LiveBoardHomeScreen = BloomBoxHomeScreen" in home
+          assert not (root / "LiveBoardHomeScreen.swift").exists()
+          for name in ("BloomBoxHomeInstallationNotice", "BloomBoxHomeWelcome",
+                       "BloomBoxHomeEditorToolbar"):
+              assert "struct " + name in chrome, name
+              assert name + "(" in home, name
+          assert "accessibilityValue" in chrome and "minHeight: 44" in chrome
+          print("BloomBox native Home, installation and toolbar controls are isolated")
+          PY
+      - name: Check independent BloomBox folder UI
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          home = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeScreen.swift").read_text()
+          panel = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxFolderPanel.swift").read_text()
+          assert "BloomBoxFolderPanel(" in home
+          assert "struct BloomBoxFolderPanel<Icon: View>: View" in panel
+          assert "folder.apps.indices.contains(position)" in panel
+          assert "home.folder.close" in panel
+          print("Folder UI is hosted in its own BloomBox component")
+          PY
+      - name: Verify extracted launcher interaction components
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          home = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeScreen.swift").read_text()
+          effects = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxLauncherInteractions.swift").read_text()
+          for name in ("BloomBoxAliveIconFrames", "BloomBoxAliveEntrance",
+                       "BloomBoxWidgetMediaPresentation", "BloomBoxWidgetInteraction",
+                       "BloomBoxLivingMotion", "BloomBoxThemeShareSheet"):
+              assert "struct " + name in effects, name
+              assert "struct " + name not in home, name
+          assert "func liveBoardAppKey(" in effects
+          assert "struct BloomBoxHomeScreen: View" in home
+          print("BloomBox interaction effects are isolated from Home")
+          PY
+      - name: Verify shared launcher visual surfaces
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          home = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeScreen.swift").read_text()
+          visual = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxLauncherVisuals.swift").read_text()
+          for required in ("struct LiveBoardHomeIcon: View", "struct LiveBoardIconImage: View",
+                           "struct LiveBoardMoveDropDelegate: DropDelegate",
+                           "func liveBoardGlass("):
+              assert required in visual, required
+          assert "struct LiveBoardHomeIcon: View" not in home
+          assert "struct LiveBoardMoveDropDelegate: DropDelegate" not in home
+          print("BloomBox launcher visual surfaces loaded from one module")
+          PY
+      - name: Verify independent BloomBox JIT coordinator and pairing source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("LiveContainerSwiftUI/Views")
+          for legacy,modern,old,new in (
+              ("LiveBoardBuiltInJIT.swift","BloomBox/BloomBoxJITCoordinator.swift","LiveBoardBuiltInJIT","BloomBoxBuiltInJIT"),
+              ("LiveBoardJITSetup.swift","BloomBox/BloomBoxJITSetup.swift","LiveBoardJITSetup","BloomBoxJITSetup"),
+              ("ManzanaOnDevicePairing.swift","BloomBox/BloomBoxOnDevicePairing.swift","ManzanaOnDevicePairing","BloomBoxOnDevicePairing")):
+              assert not (root/legacy).exists(), legacy
+              code=(root/modern).read_text()
+              assert new in code and ("typealias "+old+" = "+new) in code, modern
+          assert "StrataJIT/jit-history.json" in (root/"BloomBox/BloomBoxJITCoordinator.swift").read_text()
+          print("BloomBox JIT and pairing components migrated with saved JIT history support")
+          PY
+      - name: Verify special-app module routes and host boundary
+        run: python3 Tests/special-apps/test_contract.py
+      - name: Verify installed tweaks manager integration
+        run: python3 Tests/tweaks-manager/test_contract.py
+      - name: Verify app-data factory reset isolation
+        run: python3 Tests/app-data-reset/test_contract.py
+      - name: Verify GameBox orientation recovery after portrait guests
+        run: python3 Tests/orientation-tests/test_gamebox_resume.py
+      - name: Check isolated BloomBox Modules and JIT UI
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          home = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeScreen.swift").read_text()
+          ui = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxModulesAndJIT.swift").read_text()
+          for name in ("BloomBoxModulesPanel", "BloomBoxJITGuestControlsView", "BloomBoxConnectivityModule"):
+              assert name in ui, name
+          assert "struct BloomBoxModulesPanel: View" not in home
+          assert "struct BloomBoxModulesPanel: View" in ui
+          print("BloomBox Modules and JIT UI are separate from Home")
+          PY
+      - name: Check launcher remote-store module boundaries
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          home = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeScreen.swift").read_text()
+          stores = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxRemoteStores.swift").read_text()
+          assert "struct BloomBoxHomeScreen: View" in home
+          assert "struct BloomBoxTweakStore: View" in stores
+          storefront = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxStorefront.swift").read_text()
+          assert "struct BloomBoxAppStore: View" in storefront
+          assert "struct BloomBoxAppStore: View" not in stores
+          assert "final class BloomBoxTweakCatalog: ObservableObject" in stores
+          assert "private final class BloomBoxTweakCatalog" not in stores
+          assert "struct BloomBoxTweakStore: View" not in home
+          assert "struct BloomBoxAppStore: View" not in home
+          print("BloomBox remote stores are separate from Home")
+          PY
+      - name: Test independent BloomBox App Library policy
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxAppLibraryPolicy.swift Tests/app-library/main.swift -o "$RUNNER_TEMP/bloombox-library-tests"
+          "$RUNNER_TEMP/bloombox-library-tests"
+      - name: Test BloomBox widget placement and existing saved layouts
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxWidgetLayout.swift Tests/home-widget-layout/main.swift -o "$RUNNER_TEMP/bloombox-widget-layout-tests"
+          "$RUNNER_TEMP/bloombox-widget-layout-tests"
+      - name: Test BloomBox News media cache budget and source policy
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxNewsCachePolicy.swift Tests/news-cache/main.swift -o "$RUNNER_TEMP/bloombox-news-cache-tests"
+          "$RUNNER_TEMP/bloombox-news-cache-tests"
+      - name: Check native News and widget module separation
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          home = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeScreen.swift").read_text()
+          news = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxNewsPage.swift").read_text()
+          widgets = Path("LiveContainerSwiftUI/Views/BloomBox/BloomBoxWidgetViews.swift").read_text()
+          assert "BloomBoxNewsPage(openSettings:" in home
+          assert "struct BloomBoxNewsPage: View" in news
+          assert "private struct BloomBoxRemoteNewsSection: View" in news
+          assert "struct BloomBoxGridWidgetView: View" in widgets
+          assert not Path("LiveContainerSwiftUI/Views/Manzana/ManzanaDesktopView.swift").exists()
+          print("News page and widget rendering no longer use the inherited Manzana source file")
+          PY
+      - name: Test BloomBox native icon placement around widgets
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeLayout.swift LiveContainerSwiftUI/Views/BloomBox/BloomBoxWidgetLayout.swift LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeIconReflow.swift Tests/home-icon-reflow/main.swift -o "$RUNNER_TEMP/bloombox-home-icon-reflow-tests"
+          "$RUNNER_TEMP/bloombox-home-icon-reflow-tests"
+      - name: Test BloomBox Home page navigation and widget retention
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeNavigation.swift Tests/home-navigation/main.swift -o "$RUNNER_TEMP/bloombox-home-navigation-tests"
+          "$RUNNER_TEMP/bloombox-home-navigation-tests"
+      - name: Test BloomBox native Home layout and legacy data
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeLayout.swift Tests/home-layout/main.swift -o "$RUNNER_TEMP/bloombox-home-layout-tests"
+          "$RUNNER_TEMP/bloombox-home-layout-tests"
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeLayout.swift Tests/home-native-layout/main.swift -o "$RUNNER_TEMP/bloombox-home-native-tests"
+          "$RUNNER_TEMP/bloombox-home-native-tests"
+      - name: Test BloomBox animated media imports and legacy wallpapers
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxMotionMedia.swift Tests/wallpaper/main.swift -o "$RUNNER_TEMP/bloombox-wallpaper-tests"
+          "$RUNNER_TEMP/bloombox-wallpaper-tests"
+      - name: Test app appearance storage and legacy icon migration
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBoxAppAppearanceStorage.swift Tests/app-appearance/main.swift -o "$RUNNER_TEMP/bloombox-app-appearance-tests"
+          "$RUNNER_TEMP/bloombox-app-appearance-tests"
+      - name: Test built-in app folder moves and persistence
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxHomeLayout.swift Tests/home-builtins-folders/main.swift -o "$RUNNER_TEMP/home-folder-tests"
+          "$RUNNER_TEMP/home-folder-tests"
+      - name: Test RAM+ Apple request planning
+        run: |
+          swiftc SideStoreSupport/BloomBoxRAMPortal.swift Tests/ram-portal/main.swift -o "$RUNNER_TEMP/ram-portal-tests"
+          "$RUNNER_TEMP/ram-portal-tests"
+      - name: Test latest BloomBox release discovery and installer safety
+        run: |
+          swiftc LiveContainerSwiftUI/Utilities/BloomBoxRAMRelease.swift Tests/ram-release/main.swift -o "$RUNNER_TEMP/ram-release-tests"
+          "$RUNNER_TEMP/ram-release-tests"
+      - name: Verify complete English UI translations
+        run: |
+          python3 Tests/english-localization/test_english.py
+          plutil -lint Resources/en.lproj/Localizable.strings
+      - name: Test direct-upstream dependency validation (offline)
+        run: python3 -m unittest discover -s Tests/dependency-source-tests -p 'test_*.py' -v
+      - name: Restore pinned StikJIT and runtime dependencies
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.bloomsign_source.result }}" = success ]; then
+            # BloomSign source artifact replaces the mutable SideStore nightly.
+            # Preserve SHA-256 checks for every other pinned dependency.
+            python3 Scripts/fetch-bundled-dependencies.py --only \
+              Vendor/StikJIT/idevice/libidevice_ffi.a \
+              Resources/BundledRuntime/LiveExec32.ipa dylibify
+          else
+            python3 Scripts/fetch-bundled-dependencies.py
+          fi
+      - name: Test Local VPN Auto Fix safeguards
+        run: python3 Tests/jit-vpn-autofix/test_contract.py
+      - name: Test JIT debugger protocol and MeloNX 2.6 profile
+        run: |
+          swiftc ShareExtension/BloomBoxJITScriptSafety.swift LiveContainerSwiftUI/Utilities/BloomBoxMeloNXProfile.swift Tests/jit-script-tests/main.swift -o "$RUNNER_TEMP/jit-script-tests"
+          "$RUNNER_TEMP/jit-script-tests"
+          "$RUNNER_TEMP/jit-script-tests" melonx
+      - name: Check BloomBox JIT helper entry point
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          worker = Path("ShareExtension/BloomBoxJITWorker.swift").read_text()
+          packager = Path("Scripts/embed-jit-helper.py").read_text()
+          assert "@objc(BloomBoxJITRequestHandler)" in worker
+          assert "'NSExtensionPrincipalClass': 'BloomBoxJITRequestHandler'" in packager
+          assert "'CFBundleDisplayName'] = 'BloomBox JIT Helper'" in packager
+          assert "StrataJITRequestHandler" not in packager
+          print("PASS: packaged JIT extension points at BloomBox's worker")
+          PY
+      - name: Test BloomBox remote pairing validation and migration
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBoxRemotePairingRecord.swift Tests/jit-tests/main.swift -o "$RUNNER_TEMP/bloombox-pairing-tests"
+          "$RUNNER_TEMP/bloombox-pairing-tests"
+      - name: Test JITLess recovery wiring
+        run: python3 Tests/jitless-recovery/test_contract.py
+      - name: Test BloomBox account onboarding policy
+        run: |
+          swiftc LiveContainerSwiftUI/Utilities/BloomBoxAccountPolicy.swift Tests/account-onboarding/main.swift -o "$RUNNER_TEMP/bloombox-account-tests"
+          "$RUNNER_TEMP/bloombox-account-tests"
+      - name: Test SideStore login Anisette policy
+        run: |
+          python3 Tests/anisette-login/test_login.py
+      - name: Test remote Game compatibility profiles
+        run: |
+          swiftc LiveContainerSwiftUI/Utilities/BloomBoxGameProfileSchema.swift Tests/remote-game-profiles/main.swift -o "$RUNNER_TEMP/game-profiles-tests"
+          "$RUNNER_TEMP/game-profiles-tests"
+
+      - name: Test GameBox wallpaper registry identity and safety
+        run: |
+          swiftc LiveContainerSwiftUI/Utilities/BloomBoxWallpaperRuleSchema.swift Tests/gamebox-wallpaper-rules/main.swift -o "$RUNNER_TEMP/gamebox-wallpaper-rules-tests"
+          "$RUNNER_TEMP/gamebox-wallpaper-rules-tests"
+      - name: Validate full GameBox wallpaper catalog (fixture + live feed)
+        run: |
+          swiftc LiveContainerSwiftUI/Utilities/BloomBoxWallpaperRuleSchema.swift Tests/gamebox-wallpaper-rules/real-catalog/main.swift -o "$RUNNER_TEMP/gamebox-real-catalog-tests"
+          "$RUNNER_TEMP/gamebox-real-catalog-tests" Tests/gamebox-wallpaper-rules/fixtures/catalog.json
+          curl -fLsS --retry 2 --connect-timeout 10 --max-time 30 \
+            "https://raw.githubusercontent.com/AdriFOG/Bloombox-Remote-Systems/main/catalog/gamebox-wallpaper-rules.json" \
+            -o "$RUNNER_TEMP/live-gamebox-wallpaper-rules.json"
+          "$RUNNER_TEMP/gamebox-real-catalog-tests" "$RUNNER_TEMP/live-gamebox-wallpaper-rules.json"
+      - name: Verify retired GameBox is absent and a reserved slot remains
+        run: python3 Tests/reserved-section/test_contract.py
+      - name: Test BloomBox launcher startup fallback
+        run: |
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxLauncherPreferences.swift Tests/launcher-preferences/main.swift -o "$RUNNER_TEMP/bloombox-launcher-preferences-tests"
+          "$RUNNER_TEMP/bloombox-launcher-preferences-tests"
+      - name: Verify reusable native BloomBox UI modules
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("LiveContainerSwiftUI/Views")
+          mapping = {
+              "LiveBoardAppCustomization.swift": "BloomBox/BloomBoxAppCustomization.swift",
+              "LiveBoardIconEdges.swift": "BloomBox/BloomBoxIconEdges.swift",
+              "LiveBoardIconStore.swift": "BloomBox/BloomBoxIconStore.swift",
+              "LiveBoardOrientation.swift": "BloomBox/BloomBoxOrientation.swift",
+              "LiveBoardLaunchAction.swift": "BloomBox/BloomBoxLaunchAction.swift",
+          }
+          for old, new in mapping.items():
+              assert not (root / old).exists(), old
+              assert (root / new).is_file(), new
+          assert (root / "BloomBox/BloomBoxReservedSection.swift").is_file()
+          print("Original BloomBox Home, icons and guest orientation retained")
+          PY
+      - name: Test guest scene orientation and viewport sizing
+        run: |
+          swiftc LiveContainerSwiftUI/Utilities/BloomBoxGuestSceneGeometry.swift Tests/orientation-tests/main.swift -o "$RUNNER_TEMP/bloombox-orientation-tests"
+          "$RUNNER_TEMP/bloombox-orientation-tests"
+      - name: Install Rust toolchain for on-device pairing
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Compile BloomBox on-device pairing library
+        run: bash Scripts/build-ondevice-pairing.sh
+      - name: Render BloomBox icon before compiling
+        run: swift Scripts/generate-bloombox-icon.swift
+      - name: Set Scheme
+        id: scheme
+        run: |
+          if [ $scheme = default ]
+          then
+            scheme_list=$(xcodebuild -list -json | tr -d "\n")
+            scheme=$(echo $scheme_list | ruby -e "require 'json'; puts JSON.parse(STDIN.gets)['project']['targets'][0]")
+            echo Using default scheme: $scheme
+          else
+            echo Using configured scheme: $scheme
+          fi
+          echo "scheme=$scheme" >> $GITHUB_OUTPUT
+      - name: Set filetype_parameter
+        id: filetype_parameter
+        run: |
+          filetype_parameter=`ls -A | grep -i \\.xcworkspace\$ && echo workspace || echo project`
+          echo "filetype_parameter=$filetype_parameter" >> $GITHUB_OUTPUT
+      - name: Set file_to_build
+        id: file_to_build
+        run: |
+          file_to_build=`ls -A | grep -i \\.xcworkspace\$ || ls -A | grep -i \\.xcodeproj\$`
+          file_to_build=`echo $file_to_build | awk '{$1=$1;print}'`
+          echo "file_to_build=$file_to_build" >> $GITHUB_OUTPUT
+      - name: Archive
+        env:
+          scheme: ${{ steps.scheme.outputs.scheme }}
+          filetype_parameter: ${{ steps.filetype_parameter.outputs.filetype_parameter }}
+          file_to_build: ${{ steps.file_to_build.outputs.file_to_build }}
+        run: |
+          # Capture all compiler diagnostics: xcpretty used to hide the useful
+          # Swift error when the archive step failed.
+          archive_log="$RUNNER_TEMP/bloombox-archive.log"
+          if xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -"$filetype_parameter" "$file_to_build" -sdk iphoneos -arch arm64 -configuration Release > "$archive_log" 2>&1; then
+            echo "Archive succeeded"
+            tail -n 15 "$archive_log"
+          else
+            echo "::error::BloomBox archive failed; diagnostic lines follow."
+            grep -nE 'error:|fatal error|BUILD FAILED|CompileSwift|SwiftCompile|Undefined symbols|Killed:|signal 9' "$archive_log" | tail -n 75 || true
+            echo "--- Last 140 lines of complete xcodebuild output ---"
+            tail -n 140 "$archive_log"
+            exit 1
+          fi
+      - name: Tar Build Artifact
+        run: tar -cvf "$archive_path.xcarchive.tar" "$archive_path.xcarchive"
+      - name: Upload a Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.archive_path }}.xcarchive.tar
+          path: ${{ env.archive_path }}.xcarchive.tar
+      - name: Retrieve compiled BloomSign source engine
+        if: needs.bloomsign_source.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: BloomSign-source-engine
+          path: source-engine
+      - name: Require native engine for main and performance builds
+        if: ((github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/hotfix/bloomsign-20970') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries' || github.ref == 'refs/heads/feature/modules-special-apps') || github.head_ref == 'feature/4.2-bloomperformance' || github.head_ref == 'feature/modules-special-apps'
+        run: test "${{ needs.bloomsign_source.result }}" = success
+      - name: Check out pinned dylibify source for Intel packaging
+        if: runner.arch == 'X64'
+        uses: actions/checkout@v6
+        with:
+          repository: LiveContainer/dylibify
+          ref: 5daf713df9fb07724510490c88aa8e00061be14a
+          path: dylibify-source
+          persist-credentials: false
+      - name: Build Intel-native dylibify
+        if: runner.arch == 'X64'
+        run: |
+          set -euo pipefail
+          test "$(git -C dylibify-source rev-parse HEAD)" = 5daf713df9fb07724510490c88aa8e00061be14a
+          bash Scripts/build-intel-dylibify.sh dylibify-source "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/dylibify-intel" dylibify
+      - name: Create IPA
+        run: |
+          set -e
+          if [ "${{ needs.bloomsign_source.result }}" = success ]; then
+            (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
+            test -s source-engine/SideStore.ipa
+            mkdir -p tmp
+            cp source-engine/SideStore.ipa tmp/SideStore.ipa
+          fi
+          sh .github/build_github.sh
+          test -s Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore || {
+            echo '::error::Packaging did not produce the embedded SideStore executable.'
+            exit 1
+          }
+
+      - name: Preserve BloomBox branding in freshly compiled IPA
+        run: |
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ inputs.release__nightly }}" = true ]; then
+            export BLOOMBOX_RELEASE_TAG="nightly-${GITHUB_RUN_ID}-${GITHUB_SHA:0:12}"
+          fi
+          python3 Scripts/brand-bloombox-final-ipa.py "LiveContainer+SideStore.ipa"
+          python3 Scripts/brand-bloombox-final-ipa.py "LiveContainer.ipa"
+      - name: Verify shipped English launcher localization inside IPA
+        run: python3 Tests/english-localization/test_packaged_english.py "LiveContainer+SideStore.ipa"
+      - name: Verify Dynamic Island + SideStore IPA contents
+        run: python3 Scripts/verify-bloombox-ipa.py "LiveContainer+SideStore.ipa"
+
+      - name: Verify source engine marker in combined IPA
+        if: needs.bloomsign_source.result == 'success'
+        run: |
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile("LiveContainer+SideStore.ipa") as z:
+              base = "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/"
+              info = plistlib.loads(z.read(base + "Info.plist"))
+              assert info.get("BloomSignSourceAPIVersion") == 1
+              assert b"BloomSignEngineV1" in z.read(base + "SideStore")
+          PY
+      - name: Verify RAM+ requested by packaged executables
+        run: |
+          python3 Scripts/verify-ramplus-ipa.py "LiveContainer+SideStore.ipa"
+          python3 Scripts/verify-ramplus-ipa.py "LiveContainer.ipa"
+
+      - name: Upload a Build Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.scheme }}.ipa
+          path: ${{ env.scheme }}.ipa
+      
+      - name: Prepare BloomBox installer artifact
+        run: cp LiveContainer+SideStore.ipa BloomBox-SideStore-unsigned.ipa
+      - name: Upload BloomBox IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: BloomBox-SideStore-unsigned.ipa
+          path: BloomBox-SideStore-unsigned.ipa
+      - name: Upload LiveContainer+SideStore
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.scheme }}+SideStore.ipa
+          path: ${{ env.scheme }}+SideStore.ipa
+
+
+  publish_hotfix_521:
+    name: Verify, stage and publish v5.2.1
+    if: >-
+      ${{ github.event_name == 'push' && github.ref == 'refs/heads/hotfix/bloomsign-20970' && github.event.head_commit.message == 'release: BloomBox v5.2.1 login hotfix' }}
+    needs: [build, bloomsign_source]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: BloomBox-SideStore-unsigned.ipa
+          path: release
+      - name: Verify exact version, source, and BloomSign engine
+        run: |
+          set -euo pipefail
+          test "${{ needs.bloomsign_source.result }}" = success
+          test "$(cat BLOOMBOX_VERSION)" = v5.2.1
+          python3 Scripts/verify-bloombox-ipa.py release/BloomBox-SideStore-unsigned.ipa
+          python3 Tests/english-localization/test_packaged_english.py release/BloomBox-SideStore-unsigned.ipa
+          python3 - <<'PY'
+          import os, plistlib, zipfile
+          root = "Payload/LiveContainer.app/"
+          with zipfile.ZipFile("release/BloomBox-SideStore-unsigned.ipa") as z:
+              assert z.testzip() is None
+              host = plistlib.loads(z.read(root + "Info.plist"))
+              assert host["BloomBoxReleaseTag"] == "v5.2.1"
+              assert host["CFBundleShortVersionString"] == "5.2.1"
+              assert str(host["CFBundleVersion"]) == "52100"
+              assert host["BloomBoxBuildCommit"] == os.environ["GITHUB_SHA"]
+              assert host.get("CFBundleDisplayName") == "BloomBox"
+              engine = root + "Frameworks/SideStoreApp.framework/"
+              assert plistlib.loads(z.read(engine + "Info.plist")).get("BloomSignSourceAPIVersion") == 1
+              assert b"BloomSignEngineV1" in z.read(engine + "SideStore")
+              markers = [b"X-Apple-Client-App-Name", b"X-Apple-I-Client-Bundle-Id"]
+              bins = [z.read(n) for n in z.namelist() if n.endswith(("/SideStore", "/SideSign"))]
+              assert all(any(marker in data for data in bins) for marker in markers), "Missing SRP client headers in packaged engine"
+          PY
+          (cd release && sha256sum BloomBox-SideStore-unsigned.ipa > SHA256SUMS.txt)
+      - name: Ensure release tag is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v5.2.1" --jq '.[].ref')
+          if grep -Fxq 'refs/tags/v5.2.1' <<< "$tags"; then
+            echo "::error::v5.2.1 already exists; refusing to overwrite."
+            exit 1
+          fi
+          if gh release view v5.2.1 --repo "$GITHUB_REPOSITORY" --json isDraft >/dev/null 2>&1; then
+            echo "::error::Release already exists; refusing to overwrite."
+            exit 1
+          fi
+      - name: Stage verified hotfix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v5.2.1 release/BloomBox-SideStore-unsigned.ipa release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "BloomBox 5.2.1 — Login hotfix" --notes-file docs/BloomBox-5.2.1-Release-Notes.md
+      - name: Confirm remote bytes before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view v5.2.1 --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets \
+            | jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha and (.assets | length == 2)'
+          mkdir remote-check
+          gh release download v5.2.1 --repo "$GITHUB_REPOSITORY" --dir remote-check \
+            --pattern BloomBox-SideStore-unsigned.ipa --pattern SHA256SUMS.txt
+          cmp release/SHA256SUMS.txt remote-check/SHA256SUMS.txt
+          (cd remote-check && sha256sum -c SHA256SUMS.txt)
+          gh release edit v5.2.1 --repo "$GITHUB_REPOSITORY" --draft=false --latest
