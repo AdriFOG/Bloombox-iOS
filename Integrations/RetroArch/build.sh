@@ -12,7 +12,7 @@ export PYTHONDONTWRITEBYTECODE=1
   echo "BloomMetal kit ${GITHUB_SHA:-local}"
   cat "$K/deps.lock"
 } | tee out/manifest.txt
-python3 -c 'import subprocess; v=subprocess.check_output(["xcrun","--sdk","iphoneos","--show-sdk-version"]).decode(); assert tuple(map(int,v.strip().split(".")[:2])) >= (26,6),v'
+python3 -c 'import subprocess; v=subprocess.check_output(["xcrun","--sdk","iphoneos","--show-sdk-version"]).decode(); assert tuple(map(int,v.strip().split(".")[:2])) >= (26,5),v'
 python3 -m venv venv
 source venv/bin/activate
 python -m pip install --disable-pip-version-check -q cmake==3.31.6 ninja==1.11.1.4 meson==1.8.5

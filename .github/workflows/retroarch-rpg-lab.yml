@@ -13,10 +13,10 @@ concurrency:
 jobs:
   ios:
     if: github.repository == 'AdriFOG/Bloombox-iOS' && contains(github.event.head_commit.message, '[ra-build]')
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -36,29 +36,29 @@ jobs:
           cd "$RUNNER_TEMP/lab/out"
           cat > "$RUNNER_TEMP/recipient.pem" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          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
+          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
           -----END CERTIFICATE-----
           CERT
           "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -binary -aes256 -in BM-RPG-Lab.ipa -outform DER -out BM-RPG-Lab.cms "$RUNNER_TEMP/recipient.pem"
