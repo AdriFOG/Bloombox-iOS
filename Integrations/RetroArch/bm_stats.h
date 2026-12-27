@@ -4,6 +4,10 @@
 #include "bm_present.h"
 @interface BMRAStats : NSObject {
 @public
+#ifdef BMRA_VT
+   bool requestVT, submittedVT, bypassVT;
+   id probe;
+#endif
    bm_source source;
    bm_kind kind;
    unsigned width, height;
@@ -14,6 +18,18 @@
 @end
 @implementation BMRAStats
 @end
+
+#ifdef BMRA_VT
+static void bmra_cancel(BMRAStats *session)
+{
+   if (!session || !session->requestVT) return;
+   session->requestVT = false;
+   session->bypassVT = true;
+   if (@available(iOS 26.0, *))
+      ((BMVTProbe *)session->probe).cancelled = YES;
+   session->probe = nil;
+}
+#endif
 
 static void bmra_attach(BMRAStats *session, id<MetalPresentedDrawable> drawable)
 {
@@ -55,6 +71,18 @@ static void bmra_label(BMRAStats *session, char *text, size_t capacity,
                "D %u  ? %u  Submit->display %.1f ms\n",
                stats.native, stats.repeated, stats.generated, stats.total,
                stats.dropped, stats.unknown, stats.submit_ms);
+#ifdef BMRA_VT
+      if (session->bypassVT)
+         snprintf(session->label + strlen(session->label), sizeof(session->label) - strlen(session->label), "VT bypass\n");
+      else if (session->requestVT)
+      {
+         NSString *status = @"unavailable";
+         if (@available(iOS 26.0, *))
+            status = ((BMVTProbe *)session->probe).report ?: @"sampling";
+         size_t used = strlen(session->label);
+         snprintf(session->label + used, sizeof(session->label) - used, "VT %s\n", status.UTF8String);
+      }
+#endif
       session->updated = now;
    }
    snprintf(text, capacity, "%s%.*s", session->label,

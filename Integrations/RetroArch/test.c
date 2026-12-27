@@ -26,8 +26,35 @@ static void cadence(unsigned hz, bm_kind secondary, bool drop)
    assert(fabs(s.interval_ms - 1000.0/s.total) < 1e-6);
 }
 
+#ifdef TEST_VT
+#include "bm_color.h"
+static void test_color(void)
+{
+   const uint8_t rgb565[8] = {0,248, 224,7, 31,0, 255,255};
+   uint8_t bgra[20] = {0}, y[6] = {0}, uv[3] = {0};
+   assert(bm_valid_image(320,240,672,2) && bm_valid_image(640,480,2560,4));
+   assert(!bm_valid_image(320,240,1279,4) && !bm_valid_image(320,240,1280,3));
+   assert(!bm_valid_image(1280,1280,5120,4) && !bm_valid_image(0,240,672,2));
+   assert(bm_pair_ok(0,0.016) && !bm_pair_ok(1,1) && !bm_pair_ok(0,0.11));
+   bm_bgra(bgra,rgb565,2,2,2,8);
+   assert(bgra[2]==255 && bgra[5]==255 && bgra[8]==255 && bgra[15]==255);
+   bm_nv12(bgra,2,2,y,3,uv,3,false);
+   assert(y[0]==63 && y[1]==173 && !y[2] && y[3]==32 && y[4]==235);
+   assert(uv[0]==128 && uv[1]==128 && !uv[2]);
+   const uint8_t rgb[16] = {0,0,255,0, 0,0,255,0, 0,0,255,0, 0,0,255,0};
+   bm_bgra(bgra,rgb,2,2,4,8);
+   assert(bgra[2]==255 && bgra[3]==255);
+   bm_nv12(bgra,2,2,y,3,uv,3,true);
+   assert(y[0]==54 && uv[0]==99 && uv[1]==255);
+   puts("PASS: RGB565, XRGB8888, BGRA, video/full NV12, stride, budgets and pair timing");
+}
+#endif
+
 int main(void)
 {
+#ifdef TEST_VT
+   test_color();
+#endif
    bm_source src = {0};
    bm_meter a = {0}, b = {0};
    bm_stats s;
