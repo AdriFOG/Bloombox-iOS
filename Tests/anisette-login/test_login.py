@@ -38,6 +38,8 @@ if len(sys.argv) > 1:
     auth = (src / "DeveloperPortal/Authentication.swift").read_text()
     assert 'codeAlreadySent: pushedCode' in auth and 'PushedCodeState.handled' in auth
     assert 'try BBLoginAttempt.current?.rejection' in auth
+    assert auth.count('BBLoginClientIdentity.apply(to: &request, operation: requestParameters["o"] as? String,') == 1
+    assert 'bundleIdentifier: Bundle.main.bundleIdentifier' in auth
     assert "bbEnrollmentStillValid(enrollment, selected: recovery.selected)" in op
     assert op.index("bbCommitEnrollment(enrollment, selected: recovery.selected)") < op.index("AuthManager.shared.adsid = session.dsid")
     provider = (tree / "SideStore/Core/Anisette/AnisetteProvider.swift").read_text()

@@ -68,6 +68,25 @@ import FoundationNetworking
             precondition(Issue(.verification, code).action != .sync)
             precondition(Issue(.portal, code).action != .sync)
         }
+        // The SRP exchanges identify the real app and no other requests change.
+        for operation in ["init", "complete", "apptokens", "", "verify"] {
+            var request = URLRequest(url: URL(string: "https://example.invalid/grandslam")!)
+            request.setValue("close", forHTTPHeaderField: "Connection")
+            BBLoginClientIdentity.apply(to: &request, operation: operation, bundleIdentifier: "org.example.bloom-signed")
+            let named = operation == "init" || operation == "complete"
+            precondition(request.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == (named ? "BloomBox" : nil))
+            precondition(request.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == (named ? "org.example.bloom-signed" : nil))
+            precondition(request.value(forHTTPHeaderField: "Connection") == "close")
+        }
+        for bundle in [nil, "", "bad\r\nheader", "invalid/id"] as [String?] {
+            var request = URLRequest(url: URL(string: "https://example.invalid/grandslam")!)
+            BBLoginClientIdentity.apply(to: &request, operation: "init", bundleIdentifier: bundle)
+            precondition(request.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == "BloomBox")
+            precondition(request.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == nil)
+        }
+        precondition(Issue(.apple, -20970).action == .accountRejected)
+        precondition(Issue(.verification, -20970).action == .unknown)
+        precondition(Set(["es", "en", "pt-BR"].map { Issue(.apple, -20970).message($0) }).count == 3)
         let serverURL = URL(string: selected + "/v3/get_headers")!
         func http(_ code: Int, _ headers: [String: String] = [:]) -> HTTPURLResponse {
             HTTPURLResponse(url: serverURL, statusCode: code, httpVersion: nil, headerFields: headers)!
@@ -111,6 +130,10 @@ import FoundationNetworking
         for code in [-22411, -20102, -21668, -22406, 401, 403, 429, 1100] {
             await simulate(1, 0) { $0.enter(.apple); try $0.rejection(code, operation: "init", status: [:], body: [:], http: 200) }
         }
+        for operation in ["init", "complete", "apptokens"] {
+            await simulate(1, 0) { $0.enter(.apple); try $0.rejection(-20970, operation: operation, status: [:], body: [:], http: 200) }
+        }
+        await simulate(1, 0) { $0.enter(.verification); try $0.rejection(-20970, operation: "init", status: [:], body: [:], http: 200) }
         await simulate(1, 0) { _ in throw URLError(.timedOut) }
         await simulate(1, 0) { _ in throw URLError(.notConnectedToInternet) }
         await simulate(1, 0) { _ in throw CancellationError() }

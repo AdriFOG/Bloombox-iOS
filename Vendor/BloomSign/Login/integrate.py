@@ -67,6 +67,16 @@ edit(remote, "guard let httpResp = response as? HTTPURLResponse, httpResp.isSucc
         guard let httpResp = response as? HTTPURLResponse, httpResp.isSuccess else {""")
 edit(sign / "Sources/DeveloperPortal/DeveloperPortalAPI.swift", "let statusCode = httpResponse?.statusCode ?? 0",
      "let statusCode = httpResponse?.statusCode ?? 0\n        try BBLoginAttempt.current?.check(httpResponse, data: data)", count=2)
+# SideInstaller 2.7.1 identified a missing client name in the SRP requests.
+# Use the actual BloomBox host identity, not that of another app.
+edit(auth, """        headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+
+        if let allHeaders = request.allHTTPHeaderFields {""",
+     """        headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+        BBLoginClientIdentity.apply(to: &request, operation: requestParameters["o"] as? String,
+                                    bundleIdentifier: Bundle.main.bundleIdentifier)
+
+        if let allHeaders = request.allHTTPHeaderFields {""")
 edit(auth, "let account = try await fetchAccount(session: session)",
      "BBLoginAttempt.current?.enter(.portal)\n        let account = try await fetchAccount(session: session)")
 edit(auth, "let statusCode = httpResponse?.statusCode ?? 0",

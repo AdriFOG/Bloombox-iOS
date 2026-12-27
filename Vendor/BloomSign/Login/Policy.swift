@@ -11,7 +11,7 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
     typealias Stage = BBLoginAttempt.Stage
     enum Action: String, Sendable {
         case sync, wait, offline, timeout, denied, reauthenticate, credentials, code, unknown
-        case provider, configuration, response, changed, busy, network, environmentMismatch
+        case provider, configuration, response, changed, busy, network, environmentMismatch, accountRejected
     }
     enum Check: String, Sendable { case skipped, unchanged, updated, kept, failed }
     var check: Check = .skipped
@@ -52,6 +52,7 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
         case -22406, -20101, -20209: action = .credentials
         case -21669: action = .code
         case -29004: action = stage == .apple ? .environmentMismatch : .unknown
+        case -20970: action = stage == .apple ? .accountRejected : .unknown
         case 502, 503, -80045, -22441, -45063, -45061:
             action = stage == .apple || stage == .anisette ? .sync : .unknown
         default: action = .unknown
@@ -96,6 +97,10 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
             detail = t("Revisa la selección y los ajustes de Anisette.", "Check your Anisette selection and settings.", "Confira o servidor e os ajustes do Anisette.")
         case .provider:
             detail = t("Proveedor no disponible. Espera o elige otro en Anisette.", "Provider unavailable. Wait or choose another in Anisette.", "Provedor indisponível. Aguarde ou escolha outro no Anisette.")
+        case .accountRejected:
+            detail = t("Apple rechazó el inicio de sesión. Verifica la dirección de tu cuenta; este código no demuestra que la contraseña sea incorrecta. Espera antes de volver a intentar.",
+                       "Apple rejected sign-in. Check your account address; this code does not establish that the password is incorrect. Wait before trying again.",
+                       "A Apple rejeitou o início de sessão. Confira o endereço da conta; este código não confirma que a senha esteja incorreta. Aguarde antes de tentar novamente.")
         case .environmentMismatch:
             detail = t("Apple rechazó el entorno de autenticación. Si la recuperación no funciona, espera antes de volver a intentar.",
                        "Apple rejected the authentication environment. If recovery fails, wait before trying again.",
