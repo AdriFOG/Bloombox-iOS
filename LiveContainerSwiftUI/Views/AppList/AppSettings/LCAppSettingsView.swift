@@ -207,6 +207,14 @@ struct LCAppSettingsView: View {
             }
 
             Section {
+                if !model.uiIsLocked && !model.uiIsHidden && !(appInfo is BuiltInSideStoreAppInfo) {
+                    NavigationLink {
+                        BloomMetalAppSettings(model: model)
+                    } label: {
+                        Label("BloomMetal", systemImage: "viewfinder")
+                    }
+                    .accessibilityIdentifier("bloombox.app.bloomMetal")
+                }
                 NavigationLink {
                     BloomBoxBackupView(model: model)
                 } label: {
