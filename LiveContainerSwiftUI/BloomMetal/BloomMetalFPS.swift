@@ -139,13 +139,13 @@ struct BloomMetalFPS {
 /// When there is only one slot per step, native frames always take precedence.
 struct BloomMetalPacer {
     enum Mode: String, CaseIterable {
-        case native60, pair30, pair60
-        var paired: Bool { self != .native60 }
-        var frequency: Int { self == .pair30 ? 30 : 60 }
-        var requested: Int { frequency * (paired ? 2 : 1) }
+        case native60, repeat30, pair30, pair60
+        var paired: Bool { self == .pair30 || self == .pair60 }
+        var frequency: Int { self == .pair30 || self == .repeat30 ? 30 : 60 }
+        var requested: Int { self == .pair60 ? 120 : 60 }
     }
     enum Action: Equatable {
-        case idle, prime, native(skippedMidpoint: Bool), midpoint
+        case idle, prime, native(skippedMidpoint: Bool), midpoint, repeatFrame
     }
     let mode: Mode
     private var deadline: Double?
@@ -156,18 +156,19 @@ struct BloomMetalPacer {
         let period = 1 / Double(mode.frequency)
         guard let due = deadline else {
             deadline = now + period
+            waiting = mode == .repeat30
             return mode.paired ? .prime : .native(skippedMidpoint: false)
         }
         let tolerance = period * 0.16
         if now >= due - tolerance {
             deadline = now - due >= period ? now + period : due + period
-            let missed = waiting
-            waiting = mode.paired
+            let missed = waiting && mode.paired
+            waiting = mode != .native60
             return .native(skippedMidpoint: missed)
         }
         if waiting && now >= due - period * 0.5 - tolerance {
             waiting = false
-            return .midpoint
+            return mode.paired ? .midpoint : .repeatFrame
         }
         return .idle
     }
@@ -175,5 +176,24 @@ struct BloomMetalPacer {
     static func allowed(enabled: Bool, active: Bool, reduceMotion: Bool,
                         lowPower: Bool, hot: Bool, memoryWarning: Bool) -> Bool {
         enabled && active && !reduceMotion && !lowPower && !hot && !memoryWarning
+    }
+}
+
+/// Separate opt-in, scoped to the host profile. Never rewrites the app's profile blob.
+enum BloomMetalHUDPreference {
+    private static func key(_ profile: String) -> String? {
+        guard !profile.isEmpty && profile.utf8.count <= 512 else { return nil }
+        return "BloomMetal.v1.hud." + Data(profile.utf8).base64EncodedString()
+    }
+
+    static func enabled(_ profile: String, in defaults: UserDefaults) -> Bool {
+        guard let name = key(profile) else { return false }
+        return defaults.object(forKey: name) as? Bool == true
+    }
+
+    static func set(_ enabled: Bool, for profile: String, in defaults: UserDefaults) {
+        guard let name = key(profile) else { return }
+        if enabled { defaults.set(true, forKey: name) }
+        else { defaults.removeObject(forKey: name) }
     }
 }

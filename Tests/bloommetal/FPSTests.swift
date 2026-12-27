@@ -35,6 +35,7 @@ import Foundation
             guard i >= hz else { continue }
             switch action {
             case .native(let skip): real += 1; if skip { missed += 1 }
+            case .repeatFrame: assertionFailure("Unexpected repeat")
             case .midpoint: generated += 1
             default: break
             }
@@ -42,7 +43,52 @@ import Foundation
         return (real, generated, missed)
     }
 
+    // Integrate the live pacer with the event ledger. All synthetic submits
+    // below receive an explicit callback, except deliberately omitted slots.
+    static func playback(_ mode: Pacer.Mode, _ hz: Int) -> Meter.Reading {
+        var pacer = Pacer(mode), meter = Meter()
+        let id = meter.connect(at: 0)
+        for i in 0..<(hz * 2) {
+            let time = Double(i) / Double(hz)
+            let kind: Meter.Kind
+            switch pacer.next(time) {
+            case .idle: continue
+            case .prime:
+                meter.simulate(at: time)
+                meter.completed(id, at: time + 0.001, generated: false)
+                continue
+            case .native(let skip):
+                if skip { meter.skipped(at: time) }
+                meter.simulate(at: time)
+                meter.completed(id, at: time + 0.001, generated: mode.paired)
+                kind = .native
+            case .midpoint: kind = .generated
+            case .repeatFrame: kind = .repeated
+            }
+            let ticket = meter.submit(kind, at: time + 0.0005)!
+            meter.presented(ticket, time: time + 0.003, received: time + 0.004)
+        }
+        return meter.read(at: 2.1)!
+    }
+
     static func main() {
+        let suite = "FPS." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        assert(!BloomMetalHUDPreference.enabled("a", in: defaults))
+        BloomMetalHUDPreference.set(true, for: "a", in: defaults)
+        assert(BloomMetalHUDPreference.enabled("a", in: defaults))
+        assert(!BloomMetalHUDPreference.enabled("b", in: defaults))
+        BloomMetalHUDPreference.set(false, for: "a", in: defaults)
+        assert(!BloomMetalHUDPreference.enabled("a", in: defaults))
+        let limited = playback(.pair60, 60)
+        assert(limited.native == 60 && limited.produced == 60 && limited.generated == 0)
+        assert(limited.total == 60 && limited.skipped == 60 && limited.discarded == 0)
+        let full = playback(.pair60, 120)
+        assert(full.native == 60 && full.generated == 60 && full.total == 120)
+        let repeatTest = playback(.repeat30, 60)
+        assert(repeatTest.native == 30 && repeatTest.generated == 0 && repeatTest.repeated == 30)
+        assert(repeatTest.total == 60 && repeatTest.rendered == 30 && repeatTest.produced == 0)
         test(30)
         test(60)
         assert(schedule(.pair60, hz: 120) == (60, 60, 0))
