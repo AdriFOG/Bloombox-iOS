@@ -57,6 +57,14 @@ func fixture(_ count: Int) -> BBStoreDraft {
         roms.apps[0].romURL = "https://example.org/own.gba"
         let rom = try BBSubscription(source: nil, data: roms.export(archiveRevision: 4))
         precondition(rom.catalog.editableCopy == roms && BBROMSearchResult.matching("GBA", activeStores: [rom]).count == 1)
+        var anchored = fixture(1)
+        anchored.apps[0].pageURL = "https://example.org/nuevo.html#actualizar"
+        anchored.iconJPEG = fixtureJPEG; anchored.coverJPEG = fixtureJPEG; anchored.apps[0].iconJPEG = fixtureJPEG
+        let anchoredArchive = try BBCommunityCatalog.decode(anchored.export(archiveRevision: 1)).editableCopy
+        precondition(anchoredArchive == anchored)
+        let anchoredJSON = try BBCommunityCatalog.decode(anchored.export()).editableCopy
+        precondition(anchoredJSON == anchored)
+        print("PASS public section-anchor round trip in BloomStore and JSON")
         print("PASS Files, editor, legacy 1/2, UTF-8, stable IDs, images, drafts")
         try attacks(bytes, draft)
         try await directory(bytes)
@@ -101,7 +109,10 @@ func fixture(_ count: Int) -> BBStoreDraft {
         duplicate.apps.append(duplicate.apps[0])
         rejects { try duplicate.export(archiveRevision: 1) }
         for address in ["http://example.org/a", "https://127.0.0.1/a", "https://user:pw@example.org/a",
-                        "https://example.org/?token=secret", "https://example.org/#token"] {
+                        "https://example.org/?token=secret", "https://example.org/#token",
+                        "https://example.org/#access_token=secret", "https://example.org/#access-token",
+                        "https://example.org/#%74oken", "https://example.org/#session-secret",
+                        "https://example.org/#route/with/slashes", "https://127.0.0.1/#actualizar"] {
             var bad = draft
             bad.apps[0].pageURL = address
             rejects { try bad.export(archiveRevision: 1) }

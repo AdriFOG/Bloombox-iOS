@@ -90,6 +90,7 @@ struct BBStoreDraft: Codable, Equatable, Sendable {
     enum Problem: Error, Equatable {
         case name, author, description, appCount, categoryCount, category(Int), resource, creatorLinks
         case appName(Int), version(Int), summary(Int), page(Int), group(Int), romDownload(Int), size
+        case archiveLink(Int)
     }
 
     mutating func useROMTemplate() {
@@ -2233,17 +2234,40 @@ struct BBStoreArchive: Sendable {
         try database.page(offset: offset, category: category)
     }
 
+    // Validate the HTTPS origin separately from a simple public section anchor.
+    // The archive preserves the full original page URL.
+    private static func publicListingLink(_ address: String, allowAnchor: Bool) -> Bool {
+        guard let target = BBExternalCatalog.link(address),
+              var parts = URLComponents(url: target, resolvingAgainstBaseURL: false),
+              parts.user == nil, parts.password == nil, parts.scheme?.lowercased() == "https",
+              parts.queryItems?.allSatisfy({ ["id","v","usp","export","download","source","dl"].contains($0.name) }) ?? true
+        else { return false }
+        if let anchor = parts.percentEncodedFragment {
+            guard allowAnchor,
+                  anchor.range(of: #"\A[A-Za-z][A-Za-z0-9_-]{0,79}\z"#, options: .regularExpression) != nil
+            else { return false }
+            let reserved: Set<String> = ["token", "secret", "password", "passwd", "session", "credential", "credentials", "auth", "authorization", "apikey", "bearer", "key", "code"]
+            guard reserved.isDisjoint(with: anchor.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init))
+            else { return false }
+        }
+        parts.fragment = nil
+        guard let origin = parts.url else { return false }
+        return BBPublicFetch.valid(origin)
+    }
+
     private static func checkLinks(_ draft: BBStoreDraft) throws {
-        // v1 only transports public, durable links. No account/session parameters.
-        let links = draft.apps.flatMap { [$0.pageURL, $0.romURL ?? ""] } +
-            (draft.creatorLinks ?? []).map(\.address)
-        for address in links where !address.isEmpty {
+        for (index, app) in draft.apps.enumerated() {
             try Task.checkCancellation()
-            guard let target = BBExternalCatalog.link(address), BBPublicFetch.valid(target),
-                  let url = URLComponents(string: address), url.user == nil, url.password == nil,
-                  url.fragment == nil, url.scheme?.lowercased() == "https",
-                  url.queryItems?.allSatisfy({ ["id","v","usp","export","download","source","dl"].contains($0.name) }) ?? true
-            else { throw BBPublicFetch.Failure.origin }
+            if !app.pageURL.isEmpty && !publicListingLink(app.pageURL, allowAnchor: true) {
+                throw BBStoreDraft.Problem.archiveLink(index + 1)
+            }
+            if let file = app.romURL, !file.isEmpty && !publicListingLink(file, allowAnchor: false) {
+                throw BBStoreDraft.Problem.archiveLink(index + 1)
+            }
+        }
+        for button in draft.creatorLinks ?? [] {
+            try Task.checkCancellation()
+            guard publicListingLink(button.address, allowAnchor: true) else { throw BBStoreDraft.Problem.creatorLinks }
         }
     }
 

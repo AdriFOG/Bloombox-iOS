@@ -714,9 +714,9 @@ private struct BBStoreEditor: View {
         } header: { Text(exportFilename).textCase(nil) }
           footer: {
             if asArchive {
-                Text(communityText("Para BloomBox 5.2. Usa enlaces HTTPS públicos sin secretos ni fragmentos. Se crea una copia sin publicar.",
-                                   "For BloomBox 5.2. Use public HTTPS links without secrets or fragments. Saves an unpublished copy.",
-                                   portuguese: "Para BloomBox 5.2. Use links HTTPS públicos sem segredos ou fragmentos. Salva uma cópia sem publicar."))
+                Text(communityText("Para BloomBox 5.2. Usa enlaces HTTPS públicos sin secretos. Las páginas admiten anclas simples. Se crea una copia sin publicar.",
+                                   "For BloomBox 5.2. Use public HTTPS links without secrets. Web pages accept simple anchors. Saves an unpublished copy.",
+                                   portuguese: "Para BloomBox 5.2. Use links HTTPS públicos sem segredos. Páginas aceitam âncoras simples. Salva uma cópia sem publicar."))
             } else {
                 if record.importedRevision != nil {
                     Text(communityText("JSON omite la revisión y el inventario. El archivo original se conserva.",
@@ -778,6 +778,11 @@ private struct BBStoreEditor: View {
                     "Add a valid HTTPS link to the ROM or its download page. One valid link is enough.") : communityText(
                     "Usa una URL HTTPS válida a la página de descarga o al archivo IPA o APK.",
                     "Use a valid HTTPS URL to the download page or the IPA or APK file."))
+            case .archiveLink(let n):
+                showListingProblem(n, fallback: problem.hint, detail: communityText(
+                    "BloomStore requiere un enlace HTTPS público, sin credenciales ni parámetros privados. Se permiten anclas simples en las páginas web.",
+                    "BloomStore requires a public HTTPS link without credentials or private parameters. Simple anchors are allowed on web pages.",
+                    portuguese: "BloomStore exige um link HTTPS público, sem credenciais nem parâmetros privados. Âncoras simples são permitidas em páginas web."))
             case .romDownload(let n):
                 showListingProblem(n, fallback: problem.hint, detail: communityText(
                     "Revisa el segundo enlace: debe ser una URL HTTPS válida.",
@@ -959,6 +964,7 @@ private extension BBStoreDraft.Problem {
         case .version(let n): return communityText("App \(n) · Revisa la versión.", "App \(n) · Check the version.")
         case .summary(let n): return communityText("App \(n) · Revisa la descripción (máximo 300 caracteres).", "App \(n) · Check the description (maximum 300 characters).")
         case .page(let n): return communityText("App \(n) · Revisa que el enlace de descarga use HTTPS.", "App \(n) · Check that the download link uses HTTPS.")
+        case .archiveLink(let n): return communityText("Ficha \(n) · Revisa el enlace público de BloomStore.", "Listing \(n) · Check the public BloomStore link.", portuguese: "Item \(n) · Confira o link público do BloomStore.")
         case .romDownload(let n): return communityText("ROM \(n) · Revisa que el segundo enlace use HTTPS.",
                                                           "ROM \(n) · Check that the second link uses HTTPS.")
         case .group(let n): return communityText("App \(n) · Revisa la categoría.", "App \(n) · Check the category.")
