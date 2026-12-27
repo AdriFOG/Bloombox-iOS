@@ -118,8 +118,8 @@ struct BloomMetalLab: View {
                 .accessibilityIdentifier("bloombox.metal.lab.fps")
             }
             Section {
-                Text(bloomMetalText("Escena propia sin acceso a las apps. Cada prueba genera una muestra estática. No mide FPS ni altera la partida.",
-                                    "Own scene with no app access. Each test generates one still sample. It does not measure FPS or change gameplay."))
+                Text(bloomMetalText("Los filtros de esta sección generan una muestra estática. Para medir FPS usa la prueba dinámica. Ambas usan una escena propia sin acceder a tus apps.",
+                                    "The filters below produce a still image. Use the live test to measure FPS. Both use built-in scenes without accessing your apps."))
                 if experiment.blocked {
                     Text(bloomMetalText("Hay una prueba en curso o interrumpida. Las apps siguen con su salida original.",
                                         "A test is active or was interrupted. Apps keep their original output."))

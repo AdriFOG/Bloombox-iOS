@@ -17,7 +17,7 @@ final class BloomMetalLiveAdapter: NSObject, ObservableObject, MTKViewDelegate {
     private var session: UUID?
     private var token: UUID?
     private var nextUpdate = 0.0
-    private var started = 0.0
+    private var timeout: Task<Void, Never>?
     private var inFlight = 0
     private weak var surface: MTKView?
     private let gate = BloomMetal.Guard.shared
@@ -44,8 +44,16 @@ final class BloomMetalLiveAdapter: NSObject, ObservableObject, MTKViewDelegate {
                     return
                 }
                 renderer = engine
-                started = CACurrentMediaTime()
-                session = meter.connect(at: started)
+                let started = CACurrentMediaTime()
+                let id = meter.connect(at: started)
+                session = id
+                // Release the gate even if the view stops receiving draw callbacks.
+                timeout = Task { [weak self] in
+                    do { try await Task.sleep(nanoseconds: 30_000_000_000) }
+                    catch { return }
+                    guard let self, session == id else { return }
+                    stop(.interrupted)
+                }
                 nextUpdate = started + 1.1
                 state = .live
             case .failure:
@@ -55,6 +63,8 @@ final class BloomMetalLiveAdapter: NSObject, ObservableObject, MTKViewDelegate {
     }
 
     func stop(_ final: State = .idle) {
+        timeout?.cancel()
+        timeout = nil
         surface?.isPaused = true
         surface?.delegate = nil
         surface = nil
@@ -88,7 +98,7 @@ final class BloomMetalLiveAdapter: NSObject, ObservableObject, MTKViewDelegate {
         guard view === surface, let id = session, let renderer, view.window != nil else { return }
         let now = CACurrentMediaTime()
         if now >= nextUpdate {
-            guard now - started < 30, BloomMetal.Budget.current.allows(.interpolation) else {
+            guard BloomMetal.Budget.current.allows(.interpolation) else {
                 stop(.interrupted)
                 return
             }
