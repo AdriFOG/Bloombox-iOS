@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply BloomBox's login-only overlay in the disposable pinned engine build tree."""
+"""Apply BloomBox's login and installed-app-state overlay in the disposable pinned engine build tree."""
 from pathlib import Path
 import subprocess
 import sys
@@ -209,6 +209,113 @@ append(operation, "Interactive.swift")
 append(core / "Anisette/AnisetteConfigManager.swift", "Preflight.swift")
 append(core / "Anisette/AnisetteConfigManager.swift", "Sync.swift")
 
+
+# BloomSign: "active" means admitted to the renewal set, not physically installed.
+# Keep the self-reinstall staging path unchanged; ordinary installs commit the
+# eligibility only after the device installation call returns successfully.
+install = core / "Operations/PipelineOperations/InstallAppOperation.swift"
+myapps = engine / "AltStore/My Apps/MyAppsViewController.swift"
+edit(install, """                self.context.beginInstallationHandler?(installedApp)
+                self.updateActiveAppsStatus(
+                    for: installedApp,
+                    provisioningProfiles: provisioningProfiles,
+                    in: backgroundContext
+                )""", """                self.context.beginInstallationHandler?(installedApp)""")
+edit(install, """            if isSelfReinstall {
+                if let _ = provisioningProfiles[self.context.targetBundleIdentifier],""",
+              """            if isSelfReinstall {
+                // Self-reinstall serializes its state before leaving the process.
+                self.updateActiveAppsStatus(
+                    for: installedApp,
+                    provisioningProfiles: provisioningProfiles,
+                    in: backgroundContext
+                )
+                if let _ = provisioningProfiles[self.context.targetBundleIdentifier],""")
+edit(install, """            await backgroundContext.perform {
+                installedApp.refreshedDate = Date()
+            }""", """            await backgroundContext.perform {
+                self.updateActiveAppsStatus(
+                    for: installedApp,
+                    provisioningProfiles: provisioningProfiles,
+                    in: backgroundContext
+                )
+                installedApp.refreshedDate = Date()
+            }""")
+edit(install, """            fetchRequest.includesPendingChanges = false
+            
+            // Only free-cert-signed apps count against the free limit
+            var activeApps = InstalledApp.fetch(fetchRequest, in: backgroundContext)
+                                         .filter { ($0.team?.type ?? .unknown) == .free }
+            
+            if !activeApps.contains(installedApp) {
+                let activeAppsCount = activeApps.map { $0.requiredActiveSlots }.reduce(0, +)
+                
+                let availableActiveApps = max(sideloadedAppsLimit - activeAppsCount, 0)
+                if installedApp.requiredActiveSlots <= availableActiveApps {
+                    // This app has not been explicitly activated, but there are enough slots available,
+                    // so implicitly activate it.
+                    installedApp.isActive = true
+                    activeApps.append(installedApp)
+                } else {
+                    installedApp.isActive = false
+                }
+            }""", """            // Include pending changes in the transaction and count the newly
+            // signed app exactly once, including extension slots. Unknown
+            // teams are conservative rather than assumed to be paid.
+            fetchRequest.includesPendingChanges = true
+            let otherActiveApps = InstalledApp.fetch(fetchRequest, in: backgroundContext)
+                .filter { $0.objectID != installedApp.objectID }
+                .filter {
+                    let type = $0.team?.type ?? .unknown
+                    return type == .free || type == .unknown
+                }
+            let usedSlots = otherActiveApps.map { $0.requiredActiveSlots }.reduce(0, +)
+            let availableSlots = max(sideloadedAppsLimit - usedSlots, 0)
+            installedApp.isActive = installedApp.requiredActiveSlots <= availableSlots
+            // A successful install can still be outside the renewal budget.
+            // Do not remove another app or its profile here.""")
+# Use iOS's existing registered UTI check for presence, not as proof of a
+# currently valid profile, and never turn intentional inactive apps on.
+edit(myapps, """            cell.bannerView.configure(for: installedApp, action: .custom(NSLocalizedString("ACTIVATE", comment: "")))""",
+             """            cell.bannerView.configure(for: installedApp, action: .custom(NSLocalizedString("ACTIVATE", comment: "")))
+            let detected = UTType(installedApp.installedAppUTI)?.isDeclared ?? false
+            let status = bbRenewalText(
+                detected ? "On iPhone · renewal paused" : "Renewal paused",
+                detected ? "En iPhone · renovación en pausa" : "Renovación en pausa",
+                detected ? "No iPhone · renovação pausada" : "Renovação pausada"
+            )
+            cell.bannerView.subtitleLabel.text = status
+            cell.bannerView.accessibilityLabel = installedApp.name + ", " + status""")
+edit(myapps, 'headerView.textLabel.text = NSLocalizedString("Inactive", comment: "")',
+     'headerView.textLabel.text = bbRenewalText("Renewal paused", "Renovación en pausa", "Renovação pausada")')
+source = myapps.read_text()
+start = source.index("        var message: String", source.index("@objc func presentInactiveAppsAlert()"))
+end = source.index("        let alertController = UIAlertController", start)
+edit(myapps, source[start:end], """        let message = bbRenewalText(
+            "These apps are not in the renewal set. An app may still be on your iPhone and open until its current profile expires. Detection of an installed app does not prove its profile is valid. Tap Activate to renew it when your account has enough available slots, or choose an app to deactivate. This does not remove or reset your account.",
+            "Estas apps no están en el grupo de renovación. Una app puede seguir en tu iPhone y abrir hasta que venza su perfil. Detectarla no demuestra que el perfil sea válido. Pulsa Activar para renovarla si hay plazas disponibles, o elige una app para desactivar. Esto no elimina ni restablece tu cuenta.",
+            "Estes apps não estão no grupo de renovação. Um app pode continuar no iPhone e abrir até o perfil expirar. Detectar um app não comprova que seu perfil é válido. Toque em Ativar para renová-lo se houver vagas disponíveis, ou escolha um app para desativar. Isso não remove nem redefine sua conta."
+        )
+                
+""")
+edit(myapps, 'title: NSLocalizedString("What are inactive apps?", comment: "")',
+     'title: bbRenewalText("Why is renewal paused?", "¿Por qué está en pausa?", "Por que está pausada?")')
+append(myapps, "../AppState/Strings.swift")
+
+
+# The manual activation preflight must count slots the same way as installation.
+manager = engine / "AltStore/Managing Apps/AppManager.swift"
+edit(manager, """            .filter { ($0.team?.type ?? .unknown) == .free }
+            .sorted { ($0.name, $0.refreshedDate) < ($1.name, $1.refreshedDate) }""",
+    """            .filter {
+                let type = $0.team?.type ?? .unknown
+                return type == .free || type == .unknown
+            }
+            .sorted { ($0.name, $0.refreshedDate) < ($1.name, $1.refreshedDate) }""")
+
 # Validate every anchor before changing any file. Fail closed on source drift.
 for path, source in changes.items():
     path.write_text(source)
+
+# Source-only regression checks for future builds; no device or network access.
+subprocess.check_call([sys.executable, str(here.parents[2] / "Tests/installed-app-state/test_contract.py"), str(engine)])
