@@ -7,7 +7,7 @@
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
   <key>CFBundleShortVersionString</key><string>5.2.1</string>
-  <key>CFBundleVersion</key><string>52100</string>
+  <key>CFBundleVersion</key><string>52101</string>
   <key>NSExtension</key><dict>
     <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
   </dict>
