@@ -99,6 +99,16 @@ jobs:
           make ipa
           test -s SideStore.ipa
           shasum -a 256 SideStore.ipa > SideStore.ipa.sha256
+      - name: Check renewal UI in compiled source engine
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("bloomsign-source/SideStore.ipa") as z:
+              assert z.testzip() is None
+              engine = z.read("Payload/SideStore.app/SideStore")
+              for marker in (b"On iPhone \xc2\xb7 renewal paused", b"These apps are not in the renewal set."):
+                  assert marker in engine, "Renewal state UI not compiled: " + repr(marker)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: BloomSign-source-engine
@@ -700,7 +710,10 @@ jobs:
               assert str(info["CFBundleVersion"]) == "52101"
               assert info["BloomBoxBuildCommit"] == os.environ["GITHUB_SHA"]
               engine = z.read(root + "Frameworks/SideStoreApp.framework/SideStore")
-              assert b"Renewal paused" in engine, "Renewal status UI not embedded"
+              # Swift can inline short strings into instructions. Verify longer
+              # messages that are present in the compiled ARM64 engine instead.
+              for marker in (b"On iPhone \xc2\xb7 renewal paused", b"These apps are not in the renewal set."):
+                  assert marker in engine, "Renewal state UI not embedded: " + repr(marker)
           PY
           shasum -a 256 BloomBox-SideStore-unsigned.ipa > SHA256SUMS.txt
       - name: Upload BloomBox IPA
