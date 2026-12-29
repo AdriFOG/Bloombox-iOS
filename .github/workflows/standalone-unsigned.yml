@@ -53,8 +53,27 @@ jobs:
             plutil -lint "$bundle/Info.plist"
             exe="$bundle/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$bundle/Info.plist")"
             file "$exe"
-            lipo -verify_arch arm64 "$exe"
-            xcrun vtool -show-build "$exe" | grep -E 'platform +IOS$'
+            lipo "$exe" -verify_arch arm64
+            xcrun vtool -show-build "$exe" | grep -Ei 'platform[[:space:]]+ios[[:space:]]*          test ! -e "$bundle/embedded.mobileprovision"
+          done
+          find "$host" -type f -exec file {} + | awk -F ': ' '/Mach-O/{print $1}' > "$RUNNER_TEMP/machos"
+          test -s "$RUNNER_TEMP/machos"
+          while IFS= read -r binary; do
+            otool -L "$binary" > "$RUNNER_TEMP/linked"
+            if grep -Ei 'SideStore|BloomSign|ManzanaExpiry' "$RUNNER_TEMP/linked"; then exit 1; fi
+          done < "$RUNNER_TEMP/machos"
+          shasum -a 256 "$ipa" | tee "$ipa.sha256"
+          stat -f 'IPA bytes %z' "$ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BloomBox-Standalone-unsigned
+          path: |
+            BloomBox-Standalone.ipa
+            BloomBox-Standalone.ipa.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
             test ! -e "$bundle/embedded.mobileprovision"
           done
           find "$host" -type f -exec file {} + | awk -F ': ' '/Mach-O/{print $1}' > "$RUNNER_TEMP/machos"
