@@ -22,7 +22,6 @@ struct BloomBoxHomeScreen: View {
     let uninstall: (LCAppModel) -> Void
     let openInterface: () -> Void
     let openManagement: () -> Void
-    let openSideStore: () -> Void
     let openInstall: () -> Void
     let openTab: (LCTabIdentifier) -> Void
     let installInProgress: Bool
@@ -82,7 +81,6 @@ struct BloomBoxHomeScreen: View {
     @State private var themesPresented = false
     @State private var newsFilesPresented = false
     @State private var newsRAMPresented = false
-    @State private var newsOpenSideStoreAfterRAMDismiss = false
     @AppStorage("BloomBoxPreferredLanguage", store: LiveContainerPreferencesAdapter.defaults)
     private var preferredLanguage = "system"
     private var englishUI: Bool {
@@ -245,7 +243,6 @@ struct BloomBoxHomeScreen: View {
         var id: String { title }
     }
 
-    private static let sideStoreKey = "manzana:sidestore"
     private static let installKey = "manzana:install"
     private static let tweakStoreKey = "manzana:tweakstore"
     private static let appStoreKey = "manzana:appstore"
@@ -369,13 +366,13 @@ struct BloomBoxHomeScreen: View {
     }
 
     // Read the live registry directly: the immutable parent snapshot may remain
-    // unchanged while an installer or embedded SideStore returns to Home.
+        // Observe the shared installation list.
     private var currentGuests: [LCAppModel] {
-        sharedModel.apps + apps.filter { LiveContainerHomeAdapter.isEmbeddedSigner($0) }
+        sharedModel.apps
     }
     private var appKeys: [String] {
         LiveContainerHomeAdapter.visibleKeys(currentGuests) + huskGames.map(\.key)
-            + [Self.sideStoreKey, Self.installKey, Self.tweakStoreKey, Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey]
+            + [Self.installKey, Self.tweakStoreKey, Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey]
     }
     private var appMap: [String: LCAppModel] {
         LiveContainerHomeAdapter.modelsByKey(currentGuests)
@@ -455,7 +452,6 @@ struct BloomBoxHomeScreen: View {
                                          case .myTweaks: myTweaksPresented = true
                                          case .themes: themesPresented = true
                                          case .modules: modulesPresented = true
-                                         case .sideStore: openSideStore()
                                          case .files: newsFilesPresented = true
                                          case .ramPlus: newsRAMPresented = true
                                          case .settings: openTab(.settings)
@@ -1026,9 +1022,6 @@ struct BloomBoxHomeScreen: View {
             .onChange(of: scenePhase) { phase in
                 stopAlivePlayfulness()
                 if phase == .active { ramPlus.refresh(); refreshHuskGames() }
-                if phase == .active, #available(iOS 16.2, *) {
-                    Task { await ManzanaExpiryReminderCenter.shared.synchronize() }
-                }
             }
             .onChange(of: page) { _ in stopAlivePlayfulness() }
             .onChange(of: editing) { _ in stopAlivePlayfulness() }
@@ -1094,9 +1087,6 @@ struct BloomBoxHomeScreen: View {
         restoreWidgetSpace()
         homeHasAppeared = true
         wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
-        if #available(iOS 16.2, *) {
-            Task { await ManzanaExpiryReminderCenter.shared.synchronize() }
-        }
         // Recover from hidden or stale pages without losing saved widgets.
         let navigation = homeNavigation
         if hiddenPagesJSON != navigation.encodedHidden {
@@ -1336,7 +1326,7 @@ struct BloomBoxHomeScreen: View {
         .overlay(alignment: .bottom) {
             if ramPlus.needsAttention && startupNoticesEnabled {
                 Button { modulesPresented = true } label: {
-                    Label("RAM+ solicitada, pero el permiso no está confirmado. Toca para revisar.", systemImage: "exclamationmark.triangle.fill")
+                    Label("El perfil incluye RAM+, pero la firma no lo confirma. Toca para revisar.", systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.orange)
                         .padding(14)
@@ -1398,13 +1388,11 @@ struct BloomBoxHomeScreen: View {
                     Button("Quitar de la pantalla de inicio", role: .destructive) {
                         removeFromHome(key)
                     }
-                    if !LiveContainerHomeAdapter.isEmbeddedSigner(app) {
                         Button("Administrar o desinstalar…") {
                             pendingRemovalKey = nil
                             finishEditing()
                             performGuest(.manage(key: LiveContainerHomeAdapter.key(app)), selected: app)
                         }
-                    }
                 } else if layout.folders.contains(where: { $0.id == key }) {
                     Button("Deshacer carpeta", role: .destructive) {
                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
@@ -1524,17 +1512,9 @@ struct BloomBoxHomeScreen: View {
             BloomBoxFilesHubView()
         }
         .sheet(isPresented: $androidFilesPresented) { BloomBoxFilesHubView() }
-        .sheet(isPresented: $newsRAMPresented, onDismiss: {
-            if newsOpenSideStoreAfterRAMDismiss {
-                newsOpenSideStoreAfterRAMDismiss = false
-                openSideStore()
-            }
-        }) {
+        .sheet(isPresented: $newsRAMPresented) {
             NavigationView {
-                BloomBoxRAMPlusView {
-                    newsOpenSideStoreAfterRAMDismiss = true
-                    newsRAMPresented = false
-                }
+                BloomBoxRAMPlusView()
                 .navigationTitle("RAM+")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -1782,7 +1762,7 @@ struct BloomBoxHomeScreen: View {
     private func libraryEntries() -> [BloomBoxAppLibraryPolicy.Entry] {
         let appsByKey = appMap
         let builtIns = Set([
-            Self.sideStoreKey, Self.installKey, Self.tweakStoreKey,
+            Self.installKey, Self.tweakStoreKey,
             Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey,
             Self.androidFilesKey
         ])
@@ -2045,10 +2025,6 @@ struct BloomBoxHomeScreen: View {
 
     private func requestLaunch(_ app: LCAppModel, jit: Bool = false) {
         let stableKey = LiveContainerHomeAdapter.key(app)
-        guard !LiveContainerHomeAdapter.isEmbeddedSigner(app) else {
-            performGuest(.open(key: stableKey, jit: false), selected: app)
-            return
-        }
         Task { @MainActor in
             // Don't block Launch with JIT behind a network request that can take
             // 12+ seconds and make the button look dead. Use the already verified
@@ -2361,7 +2337,7 @@ struct BloomBoxHomeScreen: View {
     private func launchLibraryKey(_ key: String) {
         if let rom = romTiles.games.first(where: { BloomBoxROMTiles.key($0) == key }) {
             romTiles.open(rom)
-        } else if key == Self.sideStoreKey { openSideStore() }
+        }
         else if key == Self.installKey { openInstall() }
         else if key == Self.tweakStoreKey { storeFocusedApp = nil; tweakStorePresented = true }
         else if key == Self.appStoreKey { appStorePresented = true }
@@ -2530,15 +2506,6 @@ struct BloomBoxHomeScreen: View {
                     .padding(3)
                 }
                 .frame(width: size, height: size)
-        } else if key == Self.sideStoreKey {
-            if let icon = LiveContainerHomeAdapter.builtInSignerIcon(dark: darkIcons) {
-                Image(uiImage: icon).resizable().scaledToFill()
-                    .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
-            } else {
-                Image(systemName: "square.stack.fill")
-                    .frame(width: size, height: size)
-            }
         } else if key == Self.modulesKey {
             BloomBoxModulesIcon(size: size)
         } else if key == Self.themesKey {
@@ -2971,7 +2938,7 @@ struct BloomBoxHomeScreen: View {
               layout.pages.indices.contains(page - 1) else { return [] }
 
         let builtinIcons: Set<String> = [
-            Self.sideStoreKey, Self.installKey, Self.tweakStoreKey,
+            Self.installKey, Self.tweakStoreKey,
             Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey
         ]
         // The top three rows remain visible even if TabView does not send geometry.
@@ -3230,7 +3197,7 @@ struct BloomBoxHomeScreen: View {
         case "widget:apps": openManagement()
         case "widget:settings": openTab(.settings)
         case "widget:sources": openTab(.sources)
-        case Self.sideStoreKey, Self.installKey, Self.tweakStoreKey,
+        case Self.installKey, Self.tweakStoreKey,
              Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey:
             launchLibraryKey(target)
         default:
@@ -3290,9 +3257,6 @@ struct BloomBoxHomeScreen: View {
                 Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.tweakStoreKey }
                 } label: { Label("Tweak Store", systemImage: "puzzlepiece.extension.fill") }
-                Button {
-                    updateWidget(widget.id) { $0.tapActionKey = Self.sideStoreKey }
-                } label: { Label("SideStore", systemImage: "square.stack.3d.up.fill") }
                 Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.installKey }
                 } label: { Label("Instalar app", systemImage: "square.and.arrow.down.fill") }
@@ -3527,7 +3491,7 @@ struct BloomBoxHomeScreen: View {
         Group {
             if let folder = layout.folders.first(where: { $0.id == key }) {
                 folderIcon(folder, showLabel: showLabel, models: models)
-            } else if [Self.sideStoreKey, Self.installKey, Self.tweakStoreKey, Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey].contains(key) {
+            } else if [Self.installKey, Self.tweakStoreKey, Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey].contains(key) {
                 shortcutIcon(key, showLabel: showLabel)
             } else if let game = huskGames.first(where: { $0.key == key }) {
                 if unopenedGiftKeys.contains(key) && !editing {
@@ -3584,7 +3548,6 @@ struct BloomBoxHomeScreen: View {
 
     private func shortcutIcon(_ key: String, showLabel: Bool) -> some View {
         let size: CGFloat = largeIcons ? 76 : 64
-        let isSideStore = key == Self.sideStoreKey
         let isTweakStore = key == Self.tweakStoreKey
         let isAppStore = key == Self.appStoreKey
         let isPortStore = key == Self.portStoreKey
@@ -3593,8 +3556,7 @@ struct BloomBoxHomeScreen: View {
         let isThemes = key == Self.themesKey
         return Button {
             guard !editing else { return }
-            if isSideStore { openSideStore() }
-            else if isTweakStore { tweakStorePresented = true }
+            if isTweakStore { tweakStorePresented = true }
             else if isAppStore { appStorePresented = true }
             else if isPortStore { portStorePresented = true }
             else if isAndroidFiles { androidFilesPresented = true }
@@ -3612,26 +3574,20 @@ struct BloomBoxHomeScreen: View {
                         BloomBoxAndroidFolderIcon(size: size)
                     } else {
                         RoundedRectangle(cornerRadius: size * 0.23, style: .continuous)
-                            .fill(isSideStore ? Color(red: 0.14, green: 0.26, blue: 0.69)
-                                               : isTweakStore ? Color(red: 0.48, green: 0.32, blue: 0.76)
+                                               .fill(isTweakStore ? Color(red: 0.48, green: 0.32, blue: 0.76)
                                                : isAppStore ? Color(red: 0.20, green: 0.55, blue: 0.77)
                                                : isPortStore ? Color(red: 0.42, green: 0.30, blue: 0.78)
                                                : Color(red: 0.12, green: 0.58, blue: 0.76))
-                        if isSideStore, let icon = LiveContainerHomeAdapter.builtInSignerIcon(dark: darkIcons) {
-                            Image(uiImage: icon).resizable().scaledToFill()
-                                .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
-                        } else {
-                            Image(systemName: isSideStore ? "square.stack.3d.up.fill" : isTweakStore ? "puzzlepiece.extension.fill" : isAppStore ? "bag.fill" : isPortStore ? "gamecontroller.fill" : "square.and.arrow.down.fill")
+                            Image(systemName: isTweakStore ? "puzzlepiece.extension.fill" : isAppStore ? "bag.fill" : isPortStore ? "gamecontroller.fill" : "square.and.arrow.down.fill")
                                 .font(.system(size: size * 0.44, weight: .semibold))
                                 .foregroundStyle(.white)
-                        }
                     }
                 }
                 .frame(width: size, height: size)
                 .modifier(BloomBoxIconTreatment())
                 .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
                 .modifier(LiveBoardEditWobble(active: editing && !reduceMotion,
-                         phase: isSideStore ? 0.7 : 2.1))
+                         phase: 2.1))
                 if showLabel {
                     Text(title(key))
                         .font(.system(size: 12))
@@ -3711,7 +3667,6 @@ struct BloomBoxHomeScreen: View {
         let menuState = BloomBoxHomeContextMenu.State(
             isRunning: guest.isRunning,
             isSigning: guest.isSigning,
-            isSideStore: guest.isEmbeddedSigner,
             englishUI: englishUI,
             isFavorite: favoriteKeys.contains(key),
             isInDock: layout.dock.contains(key),
@@ -4044,7 +3999,7 @@ struct BloomBoxHomeScreen: View {
                                 } else if huskGames.contains(where: { $0.key == key }) {
                                     miniatureIcon(key, size: 16)
                                 } else if [Self.modulesKey, Self.tweakStoreKey, Self.appStoreKey, Self.portStoreKey,
-                                           Self.installKey, Self.sideStoreKey, Self.themesKey, Self.androidFilesKey].contains(key) {
+                                           Self.installKey, Self.themesKey, Self.androidFilesKey].contains(key) {
                                     ZStack {
                                         RoundedRectangle(cornerRadius: 4)
                                             .fill(key == Self.themesKey ? Color(red: 0.56, green: 0.30, blue: 0.84) :
@@ -4052,7 +4007,7 @@ struct BloomBoxHomeScreen: View {
                                                   key == Self.tweakStoreKey ? Color.purple :
                                                   key == Self.appStoreKey ? Color.blue :
                                                   key == Self.portStoreKey ? Color.purple :
-                                                  key == Self.sideStoreKey ? Color(red: 0.14, green: 0.26, blue: 0.69) : Color.cyan)
+                          Color.cyan)
                                         Image(systemName: key == Self.themesKey ? "square.on.square.fill" :
                                               key == Self.modulesKey ? "square.grid.2x2.fill" :
                                               key == Self.tweakStoreKey ? "puzzlepiece.extension.fill" :
@@ -4423,7 +4378,6 @@ struct BloomBoxHomeScreen: View {
         case .wallpaper: customizing = true
         case .apps: openManagement()
         case .settings: openTab(.settings)
-        case .sidestore: openSideStore()
         case .tweaks: storeFocusedApp = nil; tweakStorePresented = true
         }
     }
@@ -4455,7 +4409,7 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func removeFromHome(_ key: String) {
-        guard key != Self.sideStoreKey, key != Self.installKey else { return }
+        guard key != key != Self.installKey else { return }
         withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
             layout.hide(key)
             reconcile()
@@ -4509,7 +4463,7 @@ struct BloomBoxHomeScreen: View {
         let hadSavedLayout = layout.initialized
         let knownKeys = Set(layout.pages.flatMap { $0.compactMap { $0 } }
             + layout.dock + layout.folders.flatMap { $0.apps } + layout.hidden)
-        let needsShortcuts = [Self.sideStoreKey, Self.installKey, Self.tweakStoreKey, Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey]
+        let needsShortcuts = [Self.installKey, Self.tweakStoreKey, Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey]
             .filter { !knownKeys.contains($0) }
         // Only installed guest apps not seen before, never icons the user hid.
         let huskKeys = Set(huskGames.map(\.key))
@@ -4523,7 +4477,7 @@ struct BloomBoxHomeScreen: View {
         if !builtInFolderMigrated {
             layout.groupBuiltInShortcuts([
                 Self.modulesKey, Self.tweakStoreKey, Self.appStoreKey, Self.portStoreKey,
-                Self.installKey, Self.sideStoreKey, Self.androidFilesKey
+                Self.installKey, Self.androidFilesKey
             ])
             builtInFolderMigrated = true
         }
@@ -4554,7 +4508,6 @@ struct BloomBoxHomeScreen: View {
     }
     private func title(_ key: String, appsByKey: [String: LCAppModel]? = nil) -> String {
         if let rom = romTiles.games.first(where: { BloomBoxROMTiles.key($0) == key }) { return rom.title }
-        if key == Self.sideStoreKey { return "SideStore" }
         if let game = huskGames.first(where: { $0.key == key }) { return game.title }
         if key == Self.installKey { return BloomBoxL10n.t("Instalar app") }
         if key == Self.tweakStoreKey { return "Tweak Store" }
@@ -4603,7 +4556,7 @@ struct BloomBoxHomeScreen: View {
                 } else {
                     guard appMap[key] != nil || huskGames.contains(where: { $0.key == key }) ||
                           layout.folders.contains(where: { $0.id == key }) ||
-                          [Self.sideStoreKey, Self.installKey, Self.tweakStoreKey,
+                          [Self.installKey, Self.tweakStoreKey,
                            Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey].contains(key) else { return }
                     withAnimation(reduceMotion ? nil : .spring(response: 0.25,
                                                               dampingFraction: 0.85)) {
@@ -4627,7 +4580,7 @@ struct BloomBoxHomeScreen: View {
                                      to: pageIndex, slot: nil)
                 } else if appMap[key] != nil || huskGames.contains(where: { $0.key == key }) ||
                           layout.folders.contains(where: { $0.id == key }) ||
-                          [Self.sideStoreKey, Self.installKey, Self.tweakStoreKey,
+                          [Self.installKey, Self.tweakStoreKey,
                            Self.appStoreKey, Self.portStoreKey, Self.modulesKey, Self.themesKey, Self.androidFilesKey].contains(key) {
                     layout.place(key, on: pageIndex)
                     page = pageIndex + 1
@@ -4644,7 +4597,7 @@ struct BloomBoxHomeScreen: View {
             guard let key = value as? String else { return }
             DispatchQueue.main.async {
                 guard appMap[key] != nil || huskGames.contains(where: { $0.key == key }) ||
-                      key == Self.sideStoreKey || key == Self.installKey || key == Self.tweakStoreKey || key == Self.appStoreKey || key == Self.portStoreKey || key == Self.modulesKey || key == Self.themesKey || key == Self.androidFilesKey ||
+                      key == Self.installKey || key == Self.tweakStoreKey || key == Self.appStoreKey || key == Self.portStoreKey || key == Self.modulesKey || key == Self.themesKey || key == Self.androidFilesKey ||
                       layout.folders.contains(where: { $0.id == key }) else { return }
                 apply(key)
             }
@@ -4864,12 +4817,12 @@ struct BloomBoxGuestPrivacyMenu: View {
 
     private var canEdit: Bool {
         let guest = LiveContainerHomeAdapter.snapshot(app, displayName: app.displayName)
-        return !guest.isEmbeddedSigner && !app.appInfo.isHidden && !guest.isRunning && !guest.isSigning
+        return !app.appInfo.isHidden && !guest.isRunning && !guest.isSigning
             && deviceAuthenticationAvailable
     }
 
     var body: some View {
-        if !LiveContainerHomeAdapter.isEmbeddedSigner(app) && !app.appInfo.isHidden {
+        if !app.appInfo.isHidden {
             let locked = app.appInfo.isLocked
             Button {
                 Task { @MainActor in

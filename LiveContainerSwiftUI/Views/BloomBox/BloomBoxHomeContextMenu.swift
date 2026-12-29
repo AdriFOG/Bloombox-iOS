@@ -1,7 +1,6 @@
 import SwiftUI
 
 /// Host-independent Home app menu. It only sees actions and display state:
-/// LiveContainer/SideStore model ownership remains with the caller's adapter.
 struct BloomBoxHomeContextMenu: View {
     struct Folder: Identifiable {
         let id: String
@@ -11,7 +10,6 @@ struct BloomBoxHomeContextMenu: View {
     struct State {
         let isRunning: Bool
         let isSigning: Bool
-        let isSideStore: Bool
         let englishUI: Bool
         let isFavorite: Bool
         let isInDock: Bool
@@ -68,7 +66,6 @@ struct BloomBoxHomeContextMenu: View {
         case "launchJIT":
             if let jit = actions.launchJIT {
                 Button(BloomBoxL10n.pick("Abrir con JIT", "Launch with JIT", useEnglish: state.englishUI), systemImage: "bolt.fill", action: jit)
-                    .disabled(state.isSideStore)
             }
         case "edit":
             Button(BloomBoxL10n.pick("Editar escritorio", "Edit Home Screen", useEnglish: state.englishUI), systemImage: "square.grid.3x3", action: actions.editHome)

@@ -44,13 +44,10 @@ private struct BloomBoxReceivedIPA: Identifiable {
     let id = UUID()
     let url: URL
     var prepared: URL? = nil
-    var nativeOnly = false
     var miniDownload: BBMiniDownloadFile? = nil
 }
 
-// Files opens BloomBox first. SideStore receives a local IPA via the existing
-// built-in guest deep-link launcher, never through the iOS Share sheet.
-enum BloomBoxSideStoreHandoff {
+enum BloomBoxGuestImports {
     static func prepareFile(_ original: URL) async throws -> URL {
         try await Task.detached(priority: .userInitiated) {
             guard original.isFileURL && ["ipa", "tipa"].contains(original.pathExtension.lowercased()) else {
@@ -59,7 +56,7 @@ enum BloomBoxSideStoreHandoff {
             let fm = FileManager.default
             let scoped = original.startAccessingSecurityScopedResource()
             defer { if scoped { original.stopAccessingSecurityScopedResource() } }
-            let dir = fm.temporaryDirectory.appendingPathComponent("BloomBoxSideStoreHandoff", isDirectory: true)
+            let dir = fm.temporaryDirectory.appendingPathComponent("BloomBoxGuestImports", isDirectory: true)
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let destination = dir.appendingPathComponent(UUID().uuidString + ".ipa")
             var coordinationError: NSError?
@@ -71,8 +68,6 @@ enum BloomBoxSideStoreHandoff {
             if let error = copyError { throw error }
             let size = (try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size > 0 else { throw CocoaError(.fileReadCorruptFile) }
-            // Do not remove this file when the sheet closes: SideStore's document
-            // import can complete only after BloomBox has gone to background.
             return destination
         }.value
     }
@@ -80,335 +75,55 @@ enum BloomBoxSideStoreHandoff {
 
 private struct BloomBoxIPAOpenSheet: View {
     let fileURL: URL
-    let hasSideStore: Bool
     let installInBloomBox: (URL) -> Void
-    let openSideStore: () -> Void
-    let installWithSideStore: (URL) -> Void
     let dismiss: () -> Void
-    var preparedIPA: URL? = nil
-    var isAPK = false
-    var hasHusk = false
-    var nativeOnly = false
-    @State private var sideStoreIPA: URL?
-    @State private var sideStoreHandoffError: String?
-    @State private var confirmNative = false
-    @State private var submitted = false
-    @State private var signerSnapshot: BloomSignSnapshot?
-    @State private var nativeBusy = false
-    @State private var nativeProgress = 0.0
-    @State private var nativePrompt: BloomSignInstallPrompt?
-    @State private var promptWindow: BloomBoxPromptWindow?
-    @State private var nativeFinished = false
-    @State private var replacingHost = false
-    @State private var nativeFailed = false
-    @State private var nativeAnswerFailed = false
-    @State private var customBundleID = ""
-    @State private var appendTeamID = true
-    @State private var customDisplayName = ""
-    @State private var choosingNativeIcon = false
-    @State private var iconPrompt: BloomSignInstallPrompt?
-    private var nativeAvailable: Bool { BloomSignSourceAdapter.available }
-    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    let preparedIPA: URL?
+    let isAPK: Bool
+    let hasHusk: Bool
+    @State private var preparing = false
+    @State private var error: String?
+    private var english: Bool { BloomBoxL10n.isEnglish }
 
     var body: some View {
-        NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(spacing: 14) {
-                        Image(systemName: "doc.zipper")
-                            .font(.system(size: 32))
-                            .foregroundStyle(.tint)
-                            .frame(width: 54, height: 54)
-                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(fileURL.lastPathComponent)
-                                .font(.headline)
-                                .lineLimit(2)
-                            Text(BloomBoxL10n.isEnglish ? "Selected application archive" : "Archivo de aplicación seleccionado")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    if isAPK {
-                        Label("Husk · Leviidev", systemImage: "gamecontroller.fill")
-                        if hasHusk {
-                            Button { installInBloomBox(fileURL) } label: {
-                                Label(BloomBoxL10n.isEnglish ? "Install APK" : "Instalar APK", systemImage: "square.stack.3d.up.fill")
-                                    .frame(maxWidth: .infinity).padding(.vertical, 9)
-                            }.buttonStyle(.borderedProminent)
-                        } else {
-                            Link(BloomBoxL10n.isEnglish ? "Get Husk for BloomBox" : "Descargar Husk para BloomBox",
-                                 destination: URL(string: "https://github.com/Leviidev/Husk/releases")!)
-                        }
-                    } else {
-                    if nativeOnly {
-                        Text(tr("MediaBloom se instalará como app independiente en iOS.", "MediaBloom will be installed as a standalone iOS app."))
-                            .font(.headline)
-                    } else {
-                    Text("¿Dónde quieres instalar esta aplicación?")
-                        .font(.headline)
-                    Button {
-                        if let stagedIPA = sideStoreIPA {
-                            submitted = true
-                            installInBloomBox(stagedIPA)
-                        }
-                    } label: {
-                        Label("Instalar dentro de BloomBox", systemImage: "square.stack.3d.up.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    // Files access may expire when the chooser closes. Use the staged local copy.
-                    .disabled(sideStoreIPA == nil)
-                    .disabled(nativeBusy || nativeFinished)
-                    }
-
-                    if sideStoreIPA != nil {
-                        Button {
-                            confirmNative = true
-                        } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Install on iOS" : "Instalar en iOS", systemImage: "iphone.and.arrow.forward")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(!hasSideStore || submitted || (nativeOnly && !nativeAvailable))
-                    } else if sideStoreHandoffError == nil {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text(BloomBoxL10n.isEnglish ? "Preparing IPA…" : "Preparando IPA…")
-                        }.font(.subheadline)
-                    }
-                    if let handoffError = sideStoreHandoffError {
-                        Label((BloomBoxL10n.isEnglish ? "Could not prepare the IPA: " : "No se pudo preparar la IPA: ") + handoffError, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                        Button(BloomBoxL10n.isEnglish ? "Retry" : "Reintentar") {
-                            sideStoreHandoffError = nil
-                            Task { await prepareSideStoreShare() }
-                        }
-                    }
-                    if nativeBusy {
-                        VStack(alignment: .leading, spacing: 10) {
-                            ProgressView(value: nativeProgress)
-                            Text(tr("Instalando con BloomSign…", "Installing with BloomSign…")).font(.subheadline)
-                            if replacingHost && nativePrompt == nil {
-                                Text(tr("Actualización de BloomBox en curso. Si iOS espera a que salgas de la app, vuelve a la pantalla de inicio. No desinstales BloomBox ni fuerces su cierre. Comprueba la versión al abrirlo de nuevo.", "BloomBox update in progress. If iOS waits for you to leave the app, return to the Home Screen. Do not uninstall or force quit BloomBox. Check the version after reopening."))
-                                    .font(.caption).foregroundStyle(.orange)
+        ScrollView {
+            VStack(spacing: 18) {
+                Image(systemName: "shippingbox").font(.largeTitle)
+                Text(fileURL.lastPathComponent).font(.headline)
+                Text(isAPK
+                     ? (hasHusk ? (english ? "Import this APK into Husk." : "Importa este APK en Husk.")
+                                : (english ? "Husk is required for APK files." : "Los APK requieren Husk."))
+                     : (english ? "Import as a guest in BloomBox. For a native iOS installation use a trusted external installer."
+                                : "Importa como invitada en BloomBox. Para instalar en iOS usa un instalador externo de confianza."))
+                    .foregroundStyle(.secondary)
+                if let error { Text(error).foregroundStyle(.red) }
+                if preparing { ProgressView() }
+                Button(english ? "Import in BloomBox" : "Importar en BloomBox") {
+                    guard !preparing else { return }
+                    preparing = true
+                    if isAPK { installInBloomBox(fileURL) }
+                    else if let preparedIPA { installInBloomBox(preparedIPA) }
+                    else {
+                        Task { @MainActor in
+                            do {
+                                let copy = try await BloomBoxGuestImports.prepareFile(fileURL)
+                                installInBloomBox(copy)
+                            } catch {
+                                self.error = error.localizedDescription
+                                preparing = false
                             }
-                            if let prompt = nativePrompt {
-                                Text(BloomBoxL10n.isEnglish ? prompt.titleEN : prompt.titleES).font(.headline)
-                                if prompt.kind == "host-replace" {
-                                    Label(tr("Esta IPA puede reemplazar BloomBox. La app podría cerrarse durante la instalación. Usa únicamente una IPA de confianza; se conservarán los datos solo si iOS permite actualizar la misma identidad.", "This IPA may replace BloomBox. The app may close during installation. Use only a trusted IPA; data is retained only if iOS allows an update of the same identity."), systemImage: "exclamationmark.triangle.fill")
-                                        .font(.subheadline).foregroundStyle(.orange)
-                                }
-                                ForEach(Array(prompt.details.enumerated()), id: \.offset) { row in
-                                    Text(row.element).font(.caption.monospaced()).textSelection(.enabled)
-                                }
-                                if prompt.kind == "bundle-id" {
-                                    Text(tr("Cambiar el identificador puede crear una instalación separada y consumir App IDs. Apple seguirá validando la firma.", "Changing the identifier can create a separate installation and consume App IDs. Apple still validates signing.")).font(.caption)
-                                    TextField(tr("Identificador personalizado", "Custom identifier"), text: $customBundleID)
-                                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                                    Toggle(tr("Añadir sufijo del equipo", "Append team suffix"), isOn: $appendTeamID)
-                                    let choice = (appendTeamID ? "custom-team:" : "custom-exact:") + customBundleID
-                                    Button(tr("Usar identificador personalizado", "Use custom identifier")) { answer(prompt, choice) }
-                                        .disabled(!prompt.accepts(choice))
-                                }
-                                if prompt.kind == "display-name" {
-                                    TextField(tr("Nombre personalizado", "Custom name"), text: $customDisplayName)
-                                    let choice = "display-name:" + customDisplayName
-                                    Button(tr("Usar nombre personalizado", "Use custom name")) { answer(prompt, choice) }
-                                        .disabled(!prompt.accepts(choice))
-                                }
-                                ForEach(prompt.choices, id: \.self) { choice in
-                                    Button(BloomSignInstallPrompt.choiceLabel(choice, english: BloomBoxL10n.isEnglish), role: choice == "cancel" || choice == "replace-host" ? .destructive : nil) {
-                                        if choice == "custom-icon" { iconPrompt = prompt; choosingNativeIcon = true }
-                                        else { answer(prompt, choice) }
-                                    }
-                                }
-                                if nativeAnswerFailed { Text(tr("No se pudo enviar la respuesta.", "Could not send answer.")).font(.caption).foregroundStyle(.orange) }
-                            }
-                        }.padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                    }
-                    if nativeFinished {
-                        Label(tr("El motor confirmó la instalación.", "The engine confirmed installation."), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                        Button(tr("Cerrar", "Close"), action: dismiss).buttonStyle(.borderedProminent)
-                    }
-                    if nativeFailed {
-                        Text(replacingHost ? tr("No se confirmó el reemplazo. Comprueba la versión instalada antes de reintentar; puedes usar el instalador original como recuperación.", "Replacement was not confirmed. Check the installed version before retrying; the original installer is available for recovery.") : tr("El motor no confirmó la instalación. Comprueba las apps instaladas antes de reintentar. Si requiere opciones avanzadas, usa recuperación.", "Installation was not confirmed. Check installed apps before retrying. Use recovery for advanced options.")).font(.caption).foregroundStyle(.orange)
-                    }
-                    if !hasSideStore {
-                        Text(BloomBoxL10n.isEnglish ? "SideStore is not available in this BloomBox installation." : "SideStore no está disponible en esta instalación de BloomBox.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text(nativeAvailable
-                             ? tr("BloomSign firma e instala desde esta pantalla. Los permisos y extensiones requieren tu aprobación.", "BloomSign signs and installs here. Permissions and extensions require your approval.")
-                             : tr("Esta compilación necesita el instalador original.", "This build requires the original installer."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Divider()
-                    Label("SideStore: espacios libres sin verificar", systemImage: "info.circle")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Con una cuenta gratuita normalmente hay un máximo de 3 aplicaciones nativas, incluyendo SideStore. BloomBox no puede leer con seguridad cuántos espacios te quedan: revisa Mis apps en SideStore. El límite de App IDs es diferente.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if let snapshot = signerSnapshot?.publishedApps {
-                        HStack {
-                            Text(BloomBoxL10n.isEnglish ? "Recorded active apps" : "Apps activas registradas")
-                            Spacer()
-                            Text(String(snapshot.count)).monospacedDigit()
-                        }.font(.subheadline)
-                        Text(BloomBoxL10n.isEnglish ? "Historical count, not verified free slots." : "Registro histórico, no indica espacios libres verificados.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if !nativeOnly && hasSideStore && !nativeBusy && !nativeFinished {
-                        Button(tr("Instalador original (recuperación)", "Original installer (recovery)")) {
-                            if let staged = sideStoreIPA {
-                                submitted = true
-                                installWithSideStore(staged)
-                            } else { openSideStore() }
-                        }.font(.subheadline)
-                    }
+                        }
                     }
                 }
-                .padding(20)
-            }
-            .background {
-                ZStack {
-                    Color(red: 0.055, green: 0.058, blue: 0.078)
-                    RadialGradient(
-                        colors: [
-                            BloomBoxWizardPalette.color(BloomBoxProfileStore.active.accentHex).opacity(0.18),
-                            .clear
-                        ],
-                        center: .topTrailing, startRadius: 0, endRadius: 430
-                    )
-                    // Same moving profile-colored shapes as the first-run wizard.
-                    BloomBoxWizardAmbientSymbols(
-                        isDark: true, accentHex: BloomBoxProfileStore.active.accentHex
-                    )
-                }
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-            .navigationTitle(isAPK ? (BloomBoxL10n.isEnglish ? "Install APK" : "Instalar APK") : BloomBoxL10n.t("Instalar IPA"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar", action: dismiss).disabled(nativeBusy)
-                }
-            }
+                .buttonStyle(.borderedProminent)
+                .disabled(preparing || (isAPK && !hasHusk))
+                Button(english ? "Cancel" : "Cancelar", role: .cancel) {
+                    if let preparedIPA { try? FileManager.default.removeItem(at: preparedIPA) }
+                    dismiss()
+                }.disabled(preparing)
+            }.padding(24).multilineTextAlignment(.center)
         }
-        .navigationViewStyle(.stack)
-        .interactiveDismissDisabled(nativeBusy)
+        .interactiveDismissDisabled(preparing || preparedIPA != nil)
         .modifier(BloomBoxIPACompactSheet())
-        .fileImporter(isPresented: $choosingNativeIcon, allowedContentTypes: [.png, .jpeg]) { result in
-            guard let prompt = iconPrompt else { return }
-            iconPrompt = nil
-            guard nativeBusy, nativePrompt == prompt, promptWindow?.allows(prompt.requestID, prompt.id) == true else { return }
-            do {
-                let url = try result.get()
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                let handle = try FileHandle(forReadingFrom: url)
-                defer { try? handle.close() }
-                guard let bytes = try handle.read(upToCount: 16_777_217), bytes.count <= 16_777_216,
-                      let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-                      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                        kCGImageSourceCreateThumbnailFromImageAlways: true,
-                        kCGImageSourceThumbnailMaxPixelSize: 512,
-                        kCGImageSourceCreateThumbnailWithTransform: true
-                      ] as CFDictionary),
-                      let png = UIImage(cgImage: image).pngData() else { throw CocoaError(.fileReadCorruptFile) }
-                try BloomSignSourceAdapter.stageInstallIcon(png, prompt: prompt)
-                answer(prompt, "custom-icon")
-            } catch { nativeAnswerFailed = true }
-        }
-        .task(id: fileURL) {
-            if !isAPK {
-                if let preparedIPA { sideStoreIPA = preparedIPA }
-                else { await prepareSideStoreShare() }
-                if hasSideStore { signerSnapshot = BloomSignEmbeddedStatusAdapter().snapshot() }
-            }
-        }
-        .alert(BloomBoxL10n.isEnglish ? "Install on iOS?" : "¿Instalar en iOS?", isPresented: $confirmNative) {
-            Button(BloomBoxL10n.isEnglish ? "Continue" : "Continuar") {
-                guard !submitted, (!nativeOnly || nativeAvailable), let staged = sideStoreIPA else { return }
-                submitted = true
-                if nativeAvailable { beginNative(staged) }
-                else { installWithSideStore(staged) }
-            }
-            Button(BloomBoxL10n.isEnglish ? "Cancel" : "Cancelar", role: .cancel) {}
-        } message: {
-            Text(tr("Se instalará una app independiente en iOS y puede ocupar un espacio de firma. Se conservan las verificaciones de permisos y extensiones.", "This installs a separate iOS app and may use a signing slot. Permission and extension checks are preserved."))
-        }
-    }
-
-    @MainActor private func answer(_ prompt: BloomSignInstallPrompt, _ choice: String) {
-        guard nativeBusy, nativePrompt == prompt, promptWindow?.allows(prompt.requestID, prompt.id) == true else { return }
-        do {
-            try BloomSignSourceAdapter.answer(prompt, choice: choice)
-            if prompt.kind == "host-replace" && choice == "replace-host" { replacingHost = true }
-            promptWindow?.finish()
-            nativePrompt = nil
-            nativeAnswerFailed = false
-        } catch { nativeAnswerFailed = true }
-    }
-
-    @MainActor private func beginNative(_ staged: URL) {
-        guard !nativeBusy else { return }
-        nativeBusy = true
-        nativeFailed = false
-        nativeProgress = 0
-        replacingHost = false
-        let id = UUID()
-        promptWindow = BloomBoxPromptWindow(request: id)
-        Task { @MainActor in
-            let polling = Task { @MainActor in
-                while !Task.isCancelled {
-                    if let prompt = BloomSignSourceAdapter.installPrompt(id: id), promptWindow?.observe(prompt.requestID, prompt.id) == true {
-                        if nativePrompt?.id != prompt.id {
-                            customBundleID = prompt.kind == "bundle-id" ? (prompt.details.first ?? "") : ""
-                            appendTeamID = true
-                            customDisplayName = prompt.kind == "display-name" ? (prompt.details.first ?? "") : ""
-                        }
-                        nativePrompt = prompt
-                    } else { nativePrompt = nil }
-                    do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
-                }
-            }
-            defer {
-                polling.cancel()
-                promptWindow = nil
-                iconPrompt = nil
-                nativePrompt = nil
-                nativeBusy = false
-                submitted = nativeFinished
-                signerSnapshot = BloomSignEmbeddedStatusAdapter().snapshot()
-            }
-            do {
-                try await BloomSignSourceAdapter.install(staged, id: id) { progress in
-                    Task { @MainActor in nativeProgress = progress }
-                }
-                nativeFinished = true
-                try? FileManager.default.removeItem(at: staged)
-            } catch { nativeFailed = true }
-        }
-    }
-
-    @MainActor private func prepareSideStoreShare() async {
-        guard !isAPK, sideStoreIPA == nil else { return }
-        do {
-            sideStoreIPA = try await BloomBoxSideStoreHandoff.prepareFile(fileURL)
-        } catch {
-            sideStoreHandoffError = error.localizedDescription
-        }
     }
 }
 
@@ -540,12 +255,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         var confirmed = false
     }
     @State private var pendingGameBoxModule: BloomBoxModulesPanel.Destination?
-    private var builtInSideStore: LCAppModel? { LiveBoardBundledApps.sideStore }
     @State var didAppear = false
     // ipa choosing stuff
     @State var choosingIPA = false
     @State private var receivedIPA: BloomBoxReceivedIPA?
-    @State private var mediaBloomStagedFolder: URL?
     @State var errorShow = false
     @State var errorInfo = ""
     
@@ -588,8 +301,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var compatibilityForceJIT = false
     
     @StateObject private var runWhenMultitaskAlert = YesNoHelper()
-    @StateObject private var jitlessRepairAlert = YesNoHelper()
-    @State private var jitlessRepairPromptActive = false
     
     @StateObject private var generatedIconStyleSelector = AlertHelper<GeneratedIconStyle>()
     
@@ -624,7 +335,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     var launcherApps: [LCAppModel] {
         // Home keeps its own icon order. Use the live source of truth rather
         // than the native list's sorted snapshot, which can lag after installs.
-        sharedModel.apps + (builtInSideStore.map { [$0] } ?? [])
+        sharedModel.apps
     }
 
     var filteredLauncherApps: [LCAppModel] {
@@ -634,16 +345,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     func manageLauncherApp(_ app: LCAppModel) {
-        if app.appInfo is BuiltInSideStoreAppInfo {
-            sharedModel.selectedTab = .settings
-        } else {
             openNavigationView(view: AnyView(LCAppSettingsView(model: app)))
-        }
     }
 
     /// Remove only a private guest bundle and preserve its data containers.
     func uninstallLauncherApp(_ app: LCAppModel) {
-        guard !(app.appInfo is BuiltInSideStoreAppInfo),
+        guard
               !app.uiIsShared, !app.isAppRunning, !app.isSigningInProgress else {
             errorInfo = "No se puede desinstalar una app compartida, en ejecución o en proceso de firma. Las apps compartidas se administran desde sus ajustes de LiveContainer."
             errorShow = true
@@ -707,13 +414,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                         uninstall: uninstallLauncherApp,
                                         openInterface: openInterface,
                                         openManagement: { manageLibrary = true },
-                                        openSideStore: {
-                                            if UserDefaults.sideStoreExist() { LCUtils.openSideStore(delegate: self) }
-                                            else {
-                                                errorInfo = "SideStore no está disponible en esta instalación."
-                                                errorShow = true
-                                            }
-                                        },
                                         openInstall: {
                                             if sharedModel.multiLCStatus == 2 { manageLibrary = true }
                                             else { choosingIPA = true }
@@ -1207,7 +907,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         let guests = launcherApps
         let androidGames = gameBoxInstalledAPKs
         // Adapt host guest models to a portable, display-only BloomBox contract.
-        // No LiveContainer/SideStore runtime types leak into GameBox source.
+        // No LiveContainer runtime types leak into GameBox source.
         let guestEntries = guests.map { app in
                 BloomBoxGameBoxEntry(
                     id: liveBoardAppKey(app),
@@ -1334,8 +1034,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         case .apps: manageLibrary = true
         case .interface, .desktop, .wallpaper: openInterface()
         case .tweaks: sharedModel.selectedTab = .tweaks
-        case .sidestore:
-            if UserDefaults.sideStoreExist() { LCUtils.openSideStore(delegate: self) }
         }
     }
 
@@ -1506,19 +1204,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    if(UserDefaults.sideStoreExist()) {
-                        Button {
-                            LCUtils.openSideStore(delegate: self)
-                        } label: {
-                            IconImageView(icon: BuiltInSideStoreAppInfo.shared.iconIsDarkIcon(darkModeIcon))
-                                .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
-
-                        }
-                    } else {
                         Button("Help", systemImage: "questionmark") {
                             helpPresent = true
                         }
-                    }
                     
 
                 }
@@ -1564,18 +1252,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         launcherNavigation
         .alert("lc.common.error".loc, isPresented: $errorShow){
             if LCUtils.bloomBoxIsJITLessCertificateError(errorInfo) {
-                Button(LCUtils.bloomBoxJITLessRepairLabel) {
-                    Task { @MainActor in
-                        // User pressed Fix; reuse the existing same-team import.
-                        let success = LCUtils.bloomBoxImportBundledJITLessCertificate(replaceExisting: true)
-                        // Wait for the system error alert to dismiss before reporting.
-                        do { try await Task.sleep(nanoseconds: 450_000_000) }
-                        catch { return }
-                        guard !errorShow else { return }
-                        errorInfo = LCUtils.bloomBoxJITLessRepairResult(success)
-                        errorShow = true
-                    }
-                }
                 Button(BloomBoxL10n.isEnglish ? "Open settings" : "Abrir ajustes") {
                     sharedModel.selectedTab = .settings
                 }
@@ -1597,7 +1273,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { @MainActor in
                     defer { if scoped { file.stopAccessingSecurityScopedResource() } }
                     do {
-                        let prepared = try await BloomBoxSideStoreHandoff.prepareFile(file)
+                        let prepared = try await BloomBoxGuestImports.prepareFile(file)
                         receivedIPA = BloomBoxReceivedIPA(url: file, prepared: prepared)
                     } catch {
                         errorInfo = error.localizedDescription
@@ -1609,17 +1285,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             choosingIPA = false
             NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "install")
         })
-        .sheet(item: $receivedIPA, onDismiss: {
-            if let folder = mediaBloomStagedFolder {
-                try? FileManager.default.removeItem(at: folder)
-                mediaBloomStagedFolder = nil
-            }
-        }) { request in
+        .sheet(item: $receivedIPA) { request in
             let isAPK = request.url.pathExtension.lowercased() == "apk"
             let husk = sharedModel.apps.first { $0.bundleIdentifier == "com.husk.app" }
             BloomBoxIPAOpenSheet(
                 fileURL: request.url,
-                hasSideStore: UserDefaults.sideStoreExist(),
                 installInBloomBox: { preparedURL in
                     receivedIPA = nil
                     if isAPK, let husk {
@@ -1635,30 +1305,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         }
                     }
                 },
-                openSideStore: {
-                    receivedIPA = nil
-                    if UserDefaults.sideStoreExist() {
-                        LCUtils.openSideStore(delegate: self)
-                    } else {
-                        errorInfo = "SideStore no está disponible en esta instalación."
-                        errorShow = true
-                    }
-                },
-                installWithSideStore: { staged in
-                    receivedIPA = nil
-                    Task { @MainActor in
-                        do {
-                            // Give the presented chooser time to dismiss before launching.
-                            try await Task.sleep(nanoseconds: 400_000_000)
-                            try await BloomSignNativeInstallAdapter.submit(staged, delegate: self)
-                        } catch {
-                            didFailToLaunchSideStore(error.localizedDescription)
-                        }
-                    }
-                },
                 dismiss: { receivedIPA = nil },
                 preparedIPA: request.prepared,
-                isAPK: isAPK, hasHusk: husk != nil, nativeOnly: request.nativeOnly
+                isAPK: isAPK, hasHusk: husk != nil
             )
         }
     }
@@ -1681,16 +1330,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             })
         } message: {
             Text("lc.appList.installReplaceTip".loc)
-        }
-        .alert("lc.common.error".loc, isPresented: $jitlessRepairAlert.show) {
-            Button(LCUtils.bloomBoxJITLessRepairLabel) {
-                jitlessRepairAlert.close(result: true)
-            }
-            Button("lc.common.cancel".loc, role: .cancel) {
-                jitlessRepairAlert.close(result: false)
-            }
-        } message: {
-            Text(LCUtils.bloomBoxJITLessRepairPrompt)
         }
         .alert("lc.webView.runApp".loc, isPresented: $runWhenMultitaskAlert.show) {
             Button(role: .destructive) {
@@ -1793,8 +1432,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         .sheet(isPresented: $emulatorRAMSetup) {
             NavigationView {
-                BloomBoxRAMPlusView(openSideStore: { LCUtils.openSideStore(delegate: self) })
-                    .navigationTitle("Activar RAM+")
+                BloomBoxRAMPlusView()
+                    .navigationTitle("Estado de RAM+")
                     .toolbar { ToolbarItem(placement: .confirmationAction) {
                         Button("Listo") { emulatorRAMSetup = false }
                     }}
@@ -1987,35 +1626,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                   url.pathExtension.lowercased() == "apk" else { return }
             receivedIPA = BloomBoxReceivedIPA(url: url)
         }
-        .onReceive(NotificationCenter.default.publisher(for: BloomBoxUpdater.installNotification)) { note in
-            guard UserDefaults.sideStoreExist(),
-                  let link = note.object as? URL,
-                  link.scheme == "sidestore", link.host == "install",
-                  let local = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value,
-                  let file = URL(string: local), file.isFileURL,
-                  file.pathExtension.lowercased() == "ipa",
-                  let updateRoot = try? BloomBoxUpdateStorage.directory(),
-                  BloomBoxUpdateStorage.isOwnedHandoff(file, in: updateRoot) else { return }
-            let updater = BloomBoxUpdater.shared
-            guard updater.claimHandoff(link) else { return }
-            updater.showPanel = false
-            sharedModel.selectedTab = .apps
-            Task { @MainActor in
-                do {
-                    // Give any presented update/settings sheet time to dismiss before launching.
-                    try await Task.sleep(nanoseconds: 400_000_000)
-                    let sideStore = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: self)
-                    try await sideStore.runApp(bundleIdOverride: "builtinSideStore", urlStr: link.absoluteString)
-                    updater.finishHandoff(link)
-                } catch {
-                    updater.finishHandoff(link, error: error)
-                    didFailToLaunchSideStore(error.localizedDescription)
-                }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BloomBoxRAMInstallGetMoreRam"))) { _ in
-            Task { await installGetMoreRamForRAMPlus() }
-        }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.InstallAppNotification)) { obj in
             if let obj2 = obj.object as? [String: Any], let installUrl = obj2["url"] as? URL {
                 let expectedSHA = obj2["sha256"] as? String
@@ -2097,11 +1707,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         await openWebView(urlString: urlToOpen)
         
-    }
-    @MainActor
-    func didFailToLaunchSideStore(_ message: String) {
-        errorInfo = BloomBoxL10n.t("No se pudo abrir SideStore") + ": " + message
-        errorShow = true
     }
 
     private var compatibilityMessage: String {
@@ -2200,10 +1805,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             return
         }
         let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first { $0.isKeyWindow }
-        if app.appInfo is BuiltInSideStoreAppInfo {
-            LCUtils.openSideStore(delegate: self)
-            return
-        }
         // Landscape game guests retain orientation without an extra launcher.
         let landscapeGuest = remoteRequiresGame(app) ||
             app.uiOrientationLock == .Landscape ||
@@ -2321,7 +1922,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     // The startup scan runs only when BloomBox launches. Installations made by
-    // SideStore or other guest processes can modify Applications/ while Home is
+    // Guest processes can modify Applications/ while Home is
     // already mounted, leaving the in-memory registry stale until a restart.
     // Reconcile only missing folders: never rebuild an existing LCAppModel or
     // overwrite its running state, profile settings, data, or icon placement.
@@ -2541,125 +2142,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
     }
 
-    /// Install the original GetMoreRam IPA through BloomBox's existing guest-app installer.
-    /// Never treat the app's install as proof that BloomBox itself has RAM+.
-    private func ramExternalLog(_ message: String) {
-        NotificationCenter.default.post(
-            name: Notification.Name("BloomBoxRAMExternalInstallLog"),
-            object: nil,
-            userInfo: ["message": message]
-        )
-    }
-
-    func installGetMoreRamForRAMPlus() async {
-        guard !installprogressVisible else {
-            ramExternalLog("[WARN] El instalador está ocupado. Reintenta al terminar.")
-            return
-        }
-        guard sharedModel.multiLCStatus != 2 else {
-            ramExternalLog("[ERROR] Instala apps desde BloomBox principal.")
-            return
-        }
-
-        let targetBundleID = "com.aigch.getMoreRam"
-        let apiURL = URL(string: "https://api.github.com/repos/hugeBlack/GetMoreRam/releases/tags/nightly")!
-        let fm = FileManager.default
-        let archive = fm.temporaryDirectory.appendingPathComponent("BloomBox-GetMoreRam-\(UUID().uuidString).ipa")
-        defer { try? fm.removeItem(at: archive) }
-
-        beginInstallationCelebration()
-        installprogressVisible = true
-        defer {
-            installprogressVisible = false
-            Task { await finishInstallationCelebration() }
-        }
-        do {
-            ramExternalLog("[INFO] Buscando la IPA oficial de hugeBlack/GetMoreRam…")
-            var request = URLRequest(url: apiURL)
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            request.timeoutInterval = 25
-            let (payload, apiResponse) = try await URLSession.shared.data(for: request)
-            guard (apiResponse as? HTTPURLResponse)?.statusCode == 200,
-                  let release = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
-                  let assets = release["assets"] as? [[String: Any]],
-                  let asset = assets.first(where: { ($0["name"] as? String) == "GetMoreRam.ipa" }),
-                  let remoteString = asset["browser_download_url"] as? String,
-                  let remoteURL = URL(string: remoteString),
-                  remoteURL.scheme == "https",
-                  remoteURL.host == "github.com",
-                  remoteURL.path.hasPrefix("/hugeBlack/GetMoreRam/releases/download/"),
-                  let expectedSize = asset["size"] as? Int, expectedSize > 0,
-                  let digest = asset["digest"] as? String,
-                  digest.hasPrefix("sha256:") else {
-                throw NSError(domain: "BloomBoxRAM", code: 10, userInfo: [
-                    NSLocalizedDescriptionKey: "No hay una IPA oficial verificable disponible. No se instalará otro archivo."
-                ])
-            }
-
-            let expectedHash = String(digest.dropFirst("sha256:".count)).lowercased()
-            guard expectedHash.count == 64,
-                  expectedHash.unicodeScalars.allSatisfy({
-                      CharacterSet(charactersIn: "0123456789abcdef").contains($0)
-                  }) else {
-                throw NSError(domain: "BloomBoxRAM", code: 11, userInfo: [
-                    NSLocalizedDescriptionKey: "GitHub no proporcionó un SHA-256 válido."
-                ])
-            }
-
-            ramExternalLog("[INFO] Descargando GetMoreRam.ipa…")
-            try await downloadHelper.download(url: remoteURL, to: archive)
-            if downloadHelper.cancelled {
-                ramExternalLog("[WARN] Descarga cancelada.")
-                return
-            }
-            let actualSize = (try fm.attributesOfItem(atPath: archive.path)[.size] as? NSNumber)?.intValue ?? -1
-            guard actualSize == expectedSize else {
-                throw NSError(domain: "BloomBoxRAM", code: 12, userInfo: [
-                    NSLocalizedDescriptionKey: "El tamaño de la IPA no coincide con el publicado."
-                ])
-            }
-            let checksum = try await installationChecksum(archive)
-            guard checksum == expectedHash else {
-                throw NSError(domain: "BloomBoxRAM", code: 13, userInfo: [
-                    NSLocalizedDescriptionKey: "Falló la verificación SHA-256. Instalación cancelada."
-                ])
-            }
-            ramExternalLog("[OK] Descarga y SHA-256 verificados.")
-
-            // GetMoreRam is a normal guest IPA, NOT a BloomBox self-update.
-            // Never use inspectIPA here: that strict validator requires
-            // BloomBox's own SideStore framework and LiveProcess extensions.
-            let metadata = try BloomBoxArchive.inspectGuestIPA(archive)
-            guard metadata["bundle"] as? String == targetBundleID else {
-                throw NSError(domain: "BloomBoxRAM", code: 14, userInfo: [
-                    NSLocalizedDescriptionKey: "La IPA no corresponde al GetMoreRam original. Instalación cancelada."
-                ])
-            }
-            ramExternalLog("[INFO] Instalando GetMoreRam con el instalador de BloomBox…")
-            try await installIpaFile(archive)
-            ramExternalLog("[OK] Instalación de GetMoreRam completada.")
-
-            // installIpaFile publishes the new model on the main queue.
-            // Give that update a chance to finish before attempting launch.
-            for _ in 0..<12 {
-                if let app = sharedModel.apps.first(where: {
-                    $0.appInfo.bundleIdentifier() == targetBundleID
-                }) {
-                    ramExternalLog("[INFO] Abriendo GetMoreRam…")
-                    try await app.runApp(multitask: nil, containerFolderName: nil,
-                                         urlStr: nil, forceJIT: nil)
-                    ramExternalLog("[OK] GetMoreRam abierto. Configura tu App ID y luego reinstala BloomBox.")
-                    return
-                }
-                try await Task.sleep(nanoseconds: 150_000_000)
-            }
-            ramExternalLog("[WARN] GetMoreRam se instaló, pero no se encontró para abrirlo. Búscalo en tus apps.")
-        } catch {
-            ramExternalLog("[ERROR] " + error.localizedDescription)
-            errorInfo = error.localizedDescription
-            errorShow = true
-        }
-    }
 
     func startInstallApp(_ fileUrl:URL) async {
         if self.installprogressVisible { return }
@@ -2669,7 +2151,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             self.installprogressVisible = true
             // Never install directly from an expiring iCloud/File Provider URL.
             // Copy while access is valid and do not delete the user's original.
-            let stagedIPA = try await BloomBoxSideStoreHandoff.prepareFile(fileUrl)
+            let stagedIPA = try await BloomBoxGuestImports.prepareFile(fileUrl)
             defer { try? FileManager.default.removeItem(at: stagedIPA) }
             try await installIpaFile(stagedIPA)
         } catch {
@@ -3256,9 +2738,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
         }
         
-        if appFound == nil && bundleId == "builtinSideStore" {
-            appFound = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
-        }
         
         if isFoundAppLocked && !sharedModel.isHiddenAppUnlocked {
             do {
@@ -3424,12 +2903,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
     }
 
-    @MainActor func showJITLessRepairAlert() async -> Bool? {
-        guard !jitlessRepairPromptActive else { return false }
-        jitlessRepairPromptActive = true
-        defer { jitlessRepairPromptActive = false }
-        return await jitlessRepairAlert.open()
-    }
 
     func showRunWhenMultitaskAlert() async -> Bool? {
         return await runWhenMultitaskAlert.open()
@@ -3550,48 +3023,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
     }
 
-    @MainActor private func prepareOfficialMediaBloomInstall() async {
-        guard !installprogressVisible, receivedIPA == nil, mediaBloomStagedFolder == nil else { return }
-        guard sharedModel.multiLCStatus != 2, UserDefaults.sideStoreExist(), BloomSignSourceAdapter.available else {
-            errorInfo = BloomBoxL10n.isEnglish
-                ? "Install MediaBloom from the primary BloomBox with BloomSign and SideStore available."
-                : "Instala MediaBloom desde el BloomBox principal, con BloomSign y SideStore disponibles."
-            errorShow = true
-            return
-        }
-
-        // The website chooses an action, not the package to download.
-        let name = "MediaBloom-SideStore-unsigned.ipa"
-        let officialIPA = URL(string: "https://github.com/AdriFOG/MediaBloom-iOS/releases/download/v2.4.1/" + name)!
-        let expectedSHA256 = "ae1c8d84d4d09d92fbce532cb6dfe8b9d27c58f10932b7c54d5e0f8e1ad9a239"
-        let fm = FileManager.default
-        let staging = fm.temporaryDirectory.appendingPathComponent("MediaBloom-" + UUID().uuidString, isDirectory: true)
-        let ipa = staging.appendingPathComponent(name)
-        var handedOff = false
-        installprogressVisible = true
-        defer {
-            installprogressVisible = false
-            if !handedOff { try? fm.removeItem(at: staging) }
-        }
-
-        do {
-            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-            try await downloadHelper.download(url: officialIPA, to: ipa)
-            guard !downloadHelper.cancelled else { return }
-            guard try await installationChecksum(ipa) == expectedSHA256 else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            guard receivedIPA == nil else { return }
-            mediaBloomStagedFolder = staging
-            handedOff = true
-            receivedIPA = BloomBoxReceivedIPA(url: ipa, prepared: ipa, nativeOnly: true)
-        } catch {
-            guard !downloadHelper.cancelled else { return }
-            errorInfo = BloomBoxL10n.isEnglish
-                ? "Could not download or verify the official MediaBloom IPA. No app was installed."
-                : "No se pudo descargar o verificar la IPA oficial de MediaBloom. No se instaló ninguna app."
-            errorShow = true
-        }
+    private func explainExternalInstall() {
+        errorInfo = BloomBoxL10n.isEnglish
+            ? "MediaBloom requires a native installation. Use a trusted external installer."
+            : "MediaBloom requiere una instalación nativa. Usa un instalador externo de confianza."
+        errorShow = true
     }
 
     func handleURL(url : URL) {
@@ -3617,7 +3053,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         if url.absoluteString == "bloombox://install-mediabloom" ||
             url.absoluteString == "livecontainer://install-mediabloom" {
-            Task { await prepareOfficialMediaBloomInstall() }
+            explainExternalInstall()
             return
         }
         if url.scheme?.lowercased() == "bloombox" { return }
@@ -3631,11 +3067,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             return
         }
         
-        if url.scheme == "sidestore" && UserDefaults.sideStoreExist() {
-            UserDefaults.standard.setValue(url.absoluteString, forKey: "launchAppUrlScheme")
-            LCUtils.openSideStore(delegate: self)
-            return
-        }
         
         if url.host == "open-web-page" || url.host == "open-url" {
             if let urlComponent = URLComponents(url: url, resolvingAgainstBaseURL: false), let queryItem = urlComponent.queryItems?.first {
@@ -3695,9 +3126,4 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
 extension View {
     func apply<V: View>(@ViewBuilder _ block: (Self) -> V) -> V { block(self) }
-}
-
-// Resolve once, before Home reconciles persisted dock/page placements.
-@MainActor private enum LiveBoardBundledApps {
-    static let sideStore: LCAppModel? = UserDefaults.sideStoreExist() ? LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared) : nil
 }

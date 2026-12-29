@@ -24,8 +24,6 @@ enum BloomBoxAppDataReset {
         func require(_ condition: Bool, _ reason: String) throws {
             if !condition { throw Failure(reason: reason) }
         }
-        try require(!(app.appInfo is BuiltInSideStoreAppInfo),
-                    "Por seguridad no se pueden restablecer los datos del SideStore integrado.")
         try require(!app.isAppRunning && !app.isSigningInProgress &&
                     !app.isDataBackupInProgress,
                     "Cierra la aplicación y termina las copias o firmas antes de borrar sus datos.")

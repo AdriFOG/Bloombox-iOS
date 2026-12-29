@@ -289,9 +289,6 @@ static BOOL looksLikeNonemptyAPKZIP(NSURL *source) {
     return YES;
 }
 
-// Guest IPA inspection is intentionally separate from the much stricter BloomBox
-// self-update inspector below. In particular, a guest must NOT embed SideStore
-// or BloomBox's own extension set.
 + (nullable NSDictionary<NSString *, id> *)inspectGuestIPA:(NSURL *)source error:(NSError **)error {
     struct archive *reader = archive_read_new();
     if (!reader) {
@@ -400,96 +397,6 @@ static BOOL looksLikeNonemptyAPKZIP(NSURL *source) {
     return @{@"bundle": identifier,
              @"executable": executable,
              @"appDirectory": appDirectory};
-}
-
-+ (nullable NSDictionary<NSString *, id> *)inspectIPA:(NSURL *)source error:(NSError **)error {
-    struct archive *a = archive_read_new();
-    archive_read_support_format_zip(a);
-    BOOL success = archive_read_open_filename(a, source.fileSystemRepresentation, 65536) == ARCHIVE_OK;
-    NSString *reason = success ? @"La IPA está dañada o incompleta." : archiveMessage(a);
-    NSString *const prefix = @"Payload/LiveContainer.app/";
-    NSMutableSet<NSString *> *paths = [NSMutableSet set];
-    NSMutableSet<NSString *> *plugins = [NSMutableSet set];
-    NSMutableDictionary<NSString *, NSDictionary *> *infos = [NSMutableDictionary dictionary];
-    BOOL hostExecutable = NO, sideStoreExecutable = NO;
-    uint64_t total = 0;
-    NSUInteger count = 0;
-    struct archive_entry *entry;
-    int status = ARCHIVE_OK;
-    while (success && (status = archive_read_next_header(a, &entry)) == ARCHIVE_OK) {
-        const char *raw = archive_entry_pathname(entry);
-        NSString *path = raw ? [NSString stringWithUTF8String:raw] : nil;
-        if (!safePath(path) || [paths containsObject:path.stringByStandardizingPath] ||
-            archive_entry_symlink(entry) || archive_entry_hardlink(entry) ||
-            (archive_entry_filetype(entry) != AE_IFREG && archive_entry_filetype(entry) != AE_IFDIR) ||
-            archive_entry_size(entry) < 0 || ++count > 20000 ||
-            (uint64_t)archive_entry_size(entry) > (1024ULL * 1024 * 1024) - total) {
-            success = NO; reason = @"La IPA contiene rutas, enlaces o tamaños no seguros."; break;
-        }
-        [paths addObject:path.stringByStandardizingPath];
-        if (archive_entry_filetype(entry) == AE_IFDIR) continue;
-        int64_t entrySize = archive_entry_size(entry);
-        BOOL isInfo = [path isEqualToString:[prefix stringByAppendingString:@"Info.plist"]] ||
-            ([path hasPrefix:[prefix stringByAppendingString:@"PlugIns/"]] && [path hasSuffix:@".appex/Info.plist"]);
-        if (isInfo && entrySize > 1024 * 1024) { success = NO; reason = @"Un Info.plist excede el límite permitido."; break; }
-        NSMutableData *data = isInfo ? [NSMutableData dataWithCapacity:(NSUInteger)entrySize] : nil;
-        char buffer[65536];
-        la_ssize_t readCount;
-        int64_t received = 0;
-        while ((readCount = archive_read_data(a, buffer, sizeof(buffer))) > 0) {
-            if ((uint64_t)readCount > (1024ULL * 1024 * 1024) - total) { success = NO; break; }
-            total += (uint64_t)readCount;
-            received += readCount;
-            if (data) [data appendBytes:buffer length:(NSUInteger)readCount];
-        }
-        if (readCount < 0 || received != entrySize || !success) {
-            success = NO; reason = @"La IPA contiene archivos truncados o dañados."; break;
-        }
-        if (data) {
-            NSDictionary *info = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:nil];
-            if (![info isKindOfClass:NSDictionary.class]) { success = NO; reason = @"La IPA contiene metadatos inválidos."; break; }
-            infos[path] = info;
-            if (![path isEqualToString:[prefix stringByAppendingString:@"Info.plist"]]) {
-                NSString *name = [[path substringFromIndex:prefix.length + @"PlugIns/".length] componentsSeparatedByString:@"/"].firstObject;
-                if (name) [plugins addObject:name];
-            }
-        }
-        if ([path isEqualToString:[prefix stringByAppendingString:@"LiveContainer"]]) hostExecutable = YES;
-        if ([path isEqualToString:[prefix stringByAppendingString:@"Frameworks/SideStoreApp.framework/SideStore"]]) sideStoreExecutable = YES;
-    }
-    if (success && status != ARCHIVE_EOF) { success = NO; reason = archiveMessage(a); }
-    archive_read_free(a);
-    NSString *rootInfo = [prefix stringByAppendingString:@"Info.plist"];
-    NSDictionary *info = infos[rootInfo];
-    NSString *bundle = info[@"CFBundleIdentifier"];
-    NSString *version = info[@"CFBundleShortVersionString"];
-    NSString *build = info[@"CFBundleVersion"];
-    if (success && (![bundle isKindOfClass:NSString.class] || !bundle.length ||
-                    ![version isKindOfClass:NSString.class] || !version.length ||
-                    ![build isKindOfClass:NSString.class] || !build.length ||
-                    !hostExecutable || !sideStoreExecutable ||
-                    ![plugins containsObject:@"LiveProcess.appex"] ||
-                    ![plugins containsObject:@"LiveWidgetExtension.appex"])) {
-        success = NO; reason = @"No es una IPA completa de BloomBox con SideStore y extensiones.";
-    }
-    if (success) {
-        for (NSString *plugin in plugins) {
-            NSString *infoPath = [NSString stringWithFormat:@"%@PlugIns/%@/Info.plist", prefix, plugin];
-            NSDictionary *pluginInfo = infos[infoPath];
-            NSString *exe = pluginInfo[@"CFBundleExecutable"];
-            NSString *identifier = pluginInfo[@"CFBundleIdentifier"];
-            if (![exe isKindOfClass:NSString.class] || !exe.length ||
-                ![identifier isKindOfClass:NSString.class] || ![identifier hasPrefix:bundle] ||
-                ![paths containsObject:[NSString stringWithFormat:@"%@PlugIns/%@/%@", prefix, plugin, exe]]) {
-                success = NO; reason = @"La IPA contiene una extensión incompleta o con otra identidad."; break;
-            }
-        }
-    }
-    if (!success) { if (error) *error = [NSError errorWithDomain:@"BloomBoxRAMIPA" code:1 userInfo:@{NSLocalizedDescriptionKey: reason}]; return nil; }
-    return @{@"bundle": bundle, @"version": version, @"build": build,
-             @"commit": [info[@"BloomBoxBuildCommit"] isKindOfClass:NSString.class] ? info[@"BloomBoxBuildCommit"] : @"",
-             @"extensions": [plugins.allObjects sortedArrayUsingSelector:@selector(compare:)],
-             @"groups": [info[@"ALTAppGroups"] isKindOfClass:NSArray.class] ? info[@"ALTAppGroups"] : @[]};
 }
 
 @end

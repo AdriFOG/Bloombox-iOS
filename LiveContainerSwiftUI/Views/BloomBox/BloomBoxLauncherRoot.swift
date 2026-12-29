@@ -13,10 +13,6 @@ struct BloomBoxLauncherRootView: View {
     @EnvironmentObject private var sharedModel: SharedModel
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var updater = BloomBoxUpdater.shared
-    @ObservedObject private var autoRenewal = BloomBoxAutoRenewal.shared
-    @ObservedObject private var hostRenewalReminder = BloomBoxHostRenewalReminder.shared
-    @State private var showHostRenewal = false
-    @State private var automationRunning = false
     @State private var introProfile: BloomBoxUserProfile?
     @State private var introSequence = 0
     @State private var lastIntroAt = Date.distantPast
@@ -203,41 +199,13 @@ struct BloomBoxLauncherRootView: View {
                 destinationContent
             }
         }
-        .overlay(alignment: .top) {
-            if wizardCompleted && !showFirstRunWizard, let message = autoRenewal.message {
-                HStack(spacing: 8) {
-                    if autoRenewal.running { ProgressView() }
-                    else { Image(systemName: "info.circle") }
-                    Text(message).font(.caption.weight(.semibold))
-                }.padding(12).background(.regularMaterial, in: Capsule()).padding(.top, 8)
-                    .allowsHitTesting(false)
-            } else if wizardCompleted && updater.bannerVisible && !tourVisible && !showFirstRunWizard && !showDestination {
-                BloomBoxUpdateBanner().padding(12)
-            }
-        }
-        .sheet(isPresented: $updater.showPanel, onDismiss: { updater.panelReleaseTag = nil }) {
+        .sheet(isPresented: $updater.showPanel) {
             NavigationView {
-                BloomBoxUpdateView(focusedTag: updater.panelReleaseTag)
+                ScrollView { BloomBoxUpdateView() }
                     .toolbar { ToolbarItem(placement: .confirmationAction) {
                         Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: BloomBoxL10n.isEnglish)) { updater.showPanel = false }
                     } }
             }.navigationViewStyle(.stack)
-        }
-        .sheet(isPresented: $showHostRenewal) {
-            NavigationView {
-                BloomSignNativeAppsView(dashboard: true, hostRenewalOnly: true)
-            }.navigationViewStyle(.stack)
-        }
-        .task(id: hostRenewalReminder.openRequested && canPresentHostRenewal) {
-            guard hostRenewalReminder.openRequested && canPresentHostRenewal else { return }
-            hostRenewalReminder.openRequested = false
-            showHostRenewal = true
-        }
-        .task(id: wizardCompleted) {
-            if wizardCompleted && scenePhase == .active { await foregroundAutomation() }
-        }
-        .onReceive(Timer.publish(every: 1800, on: .main, in: .common).autoconnect()) { _ in
-            if wizardCompleted && scenePhase == .active { Task { await updater.check() } }
         }
         .sheet(isPresented: $tourProfiles) {
             NavigationView {
@@ -287,15 +255,6 @@ struct BloomBoxLauncherRootView: View {
                     launchers.set("minimal", forKey: BloomBoxLaunchPreferences.primaryKey)
                     mode = "ios"
                 }
-                // Deliver the installer seed before the bundled SideStore starts.
-                // No seed means a normal installation: no preferences are touched.
-                let pairingStorage = BloomBoxJITPairingStorage(documentsDirectory: LCPath.docPath)
-                let handoff = pairingStorage.handOffInstallerPairing()
-                UserDefaults.standard.set(handoff.rawValue, forKey: "BloomBoxInstallerPairingHandoffStatus")
-                if handoff == .delivered || handoff == .alreadyDelivered {
-                    let anisette = pairingStorage.configureInstallerAnisette()
-                    UserDefaults.standard.set(anisette.rawValue, forKey: "BloomBoxInstallerAnisetteStatus")
-                }
                 BloomBoxLauncherSession.restored = true
             }
             if basicGuideExperience == "hybrid" { basicGuideExperience = "ios" }
@@ -338,9 +297,7 @@ struct BloomBoxLauncherRootView: View {
                 // Covers cold launches where onAppear ran before activation.
                 // The process guard prevents repeats after minimizing.
                 showProfileIntro()
-                if wizardCompleted { Task { await foregroundAutomation() } }
             } else if phase == .background {
-                BloomBoxUpdater.scheduleBackgroundRefresh()
                 introProfile = nil
             }
         }
@@ -392,17 +349,12 @@ struct BloomBoxLauncherRootView: View {
         }
     }
 
-    private var canPresentHostRenewal: Bool {
-        ready && wizardCompleted && scenePhase == .active && !showFirstRunWizard &&
-        !showRecoveryNotice && !showModeSheet && !showDestination && !showDiagnostics &&
-        !showMinimalUpdateChoice && !tourVisible && !tourProfiles && !updater.showPanel && !showHostRenewal
-    }
 
     private var canOfferMinimalUpdateChoice: Bool {
         ready && wizardCompleted && minimalUpdatePreview?.profileID == activeProfileID &&
             scenePhase == .active && mode == "ios" && sharedModel.selectedTab == .apps &&
             !showFirstRunWizard && !showRecoveryNotice && !showModeSheet && !showDestination &&
-            !showDiagnostics && !showMinimalUpdateChoice && !tourVisible && !tourProfiles && !updater.showPanel && !showHostRenewal
+            !showDiagnostics && !showMinimalUpdateChoice && !tourVisible && !tourProfiles && !updater.showPanel
     }
 
     private var isMinimalUpdatePresentationBusy: Bool {
@@ -430,15 +382,6 @@ struct BloomBoxLauncherRootView: View {
         mode = BloomBoxLaunchPreferences.runtimeMode(for: selection)
     }
 
-    @MainActor private func foregroundAutomation() async {
-        guard !automationRunning, !showFirstRunWizard, wizardCompleted else { return }
-        automationRunning = true
-        defer { automationRunning = false }
-        await hostRenewalReminder.synchronize()
-        await autoRenewal.check()
-        guard scenePhase == .active else { return }
-        await updater.foregroundAutomation()
-    }
 
     private var requiresBasicGuide: Bool { basicGuideState == 1 }
 

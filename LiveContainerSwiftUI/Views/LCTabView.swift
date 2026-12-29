@@ -29,18 +29,6 @@ struct LCTabView: View {
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
             if LCUtils.bloomBoxIsJITLessCertificateError(errorInfo) {
-                Button(LCUtils.bloomBoxJITLessRepairLabel) {
-                    Task { @MainActor in
-                        // User pressed Fix; reuse the existing same-team import.
-                        let success = LCUtils.bloomBoxImportBundledJITLessCertificate(replaceExisting: true)
-                        // Wait for the system error alert to dismiss before reporting.
-                        do { try await Task.sleep(nanoseconds: 450_000_000) }
-                        catch { return }
-                        guard !errorShow else { return }
-                        errorInfo = LCUtils.bloomBoxJITLessRepairResult(success)
-                        errorShow = true
-                    }
-                }
                 Button(BloomBoxL10n.isEnglish ? "Open settings" : "Abrir ajustes") {
                     sharedModel.selectedTab = .settings
                 }
@@ -176,10 +164,6 @@ struct LCTabView: View {
                 sharedModel.selectedTab = .apps
                 break
             }
-            if url.scheme?.lowercased() == "sidestore" {
-                sharedModel.selectedTab = .apps
-                break
-            }
             
             // Keep the legacy scheme working even if a signing tool drops the BloomBox alias.
             if url.absoluteString == "bloombox://install-mediabloom" ||
@@ -196,8 +180,6 @@ struct LCTabView: View {
             switch host {
             case "livecontainer-launch", "install", "open-web-page", "open-url":
                 sharedModel.selectedTab = .apps
-            case "certificate":
-                sharedModel.selectedTab = .settings
             case "source":
                 sharedModel.selectedTab = .sources
             default:

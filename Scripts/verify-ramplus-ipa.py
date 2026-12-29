@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail CI if the unsigned test IPA cannot request RAM+ when SideStore signs it.
+"""Fail CI if the unsigned test IPA cannot request RAM+ before external signing.
 
 The app-id capability, provisioning profile and installed process entitlement are
 separate stages. This only checks the *source* Mach-O entitlement request; it

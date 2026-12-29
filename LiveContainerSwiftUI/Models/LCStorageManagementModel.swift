@@ -81,9 +81,6 @@ final class LCStorageManagementModel: ObservableObject {
             allApps = apps
         }
         
-        if UserDefaults.sideStoreExist() {
-            allApps.append(LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared))
-        }
 
         // Show per-app bundle usage only when every installed app has a reliable bundle path.
         let appItems = try await calculateAppItems(
@@ -103,9 +100,7 @@ final class LCStorageManagementModel: ObservableObject {
         sizesByCategory[.containers] = 0
         
         for appItem in appItems {
-            if !(appItem.appModel.appInfo is BuiltInSideStoreAppInfo) {
                 sizesByCategory[.appBundle]! += appItem.bundleSize ?? 0
-            }
             
             for containerDetail in appItem.containerDetails {
                 if containerDetail.isExternalContainer {
@@ -165,7 +160,7 @@ final class LCStorageManagementModel: ObservableObject {
     }
 
     nonisolated private static func calculateAppItem(
-        from input: LCAppModel,
+        from input: LCAppModel
     ) async throws -> LCAppStorageItem {
         var containerDetails: [LCAppStorageContainerItem] = []
         containerDetails.reserveCapacity(input.uiContainers.count)
@@ -196,17 +191,6 @@ final class LCStorageManagementModel: ObservableObject {
         }
 
 
-        // Unlike ordinary guests, SideStore's persistent data is in Documents/SideStore,
-        // not in an LCContainer. Show the actual data instead of an empty row.
-        if input.appInfo is BuiltInSideStoreAppInfo {
-            let sideStoreURL = LCPath.docPath.appendingPathComponent("SideStore", isDirectory: true)
-            let sideStoreBytes = try await calculateSize(at: sideStoreURL)
-            containersSize += sideStoreBytes
-            containerDetails.append(LCAppStorageContainerItem(
-                id: UUID(), name: "Datos de SideStore", size: sideStoreBytes,
-                isExternalContainer: false
-            ))
-        }
 
         let bundleSize: Int64?
         if let bundlePath = input.appInfo.bundlePath() {
@@ -216,11 +200,7 @@ final class LCStorageManagementModel: ObservableObject {
         }
         
         let totalSize: Int64
-        if input.appInfo is BuiltInSideStoreAppInfo {
-            totalSize = containersSize
-        } else {
             totalSize = (bundleSize ?? 0) + containersSize
-        }
 
         return LCAppStorageItem(
             id: UUID(),

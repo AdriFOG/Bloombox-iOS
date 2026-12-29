@@ -113,7 +113,7 @@ struct LCAppSettingsView: View {
                 Button("Registrar revisión pendiente") {
                     do {
                         let saved = try BloomBoxKeychainReviewAdapter.record(app: appInfo, containers: model.uiContainers)
-                        keychainReviewMessage = saved == nil ? "SideStore queda fuera de esta revisión." : "Pendiente: comprobar propiedad de grupos y claves no exportables. No se modificaron credenciales."
+                        keychainReviewMessage = saved == nil ? "Revisión no disponible." : "Pendiente: comprobar propiedad de grupos y claves no exportables. No se modificaron credenciales."
                     } catch {
                         keychainReviewMessage = "No se pudo guardar la revisión: \(error.localizedDescription)"
                     }
@@ -182,7 +182,7 @@ struct LCAppSettingsView: View {
                 Text("lc.common.data".loc)
             }
             
-            if !(appInfo is BuiltInSideStoreAppInfo), let path = appInfo.relativeBundlePath {
+            if let path = appInfo.relativeBundlePath {
                 BloomBoxShareControls(guest: "\(model.bundleIdentifier):\(path)")
             }
 
@@ -497,7 +497,6 @@ struct LCAppSettingsView: View {
                 Toggle(isOn: $model.uiNetworkBlocked) {
                     Label("Bloquear Internet (experimental)", systemImage: "wifi.slash")
                 }
-                .disabled(model.appInfo is BuiltInSideStoreAppInfo)
                 .disabled(model.isAppRunning)
                 .onChange(of: model.uiNetworkBlocked) { blocked in
                     networkNoticeText = blocked
@@ -546,7 +545,6 @@ struct LCAppSettingsView: View {
                 Text("lc.appSettings.forceSignDesc".loc)
             }
             
-            if !(appInfo is BuiltInSideStoreAppInfo) {
                 Section {
                     Button(role: .destructive) {
                         resetDataConfirmation = true
@@ -572,7 +570,6 @@ struct LCAppSettingsView: View {
                          ? "Erases files, caches, saved games and accessible credentials in all this app's LiveContainer profiles. The IPA, BloomBox settings, shared App Groups, external files and cloud data are not erased."
                          : "Borra archivos, caché, partidas y credenciales accesibles de todos los perfiles de esta app. Conserva la IPA y los ajustes de BloomBox. No borra grupos compartidos, archivos externos ni datos de la nube.")
                 }
-            }
 
             Section {
                 HStack {

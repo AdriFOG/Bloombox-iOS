@@ -32,7 +32,6 @@ struct BloomBoxCreditsView: View {
         ]),
         GroupData(es: "Componentes principales", en: "Core components", items: [
             Credit("LiveContainer", "Duy Tran (khanhduytran0), hugeBlack y colaboradores", "Base de ejecución de apps invitadas; AGPL-3.0.", "Guest application runtime foundation; AGPL-3.0.", "https://github.com/LiveContainer/LiveContainer"),
-            Credit("SideStore", "SideStore team", "Firma, autenticación e instalación; licencia upstream.", "Signing, authentication and installation; upstream license.", "https://github.com/SideStore/SideStore"),
             Credit("StikJIT", "StikDebug team", "Integración JIT adaptada; MPL-2.0.", "Adapted JIT integration; MPL-2.0.", "https://github.com/StikDebug/StikJIT"),
             Credit("Husk", "Leviidev y colaboradores", "Emparejamiento adaptado (GPL-2.0-or-later); compatibilidad Android mediante la app externa.", "Adapted pairing (GPL-2.0-or-later); Android compatibility through the external app.", "https://github.com/Leviidev/Husk"),
             Credit("idevice", "jkcoxson y colaboradores", "Comunicación con el dispositivo y componentes FFI. Consultar licencias correspondientes.", "Device communication and FFI components. See applicable licenses.", "https://github.com/jkcoxson/idevice"),
@@ -48,7 +47,6 @@ struct BloomBoxCreditsView: View {
         GroupData(es: "Referencias y antecedentes", en: "References and history", items: [
             Credit("GetMoreRam", "hugeBlack", "Referencia para solicitar Increased Memory Limit en RAM+; no se incluye su código de autenticación.", "Reference for requesting Increased Memory Limit in RAM+; its authentication code is not bundled.", "https://github.com/hugeBlack/GetMoreRam"),
             Credit("StosSign", "stossy11", "Referencia de Developer Services para RAM+; no se incluye su código de autenticación.", "Developer Services reference for RAM+; its authentication code is not bundled.", "https://github.com/stossy11/StosSign"),
-            Credit("SideSign", "SideStore team", "Referencia de App ID y firma.", "App ID and signing reference.", "https://github.com/SideStore/SideSign"),
             Credit("MeloNX", "stossy11 y colaboradores", "Script original de JIT del perfil experimental 2.6; GPL-3.0.", "Original JIT script for the experimental 2.6 profile; GPL-3.0.", "https://starforgejo.dev/projects/MeloNX/src/tag/2.6/src/MeloNX/MeloNX/Common/JIT/EnableJIT.swift"),
             Credit("Playnite", "Playnite team", "Formato y documentación de temas de consola.", "Console theme format and documentation.", "https://api.playnite.link/docs/tutorials/themes/manifestFile.html"),
             Credit("Nintendo Switch-ish", "David Griggs", "Tema original de Playnite para la adaptación de GameBox; MIT.", "Original Playnite theme for the GameBox adaptation; MIT.", "https://github.com/davidkgriggs/Nintendo-Switch-ish"),

@@ -100,17 +100,6 @@
         }
       }
     },
-    "Abre Mis apps en SideStore. Se usará su sesión para solicitar RAM+; si te pide iniciar sesión, hazlo allí." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open My Apps in SideStore. Its session will be used to request RAM+; if prompted, sign in there."
-          }
-        }
-      }
-    },
     "Abrir ajustes avanzados" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -217,28 +206,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OK"
-          }
-        }
-      }
-    },
-    "Activar con la sesión de SideStore" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activate Through SideStore Session"
-          }
-        }
-      }
-    },
-    "Activar con SideStore" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activate Through SideStore"
           }
         }
       }
@@ -404,17 +371,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Storage"
-          }
-        }
-      }
-    },
-    "Almacenamiento · BloomBox, SideStore y apps" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Storage · BloomBox, SideStore and Apps"
           }
         }
       }
@@ -1035,17 +991,6 @@
         }
       }
     },
-    "Compartir IPA con SideStore" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share IPA with SideStore"
-          }
-        }
-      }
-    },
     "Compatibilidad · Nivel 3 (máximo)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1420,17 +1365,6 @@
         }
       }
     },
-    "El switch está encendido, pero esta instalación no supera las validaciones. Solicita el permiso con SideStore y reinstala BloomBox. Encender el switch no aumenta la memoria por sí solo." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The switch is on, but this installation has not passed entitlement checks. Request access through SideStore and reinstall BloomBox. Turning on the switch does not increase available memory by itself."
-          }
-        }
-      }
-    },
     "El switch está encendido, pero RAM+ todavía no está confirmada. Completa la activación y vuelve a comprobar." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1680,17 +1614,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Waiting for Apple's Confirmation"
-          }
-        }
-      }
-    },
-    "Esperando una consulta de SideStore a Apple. Abre Mis apps con la misma cuenta que firmó BloomBox. Si la sesión venció, SideStore puede pedir iniciar sesión." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Waiting for a SideStore request to Apple. Open My Apps using the account that signed BloomBox. If the session has expired, SideStore may ask you to sign in."
           }
         }
       }
@@ -2124,17 +2047,6 @@
         }
       }
     },
-    "Incluye BloomBox, SideStore, las apps invitadas y los datos accesibles. No mide apps externas ni archivos del sistema iOS." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Includes BloomBox, SideStore, guest apps and accessible data. Does not measure external apps or iOS system files."
-          }
-        }
-      }
-    },
     "Incluye los datos locales, grupos compartidos identificables y credenciales accesibles. iCloud, compras, claves protegidas, archivos externos y sesiones que dependan de un servidor pueden requerir recuperación o inicio de sesión aparte." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2274,17 +2186,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iOS applies this entitlement when the app is signed and installed. Turning the switch off cancels a pending request; it cannot remove an entitlement already installed."
-          }
-        }
-      }
-    },
-    "IPA compatible. El origen del archivo no está autenticado: compártelo con SideStore, instala encima sin borrar la app y conserva las extensiones." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compatible IPA. The file source is not authenticated: share it with SideStore, install over the existing app without deleting it, and keep the extensions."
           }
         }
       }
@@ -2560,17 +2461,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Store Catalog Was Too Large"
-          }
-        }
-      }
-    },
-    "Las fechas proceden de widget_data.json, publicado por SideStore en el App Group compartido. BloomBox no modifica su base de datos ni refresca las firmas automáticamente." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dates come from widget_data.json, published by SideStore in the shared App Group. BloomBox does not modify its database or refresh signatures automatically."
           }
         }
       }
@@ -18799,102 +18689,24 @@
       }
     },
     "lc.helpView.text1" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعداد وضع بدون-JIT في الإعدادات لاستخدام LiveContainer بدون JIT.\nتحقق من صفحة تشخيص بدون-JIT في الإعدادات إذا واجهت مشكلة في تفعيل وضع بدون-JIT.\nاضغط على زر الإضافة لتثبيت التطبيقات.\nاضغط مطولاً على التطبيق للوصول إلى إعدادات المحددة للتطبيق، وإصلاحات، وإضافة التطبيقات إلى الشاشة الرئيسية."
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setup JITLess mode in settings to use LiveContainer without JIT.\\n\\n**Check JITLess Diagnose page in settings if you have trouble enabling JITLess mode.**\\n\\nPress plus button to install apps.\\n\\nHolding app banner for app-specific settings, fixes and adding apps to home screen."
           }
         },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Richten Sie den JIT-freien-Modus in den Einstellungen ein, um LiveContainer ohne JIT zu verwenden.\n\n**Prüfen Sie die JITless-Diagnose-Seite in den Einstellungen, wenn Sie Probleme mit der Aktivierung des JIT-Less-Modus haben.**\n\nDrücken Sie die Plus-Taste, um Apps zu installieren.\n\nDrücken Sie lange auf die App, um app-spezifische Einstellungen, Fehlerbehebungen und das Hinzufügen von Apps zum Homescreen zu erhalten."
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura el modo JITLess en los ajustes para usar LiveContainer sin JIT.\\n\\n**Consulta la página de diagnóstico JITLess en los ajustes si tienes problemas para activar el modo JITLess.**\\n\\nPulsa el botón más para instalar apps.\\n\\nMantén pulsado el banner de la app para acceder a los ajustes específicos, correcciones y añadirla a la pantalla de inicio."
           }
         },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Setup JITLess mode in settings to use LiveContainer without JIT.\n\n**Check JITLess Diagnose page in settings if you have trouble enabling JITLess mode.**\n\nPress plus button to install apps.\n\nHolding app banner for app-specific settings, fixes and adding apps to home screen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configura el modo JITLess en los ajustes para usar LiveContainer sin JIT.\n\n**Consulta la página de diagnóstico JITLess en los ajustes si tienes problemas para activar el modo JITLess.**\n\nPulsa el botón más para instalar apps.\n\nMantén pulsado el banner de la app para acceder a los ajustes específicos, correcciones y añadirla a la pantalla de inicio."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurer le mode sans JIT dans les paramètres pour utiliser LiveContainer sans le JIT.\n\n**Consultez la page Diagnostic du mode sans JIT dans les paramètres si vous avez des difficultés à activer le mode sans JIT.\n\nAppuyez sur le bouton Plus pour installer des applications.\n\nAppuyez longuement sur une application pour accéder aux paramètres spécifiques à l'application, aux correctifs et pour ajouter l'application à l'écran d'accueil."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Imposta la modalità JITLess nelle impostazioni per utilizzare LiveContainer senza JIT.\n\n**Controlla la pagina JITLess Diagnose nelle impostazioni se hai problemi ad abilitare la modalità JITLess. *\n\nPremi il pulsante plus per installare le applicazioni.\n\nPremi a lungo l'app per le impostazioni, le correzioni e l'aggiunta di app alla schermata iniziale."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定でJITレスモードを設定して、JITなしでLiveContainerを使用します。\n\n**JITレスモードを有効化する際に問題がある場合は、設定内のJITレス診断ページを確認してください。**\n\nアプリをインストールするには、｢＋｣ ボタンを押してください。\n\nアプリ固有の設定、修正、ホーム画面にアプリを追加するには、アプリを長押ししてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JIT 없이 LiveContainer를 사용하려면 JIT-Less 모드를 활성화하세요.\n\n**JIT-Less 모드 활성화 도중 문제가 있을 경우 JIT-Less 모드 진단을 활용해보세요.**\n\n앱을 설치하려면 +를 누르세요.\n\n앱을 홈 화면에 추가하거나, 앱 설정을 열고 싶으면 앱을 길게 누르세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ustaw tryb JIT-Less w ustawieniach aby używać LiveContainer bez JIT/\n\n**Sprawdź stronę Diagnozy JIT-Less jeśli masz problemy włączając tą funkcje.**\n\nNaciśnij + aby instalować aplikacje\n\nPrzytrzymując baner aplikacji, będzie dostępne menu z ustawieniami dotyczącej aplikacji oraz dodawanie aplikacji do ekranu początkowego."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configure o modo JIT-Less (requer SideStore/AltStore) nas configurações para usar o LiveContainer.\n\n**Verifique a página de diagnóstico do modo JIT-Less nas configurações se você encontrar problemas ativando-o.**\n\nPressione o sinal de '+' para adicionar e instalar aplicativos.\n\nPressione e segure o aplicativo para alterar sua configuração, corrigir erros e adicionar aplicativos à tela de início."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Если вы собираетесь использовать LiveContainer без JIT, установите режим JIT-less в настройках.\n\n**Воспользуйтесь диагностикой режима JIT-less в настройках, если вы сталкиваетесь с проблемами.**\n\nНажмите на кнопку '+', чтобы установить приложение.\n\nНажмите и удерживайте приложение для настроек и исправлений, связанных с ним, а также чтобы добавить его на домашний экран."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Konfigurera JITLess i inställningar för att använda LiveContainer utan JIT.\n\n**Kontrollera JITLess diagnostisera sidan i inställningar om du har problem med att aktivera JITLess läge. **\n\nTryck på plusknappen för att installera appar.\n\nTryck länge på appen för appspecifika inställningar, fixar och lägger till appar på startskärmen."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JIT olmadan LiveContainer'ı kullanmak için ayarlarda JITLess modunu etkinleştirin.\n\n**JITLess modunu etkinleştirirken sorun yaşıyorsanız, ayarlardaki JITLess Teşhis sayfasını kontrol edin.**\n\nUygulamaları yüklemek için artı düğmesine basın.\n\nUygulamaya özgü ayarlar, düzeltmeler ve uygulamaları ana ekrana eklemek için uygulamaya uzun basın."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thiết lập chế độ JITLess trong cài đặt để dùng LiveContainer không JIT.\n\n**Kiểm tra trang Chuẩn đoán JITLess trong cài đặt nếu bạn gặp vấn đề khi dùng chế độ này.**\n\nNhấn vào dấu cộng để cài thêm app.\n\nNhấn giữ app để mở cài đặt của app, các sửa lỗi và thêm app vào màn hình chính."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在设置中配置免JIT模式来使得LiveContainer无需JIT权限即可使用。\n\n**如果配置免JIT模式时遇到问题，请查看免JIT模式诊断页面。**\n\n点击加号按钮来安装App。\n\n长按App可查看App设置，修复App问题，以及将App添加到主屏幕。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在設定中設定免JIT模式來使得LiveContainer無需JIT即可使用。\n\n**如果在設定免JIT模式時遇到問題，請查看免JIT模式診斷頁面。 **\n\n點選加號按鈕來安裝App。\n\n長按App可以查看App設置、修復App問題、和將App添加至主畫面。"
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para JITLess, importe apenas um certificado .p12 autorizado da equipe que assinou o BloomBox."
           }
         }
       }
@@ -24775,291 +24587,6 @@
         }
       }
     },
-    "lc.settings.importCertFromBuiltinSideStore" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استيراد الشهادة من SideStore المُدمج"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zertifikat aus der integrierten SideStore-Version importieren"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import Certificate From Built-in SideStore"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importar certificado desde SideStore integrado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importer un certificat depuis le SideStore intégré"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importa Certificato da SideStore integrato"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内蔵のSideStoreから証明書をインポート"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내장 SideStore에서 인증서 가져오기"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importuj certyfikat z wbudowanego SideStore"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importar Certificado da SideStore Integrada"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Импортировать сертификат из встроенного SideStore"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yerleşik SideStore'dan Sertifika İçe Aktar"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nhập Chứng chỉ từ SideStore Tích hợp"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从内置SideStore导入证书"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "從內建SideStore匯入證書"
-          }
-        }
-      }
-    },
-    "lc.settings.importCertFromBuiltinSideStore.certNotFounndErr" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لم يتم العثور على الشهادة. هل سجلت الدخول إلى SideStore المُدمج؟"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zertifikat nicht gefunden. Haben Sie sich bei der integrierten SideStore-Version angemeldet?"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certificate not found. Did you log into built-in SideStore?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certificado no encontrado. ¿Has iniciado sesión en SideStore?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certificat introuvable. Vous êtes-vous connecté au SideStore intégré ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certificato non trovato. Hai eseguito l'accesso al SideStore integrato?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "証明書が見つかりません。内蔵のSideStoreにサインインしているか確認してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "인증서를 찾을 수 없습니다. 내장 SideStore에 로그인 상태를 확인해주세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certyfikat nie został znaleziony. Czy zalogowałeś się do wbudowanego SideStore?"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certificado não encontrado. Você fez 'login' na SideStore integrada?"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сертификат не найден. Вы вошли в аккаунт во встроенном SideStore?"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sertifika bulunamadı. Yerleşik SideStore'a giriş yaptınız mı?"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Không tìm thấy chứng chỉ. Bạn đã đăng nhập vào SideStore tích hợp chưa?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "证书未找到，你是否登录了内置SideStore？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未找到證書，你在內建SideStore中登入了嗎？"
-          }
-        }
-      }
-    },
-    "lc.settings.importCertFromBuiltinSideStoreDesc" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم اكتشاف SideStore مدمج. هل ترغب أن تَستورد شهادة منه"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Integrierter SideStore erkannt. Möchten Sie das Zertifikat daraus importieren?"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Built-in SideStore detected. Would you like to import certificate from it?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se detectó SideStore integrado. ¿Quieres importar el certificado desde él?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SideStore intégré détecté. Voulez-vous importer un certificat à partir de celui-ci ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rilevato SideStore incorporato. Vuoi importare il certificato da lì?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内蔵のSideStoreを検出しました。内蔵のSideStoreから証明書をインポートしますか？"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내장 SideStore가 인식되었습니다. 인증서를 가져오시겠습니까?"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wykryto wbudowany SideStore. Czy chcesz zaimportować z niego certyfikat?"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SideStore integrada detectada. Gostaria de importar o certificado dela?"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Обнаружен встроенный SideStore. Хотите ли вы импортировать сертификат оттуда?"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yerleşik SideStore algılandı. Buradan sertifikayı içe aktarmak ister misiniz?"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Đã phát hiện SideStore tích hợp. Bạn có muốn nhập chứng chỉ từ đó không?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "检测到内置SideStore，你想从中导入证书吗？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偵測到內建Sideload，你想要從中匯入證書嗎？"
-          }
-        }
-      }
-    },
     "lc.settings.importCertificate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25162,102 +24689,24 @@
       }
     },
     "lc.settings.importCertificateDesc" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لأستعمال وضع بدون-JIT دون AltStore/SideStore، عليك أستيراد الشهادة الذي تم توقيع LiveContainer بها، هل تود المتابعة؟"
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For JITLess, import only your own authorized .p12 from the team that signed BloomBox."
           }
         },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wenn Sie den JITLess-Modus ohne AltStore/SideStore nutzen möchten, müssen Sie das Zertifikat importieren, mit dem LiveContainer signiert wurde. Fortfahren?"
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para JITLess, importa solo un certificado .p12 propio y autorizado del equipo que firmó BloomBox."
           }
         },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To use JITLess mode without AltStore/SideStore, you have to import the certificate used to sign LiveContainer. Continue?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para usar el modo JITLess sin AltStore/SideStore, debes importar el certificado usado para firmar LiveContainer. ¿Continuar?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pour utiliser le mode sans JIT sans AltStore/SideStore, vous devez importer le certificat utilisé pour signer LiveContainer. Poursuivre ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per utilizzare la modalità JITLess senza AltStore/SideStore, devi importare il certificato utilizzato per firmare LiveContainer. Vuoi Continuare?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AltStore/SideStoreなしでJITレスモードを使用するには、LiveContainerに署名するための証明書をインポートする必要があります。続けますか？"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AltStore, SideStore 없이 JIT-Less 모드를 사용하려면, LiveContainer를 설치할 때 사용한 동일한 인증서가 필요합니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aby używać trybu JIT-Less bez AltStore czy SideStore, trzeba zaimportować certyfikat użyty do podpisania LiveContainer. Czy chcesz kontynuować?"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para usar o modo JIT-Less sem a AltStore/SideStore, você deve importar, especificamente, o certificado usado para assinar o LiveContainer. Deseja continuar?"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Чтобы включить режим JIT-less без AltStore/SideStore, вам потребуется указать сертификат, которым вы подписали LiveContainer. Продолжить?"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "För att använda JITLess utan AltStore/SideStore måste du importera certifikatet som används för att signera LiveContainer. Vill du fortsätta?"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AltStore/SideStore olmadan JITLess modunu kullanmak için, LiveContainer'ı imzalamak için kullanılan sertifikayı içe aktarmanız gerekir. Devam etmek istiyor musunuz?"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Để dùng chức năng JITLess không cần AltStore/SideStore, bạn phải nhập chứng chỉ được dùng để ký LiveContainer. Tiếp tục?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要不通过SideStore/AltStore使用免JIT模式，你需要导入用于签名LiveContainer的证书。要继续吗？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "若不透過SideStore/AltStore使用免JIT模式，你需要匯入用於簽署LiveContainer的證書。要繼續嗎？"
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para JITLess, importe apenas um certificado .p12 autorizado da equipe que assinou o BloomBox."
           }
         }
       }
@@ -27997,101 +27446,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允許遊戲模式"
-          }
-        }
-      }
-    },
-    "lc.settings.multiLCInstall.installWithBuiltInSideStore" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تثبيت مع SideStore المدمج"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit integriertem SideStore installieren"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install with Built-in SideStore"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Instalar con SideStore integrado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Installer avec le SideStore intégré"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Installa con SideStore integrato"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内蔵のSideStoreでインストール"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내장 SideStore로 설치하기"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zainstaluj przy użyciu wbudowanego SideStore"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Instalar com SideStore Integrada"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Использовать встроенный SideStore"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yerleşik SideStore ile yükleyin"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cài đặt bằng SideStore Tích hợp"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用内置SideStore安装"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用內建SideStore安裝"
           }
         }
       }
@@ -30877,102 +30231,24 @@
       }
     },
     "lc.settings.unsupportedInstallMethod" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "طريقة التثبيت غير مدعومة. الرجاء أستعمال AltStore أو SideStore لأعداد هذه الميزة."
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported installation method. Use a compatible external installer."
           }
         },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nicht unterstützte Installationsmethode. Bitte verwenden Sie AltStore oder SideStore, um diese Funktion einzurichten."
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Método de instalación incompatible. Usa un instalador externo compatible."
           }
         },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unsupported installation method. Please use AltStore or SideStore to setup this feature."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Método de instalación no compatible. Usa AltStore o SideStore para configurar esta función."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Méthode d'installation non prise en charge. Veuillez utiliser AltStore ou SideStore pour configurer cette fonctionnalité."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Metodo di installazione non supportato. Si prega di utilizzare AltStore o SideStore per configurare questa funzione."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "対応していないインストール方法です。この機能を設定するには、AltStoreまたはSideStoreを使用してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "지원하지 않는 방법입니다. 해당 방법을 사용하려면 AltStore 또는 SideStore를 사용해주세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Metoda instalacji nie jest wspierana. Proszę użyć AltStore lub SideStore, aby skonfigurować tę funkcję."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Método de instalação não suportado. Por favor, use AltStore ou SideStore para configurar este recurso."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Неподдерживаемый способ установки. Используйте AltStore или SideStore для установки данной функции."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Installationsmetod stöds inte. Använd AltStore eller SideStore för att använda denna funktion."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desteklenmeyen kurulum yöntemi. Bu özelliği kurmak için lütfen AltStore veya SideStore kullanın."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Không hỗ trợ phương pháp cài đặt này. Vui lòng dùng AltStore hay SideStore để thiết lập tính năng này."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安装方式不受支持。请使用SideStore或AltStore安装来使用此功能。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安裝方式不受支援。請使用SideStore或AltStore安裝來使用此功能。"
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Método de instalação incompatível. Use um instalador externo compatível."
           }
         }
       }
@@ -35756,17 +35032,6 @@
         }
       }
     },
-    "Mide el espacio utilizado por las apps invitadas, SideStore y BloomBox. Permite identificar datos, cachés y archivos temporales sin borrarlos." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "See space used by guest apps, SideStore and BloomBox. Inspect app data, caches and temporary files without deleting anything."
-          }
-        }
-      }
-    },
     "Minimalista" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36119,17 +35384,6 @@
         }
       }
     },
-    "No se pudo identificar la cuenta de firma o falta el SideStore integrado. Reinstala la edición con SideStore." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The signing account could not be identified, or integrated SideStore is missing. Reinstall the SideStore edition."
-          }
-        }
-      }
-    },
     "No se pudo verificar la estructura de la IPA." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36412,17 +35666,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Future JIT Module Setup"
-          }
-        }
-      }
-    },
-    "Preparada para SideStore" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ready for SideStore"
           }
         }
       }
@@ -36724,17 +35967,6 @@
         }
       }
     },
-    "RAM+ ya está activa. Estos controles prueban la descarga de la última release estable SIN volver a solicitar el permiso a Apple. Reinstalar puede reemplazar JIT experimental o perder RAM+ si SideStore no conserva el permiso." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RAM+ is already active. These controls test downloading the latest stable release WITHOUT requesting the entitlement from Apple again. Reinstalling may replace experimental JIT or remove RAM+ if SideStore does not preserve it."
-          }
-        }
-      }
-    },
     "Recorrido" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36984,61 +36216,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yes"
-          }
-        }
-      }
-    },
-    "Si la integración experimental no funciona, usa la misma cuenta Apple en GetMoreRam, selecciona este App ID y pulsa Add Increased Memory Limit. Después reinstala desde SideStore." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If the experimental integration fails, use the same Apple account in GetMoreRam, select this App ID, and tap Add Increased Memory Limit. Then reinstall through SideStore."
-          }
-        }
-      }
-    },
-    "Si SideStore no acepta la entrega automática, guarda la IPA en Archivos, abre SideStore y selecciónala con +. Instálala encima de BloomBox, con todas sus extensiones." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If SideStore cannot handle automatic handoff, save the IPA to Files, open SideStore, and select it with +. Install over BloomBox and keep all its extensions."
-          }
-        }
-      }
-    },
-    "SideStore hace el inicio de sesión. BloomBox no guarda tu contraseña ni la sesión de Apple." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SideStore handles sign-in. BloomBox does not store your Apple password or session."
-          }
-        }
-      }
-    },
-    "SideStore no pudo abrir la instalación. Comparte la IPA validada o reintenta." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SideStore could not open the installer. Share the verified IPA or try again."
-          }
-        }
-      }
-    },
-    "SideStore recibió la solicitud. Cuando termine, vuelve a abrir BloomBox para comprobar la firma." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SideStore received the request. When it finishes, reopen BloomBox to verify the signature."
           }
         }
       }
@@ -37325,17 +36502,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Speed"
-          }
-        }
-      }
-    },
-    "Volver a SideStore" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Return to SideStore"
           }
         }
       }

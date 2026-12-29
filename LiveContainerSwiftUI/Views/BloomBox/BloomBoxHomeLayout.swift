@@ -14,7 +14,7 @@ struct BloomBoxHomeLayout: Codable, Equatable {
     static let dockCapacity = 4
     // Persisted legacy IDs are user data, not executable Strata dependencies.
     static let pinnedKeys: Set<String> = [
-        "manzana:sidestore", "manzana:install", "manzana:tweakstore"
+        "manzana:install", "manzana:tweakstore"
     ]
 
     var initialized = false

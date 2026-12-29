@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package a source-built standalone app; never present it as a combined SideStore build."""
+"""Package a source-built standalone application for subsequent external signing."""
 from pathlib import Path
 import plistlib
 import sys

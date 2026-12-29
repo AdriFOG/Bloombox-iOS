@@ -51,24 +51,14 @@ struct BloomBoxNewsPage: View {
                     .accessibilityLabel(BloomBoxL10n.pick("Personalizar escritorio", "Customize Home", useEnglish: english))
                     .accessibilityIdentifier("bloombox.news.settings")
                     Button {
-                        updater.panelReleaseTag = nil
                         updater.showPanel = true
                     } label: {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 18, weight: .medium))
                             .frame(width: 44, height: 44)
                             .background(.thinMaterial, in: Circle())
-                            .overlay(alignment: .topTrailing) {
-                                if updater.announcedRelease != nil {
-                                    Circle().fill(Color.purple)
-                                        .frame(width: 9, height: 9)
-                                        .overlay(Circle().strokeBorder(Color.black.opacity(0.4), lineWidth: 1))
-                                        .offset(x: -2, y: 2)
-                                }
-                            }
                     }
                     .accessibilityLabel(BloomBoxL10n.pick("Actualizaciones", "Updates", useEnglish: english))
-                    .accessibilityValue(updater.announcedRelease != nil ? (BloomBoxL10n.pick("Actualización disponible", "Update available", useEnglish: english)) : "")
                     .accessibilityIdentifier("bloombox.news.updater")
                     Button(action: openInterface) {
                         Image(systemName: "square.grid.2x2")
@@ -81,7 +71,6 @@ struct BloomBoxNewsPage: View {
                 }
                 BloomBoxProfileSwitcherWidget()
                     .bloomBoxTourAnchor("profiles")
-                BloomBoxUpdateNewsCard()
                 BloomBoxNewsQuickAccess(onOpen: openShortcut)
                 BloomBoxGameBoxNewsWidget(onOpen: openGameBox, gameNames: gameNames)
                 BloomBoxRemoteNewsSection()
@@ -99,7 +88,7 @@ typealias ManzanaDesktopView = BloomBoxNewsPage
 
 /// Stable IDs are used for saved order/visibility, independent of translated labels.
 enum BloomBoxNewsShortcut: String, CaseIterable, Identifiable {
-    case apkStore, appStore, tweakStore, myTweaks, themes, modules, sideStore, files, ramPlus, settings
+    case apkStore, appStore, tweakStore, myTweaks, themes, modules, files, ramPlus, settings
 
     var id: String { rawValue }
 
@@ -111,7 +100,6 @@ enum BloomBoxNewsShortcut: String, CaseIterable, Identifiable {
         case .myTweaks: return BloomBoxL10n.pick("Mis tweaks", "My tweaks", useEnglish: english)
         case .themes: return BloomBoxL10n.pick("Temas", "Themes", useEnglish: english)
         case .modules: return BloomBoxL10n.pick("Módulos", "Modules", useEnglish: english)
-        case .sideStore: return "SideStore"
         case .files: return BloomBoxL10n.pick("Archivos", "Files", useEnglish: english)
         case .ramPlus: return "RAM+"
         case .settings: return BloomBoxL10n.pick("Ajustes", "Settings", useEnglish: english)
@@ -126,7 +114,6 @@ enum BloomBoxNewsShortcut: String, CaseIterable, Identifiable {
         case .myTweaks: return "slider.horizontal.3"
         case .themes: return "paintpalette"
         case .modules: return "puzzlepiece"
-        case .sideStore: return "square.and.arrow.down"
         case .files: return "folder"
         case .ramPlus: return "cpu"
         case .settings: return "gearshape"
@@ -141,7 +128,6 @@ enum BloomBoxNewsShortcut: String, CaseIterable, Identifiable {
         case .myTweaks: return Color(red: 0.33, green: 0.53, blue: 0.86)
         case .themes: return Color(red: 0.62, green: 0.26, blue: 0.88)
         case .modules: return Color(red: 0.91, green: 0.60, blue: 0.25)
-        case .sideStore: return Color(red: 0.12, green: 0.66, blue: 0.82)
         case .files: return Color(red: 0.25, green: 0.67, blue: 0.45)
         case .ramPlus: return Color(red: 0.85, green: 0.29, blue: 0.48)
         case .settings: return Color(red: 0.39, green: 0.43, blue: 0.59)
@@ -292,7 +278,6 @@ private struct BloomBoxNewsQuickAccess: View {
 }
 
 /// Store brand artwork is bundled locally for offline display.
-/// SideStore is loaded from its actual embedded app bundle, not a guessed logo.
 private struct BloomBoxNewsAppIcon: View {
     let shortcut: BloomBoxNewsShortcut
     private let radius: CGFloat = 15
@@ -326,20 +311,6 @@ private struct BloomBoxNewsAppIcon: View {
                         .overlay {
                             Image(systemName: "a")
                                 .font(.system(size: 28, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-                }
-            case .sideStore:
-                if let icon = LiveContainerHomeAdapter.builtInSignerIcon(dark: false) {
-                    Image(uiImage: icon)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(shortcut.tint)
-                        .overlay {
-                            Image(systemName: "square.stack.3d.up.fill")
-                                .font(.system(size: 26, weight: .regular))
                                 .foregroundStyle(.white)
                         }
                 }
@@ -468,7 +439,6 @@ struct BloomBoxGameBoxNewsView: View {
     var cacheFirst = false
     var body: some View {
         VStack(spacing: 12) {
-            BloomBoxUpdateNewsCard()
             BloomBoxRemoteNewsSection(cacheFirst: cacheFirst)
         }
     }

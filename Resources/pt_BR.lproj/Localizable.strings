@@ -11,14 +11,12 @@
 "A tu estilo" = "Do seu jeito";
 "Abierto" = "Aberto";
 "Abre la nueva pantalla JIT como si todavía no estuviera configurada para grabar tu video. No cambia el pairing, JIT ni VPN reales. Pulsa «Salir de simulación» para volver a la vista normal." = "Abra a tela do JIT como se ele ainda não estivesse configurado. O emparelhamento, o JIT e a VPN não serão alterados. Toque em “Sair da simulação” para voltar.";
-"Abre las herramientas de SideStore, Husk y RetroArch." = "Abra as ferramentas do SideStore, Husk e RetroArch.";
 "Abre los controles de escritorio: apariencia, widgets, páginas y personalización." = "Abra os controles de aparência, widgets, páginas e personalização.";
 "Abre tus apps ocultas en BloomBox." = "Abra seus apps ocultos no BloomBox.";
 "Abrir" = "Abrir";
 "Abrir GameBox" = "Abrir GameBox";
 "Abrir GameBox al conectar un control" = "Abrir GameBox ao conectar um controle";
 "Abrir GameBox, arrastra para mover" = "Abrir GameBox, arraste para mover";
-"Abrir SideStore" = "Abrir SideStore";
 "Abrir Tweak Store" = "Abrir Tweak Store";
 "Abrir ajustes avanzados" = "Abrir ajustes avançados";
 "Abrir app instalada" = "Abrir app instalado";
@@ -58,7 +56,6 @@
 "Activar Liquid Glass" = "Ativar Liquid Glass";
 "Activar RAM+" = "Ativar RAM+";
 "Activar animación de carga" = "Ativar animação de carregamento";
-"Activar con SideStore" = "Ativar com o SideStore";
 "Activar fondos" = "Ativar planos de fundo";
 "Activar fondos automáticos" = "Ativar fundos automáticos";
 "Activar para esta app" = "Ativar para este app";
@@ -105,7 +102,6 @@
 "Ajustes existentes de internet por app" = "Ajustes de internet por app";
 "Almacenamiento" = "Armazenamento";
 "Almacenamiento protegido y exportación cifrada" = "Armazenamento protegido e exportação criptografada";
-"Almacenamiento · BloomBox, SideStore y apps" = "Armazenamento · BloomBox, SideStore e apps";
 "Alpha 1 · En desarrollo" = "Alpha 1 · Em desenvolvimento";
 "Alternar favorito" = "Alternar favorito";
 "Amarillo, intenso y con personalidad" = "Amarelo, intenso e cheio de personalidade";
@@ -196,8 +192,6 @@
 "BloomBox (aplicación)" = "BloomBox (app)";
 "BloomBox Alive al iniciar" = "BloomBox Alive ao iniciar";
 "BloomBox Inspector y registros" = "BloomBox Inspector e registros";
-"BloomBox, SideStore y apps" = "BloomBox, SideStore e apps";
-"BloomSign usa la autenticación original de Apple. Las credenciales y el código se envían al motor en memoria; no se escriben en archivos de intercambio. El login original permanece como recuperación." = "O BloomSign usa a autenticação original da Apple. As credenciais e o código são enviados ao mecanismo na memória, sem gravação em arquivos de troca. O login original continua disponível para recuperação.";
 "Bloqueado" = "Bloqueado";
 "Bloquear Internet (experimental)" = "Bloquear internet (experimental)";
 "Bloquear app" = "Bloquear app";
@@ -309,7 +303,6 @@
 "Confirmar / volver" = "Confirmar / voltar";
 "Consola de proceso RAM+" = "Console do RAM+";
 "Consulta las herramientas y opciones avanzadas que ya están disponibles en BloomBox." = "Veja as ferramentas e opções avançadas disponíveis no BloomBox.";
-"Consultando BloomSign…" = "Consultando o BloomSign…";
 "Contador de caducidad (8 horas)" = "Contagem regressiva de vencimento (8 horas)";
 "Contenedores originales" = "Contêineres originais";
 "Contenedores separados" = "Contêineres separados";
@@ -340,9 +333,6 @@
 "Créditos" = "Créditos";
 "Créditos y agradecimientos" = "Créditos e agradecimentos";
 "Cuadrado · 2×2" = "Quadrado · 2×2";
-"Cuenta Apple" = "Conta Apple";
-"Cuenta Apple y estado de firma" = "Conta Apple e estado da assinatura";
-"Cuenta Apple, firma y perfil" = "Conta Apple, assinatura e perfil";
 "Cuenta atrás" = "Contagem regressiva";
 "Cuenta guardada" = "Conta salva";
 "Cuenta principal" = "Conta principal";
@@ -604,7 +594,6 @@
 "Instalar IPA en BloomBox" = "Instalar IPA no BloomBox";
 "Instalar app" = "Instalar app";
 "Instalar bajo mi responsabilidad" = "Instalar por minha conta e risco";
-"Instalar con SideStore" = "Instalar com o SideStore";
 "Instalar corrección" = "Instalar correção";
 "Intensidad" = "Intensidade";
 "Interface" = "Interface";
@@ -668,7 +657,6 @@
 "Menú contextual" = "Menu de contexto";
 "Menú de GameBox" = "Menu do GameBox";
 "Mi perfil" = "Meu perfil";
-"Mide el espacio utilizado por las apps invitadas, SideStore y BloomBox. Permite identificar datos, cachés y archivos temporales sin borrarlos." = "Veja o espaço usado pelos apps convidados, pelo SideStore e pelo BloomBox. Identifique dados, caches e arquivos temporários sem apagá-los.";
 "Minimalista" = "Minimalista";
 "Minimalista · hora y fecha" = "Minimalista · hora e data";
 "Minimizar descargas" = "Minimizar downloads";
@@ -739,8 +727,6 @@
 "No se encontraron apps" = "Nenhum app encontrado";
 "No se pudieron cargar las noticias. Desliza o toca actualizar para intentar otra vez." = "Não foi possível carregar as notícias. Deslize ou toque em Atualizar para tentar de novo.";
 "No se pudieron consultar los datos de la cuenta. Valida la sesión o revisa la conexión." = "Não foi possível consultar os dados da conta. Valide a sessão ou verifique a conexão.";
-"No se pudo abrir SideStore" = "Não foi possível abrir o SideStore";
-"No se pudo abrir SideStore. Reintenta desde Ajustes." = "Não foi possível abrir o SideStore. Tente novamente em Ajustes.";
 "No se pudo abrir el motor de firma." = "Não foi possível abrir o mecanismo de assinatura.";
 "No se pudo activar la tienda" = "Não foi possível ativar a loja";
 "No se pudo actualizar" = "Não foi possível atualizar";
@@ -796,7 +782,6 @@
 "Oscuro" = "Escuro";
 "Oscuro · negro" = "Escuro · preto";
 "Otra cuenta" = "Outra conta";
-"Otra cuenta Apple" = "Outra Conta Apple";
 "Otras" = "Outras";
 "Otras apps" = "Outros apps";
 "Otras cuentas" = "Outras contas";
@@ -857,7 +842,6 @@
 "Preferencias de renovación" = "Preferências de renovação";
 "Prepara BloomBox" = "Prepare o BloomBox";
 "Preparación y proveedores" = "Configuração e provedores";
-"Preparada para SideStore" = "Pronta para o SideStore";
 "Preparando Husk…" = "Preparando o Husk…";
 "Preparando ROM…" = "Preparando ROM…";
 "Preparando fondo…" = "Preparando fundo…";
@@ -989,18 +973,12 @@
 "Seleccionar" = "Selecionar";
 "Sensibilidad" = "Sensibilidade";
 "Separación de datos" = "Separação dos dados";
-"Servidor Anisette" = "Servidor Anisette";
-"Servidores Anisette" = "Servidores Anisette";
 "Sesión validada" = "Sessão validada";
 "Sesión validada con Apple" = "Sessão validada pela Apple";
 "Setup y proveedores" = "Configuração e provedores";
 "Si brinca, no es un bug." = "Se pular, não é bug.";
 "Si falta la app" = "Se o app não estiver instalado";
 "Si tiembla, saluda." = "Se tremer, dê um oi.";
-"SideStore conserva una sesión local. Se comprobará con Apple al usarla." = "O SideStore mantém uma sessão local. A Apple fará a verificação quando ela for usada.";
-"SideStore no está disponible en esta instalación." = "O SideStore não está disponível nesta instalação.";
-"SideStore no incluido" = "SideStore não incluído";
-"SideStore, Husk y RetroArch" = "SideStore, Husk e RetroArch";
 "Siguiente" = "Próximo";
 "Siguiente noticia" = "Próxima notícia";
 "Simulación: no solicitaremos permisos ni modificaremos perfiles." = "Simulação. Não solicitaremos permissões nem alteraremos perfis.";
@@ -1094,7 +1072,6 @@
 "URL inválida" = "URL inválida";
 "Un espacio de datos distinto por persona" = "Um espaço de dados para cada pessoa";
 "Un espacio hecho para ti." = "Um espaço feito para você.";
-"Una cuenta para las firmas de BloomBox y SideStore." = "Uma conta para as assinaturas do BloomBox e do SideStore.";
 "Una sesión activa por ahora. Las cuentas independientes necesitan soporte adicional del motor." = "Por enquanto, apenas uma sessão ativa. Contas independentes precisam de suporte adicional do mecanismo.";
 "Universal JIT" = "JIT universal";
 "Usar BloomControl" = "Usar BloomControl";
@@ -1131,11 +1108,9 @@
 "Vibración al presionar" = "Vibração ao pressionar";
 "Vibración de navegación" = "Vibração na navegação";
 "Vibración rápida" = "Vibração rápida";
-"Vincula tu cuenta Apple" = "Vincule sua Conta Apple";
 "Vista de prueba: no se guardarán perfiles ni fotos." = "Prévia. Nenhum perfil ou foto será salvo.";
 "Vista previa" = "Prévia";
 "Volver" = "Voltar";
-"Volver a SideStore" = "Voltar ao SideStore";
 "Volver a consultar los datos" = "Consultar os dados novamente";
 "Volver a la anterior" = "Voltar à anterior";
 "Volver al escritorio" = "Voltar ao início";
@@ -1419,7 +1394,7 @@
 "lc.guestTweak.openInLc %@" = "Abrir No %@";
 "lc.guestTweak.openWebPageTip" = "Tem certeza que deseja abrir esta página da web e iniciar um aplicativo? Isso encerrará o aplicativo atual. Você pode tentar abri-lo no aplicativo atual se ele suporta Links Universais.";
 "lc.guestTweak.restartToInstall" = "Por favor, reinicie o LiveContainer para instalar aplicativos.";
-"lc.helpView.text1" = "Configure o modo JIT-Less (requer SideStore/AltStore) nas configurações para usar o LiveContainer.\n\n**Verifique a página de diagnóstico do modo JIT-Less nas configurações se você encontrar problemas ativando-o.**\n\nPressione o sinal de '+' para adicionar e instalar aplicativos.\n\nPressione e segure o aplicativo para alterar sua configuração, corrigir erros e adicionar aplicativos à tela de início.";
+"lc.helpView.text1" = "Para JITLess, importe apenas um certificado .p12 autorizado da equipe que assinou o BloomBox.";
 "lc.helpView.text2" = "**Verifique as [Perguntas frequentes do LiveContainer](https://github.com/khanhduytran0/LiveContainer/issues/265) para as possíveis soluções para seus problemas.**\n\nSe você encontrar um erro técnico ou um problema na compatibilidade do LiveContainer por favor relate isso na [Página de problemas no GitHub](https://github.com/khanhduytran0/LiveContainer/issues).";
 "lc.helpView.title" = "Ajuda do LiveContainer";
 "lc.jielessDiag.entitlement" = "Arquivo de Titularidade";
@@ -1479,11 +1454,8 @@
 "lc.settings.FrameIcon" = "Enquadrar Ícone do Atalho";
 "lc.settings.FrameIconDesc" = "Enquadre os ícones de atalho com o ícone do LiveContainer.";
 "lc.settings.hideCollapsedDock" = "Ocultar Dock recolhido";
-"lc.settings.importCertFromBuiltinSideStore" = "Importar Certificado da SideStore Integrada";
-"lc.settings.importCertFromBuiltinSideStore.certNotFounndErr" = "Certificado não encontrado. Você fez 'login' na SideStore integrada?";
-"lc.settings.importCertFromBuiltinSideStoreDesc" = "SideStore integrada detectada. Gostaria de importar o certificado dela?";
 "lc.settings.importCertificate" = "Importar Certificado";
-"lc.settings.importCertificateDesc" = "Para usar o modo JIT-Less sem a AltStore/SideStore, você deve importar, especificamente, o certificado usado para assinar o LiveContainer. Deseja continuar?";
+"lc.settings.importCertificateDesc" = "Para JITLess, importe apenas um certificado .p12 autorizado da equipe que assinou o BloomBox.";
 "lc.settings.importCertificateFromStore %@" = "Importar Certificado De %@";
 "lc.settings.importCertificateInputPassword" = "Insira a Senha do Seu Certificado";
 "lc.settings.injectLCItself" = "Carregar Modificações no próprio LiveContainer";
@@ -1504,7 +1476,6 @@
 "lc.settings.multiLCDesc" = "Ao instalar múltiplos contêineres, e converter os aplicativos em Aplicativos Compartilhados, você consegue abrir um aplicativo entre todos os contêineres com a maioria de seus dados e configurações.";
 "lc.settings.multiLCInstall" = "Instalar Outro Contêiner";
 "lc.settings.multiLCInstall.allowGameMode" = "Permitir Modo de Jogo";
-"lc.settings.multiLCInstall.installWithBuiltInSideStore" = "Instalar com SideStore Integrada";
 "lc.settings.multiLCInstall.useGameCategory" = "Definir Categoria como Jogo";
 "lc.settings.multiLCInstallAlertDesc %@" = "O contêiner atual irá gerar o arquivo IPA para outro contêiner. Por favor, compartilhe-o para %@ para concluir a instalação. Deseja continuar?";
 "lc.settings.multiLCIsSecond" = "Este é o segundo contêiner";
@@ -1536,7 +1507,7 @@
 "lc.settings.strictHiding" = "Modo de Ocultação Robusta";
 "lc.settings.strictHidingDesc" = "Ativar esta opção irá fazer com que apenas aplicativos escondidos serão autorizados ao executa-los ao clicar três vezes no contador de aplicativos instalados.";
 "lc.settings.testJitLess" = "Testar modo JIT-Less";
-"lc.settings.unsupportedInstallMethod" = "Método de instalação não suportado. Por favor, use AltStore ou SideStore para configurar este recurso.";
+"lc.settings.unsupportedInstallMethod" = "Método de instalação incompatível. Use um instalador externo compatível.";
 "lc.settings.warning" = "Por favor, não use o LiveContainer para pirataria.";
 "lc.shareExtension.error.noContainer" = "Nenhum contêiner disponível para este app.";
 "lc.signer.crashDuringSignErr" = "O LiveContainer falhou durante a última vez em que houve o processo de assinar um aplicativo, e o aplicativo pode estar corrompido. Por favor, considere reinstalar o aplicativo ou trocar para outro assinador.";

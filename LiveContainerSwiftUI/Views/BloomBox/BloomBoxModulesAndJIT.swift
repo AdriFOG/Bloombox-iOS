@@ -75,8 +75,6 @@ struct BloomBoxModulesPanel: View {
         (preferredLanguage == "system" &&
          (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("en"))
     }
-    @AppStorage("BloomBoxRAMPlusExperimentalControls", store: LCUtils.appGroupUserDefault)
-    private var ramExperimentalControlsEnabled = false
     @AppStorage(BBGuestShortcut.webClipExperimentKey, store: .standard)
     private var webClipExperimentEnabled = false
     @AppStorage("BloomBoxJITTryMeloNXScriptForOtherAppsV2", store: LCUtils.appGroupUserDefault)
@@ -90,8 +88,6 @@ struct BloomBoxModulesPanel: View {
     private var profileAccent: Color {
         BloomBoxProfileTheme.color(activeID: themeActiveID, profilesData: themeProfilesData)
     }
-    @State private var renewalDemoStatus: String?
-    @State private var renewalDemoBusy = false
     @State private var showWizardPreview = false
     @State private var showJITDemo = false
     @State private var showNativeSettings = false
@@ -101,7 +97,7 @@ struct BloomBoxModulesPanel: View {
     @AppStorage("BloomBoxWizardPreviewAppearanceV1", store: LCUtils.appGroupUserDefault)
     private var wizardPreviewAppearance = "system"
 
-    enum Destination { case jit, desktop, interface, wallpaper, apps, settings, tweaks, sidestore }
+    enum Destination { case jit, desktop, interface, wallpaper, apps, settings, tweaks }
     enum Module: String, CaseIterable, Identifiable {
         case ram, jit, connectivity, specialApps, desktop, privacy, experimental
         var id: String { rawValue }
@@ -123,7 +119,7 @@ struct BloomBoxModulesPanel: View {
             case .jit: return "Setup y proveedores"
             case .desktop: return "Personalización"
             case .connectivity: return "Internet y red"
-            case .specialApps: return BloomBoxL10n.pick("SideStore, Husk y RetroArch", "SideStore, Husk and RetroArch", useEnglish: BloomBoxL10n.isEnglish)
+            case .specialApps: return BloomBoxL10n.pick("Husk y RetroArch", "Husk and RetroArch", useEnglish: BloomBoxL10n.isEnglish)
             case .privacy: return "Aislamiento y permisos"
             case .experimental: return "Funciones avanzadas"
             }
@@ -386,20 +382,7 @@ struct BloomBoxModulesPanel: View {
             BloomBoxConnectivityModule(apps: apps)
         case .specialApps:
             BloomBoxSpecialAppsModule(
-                sideStoreAvailable: UserDefaults.sideStoreExist(),
-                signingToolsAvailable: UserDefaults.sideStoreExist() && sharedModel.multiLCStatus != 2,
                 huskStatus: specialHuskStatus,
-                openSideStore: { onSelect(.sidestore) },
-                sideStoreConnection: {
-                    AnyView(BloomSignNativePreferencesView(
-                        keys: [.localVPN],
-                        heading: "Conexión de SideStore",
-                        showPairing: true
-                    ))
-                },
-                sideStoreCertificates: {
-                    AnyView(BloomSignManagementView(certificates: true))
-                },
                 jitlessDiagnostics: {
                     AnyView(LCJITLessDiagnoseView())
                 },
@@ -531,8 +514,8 @@ struct BloomBoxModulesPanel: View {
                 .background(Color(white: 0.18).opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
 
                 Text(englishUI
-                     ? "Security changes will be tested with JIT, RAM+ and SideStore before being marked available."
-                     : "Los cambios de seguridad se probarán con JIT, RAM+ y SideStore antes de marcarlos como disponibles.")
+                     ? "Security changes will be tested with JIT and RAM+ before being marked available."
+                     : "Los cambios de seguridad se probarán con JIT y RAM+ antes de marcarlos como disponibles.")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.68))
             }
@@ -621,7 +604,7 @@ struct BloomBoxModulesPanel: View {
     }
 
     private var ramDetail: some View {
-        BloomBoxRAMPlusView { onSelect(.sidestore) }
+        BloomBoxRAMPlusView()
     }
 
     private func moduleDetail(_ module: Module) -> some View {
@@ -674,27 +657,6 @@ struct BloomBoxModulesPanel: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Divider()
-                    Button {
-                        renewalDemoBusy = true
-                        Task { @MainActor in
-                            renewalDemoStatus = await BloomBoxHostRenewalReminder.shared.demo()
-                            renewalDemoBusy = false
-                        }
-                    } label: {
-                        Label(BloomBoxHostRenewalReminder.text(
-                            "Probar recordatorio de renovación", "Test renewal reminder", "Testar lembrete de renovação"),
-                            systemImage: "bell.badge")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .disabled(renewalDemoBusy)
-                    .accessibilityIdentifier("bloombox.experiments.renewalReminder.demo")
-                    Text(renewalDemoStatus ?? BloomBoxHostRenewalReminder.text(
-                        "Envía un aviso en 5 segundos sin modificar la firma ni el recordatorio real.",
-                        "Send a test alert in 5 seconds without modifying the signature or the real reminder.",
-                        "Envia um aviso em 5 segundos sem modificar a assinatura nem o lembrete real."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Divider()
                     Picker("Aspecto de prueba del wizard", selection: $wizardPreviewAppearance) {
                         Text("Automático (iPhone)").tag("system")
                         Text("Claro · blanco suave").tag("light")
@@ -728,11 +690,11 @@ struct BloomBoxModulesPanel: View {
                     NavigationLink {
                         LCStorageManagementView()
                     } label: {
-                        Label("Almacenamiento · BloomBox, SideStore y apps", systemImage: "externaldrive.fill")
+                        Label("Almacenamiento · BloomBox y apps", systemImage: "externaldrive.fill")
                             .font(.subheadline.weight(.semibold))
                     }
                     .accessibilityIdentifier("bloombox.experiments.storage.open")
-                    Text("Mide el espacio utilizado por las apps invitadas, SideStore y BloomBox. Permite identificar datos, cachés y archivos temporales sin borrarlos.")
+                    Text("Mide el espacio utilizado por las apps invitadas y BloomBox. Permite identificar datos, cachés y archivos temporales sin borrarlos.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Divider()
@@ -778,24 +740,6 @@ struct BloomBoxModulesPanel: View {
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
-                    Divider()
-                    Toggle("Habilitar botones RAM+ para pruebas", isOn: $ramExperimentalControlsEnabled)
-                        .tint(Color(red: 0.72, green: 0.45, blue: 1))
-                        .accessibilityIdentifier("bloombox.experiments.ramControls.toggle")
-                    Text("Permite volver a abrir los controles de reinstalación cuando RAM+ ya está activa. No desactiva RAM+, no solicita permisos a Apple ni reinstala nada al encender el interruptor.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    if ramExperimentalControlsEnabled {
-                        Text("La reinstalación real podría perder RAM+ si la nueva firma no conserva el permiso. Comprueba tu firma antes de instalar.")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                        NavigationLink {
-                            BloomBoxRAMPlusView { onSelect(.sidestore) }
-                        } label: {
-                            Label("Abrir controles de RAM+", systemImage: "cpu")
-                        }
-                        .accessibilityIdentifier("bloombox.experiments.ramControls.open")
-                    }
                 }
                 Button("Abrir Tweak Store") { onSelect(.tweaks) }
                     .buttonStyle(.bordered)
@@ -820,7 +764,7 @@ struct BloomBoxModulesPanel: View {
         case .jit: return "Accede a los proveedores JIT y a su configuración existente."
         case .desktop: return "Abre los controles de escritorio: apariencia, widgets, páginas y personalización."
         case .connectivity: return "El acceso a internet se configura por aplicación desde su administración. No se cambia la conectividad de todo el iPhone."
-        case .specialApps: return BloomBoxL10n.pick("Abre las herramientas de SideStore, Husk y RetroArch.", "Open tools for SideStore, Husk and RetroArch.", useEnglish: BloomBoxL10n.isEnglish)
+        case .specialApps: return BloomBoxL10n.pick("Abre las herramientas de Husk y RetroArch.", "Open tools for Husk and RetroArch.", useEnglish: BloomBoxL10n.isEnglish)
         case .privacy: return "Revisa las opciones de aislamiento disponibles en cada aplicación instalada. Estas funciones no modifican permisos de iOS."
         case .experimental: return "Consulta las herramientas y opciones avanzadas que ya están disponibles en BloomBox."
         case .ram: return ""
@@ -867,7 +811,6 @@ private struct BloomBoxJITControlPanel: View {
     private var installed: [LCAppModel] {
         var ids = Set<String>()
         return apps.filter { app in
-            !(app.appInfo is BuiltInSideStoreAppInfo) &&
             !app.appInfo.relativeBundlePath.isEmpty &&
             ids.insert(app.appInfo.relativeBundlePath).inserted
         }.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
@@ -1110,7 +1053,6 @@ struct BloomBoxJITGuestControlsView: View {
     private var installedApps: [LCAppModel] {
         var seen = Set<String>()
         return apps.filter { app in
-            !(app.appInfo is BuiltInSideStoreAppInfo) &&
             !app.appInfo.relativeBundlePath.isEmpty &&
             seen.insert(app.appInfo.relativeBundlePath).inserted
         }.sorted {
@@ -1278,7 +1220,6 @@ private struct BloomBoxManageContainers: View {
     private var availableApps: [LCAppModel] {
         var seen = Set<String>()
         return apps.filter { app in
-            !(app.appInfo is BuiltInSideStoreAppInfo) &&
             seen.insert(liveBoardAppKey(app)).inserted
         }.sorted { a, b in
             let nameOrder = a.displayName.localizedStandardCompare(b.displayName)
@@ -1330,7 +1271,6 @@ private struct BloomBoxConnectivityModule: View {
     private var availableApps: [LCAppModel] {
         var seen = Set<String>()
         return apps.filter { app in
-            !(app.appInfo is BuiltInSideStoreAppInfo) &&
             seen.insert(liveBoardAppKey(app)).inserted
         }.sorted {
             $0.appInfo.displayName().localizedCaseInsensitiveCompare($1.appInfo.displayName()) == .orderedAscending

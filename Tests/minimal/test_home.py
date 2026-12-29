@@ -43,8 +43,10 @@ assert '"minimal.createStore", BloomBoxL10n.pick("Crear tienda", "Create store",
 assert '.sheet(isPresented: $creatingStore) { BBStoreStudio() }' in home
 studio = (ui / "BloomBoxStoreStudio.swift").read_text()
 assert 'BBStoreEditor(record: editing,' in studio and 'BBStoreDraftLibrary.shared.save(snapshot)' in studio
-assert 'record.content.export()' in studio and '.fileExporter(' in studio and 'UIActivityViewController' in studio
-assert 'BBCommunityCatalog.read(url)' in studio and 'BBCommunityBanner' in studio
+catalog_model = (ui / 'BloomBoxCommunityCatalog.swift').read_text()
+assert 'try content.export()' in catalog_model and 'try content.export(archiveRevision: next)' in catalog_model
+assert 'snapshot.prepareExport(archive: archive)' in studio and '.fileExporter(' in studio and 'UIActivityViewController' in studio
+assert 'BBStoredDraft.editableFile' in studio and 'BBCommunityCatalog.read(url)' in catalog_model and 'BBCommunityBanner' in studio
 assert '.onMove' in studio and '.onDelete' in studio and 'BBStoreShelf' in studio
 for forbidden in ['URLSession', 'WKWebView', 'InstallAppNotification', 'requestGuestInstall', 'sourceVerified', 'openURL(']:
     assert forbidden not in studio

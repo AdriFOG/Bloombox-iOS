@@ -3,6 +3,7 @@
 #import "UIKitPrivate.h"
 #import "utils.h"
 @import MachO;
+@import Security;
 
 extern NSUserDefaults *lcUserDefaults;
 extern NSString *lcAppUrlScheme;
@@ -20,11 +21,13 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 #if !TARGET_OS_SIMULATOR
         void* taskSelf = SecTaskCreateFromSelf(NULL);
         CFErrorRef error = NULL;
-        CFTypeRef cfans = SecTaskCopyValueForEntitlement(taskSelf, CFSTR("com.apple.developer.team-identifier"), &error);
-        if(CFGetTypeID(cfans) == CFStringGetTypeID()) {
-            ans = (__bridge NSString*)cfans;
+        CFTypeRef cfans = taskSelf ? SecTaskCopyValueForEntitlement(taskSelf, CFSTR("com.apple.developer.team-identifier"), &error) : NULL;
+        if(cfans && CFGetTypeID(cfans) == CFStringGetTypeID()) {
+            ans = [(__bridge NSString*)cfans copy];
         }
-        CFRelease(taskSelf);
+        if (cfans) CFRelease(cfans);
+        if (error) CFRelease(error);
+        if (taskSelf) CFRelease(taskSelf);
 #endif
         if(!ans) {
             // the above seems not to work if the device is jailbroken by Palera1n, so we use the public api one as backup
@@ -57,53 +60,25 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     static dispatch_once_t once;
     static NSString *appGroupID = @"Unknown";
     dispatch_once(&once, ^{
-        NSArray* possibleAppGroups = @[
-            [@"group.com.SideStore.SideStore." stringByAppendingString:[self teamIdentifier]],
-            [@"group.com.rileytestut.AltStore." stringByAppendingString:[self teamIdentifier]]
-        ];
-        
-        // we prefer app groups with "Apps" in it, which indicate this app group is actually used by the store.
-        for (NSString *group in possibleAppGroups) {
-            NSURL *path = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
-            if(!path) {
-                continue;
-            }
-            NSURL *bundlePath = [path URLByAppendingPathComponent:@"Apps"];
-            if ([NSFileManager.defaultManager fileExistsAtPath:bundlePath.path]) {
-                // This will fail if LiveContainer is installed in both stores, but it should never be the case
-                appGroupID = group;
-                return;
-            }
-        }
-        
-        // if no "Apps" is found, we choose a valid group
-        for (NSString *group in possibleAppGroups) {
-            NSURL *path = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
-            if(!path) {
-                continue;
-            }
-            appGroupID = group;
-            return;
-        }
-        
-        // if no possibleAppGroup is found, we detect app group from entitlement file
-        // Cache app group after importing cert so we don't have to analyze executable every launch
-        NSString *cached = [lcUserDefaults objectForKey:@"LCAppGroupID"];
-        if (cached && [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:cached]) {
-            appGroupID = cached;
-            return;
-        }
+        // Resolve the app group from the actual signing entitlements.
         CFErrorRef error = NULL;
         void* taskSelf = SecTaskCreateFromSelf(NULL);
+        if (!taskSelf) return;
         CFTypeRef value = SecTaskCopyValueForEntitlement(taskSelf, CFSTR("com.apple.security.application-groups"), &error);
+        if (error) CFRelease(error);
         CFRelease(taskSelf);
         
         if(!value) {
             return;
         }
-        NSArray* appGroups = (__bridge NSArray *)value;
-        if(appGroups.count > 0) {
-            appGroupID = [appGroups firstObject];
+        NSArray *appGroups = (__bridge_transfer NSArray *)value;
+        if ([appGroups isKindOfClass:NSArray.class]) {
+            for (NSString *group in appGroups) {
+                if ([NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group]) {
+                    appGroupID = group;
+                    break;
+                }
+            }
         }
     });
     return appGroupID;
@@ -118,9 +93,55 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     return appGroupPath;
 }
 
+// Optional guest credential only. Use one device-bound item so certificate and
+// password cannot get out of sync. Never fall back to legacy shared preferences.
++ (NSMutableDictionary *)guestItemQuery {
+    NSString *group = self.appGroupID;
+    if (![group hasPrefix:@"group."] || !self.appGroupPath) return nil;
+    return [@{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+              (__bridge id)kSecAttrAccessGroup: group,
+              (__bridge id)kSecAttrService: @"com.bloombox.standalone.guest-p12",
+              (__bridge id)kSecAttrAccount: @"local"} mutableCopy];
+}
+
++ (NSDictionary *)guestItem {
+    NSMutableDictionary *query = self.guestItemQuery;
+    if (!query) return nil;
+    query[(__bridge id)kSecReturnData] = @YES;
+    CFTypeRef result = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &result) != errSecSuccess) return nil;
+    NSData *data = CFBridgingRelease(result);
+    if (![data isKindOfClass:NSData.class]) return nil;
+    id item = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
+    if (![item isKindOfClass:NSDictionary.class] || ![item[@"p12"] isKindOfClass:NSData.class] ||
+        ![item[@"password"] isKindOfClass:NSString.class]) return nil;
+    return item;
+}
+
++ (BOOL)saveGuestCertificate:(NSData *)data password:(NSString *)password {
+    NSMutableDictionary *query = self.guestItemQuery;
+    if (!query || !data.length || !password) return NO;
+    NSData *payload = [NSPropertyListSerialization dataWithPropertyList:@{@"p12": data, @"password": password}
+        format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    if (!payload) return NO;
+    query[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
+    query[(__bridge id)kSecValueData] = payload;
+    return SecItemAdd((__bridge CFDictionaryRef)query, NULL) == errSecSuccess;
+}
+
++ (BOOL)removeGuestCertificate {
+    NSDictionary *query = self.guestItemQuery;
+    if (!query) return NO;
+    OSStatus status = SecItemDelete((__bridge CFDictionaryRef)query);
+    return status == errSecSuccess || status == errSecItemNotFound;
+}
+
++ (NSData *)guestCertificate {
+    return self.guestItem[@"p12"];
+}
+
 + (NSString *)certificatePassword {
-    NSUserDefaults* nud = NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults;
-    return [nud objectForKey:@"LCCertificatePassword"];
+    return self.guestItem[@"password"];
 }
 
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode {

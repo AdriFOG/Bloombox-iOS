@@ -217,11 +217,8 @@
 "lc.settings.FrameIcon" = "Enmarcar icono de acceso directo";
 "lc.settings.FrameIconDesc" = "Enmarca los iconos de acceso directo con el icono de LiveContainer.";
 "lc.settings.hideCollapsedDock" = "Ocultar dock colapsado";
-"lc.settings.importCertFromBuiltinSideStore" = "Importar certificado desde SideStore integrado";
-"lc.settings.importCertFromBuiltinSideStore.certNotFounndErr" = "Certificado no encontrado. ¿Has iniciado sesión en SideStore?";
-"lc.settings.importCertFromBuiltinSideStoreDesc" = "Se detectó SideStore integrado. ¿Quieres importar el certificado desde él?";
 "lc.settings.importCertificate" = "Importar certificado";
-"lc.settings.importCertificateDesc" = "Para usar el modo JITLess sin AltStore/SideStore, debes importar el certificado usado para firmar LiveContainer. ¿Continuar?";
+"lc.settings.importCertificateDesc" = "Para JITLess, importa solo un certificado .p12 propio y autorizado del equipo que firmó BloomBox.";
 "lc.settings.importCertificateFromStore %@" = "Importar certificado desde %@";
 "lc.settings.importCertificateInputPassword" = "Introduce la contraseña del certificado";
 "lc.settings.interface" = "Interfaz";
@@ -240,7 +237,6 @@
 "lc.settings.multiLCDesc" = "Instalando múltiples LiveContainers y convirtiendo las apps en Apps Compartidas, puedes abrir una app entre todos los LiveContainers conservando la mayoría de sus datos y ajustes.";
 "lc.settings.multiLCInstall" = "Instalar otro LiveContainer";
 "lc.settings.multiLCInstall.allowGameMode" = "Permitir modo de juego";
-"lc.settings.multiLCInstall.installWithBuiltInSideStore" = "Instalar con SideStore integrado";
 "lc.settings.multiLCInstall.useGameCategory" = "Establecer categoría como Juego";
 "lc.settings.multiLCInstallAlertDesc %@" = "LiveContainer generará el ipa para otro LiveContainer. Compártelo con %@ para instalarlo. ¿Continuar?";
 "lc.settings.multiLCIsSecond" = "Este es el segundo LiveContainer";
@@ -269,7 +265,7 @@
 "lc.settings.strictHiding" = "Modo de ocultación estricta";
 "lc.settings.strictHidingDesc" = "Habilitar este modo solo permitirá que se inicien aplicaciones ocultas haciendo clic tres veces en el contador de aplicaciones instaladas.";
 "lc.settings.testJitLess" = "Probar Modo sin-JIT";
-"lc.settings.unsupportedInstallMethod" = "Método de instalación no compatible. Usa AltStore o SideStore para configurar esta función.";
+"lc.settings.unsupportedInstallMethod" = "Método de instalación incompatible. Usa un instalador externo compatible.";
 "lc.settings.warning" = "Por favor, no uses LiveContainer para piratería.";
 "lc.shareExtension.error.noContainer" = "No hay ningún contenedor disponible para esta aplicación.";
 "lc.signer.crashDuringSignErr" = "Parece que LiveContainer falló durante la última firma de la app, y esta podría estar dañada. Considera reinstalar la app o cambiar a otro firmante.";

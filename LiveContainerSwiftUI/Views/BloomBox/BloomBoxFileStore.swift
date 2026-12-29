@@ -581,7 +581,7 @@ enum BloomBoxTemporaryStorage {
     }
 
     /// Check on launch/foreground. Young files stay untouched even above the
-    /// limit because an installation or SideStore handoff may still be active.
+    /// limit because an installation or local import may still be active.
     @discardableResult
     static func cleanupIfNeeded(root: URL = FileManager.default.temporaryDirectory,
                                 thresholdBytes: Int64 = 1_000_000_000,
@@ -596,7 +596,7 @@ enum BloomBoxTemporaryStorage {
         var candidates: [Artifact] = []
         for item in items {
             let name = item.lastPathComponent
-            if name == "BloomBoxSideStoreHandoff" {
+            if name == "BloomBoxGuestImports" {
                 guard let handoffMetadata = try? item.resourceValues(forKeys: [
                     .isDirectoryKey, .isSymbolicLinkKey
                 ]), handoffMetadata.isDirectory == true,

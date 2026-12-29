@@ -93,11 +93,9 @@ NSString* lcGuestAppId;
 NSString* lcLaunchURL;
 bool isLiveProcess = false;
 bool isSharedBundle = false;
-bool isSideStore = false;
-bool sideStoreExist = false;
 
 // Audio mix experiment stays inside the current guest process and does not
-// alter the SideStore host, system volume, or unrelated guests.
+// alter the host, system volume, or unrelated guests.
 #include "BloomBoxAudioMix.inc"
 
 @implementation NSUserDefaults(LiveContainer)
@@ -132,12 +130,6 @@ bool sideStoreExist = false;
 }
 + (bool)isSharedApp {
     return isSharedBundle;
-}
-+ (bool)isSideStore {
-    return isSideStore;
-}
-+ (bool)sideStoreExist {
-    return sideStoreExist;
 }
 
 + (NSString*)lcGuestAppId {
@@ -360,10 +352,10 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     NSURLSCGuestHooksInit();
     GuestExtensionHooksInit();
 
-    if (!LCSharedUtils.certificatePassword && !isSideStore) {
+    if (!LCSharedUtils.certificatePassword) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
-            return @"JITLess needs a signing certificate on iOS 26 and later. Open BloomBox Settings > Security and import the SideStore certificate or your own P12. Pairing alone does not provide a certificate.";
+            return @"JITLess needs a signing certificate on iOS 26 and later. Open BloomBox Settings > Security and import your authorized P12. Pairing alone does not provide a certificate.";
         }
 #endif
         if (checkJITEnabled()) init_bypassDyldLibValidation();
@@ -449,10 +441,10 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if([[lcUserDefaults objectForKey:@"LCWaitForDebugger"] boolValue]) {
         sleep(100);
     }
-    if (!LCSharedUtils.certificatePassword && !isSideStore) {
+    if (!LCSharedUtils.certificatePassword) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
-            return @"JITLess needs a signing certificate on iOS 26 and later. Open BloomBox Settings > Security and import the SideStore certificate or your own P12. Pairing alone does not provide a certificate.";
+            return @"JITLess needs a signing certificate on iOS 26 and later. Open BloomBox Settings > Security and import your authorized P12. Pairing alone does not provide a certificate.";
         }
 #endif
         // First of all, let's check if we have JIT
@@ -471,13 +463,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     NSURL *appGroupFolder = nil;
     
     NSString *bundlePath = 0;
-    if(!isSideStore) {
         bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", docPath, selectedApp];
-    } else if (isLiveProcess) {
-        bundlePath = [[NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
-    } else {
-        bundlePath = [[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
-    }
     
 
     guestAppInfo = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/LCAppInfo.plist", bundlePath]];
@@ -532,7 +518,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         return @"Container not found!";
     }
     
-    if(isLiveProcess && !isSideStore) {
+    if(isLiveProcess) {
         lcAppUrlScheme = [lcUserDefaults stringForKey:@"hostUrlScheme"];
         [lcUserDefaults removeObjectForKey:@"hostUrlScheme"];
     }
@@ -618,14 +604,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         }
     }
     
-    if(isSideStore) {
-        if(isLiveProcess) {
-            newHomePath = [lcUserDefaults stringForKey:@"specifiedSideStoreContainerPath"];;
-            [lcUserDefaults removeObjectForKey:@"specifiedSideStoreContainerPath"];
-        } else {
-            newHomePath = [docPath stringByAppendingPathComponent:@"SideStore"];
-        }
-    } else if (bookmarkURL) {
+    if (bookmarkURL) {
         newHomePath = bookmarkURL.path;
     } else if(isSharedBundle) {
         newHomePath = [NSString stringWithFormat:@"%@/Data/Application/%@", appGroupFolder.path, dataUUID];
@@ -639,7 +618,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     NSString *newTmpPath = [newHomePath stringByAppendingPathComponent:@"tmp"];
     NSString *containerInfoPath = [newHomePath stringByAppendingPathComponent:@"LCContainerInfo.plist"];
     guestContainerInfo = [NSDictionary dictionaryWithContentsOfFile:containerInfoPath];
-    BOOL guarded = !isSideStore && CGEnabled(guestContainerInfo);
+    BOOL guarded = CGEnabled(guestContainerInfo);
     NSString *scope = nil;
     if (guarded) {
         if (!lcGuestAppId.length || !dataUUID.length) return @"Missing guest container identity.";
@@ -706,7 +685,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         [fm createDirectoryAtPath:dirPath withIntermediateDirectories:YES attributes:nil error:nil];
     }
     
-    if (!isSideStore) {
+    {
         NSString *key = isLiveProcess ? @"CGPendingFolders" : CGFolderKey(lcGuestAppId, dataUUID);
         NSDictionary *grants = guarded && key ? [lcUserDefaults dictionaryForKey:key] : nil;
         if (isLiveProcess) [lcUserDefaults removeObjectForKey:@"CGPendingFolders"];
@@ -743,7 +722,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if ([guestAppInfo[@"helperProcessesSupport"] boolValue]) {
         NSExtensionGuestHooksInit(appBundle.bundleURL, [NSURL fileURLWithPath:newHomePath isDirectory:YES]);
     }
-    if(!isSideStore) {
+    {
         SecItemGuestHooksInit(scope);
         NSFMGuestHooksInit();
         initDead10ccFix();
@@ -751,15 +730,15 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if(isLiveProcess) {
         NSURLSCGuestHooksInit();
     }
-    // Per-guest opt-in; never enable this hook in the SideStore/host process.
+    // Per-guest opt-in; never enable this hook in the host process.
     // Because socket rebinding is process-wide, this is intentionally experimental.
-    if(!isSideStore && [guestAppInfo[@"LCNetworkBlocked"] boolValue]) {
+    if([guestAppInfo[@"LCNetworkBlocked"] boolValue]) {
         LCNetworkBlockInit();
     }
     // ignore setting handler from guest app
     litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, NSSetUncaughtExceptionHandler, hook_do_nothing, nil);
     
-    BOOL hookDlopen = !isSideStore && !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
+    BOOL hookDlopen = !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
     DyldHooksInit([guestAppInfo[@"hideLiveContainer"] boolValue], hookDlopen, [guestAppInfo[@"spoofSDKVersion"] unsignedIntValue]);
     
     if([guestContainerInfo[@"spoofIdentifierForVendor"] boolValue]) {
@@ -858,18 +837,6 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         }
     }
     
-    if(isSideStore) {
-        tweakLoaderLoaded = true;
-        dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
-    }
-    
-    if(sideStoreExist) {
-        if (!isLiveProcess && (isSideStore || ![guestAppInfo[@"dontInjectTweakLoader"] boolValue])) {
-            dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreSupport.framework/SideStoreSupport"].UTF8String, RTLD_LAZY);
-        } else if (isLiveProcess && isSideStore) {
-            dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreSupport.framework/SideStoreSupport"].UTF8String, RTLD_LAZY);
-        }
-    }
     
     BBInspectorMark("native.dlopen.completed");
     // Fix dynamic properties of some apps
@@ -967,6 +934,16 @@ int LiveContainerMain(int argc, char *argv[]) {
         if (launchUrl) [lcSharedDefaults removeObjectForKey:@"LCLaunchExtensionLaunchURL"];
     } while (0);
     
+    // Ignore the obsolete built-in selection after an in-place upgrade.
+    if ([selectedApp isEqualToString:@"builtinSideStore"]) {
+        selectedApp = nil;
+        selectedContainer = nil;
+        launchUrl = nil;
+        [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+        [lcUserDefaults removeObjectForKey:@"selected"];
+        [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
+    }
+
     NSString* lastLaunchDataUUID;
     if(!isLiveProcess) {
         lastLaunchDataUUID = [lcUserDefaults objectForKey:@"lastLaunchDataUUID"];
@@ -1003,21 +980,7 @@ int LiveContainerMain(int argc, char *argv[]) {
         [lcUserDefaults removeObjectForKey:@"selectedContainer"];
     }
     
-    if(isLiveProcess) {
-        sideStoreExist = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreApp.framework"]];
-    } else {
-        sideStoreExist = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"]];
-    }
-
-    if([lcUserDefaults boolForKey:@"LCOpenSideStore"] || [selectedApp isEqualToString:@"builtinSideStore"]) {
-        if(sideStoreExist) {
-            isSideStore = true;
-        } else {
-            [lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
-        }
-    }
-    
-    if(selectedApp && !isSideStore && !selectedContainer) {
+    if(selectedApp && !selectedContainer) {
         selectedContainer = [LCSharedUtils findDefaultContainerWithBundleId:selectedApp];
     }
     NSString* runningLC = [LCSharedUtils getContainerUsingLCSchemeWithFolderName:selectedContainer];
@@ -1067,14 +1030,14 @@ int LiveContainerMain(int argc, char *argv[]) {
 
     }
     NSSetUncaughtExceptionHandler(&exceptionHandler);
-    if (selectedApp || isSideStore) {
+    if (selectedApp) {
         [lcUserDefaults removeObjectForKey:@"selected"];
         [lcUserDefaults removeObjectForKey:@"selectedContainer"];
         if(launchUrl) {
             lcLaunchURL = launchUrl;
             [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
         }
-        if (!isSideStore) BBInspectorOpen(selectedApp, isLiveProcess, lcAppGroupPath);
+        BBInspectorOpen(selectedApp, isLiveProcess, lcAppGroupPath);
         NSString *appError = invokeAppMain(selectedApp, selectedContainer, argc, argv);
         if (appError) {
             BBInspectorMark("native.bootstrap.returned_error");
@@ -1084,7 +1047,7 @@ int LiveContainerMain(int argc, char *argv[]) {
             // This recovery is intentionally narrow: only failures that happen
             // *before* the guest launches, only in the main container process.
             // Never remove a guest bundle or its data container here.
-            BOOL missingGuestBundle = !isLiveProcess && !isSideStore &&
+            BOOL missingGuestBundle = !isLiveProcess &&
                 ([appError isEqualToString:@"App not found"] ||
                  [appError isEqualToString:@"App bundle not found! Unable to read LCAppInfo.plist."]);
             if (missingGuestBundle) {
@@ -1145,9 +1108,6 @@ int LiveContainerMain(int argc, char *argv[]) {
     void *LiveContainerSwiftUIHandle = dlopen("@executable_path/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI", RTLD_LAZY);
     NSCAssert(LiveContainerSwiftUIHandle, @"%s", dlerror());
     
-    if(sideStoreExist) {
-        void* sideStoreHandle = dlopen("@executable_path/Frameworks/SideStoreSupport.framework/SideStoreSupport", RTLD_LAZY);
-    }
 
     if ([lcUserDefaults boolForKey:@"LCLoadTweaksToSelf"]) {
         NSString *tweakFolder = nil;

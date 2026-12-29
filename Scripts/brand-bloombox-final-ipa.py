@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Brand an entirely NEW BloomBox IPA, preserving the latest native JIT + WidgetKit.
+"""Brand an entirely NEW BloomBox IPA, preserving the latest native JIT helper and launcher.
 
 This post-processing step does not overlay an old Strata donor app. It modifies
 only localized display names and icon PNGs inside the freshly compiled app.
-SideStore remains responsible for final signing on the device.
+An authorized external installer is responsible for final signing.
 """
 import argparse
 import base64
@@ -67,7 +67,7 @@ def brand(ipa: pathlib.Path, assets: pathlib.Path):
             names = set(src.namelist())
             assert ROOT + "Info.plist" in names
             assert ROOT + "Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI" in names
-            assert ROOT + "PlugIns/ManzanaExpiryWidget.appex/ManzanaExpiryWidget" in names
+            assert ROOT + "PlugIns/LiveProcess.appex/Info.plist" in names
             for entry in src.infolist():
                 name = entry.filename
                 data = src.read(name)
@@ -105,8 +105,6 @@ def brand(ipa: pathlib.Path, assets: pathlib.Path):
                 raise ValueError("Packaged BloomBox English phrases are missing or outdated")
             if check.read(gif_target) != gif_data:
                 raise ValueError("Missing packaged BloomBox Kirby animated installer GIF")
-            if not info.get("NSSupportsLiveActivities"):
-                raise ValueError("ActivityKit disabled in final host Info.plist")
             primary = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
             if primary.get("CFBundleIconName") != "AppIcon":
                 raise ValueError("Native BloomBox primary icon declaration is missing")
@@ -116,7 +114,7 @@ def brand(ipa: pathlib.Path, assets: pathlib.Path):
                 if name in check.namelist() and not check.read(name).startswith(b"\x89PNG\r\n\x1a\n"):
                     raise ValueError("Invalid Xcode-rendered BloomBox fallback icon")
         os.replace(tmp, ipa)
-        print("Verified BloomBox display name, localized names, RGB icon, live activities and original compiled app.")
+        print("Verified BloomBox display name, localized names, RGB icon and original compiled app.")
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)

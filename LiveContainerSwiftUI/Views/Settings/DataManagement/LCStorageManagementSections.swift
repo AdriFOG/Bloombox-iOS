@@ -128,7 +128,7 @@ struct LCStorageSummarySection: View {
                     }
 
                     // Keep the larger category set flattened into one settings-style summary so total-first scanning still works.
-                    Text("Incluye BloomBox, SideStore, las apps invitadas y los datos accesibles. No mide apps externas ni archivos del sistema iOS.")
+                    Text("Incluye BloomBox, las apps invitadas y los datos accesibles. No mide apps externas ni archivos del sistema iOS.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     VStack(spacing: 0) {
@@ -363,7 +363,6 @@ private struct LCAppStorageDetailView: View {
     @State private var needsRefresh = false
 
     private var canReset: Bool {
-        !(appItem.appModel.appInfo is BuiltInSideStoreAppInfo) &&
         !resetInProgress &&
         !appItem.appModel.isAppRunning &&
         !appItem.appModel.isSigningInProgress &&
@@ -385,7 +384,6 @@ private struct LCAppStorageDetailView: View {
                         Spacer(minLength: 12)
 
                         Text(formatStorageSize(bundleSize))
-                            .strikethrough(appItem.appModel.appInfo is BuiltInSideStoreAppInfo)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -412,15 +410,6 @@ private struct LCAppStorageDetailView: View {
                 }
             }
 
-            if appItem.appModel.appInfo is BuiltInSideStoreAppInfo {
-                Section {
-                    Text(BloomBoxL10n.isEnglish
-                         ? "Built-in SideStore data cannot be reset here because it includes signing and host information."
-                         : "Los datos de SideStore integrado no se pueden restablecer aquí porque incluyen información de firma y del sistema.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
                 Section {
                     Button(role: .destructive) {
                         resetConfirmation = true
@@ -451,7 +440,6 @@ private struct LCAppStorageDetailView: View {
                          ? "Erases files, caches, saved games and accessible sessions for all of this guest app's profiles. Keeps the IPA, host settings, external storage, shared App Groups and cloud data."
                          : "Borra archivos, caché, partidas y sesiones accesibles de todos los perfiles de esta app invitada. Conserva la IPA, los ajustes de BloomBox, archivos externos, App Groups compartidos y datos de la nube.")
                 }
-            }
         }
         .navigationTitle(appItem.appModel.displayName)
         .navigationBarTitleDisplayMode(.inline)

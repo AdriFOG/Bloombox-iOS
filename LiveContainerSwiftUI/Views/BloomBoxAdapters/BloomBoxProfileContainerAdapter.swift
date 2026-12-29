@@ -8,9 +8,6 @@ enum BloomBoxProfileContainerAdapter {
             // An explicit deep link or container action stays authoritative.
             return explicitlyRequested
         }
-        if app.appInfo is BuiltInSideStoreAppInfo {
-            return nil
-        }
 
         let profile = BloomBoxProfileStore.active
         if profile.id == BloomBoxUserProfile.primaryID {

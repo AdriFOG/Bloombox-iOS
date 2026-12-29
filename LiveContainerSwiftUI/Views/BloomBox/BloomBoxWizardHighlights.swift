@@ -244,7 +244,7 @@ struct BloomBoxWizardValidationView: View {
                         good: ramVerified,
                         buttonTitle: ramVerified
                             ? (BloomBoxL10n.pick("Ver detalles", "View details", useEnglish: !spanish))
-                            : (BloomBoxL10n.pick("Configurar RAM+", "Set up RAM+", useEnglish: !spanish)),
+                            : (BloomBoxL10n.pick("Comprobar RAM+", "Check RAM+", useEnglish: !spanish)),
                         tint: Color(red: 0.68, green: 0.49, blue: 0.96)
                     ) {
                         if !isPreview { showRAM = true }
@@ -304,7 +304,7 @@ struct BloomBoxWizardValidationView: View {
                     .buttonStyle(.plain)
 
                     if !isPreview && (!ramVerified || !jitConfigured) {
-                        Text(BloomBoxL10n.pick("Puedes terminar la configuración después en Módulos. Nunca desinstales BloomBox para activar RAM+.", "You can finish setup later in Modules. Never uninstall BloomBox to enable RAM+.", useEnglish: !spanish))
+                        Text(BloomBoxL10n.pick("Puedes terminar la configuración después en Módulos. RAM+ depende de la firma externa.", "You can finish setup later in Modules. RAM+ depends on external signing.", useEnglish: !spanish))
                             .font(.system(size: 11, design: .rounded))
                             .foregroundStyle(ink.opacity(0.57))
                             .multilineTextAlignment(.center)
@@ -322,11 +322,7 @@ struct BloomBoxWizardValidationView: View {
         }
         .sheet(isPresented: $showRAM, onDismiss: refresh) {
             NavigationView {
-                BloomBoxRAMPlusView {
-                    if let url = URL(string: "sidestore://") {
-                        UIApplication.shared.open(url)
-                    }
-                }
+                BloomBoxRAMPlusView()
                 .navigationTitle("RAM+")
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {

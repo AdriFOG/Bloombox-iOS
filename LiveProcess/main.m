@@ -16,7 +16,6 @@
 #import <mach-o/dyld.h>
 #import "../LiveContainer/utils.h"
 #import "../LiveContainer/Tweaks/Tweaks.h"
-#import "../SideStoreSupport/XPCServer.h"
 #import "../LiveContainer/LivePlugInSupport/PrivateXPC.h"
 #import "../LiveContainer/LivePlugInSupport/LivePlugInServer.h"
 
@@ -253,25 +252,6 @@ int LiveProcessMain(int argc, char *argv[]) {
         [appInfo[@"privateGuest"] boolValue] ? @"YES" : @"NO",
         (unsigned long)bookmarkedUrls.count, access ? @"YES" : @"NO");
     
-    if ([appInfo[@"selected"] isEqualToString:@"builtinSideStore"]) {
-        if(access && bookmarkedUrls.count > 0) {
-            [lcUserDefaults setObject:bookmarkedUrls.firstObject.path forKey:@"specifiedSideStoreContainerPath"];
-        }
-        NSXPCListenerEndpoint* endpoint = appInfo[@"endpoint"];
-
-        NSXPCConnection* connection = [[NSXPCConnection alloc] initWithListenerEndpoint:endpoint];
-        connection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(RefreshServer)];
-        connection.interruptionHandler = ^{
-            NSLog(@"interrupted!!!");
-        };
-        
-        [connection activate];
-        
-        NSObject<RefreshServer>* proxy = [connection remoteObjectProxy];
-        LiveProcessSideStoreHandler.shared.server = proxy;
-        LiveProcessSideStoreHandler.shared.connection = connection;
-        
-    }
 
     
     // Unlike the SwiftUI host, this extension continues in the guest's

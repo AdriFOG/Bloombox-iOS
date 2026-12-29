@@ -20,35 +20,8 @@ extension LCUtils {
 
     static var bloomBoxJITLessSetupMessage: String {
         BloomBoxL10n.isEnglish
-            ? "JITLess needs a signing certificate on iOS 26 and later, even with JIT enabled. Open BloomBox Settings > Security, then import the SideStore certificate or your own P12. If no certificate exists, set up your Apple account in BloomBox first. Pairing alone does not provide a certificate."
-            : "JITLess necesita un certificado de firma en iOS 26 y posteriores, incluso con JIT activado. Abre Ajustes de BloomBox > Seguridad e importa el certificado de SideStore o tu P12. Si aún no tienes certificado, configura tu cuenta Apple en BloomBox. El pairing por sí solo no proporciona un certificado."
-    }
-
-    static var bloomBoxJITLessRepairLabel: String {
-        if BloomBoxL10n.isBrazilianPortuguese { return "Resolver" }
-        return BloomBoxL10n.isEnglish ? "Fix" : "Solucionar"
-    }
-
-    static var bloomBoxJITLessRepairPrompt: String {
-        if BloomBoxL10n.isBrazilianPortuguese {
-            return "O certificado de assinatura está ausente. Resolver importa o certificado do SideStore do mesmo time de assinatura e tenta abrir o app novamente."
-        }
-        return BloomBoxL10n.isEnglish
-            ? "The signing certificate is missing or unavailable. Fix imports the bundled SideStore certificate for this signing team and continues the app launch."
-            : "El certificado de firma falta o no está disponible. Solucionar importa el certificado de SideStore del mismo equipo de firma y continúa la apertura de la app."
-    }
-
-    static func bloomBoxJITLessRepairResult(_ success: Bool) -> String {
-        if BloomBoxL10n.isBrazilianPortuguese {
-            return success
-                ? "Certificado importado. Abra o app novamente."
-                : "Não foi possível importar o certificado. Abra Ajustes → Segurança → Importar certificado do SideStore. Se ele não existir, conclua a configuração da conta Apple."
-        }
-        return BloomBoxL10n.isEnglish
-            ? (success ? "Certificate imported. Open the app again."
-                       : "Could not import the certificate. Open Settings → Security → Import certificate from SideStore. If none exists, finish setting up your Apple account.")
-            : (success ? "Certificado importado. Vuelve a abrir la app."
-                       : "No se pudo importar el certificado. Abre Ajustes → Seguridad → Importar certificado de SideStore. Si aún no existe, termina de configurar tu cuenta Apple.")
+            ? "JITLess needs a signing certificate on iOS 26 and later. Import your authorized P12 in Settings → Security."
+            : "JITLess requiere un certificado en iOS 26 o posterior. Importa tu P12 autorizado en Ajustes → Seguridad."
     }
 
     static func bloomBoxIsJITLessCertificateError(_ message: String) -> Bool {
@@ -57,60 +30,6 @@ extension LCUtils {
         message.hasPrefix("JITLess mode is required")
     }
 
-    // Reuse only the already-authorized bundled SideStore keychain entries.
-    // Automatic recovery never replaces an existing complete certificate,
-    // creates/revokes Apple certificates, exports secrets or contacts a server.
-    @MainActor static func bloomBoxImportBundledJITLessCertificate(replaceExisting: Bool = false) -> Bool {
-        if !replaceExisting && bloomBoxJITLessCertificatePresent { return true }
-        guard UserDefaults.sideStoreExist() else { return false }
-
-        func read(_ account: String) -> (OSStatus, Data?) {
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrAccount as String: account,
-                kSecReturnData as String: true,
-                kSecMatchLimit as String: kSecMatchLimitOne,
-                kSecAttrService as String: "com.kdt.livecontainer",
-                kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
-            ]
-            var item: CFTypeRef?
-            let status = SecItemCopyMatching(query as CFDictionary, &item)
-            return (status, item as? Data)
-        }
-        let (certStatus, certData) = read("signingCertificate")
-        guard certStatus == errSecSuccess, let data = certData, !data.isEmpty else { return false }
-        let (passwordStatus, passwordData) = read("signingCertificatePassword")
-        let password: String
-        if passwordStatus == errSecItemNotFound {
-            password = ""
-        } else {
-            guard passwordStatus == errSecSuccess, let passwordData,
-                  let decoded = String(data: passwordData, encoding: .utf8) else { return false }
-            password = decoded
-        }
-        let task = SecTaskCreateFromSelf(nil)
-        guard let value = SecTaskCopyValueForEntitlement(task, "com.apple.developer.team-identifier" as CFString, nil),
-              let team = value.takeRetainedValue() as? String, !team.isEmpty,
-              let certificateTeam = LCUtils.getCertTeamId(withKeyData: data, password: password),
-              certificateTeam == team else { return false }
-
-        let defaults = LCUtils.appGroupUserDefault
-        let keys = ["LCCertificateData", "LCCertificatePassword", "LCCertificateUpdateDate"]
-        let previous = keys.map { defaults.object(forKey: $0) }
-        defaults.set(data, forKey: "LCCertificateData")
-        defaults.set(password, forKey: "LCCertificatePassword")
-        defaults.set(Date(), forKey: "LCCertificateUpdateDate")
-        // Do not report success or discard a previous certificate if the
-        // host and shared JITLess storage disagree.
-        guard LCUtils.certificateData() == data, LCSharedUtils.certificatePassword() == password else {
-            for (key, value) in zip(keys, previous) { defaults.set(value, forKey: key) }
-            return false
-        }
-        if let group = LCSharedUtils.appGroupID() {
-            UserDefaults.standard.set(group, forKey: "LCAppGroupID")
-        }
-        return true
-    }
 
     public static func signTweaks(tweakFolderUrl: URL, force : Bool = false, progressHandler : ((Progress) -> Void)? = nil) async throws {
         guard LCSharedUtils.certificatePassword() != nil else {
@@ -261,8 +180,6 @@ extension LCUtils {
         switch LCUtils.store() {
         case .AltStore:
             return "AltStore"
-        case .SideStore:
-            return "SideStore"
         case .ADP:
             return "ADP"
         default:
@@ -519,10 +436,6 @@ extension LCUtils {
                 onServerMessage?("JIT acquisition will continue in StikDebug.")
             }
             await UIApplication.shared.open(launchURL)
-        } else if jitEnabler == .SideStore {
-            onServerMessage?("JIT acquisition will continue in SideStore.")
-            let launchURL = URL(string: "sidestore://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)")!
-            await UIApplication.shared.open(launchURL)
         }
         return false
     }
@@ -622,20 +535,4 @@ extension LCUtils {
         }
     }
     
-    static func openSideStore(delegate: LCAppModelDelegate? = nil, urlStr: String? = nil) {
-        let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: delegate)
-
-        Task {
-            do {
-                try await sideStoreApp.runApp(bundleIdOverride: "builtinSideStore", urlStr: urlStr)
-            } catch {
-                // Never silently drop errors from the detached launch Task.
-                // Surface a readable message while preserving the guest's data.
-                await delegate?.didFailToLaunchSideStore(error.localizedDescription)
-                if delegate == nil {
-                    NSLog("[BloomBox] SideStore launch failed: %@", error.localizedDescription)
-                }
-            }
-        }
-    }
 }

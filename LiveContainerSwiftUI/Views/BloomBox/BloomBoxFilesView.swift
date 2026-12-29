@@ -1210,7 +1210,6 @@ struct BloomBoxIOSFilesView: View {
         let unlocked = sharedModel.isHiddenAppUnlocked
         return (sharedModel.apps + (unlocked ? sharedModel.hiddenApps : []))
             .filter {
-                !($0.appInfo is BuiltInSideStoreAppInfo) &&
                 (!$0.appInfo.isLocked || unlocked) &&
                 (!$0.appInfo.isHidden || unlocked) &&
                 (query.isEmpty ||

@@ -96,7 +96,7 @@ struct BloomBoxGameBoxV2Screen: View {
     private var carouselVisible: Bool {
         nativeScenePhase == .active && !glassMenuOpen && !nativeSettings &&
             !nativeGameOptions && !choosingTheme && !showProfileSwitcher &&
-            !showDiagnostics && !showExpiryReminders && !nativeNews && !nativeAlbum &&
+            !showDiagnostics &&  !nativeNews && !nativeAlbum &&
             !quickMenu && !showNikaidoPanel && !artworkIntroVisible
     }
 
@@ -206,7 +206,6 @@ struct BloomBoxGameBoxV2Screen: View {
     private var storedProfiles = Data()
     @State private var dualSenseBatteryPercent: Int?
     @State private var showDiagnostics = false
-    @State private var showExpiryReminders = false
     @State private var freeStorage: String?
     @AppStorage("BloomBoxGameBoxSafeGraphics", store: LiveContainerPreferencesAdapter.defaults)
     private var safeGraphics = false
@@ -671,27 +670,6 @@ struct BloomBoxGameBoxV2Screen: View {
             BloomBoxCrashJournal.shared.returnedToForeground(gameBoxVisible: true)
             refreshBattery()
             refreshStorage()
-        }
-        .sheet(isPresented: $showExpiryReminders) {
-            NavigationView {
-                if #available(iOS 16.2, *) {
-                    BloomBoxExpiryReminderSettings()
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Listo") { showExpiryReminders = false }
-                            }
-                        }
-                } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: "bell.slash").font(.largeTitle)
-                        Text("Los avisos de caducidad requieren iOS 16.2 o posterior.")
-                            .multilineTextAlignment(.center)
-                        Button("Cerrar") { showExpiryReminders = false }
-                    }
-                    .padding()
-                }
-            }
-            .navigationViewStyle(.stack)
         }
         .sheet(isPresented: $showDiagnostics) {
             NavigationView {
@@ -1256,7 +1234,6 @@ struct BloomBoxGameBoxV2Screen: View {
         case 5:
             return [
                 .init(title: nativeString("Diagnostics and recovery", "Diagnósticos y recuperación"), action: { nativeSettingsLeave { showDiagnostics = true } }),
-                .init(title: nativeString("Expiry reminders", "Avisos de caducidad"), action: { nativeSettingsLeave { showExpiryReminders = true } }),
                 .init(title: nativeString("MeloNX library", "Biblioteca de MeloNX"), action: { nativeSettingsLeave { openTools("melonx") } }),
                 .init(title: nativeString("MeloCafe library", "Biblioteca de MeloCafe"), action: { nativeSettingsLeave { openTools("melocafe") } }),
                 .init(title: BloomBoxL10n.pick("Biblioteca de ROMs", "ROM Library", useEnglish: BloomBoxL10n.isEnglish), action: { nativeSettingsLeave { openTools("rpg-legacy") } }),
@@ -1980,7 +1957,7 @@ struct BloomBoxGameBoxV2Screen: View {
                 .first(where: { $0.isKeyWindow })?.rootViewController?.presentedViewController != nil
             let allowed = (nativeSwitch || glassTheme || choosingTheme || (isSwitchTheme && music.isOpen)) && nativeScenePhase == .active && !modal && !tourCollect &&
                 !showProfileSwitcher && !nativeNews && !nativeAlbum && !quickMenu &&
-                !showNikaidoPanel && !showDiagnostics && !showExpiryReminders &&
+                !showNikaidoPanel && !showDiagnostics &&
                 !photoPickerPresented && !filesPickerPresented && !importingPlayniteFile &&
                 !artworkIntroVisible && !launchPending && !nativeSettingsConfirmClear &&
                 !nativeSettingsConfirmRemove && playniteNotice == nil && !showSafeGraphicsAlert &&
@@ -2614,9 +2591,6 @@ struct BloomBoxGameBoxV2Screen: View {
             }
             .overlay(Capsule().strokeBorder(.white.opacity(0.15), lineWidth: 0.8))
             Spacer(minLength: 4)
-            topButton("bell.fill", label: "Avisos de caducidad") {
-                showExpiryReminders = true
-            }
             GameBoxMusicButton { music.isOpen = true }
             topButton("power", label: "Volver al escritorio", action: backToHome)
             topButton("gearshape.fill", label: "Ajustes", action: openInterface)

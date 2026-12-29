@@ -133,7 +133,6 @@ struct BloomBoxTweakEntry: Codable, Identifiable {
     }
 
     func applies(to app: LCAppModel) -> Bool {
-        guard !(app.appInfo is BuiltInSideStoreAppInfo) else { return false }
         let identifiers = [
             app.bundleIdentifier,
             app.appInfo.relativeBundlePath ?? "",
@@ -251,7 +250,7 @@ final class BloomBoxTweakCatalog: ObservableObject {
 
 
 // Apple's public Search API exposes artworkUrl512 for App Store apps.
-// Cache by Apple ID or bundle ID, not a device's data-container UUID.
+// Cache by catalog ID or bundle ID, not a device's data-container UUID.
 private actor BloomBoxAppStoreArtwork {
     static let shared = BloomBoxAppStoreArtwork()
     private var resolved: [String: URL] = [:]
@@ -1202,7 +1201,6 @@ struct BloomBoxCuratedCollection: View {
             .filter { !$0.isEmpty })
 
         return installedApps.contains { guest in
-            guard !(guest.appInfo is BuiltInSideStoreAppInfo) else { return false }
             if let expectedBundle,
                expectedBundle.caseInsensitiveCompare(guest.bundleIdentifier) == .orderedSame {
                 return true

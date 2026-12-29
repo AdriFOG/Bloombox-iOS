@@ -29,13 +29,12 @@ struct BloomBoxJITSetup: View {
     @State private var pendingPairingExport: PairingExportSource?
 
     private enum PairingExportSource {
-        case installer, jit, sideStore
+        case installer, jit
 
         var filename: String {
             switch self {
             case .installer: return "BloomBox-Siboot-SECRET-DoNotShare"
             case .jit: return "BloomBox-JIT-SECRET-DoNotShare"
-            case .sideStore: return "BloomBox-SideStore-SECRET-DoNotShare"
             }
         }
 
@@ -43,7 +42,6 @@ struct BloomBoxJITSetup: View {
             switch self {
             case .installer: return try storage.readInstallerSeed()
             case .jit: return try storage.readCurrentPairing()
-            case .sideStore: return try storage.readSideStoreRemote()
             }
         }
     }
@@ -52,8 +50,6 @@ struct BloomBoxJITSetup: View {
     @State private var exportStatus: String?
     @State private var pairingSourceSummary: [String] = []
     @State private var hasPairing = (try? BloomBoxJITPairingStorage().load()) != nil
-    @AppStorage("BloomBoxJITSyncWithSideStore", store: LCUtils.appGroupUserDefault)
-    private var automaticPairing = true
     // Preserve current users' working JIT on upgrade. Turning this OFF
     // disables automatic and explicit Built-in JIT requests on future launches.
     @AppStorage("BloomBoxJITMainEnabled", store: LCUtils.appGroupUserDefault)
@@ -66,11 +62,7 @@ struct BloomBoxJITSetup: View {
     @AppStorage("BloomBoxPreferredLanguage", store: LCUtils.appGroupUserDefault)
     private var preferredLanguage = "system"
     @Environment(\.scenePhase) private var scenePhase
-    @State private var syncMessage: String?
-    @State private var pendingReview: BloomBoxPairingReview?
     @State private var currentFingerprint: String?
-    @State private var confirmingReview: BloomBoxPairingReview?
-    @State private var lastPairingVerified: Date?
 
     private var englishUI: Bool {
         preferredLanguage == "en" ||
@@ -81,15 +73,6 @@ struct BloomBoxJITSetup: View {
     private func words(_ spanish: String, _ english: String) -> String {
         BloomBoxL10n.pick(spanish, english, useEnglish: englishUI)
     }
-    // Only the preview switch is fictional; the real state is never changed
-    // during the recording simulation.
-    private var pairingSwitch: Binding<Bool> {
-        Binding(
-            get: { demoUnconfigured ? false : automaticPairing },
-            set: { if !demoUnconfigured { automaticPairing = $0 } }
-        )
-    }
-
     private var activationSwitch: Binding<Bool> {
         Binding(
             get: {
@@ -169,7 +152,6 @@ struct BloomBoxJITSetup: View {
             if enabled { demoSwitchOn = false }
             refreshPairing()
         }
-        .onChange(of: automaticPairing) { _ in refreshPairing() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { refreshPairing() }
         }
@@ -250,12 +232,6 @@ struct BloomBoxJITSetup: View {
             }
 
             Section {
-                Toggle(isOn: pairingSwitch) {
-                    Label(words("Emparejamiento automático", "Automatic pairing"),
-                          systemImage: "arrow.triangle.2.circlepath")
-                }
-                .accessibilityIdentifier("bloombox.jit.automaticPairing")
-                .disabled(demoUnconfigured)
 
                 Label(
                     demoUnconfigured
@@ -270,24 +246,6 @@ struct BloomBoxJITSetup: View {
                 if !demoUnconfigured, let currentFingerprint {
                     Text(words("Huella actual", "Current fingerprint") + " · SHA-256\n" + currentFingerprint)
                         .font(.caption.monospaced()).fixedSize(horizontal: false, vertical: true)
-                }
-                if !demoUnconfigured, let review = pendingReview {
-                    Button(words("Revisar emparejamiento", "Review pairing")) { confirmingReview = review }
-                        .alert(words("¿Confiar en este emparejamiento?", "Trust this pairing?"),
-                               isPresented: Binding(get: { confirmingReview != nil }, set: { if !$0 { confirmingReview = nil } }),
-                               presenting: confirmingReview) { snapshot in
-                            Button(words("Confiar y sincronizar", "Trust and sync")) { refreshPairing(approval: snapshot) }
-                            Button(words("Cancelar", "Cancel"), role: .cancel) {}
-                        } message: { snapshot in
-                            Text("SideStore · \(snapshot.filename)\nSHA-256\n\(snapshot.proposed)\n" +
-                                 words("Solo acepta si reconoces el origen. Se sustituirá la copia local si existe.",
-                                       "Only accept a recognized source. This replaces any local copy."))
-                        }
-                }
-                if !demoUnconfigured, let syncMessage {
-                    Text(syncMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
 
                 if demoUnconfigured {
@@ -305,8 +263,7 @@ struct BloomBoxJITSetup: View {
                         .disabled(session.busy)
                     } else {
                         Text(words(
-                            "Si SideStore no comparte su archivo, impórtalo desde Opciones avanzadas.",
-                            "If SideStore cannot share its file, import it from Advanced options."
+                            "Importa tu archivo desde Opciones avanzadas.", "Import your file from Advanced options."
                         ))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -334,11 +291,6 @@ struct BloomBoxJITSetup: View {
                 }
             } header: {
                 Text(words("JIT integrado", "Built-in JIT"))
-            } footer: {
-                Text(words(
-                    "Activado: BloomBox busca un pairing actualizado de SideStore antes de iniciar JIT. Si no puede acceder al archivo, conserva el actual. Apagado: usa el pairing instalado manualmente.",
-                    "On: BloomBox checks for an updated SideStore pairing before JIT starts. If the file is inaccessible, it preserves the existing record. Off: use your manually imported pairing."
-                ))
             }
 
             if !demoUnconfigured && provider == JITEnablerType.BuiltIn.rawValue {
@@ -362,11 +314,6 @@ struct BloomBoxJITSetup: View {
                         Label(words("Configurar Loopback en Clash Mi", "Set up Loopback in Clash Mi"),
                               systemImage: "arrow.up.right.square")
                     }
-                    Text(words(
-                        "Si SideStore no renueva las apps: en SideStore > Ajustes > Connection Config, activa Use Local VPN. Para Clash Mi prueba Device IP 10.7.0.1 y RemotePair Port 49152 (o el puerto descubierto). Es un ajuste independiente de Bloombox.",
-                        "If SideStore cannot refresh apps: in SideStore > Settings > Connection Config, enable Use Local VPN. For Clash Mi, try Device IP 10.7.0.1 and RemotePair Port 49152 (or the discovered port). This is a separate SideStore setting."
-                    ))
-                    .font(.footnote).foregroundStyle(.secondary)
                     connectionFeedback
                 } header: {
                     Text(words("VPN local y Auto Fix", "Local VPN & Auto Fix"))
@@ -386,46 +333,19 @@ struct BloomBoxJITSetup: View {
         }
     }
 
-    private func refreshPairing(approval: BloomBoxPairingReview? = nil) {
-        pendingReview = nil
+    private func refreshPairing() {
         currentFingerprint = nil
         // Demo never runs actual synchronization, even when the screen appears
         // or returns to foreground. It is a visual rehearsal only.
         if demoUnconfigured {
-            syncMessage = nil
             return
         }
-        let result = BloomBoxJITPairingSync.synchronize(approval: approval)
         if let saved = try? BloomBoxJITPairingStorage().readCurrentPairing() {
             currentFingerprint = try? BloomBoxPairingReview.fingerprint(saved)
         }
         hasPairing = (try? BloomBoxJITPairingStorage().load()) != nil
-        lastPairingVerified = LCUtils.appGroupUserDefault.object(forKey: BloomBoxJITPairingSync.lastVerifiedKey) as? Date
         updatePairingSources()
-        switch result {
-        case .review(let review):
-            pendingReview = review
-            syncMessage = words("Revisa la identidad antes de sincronizar con SideStore.", "Review the identity before syncing with SideStore.")
-        case .disabled:
-            syncMessage = words("Sincronización desactivada.", "Synchronization is off.")
-        case .synchronized:
-            syncMessage = words("Pairing de SideStore sincronizado.", "SideStore pairing synchronized.")
-        case .alreadyCurrent:
-            syncMessage = words("Pairing verificado: coincide con SideStore.", "Verified: pairing matches SideStore.")
-        case .olderSource:
-            syncMessage = words("SideStore tiene una copia anterior; se conserva tu pairing actual.", "SideStore has an older copy; your current pairing is preserved.")
-        case .invalidSource:
-            syncMessage = words("El archivo encontrado no es un pairing remoto válido. No se reemplazó nada.", "The found file is not a valid remote pairing record. Nothing was replaced.")
-        case .unreadableSource:
-            syncMessage = words("BloomBox encontró un archivo, pero no pudo leerlo. Revisa los permisos.", "BloomBox found a file but could not read it. Check permissions.")
-        case .unavailable:
-            syncMessage = automaticPairing
-                ? words("No se encontró un pairing compartido de SideStore. Se conserva el archivo actual.",
-                        "No shared SideStore pairing was found. Your existing file is preserved.")
-                : nil
-        }
     }
-
     private func updatePairingSources() {
         guard !demoUnconfigured else { return }
         let storage = BloomBoxJITPairingStorage(documentsDirectory: LCPath.docPath)
@@ -437,32 +357,14 @@ struct BloomBoxJITSetup: View {
         }
         let seed = inspect { try storage.readInstallerSeed() }
         let jit = inspect { try storage.readCurrentPairing() }
-        let sideStore = inspect { try storage.readSideStoreRemote() }
         pairingSourceSummary = [
             "Siboot: " + seed.1,
             "BloomBox JIT: " + jit.1,
-            "SideStore: " + sideStore.1
         ]
         if let a = seed.0, let b = jit.0 {
             pairingSourceSummary.append(BloomBoxJITPairingStorage.matches(a, b)
                 ? words("Siboot y JIT coinciden.", "Siboot and JIT match.")
                 : words("Siboot y JIT son diferentes.", "Siboot and JIT differ."))
-        }
-        if let a = seed.0, let b = sideStore.0 {
-            pairingSourceSummary.append(BloomBoxJITPairingStorage.matches(a, b)
-                ? words("Siboot y SideStore coinciden.", "Siboot and SideStore match.")
-                : words("Siboot y SideStore son diferentes.", "Siboot and SideStore differ."))
-        }
-        if let raw = UserDefaults.standard.string(forKey: "BloomBoxInstallerPairingHandoffStatus"),
-           let status = BloomBoxJITPairingStorage.HandoffResult(rawValue: raw) {
-            switch status {
-            case .missing: break
-            case .invalid: pairingSourceSummary.append(words("Entrega: archivo inválido.", "Handoff: invalid file."))
-            case .conflict: pairingSourceSummary.append(words("Entrega: se conservaron archivos o ajustes existentes.", "Handoff: existing files or settings preserved."))
-            case .delivered: pairingSourceSummary.append(words("Entrega: archivos y preferencias verificados en disco.", "Handoff: files and preferences verified on disk."))
-            case .alreadyDelivered: pairingSourceSummary.append(words("Entrega: realizada anteriormente; no se repite.", "Handoff: previously completed; not repeated."))
-            case .failed: pairingSourceSummary.append(words("Entrega: no se pudo completar.", "Handoff: could not complete."))
-            }
         }
     }
 
@@ -495,43 +397,6 @@ struct BloomBoxJITSetup: View {
                     }
                 }
                 if provider == JITEnablerType.BuiltIn.rawValue {
-                    Section {
-                        Button {
-                            refreshPairing()
-                        } label: {
-                            Label(words("Comprobar sincronización", "Check pairing synchronization"),
-                                  systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        .disabled(!automaticPairing)
-                        .accessibilityIdentifier("bloombox.jit.checkPairingSync")
-
-                        if let lastPairingVerified {
-                            HStack {
-                                Text(words("Última coincidencia verificada", "Last verified match"))
-                                Spacer(minLength: 8)
-                                Text(lastPairingVerified.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.trailing)
-                            }
-                        } else {
-                            Text(words("Aún no se ha podido confirmar la coincidencia con SideStore.",
-                                       "No matching SideStore pairing has been confirmed yet."))
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let syncMessage {
-                            Text(syncMessage)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(words("Comprobar no borra el pairing guardado ni reinicia el JIT. Una identidad nueva requiere confirmación en la pantalla principal de JIT.",
-                                   "Checking does not erase saved pairing or restart JIT. A new identity requires confirmation on the main JIT screen."))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } header: {
-                        Text(words("Diagnóstico de pairing", "Pairing diagnostics"))
-                    }
                     if ManzanaOnDevicePairing.isSupported {
                         Section("Pair on this iPhone (iOS 27)") {
                             Text("One-time setup. BloomBox acts like a local computer so your iPhone can pair with it without a PC. Wi-Fi and Local Network permission are required.")
@@ -577,8 +442,8 @@ struct BloomBoxJITSetup: View {
                                 catch { session.message = error.localizedDescription }
                             }
                         }
-                        Text(words("Activa Modo desarrollador. Usa LocalDevVPN o Clash Mi con Loopback antes de preparar o iniciar JIT; SideStore puede usar la misma VPN. La primera vez puede descargarse una imagen de desarrollo.",
-                                   "Enable Developer Mode. Connect LocalDevVPN or Clash Mi with Loopback before Prepare device or Launch with JIT; SideStore can use the same VPN. The first launch may download a developer disk image."))
+                        Text(words("Activa Modo desarrollador. Usa LocalDevVPN o Clash Mi con Loopback antes de preparar o iniciar JIT. La primera vez puede descargarse una imagen de desarrollo.",
+                                   "Enable Developer Mode. Connect LocalDevVPN or Clash Mi with Loopback before Prepare device or Launch with JIT. The first launch may download a developer disk image."))
                         Label(LCUtils.bloomBoxCanDebug() ? "Debugging permission available" : "Re-signing required: debugging permission missing", systemImage: LCUtils.bloomBoxCanDebug() ? "checkmark.shield" : "exclamationmark.shield")
                         Text("JIT applies only to guests installed inside BloomBox, not other iPhone apps. It runs through LiveProcess, and some guest engines need a matching iOS 27 JIT script. Keep extensions when updating.").foregroundStyle(.secondary)
                     }
@@ -592,24 +457,8 @@ struct BloomBoxJITSetup: View {
                         Button(words("Exportar pairing de JIT", "Export JIT pairing")) {
                             requestPairingExport(.jit)
                         }
-                        Button(words("Exportar pairing de SideStore", "Export SideStore pairing")) {
-                            requestPairingExport(.sideStore)
-                        }
                         Button(words("Actualizar diagnóstico", "Refresh diagnostics")) { updatePairingSources() }
                         if let exportStatus { Text(exportStatus).font(.footnote) }
-                        if let raw = UserDefaults.standard.string(forKey: "BloomBoxInstallerAnisetteStatus"),
-                           let state = BloomBoxJITPairingStorage.AnisetteRepairResult(rawValue: raw) {
-                            switch state {
-                            case .configured, .alreadyConfigured:
-                                Text(words("Anisette: configuración remota aplicada. Si persiste el error ADI, usa Reset adi.pb en SideStore y conserva los encabezados personalizados. El certificado no se cambia.", "Anisette: remote configuration applied. If the ADI error persists, use Reset adi.pb in SideStore and keep custom headers. The certificate is not changed."))
-                                    .font(.footnote)
-                            case .failed:
-                                Text(words("Anisette: no se pudo guardar la configuración.", "Anisette: could not save the configuration."))
-                                    .font(.footnote).foregroundStyle(.orange)
-                            case .notApplicable:
-                                EmptyView()
-                            }
-                        }
                         Text(words("Los archivos contienen claves privadas. Guárdalos en En mi iPhone y no los compartas. Formato válido no significa conexión comprobada.",
                                    "Files contain private keys. Save them in On My iPhone and do not share them. Valid format does not prove a live connection."))
                             .font(.footnote).foregroundStyle(.secondary)
@@ -634,8 +483,8 @@ struct BloomBoxJITSetup: View {
                                 .multilineTextAlignment(.trailing)
                                 .frame(maxWidth: 110)
                         }
-                        Text(words("Deja el campo vacío para detectar el puerto. Auto Fix prueba el puerto manual, luego 49152 y, si hace falta, busca uno disponible en la VPN local. No modifica el pairing. También puedes consultar SideStore > Ajustes > Experimental Features > Network Discovery > local > Remote Pairing.",
-                                   "Leave blank to detect the port. Auto Fix tests the manual port, then 49152, and discovers a reachable local VPN port if necessary. Pairing is never changed. You can also check SideStore > Settings > Experimental Features > Network Discovery > local > Remote Pairing."))
+                        Text(words("Deja el campo vacío para detectar el puerto. Auto Fix prueba el puerto manual, luego 49152 y, si hace falta, busca uno disponible en la VPN local. No modifica el pairing.",
+                                   "Leave blank to detect the port. Auto Fix tests the manual port, then 49152, and discovers a reachable local VPN port if necessary. Pairing is never changed."))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         connectionActions
@@ -892,8 +741,8 @@ private struct BloomBoxJITRecordingFlow: View {
                     }
                     .accessibilityIdentifier("bloombox.jit.demo.exit")
                 } footer: {
-                    Text(tr("Al salir, todos los valores de esta grabación se descartan. No se modifica SideStore, pairing, VPN, RAM+ ni JIT.",
-                            "Recording values are discarded on exit. SideStore, pairing, VPN, RAM+ and JIT remain unchanged."))
+                    Text(tr("Al salir, todos los valores de esta grabación se descartan. No se modifica pairing, VPN, RAM+ ni JIT.",
+                            "Recording values are discarded on exit. pairing, VPN, RAM+ and JIT remain unchanged."))
                 }
             }
             .navigationTitle(tr("JIT integrado", "Built-in JIT"))

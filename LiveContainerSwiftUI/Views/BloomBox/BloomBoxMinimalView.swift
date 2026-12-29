@@ -532,7 +532,6 @@ struct BloomBoxMinimalView: View {
                     openTool("settings")
                 }
                 topButton("arrow.down.to.line", label: BloomBoxL10n.pick("Actualizaciones", "Updates", useEnglish: english)) {
-                    BloomBoxUpdater.shared.panelReleaseTag = nil
                     BloomBoxUpdater.shared.showPanel = true
                 }
                 if #available(iOS 16.0, *) {
@@ -1524,7 +1523,7 @@ private struct MinimalProfileCard: View {
                             .accessibilityHidden(true)
                             .modifier(rowReveal(profiles.count + 1))
                         Button(action: accounts) {
-                            Text(BloomBoxL10n.pick("Opciones de cuenta", "Account options", useEnglish: english))
+                            Text(BloomBoxL10n.pick("Perfiles locales", "Local profiles", useEnglish: english))
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(linkColor)
                                 .frame(maxWidth: .infinity, minHeight: 44)

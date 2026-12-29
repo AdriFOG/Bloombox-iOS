@@ -10,8 +10,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// Inspect a normal guest IPA without requiring BloomBox's own framework/extensions.
 /// Does not authenticate the publisher; callers must verify release origin + SHA-256.
 + (nullable NSDictionary<NSString *, id> *)inspectGuestIPA:(NSURL *)source error:(NSError **)error NS_SWIFT_NAME(inspectGuestIPA(_:));
-/// Strict BloomBox host-only IPA preflight for self-reinstallation.
-+ (nullable NSDictionary<NSString *, id> *)inspectIPA:(NSURL *)source error:(NSError **)error NS_SWIFT_NAME(inspectIPA(_:));
 + (BOOL)validateAPK:(NSURL *)source error:(NSError **)error NS_SWIFT_NAME(validateAPK(_:));
 @end
 NS_ASSUME_NONNULL_END

@@ -63,7 +63,7 @@ private enum BloomBoxJITEndpoint {
         }
         if let savedPort {
             config.rsdPort = savedPort
-            report("No verified replacement endpoint. Your saved port is preserved for this attempt; check the VPN and SideStore Connection Config. Do not re-pair.")
+            report("No verified replacement endpoint. Your saved port is preserved for this attempt; check the VPN. Do not re-pair.")
         } else {
             report("No reachable RemotePairing endpoint. Reconnect LocalDevVPN or Clash Mi with Loopback and retry. Do not re-pair.")
         }

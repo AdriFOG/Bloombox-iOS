@@ -3,21 +3,15 @@ import Foundation
 protocol LCAppModelDelegate {
     func closeNavigationView()
     func changeAppVisibility(app : LCAppModel)
-    @MainActor func didFailToLaunchSideStore(_ message: String)
     @MainActor func approveEmulatorLaunch(app: LCAppModel, forceJIT: Bool?) async -> Bool
     func jitLaunch(appName: String, classicMode: UInt) async
     func jitLaunch(withScript script: String, appName: String, classicMode: UInt) async
     func jitLaunch(withPID pid: Int, withScript script: String?, appName: String) async
     func showRunWhenMultitaskAlert() async -> Bool?
-    @MainActor func showJITLessRepairAlert() async -> Bool?
 }
 
 extension LCAppModelDelegate {
-    @MainActor func showJITLessRepairAlert() async -> Bool? { nil }
     @MainActor func approveEmulatorLaunch(app: LCAppModel, forceJIT: Bool?) async -> Bool { true }
-    @MainActor func didFailToLaunchSideStore(_ message: String) {
-        NSLog("[BloomBox] SideStore launch failed: %@", message)
-    }
 }
 
 class LCAppModel: ObservableObject, Hashable {
@@ -275,7 +269,7 @@ class LCAppModel: ObservableObject, Hashable {
 
     func runApp(multitask: Bool? = nil, containerFolderName : String? = nil, bundleIdOverride : String? = nil,
                 urlStr : String? = nil, forceJIT: Bool? = nil, requiresBloomBoxSession: Bool = false) async throws {
-        let key = appInfo is BuiltInSideStoreAppInfo ? "" : (appInfo.relativeBundlePath ?? "")
+        let key = (appInfo.relativeBundlePath ?? "")
         let inspection = BloomBoxInspectorStore.begin(key: key, name: appInfo.displayName() ?? "App")
         do {
             try await runAppInspected(multitask: multitask, containerFolderName: containerFolderName,
@@ -298,28 +292,12 @@ class LCAppModel: ObservableObject, Hashable {
             throw "Esta app ya está iniciándose. Si quedó congelada, cierra su ventana de LiveProcess antes de reintentar."
         }
         // Check before signing, writing launch state or activating JIT.
-        // The bundled signing engine must remain reachable for recovery.
 #if !targetEnvironment(simulator)
-        if #available(iOS 26.0, *), !(appInfo is BuiltInSideStoreAppInfo) {
-            let ready = await MainActor.run {
-                LCUtils.bloomBoxImportBundledJITLessCertificate()
-            }
+        if #available(iOS 26.0, *) {
+            let ready = await MainActor.run { LCUtils.bloomBoxJITLessCertificatePresent }
             if !ready {
-                guard let confirmed = await delegate?.showJITLessRepairAlert() else {
-                    let message = await MainActor.run { LCUtils.bloomBoxJITLessSetupMessage }
-                    throw message
-                }
-                guard confirmed else { return }
-                // No launch state has been written yet. The explicit action
-                // uses the same team-validated importer as Security settings.
-                let recovered = await MainActor.run {
-                    LCUtils.bloomBoxImportBundledJITLessCertificate(replaceExisting: true)
-                }
-                guard recovered else {
-                    let message = await MainActor.run { LCUtils.bloomBoxJITLessRepairResult(false) }
-                    throw message
-                }
-                guard !isDataBackupInProgress, !isAppRunning, !Task.isCancelled else { return }
+                let message = await MainActor.run { LCUtils.bloomBoxJITLessSetupMessage }
+                throw message
             }
         }
 #endif
@@ -352,14 +330,8 @@ class LCAppModel: ObservableObject, Hashable {
             bundleID: appInfo.bundleIdentifier(),
             version: guestBundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         let defaults = LCUtils.appGroupUserDefault
-        // Built-in SideStore is not installed inside Documents/Applications and has
-        // no relativeBundlePath. Bridging that Objective-C IUO to a nonoptional
-        // String used to trigger a Swift nil-unwrapping trap on SideStore launch.
-        let bundledSideStore = appInfo is BuiltInSideStoreAppInfo
-        let guestAppKey = bundledSideStore ? "" : (appInfo.relativeBundlePath ?? "")
-        let guestPolicy = bundledSideStore
-            ? BloomBoxJITGuestPolicy.Mode.automatic
-            : BloomBoxJITGuestPolicy.mode(for: guestAppKey, defaults: defaults)
+        let guestAppKey = appInfo.relativeBundlePath ?? ""
+        let guestPolicy = BloomBoxJITGuestPolicy.mode(for: guestAppKey, defaults: defaults)
         if guestPolicy == .disabled && forceJIT == true {
             throw "El JIT está desactivado para esta app en Módulos > Experimental. Cambia la política de la app para usar Launch with JIT."
         }
@@ -374,8 +346,8 @@ class LCAppModel: ObservableObject, Hashable {
             throw "Activa JIT en Módulos > JIT > Habilitar JIT antes de iniciar esta app con Built-in JIT."
         }
         let wantsJIT = integratedJITAllowed && BloomBoxJITGuestPolicy.wantsJIT(
-            automatic: !bundledSideStore && (appInfo.isJITNeeded || appInfo.is32bit || melonProfile),
-            forced: bundledSideStore ? false : forceJIT, mode: guestPolicy)
+            automatic: (appInfo.isJITNeeded || appInfo.is32bit || melonProfile),
+            forced: forceJIT, mode: guestPolicy)
         let experimentSelected = BloomBoxJITGuestPolicy.shouldTryMeloNXScript(
             appKey: guestAppKey,
             isMeloNX26: melonProfile,

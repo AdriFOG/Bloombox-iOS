@@ -3,7 +3,7 @@ import Foundation
 // LiveContainer-specific guest lookup and URL scheme stay at the host boundary.
 extension BBGuestShortcut {
     static func eligible(_ app: LCAppModel) -> Bool {
-        !(app.appInfo is BuiltInSideStoreAppInfo) && !app.uiIsHidden &&
+        !app.uiIsHidden &&
             !app.bundleIdentifier.isEmpty && app.appInfo.relativeBundlePath?.hasSuffix(".app") == true
     }
 

@@ -232,7 +232,7 @@
     // Add optional, individually scoped folders after checking the required
     // bookmarks. Never request the Documents root for a folder permission.
     NSString *grantKey = CGFolderKey(self.nikaidoProfileKey, dataUUID);
-    if (grantKey && docURL && ![bundleId isEqualToString:@"builtinSideStore"]) {
+    if (grantKey && docURL) {
         NSDictionary *selected = CGValidFolders(docURL.path, [NSUserDefaults.standardUserDefaults dictionaryForKey:grantKey]);
         if (selected.count) {
             NSString *root = isSharedApp ? [LCSharedUtils.appGroupPath.path stringByAppendingPathComponent:@"LiveContainer"] : docURL.path;

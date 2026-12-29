@@ -60,26 +60,6 @@ struct BloomBoxJITPairingStorage {
 
     private var installerPathIsLocal: Bool { isLocal(installerURL) }
 
-    // SideInstaller 2.2.0 uses these paths and settings for modern SideStore:
-    // https://github.com/FrizzleM/SideInstaller/blob/v2.2.0/ios-app/PairingTargets.swift
-    // The bundled fork's PairingFileManager (044bd72a) reads UTF-8 XML and
-    // requires isPairingReset=false plus an active/preferred protocol.
-    var sideStoreRemoteURL: URL {
-        documentsDirectory.appendingPathComponent("SideStore/Documents/PairingFile_RemoteRP.plist")
-    }
-
-    var sideStorePreferencesURL: URL {
-        documentsDirectory.appendingPathComponent("SideStore/Library/Preferences/com.SideStore.SideStore.plist")
-    }
-
-    private var handoffMarker: URL {
-        installerURL.deletingLastPathComponent().appendingPathComponent("BloomBoxInstallerPairingHandoff-v1")
-    }
-
-    enum HandoffResult: String {
-        case missing, invalid, conflict, delivered, alreadyDelivered, failed
-    }
-
     private func isLocal(_ url: URL) -> Bool {
         let root = documentsDirectory.deletingLastPathComponent().standardizedFileURL
         let rootPrefix = root.path + "/"
@@ -134,15 +114,7 @@ struct BloomBoxJITPairingStorage {
         return data
     }
 
-    func readSideStoreRemote() throws -> Data {
-        guard exists(sideStoreRemoteURL) else { throw BloomBoxRemotePairingRecord.PairingError.missing }
-        let data = try readLocal(sideStoreRemoteURL)
-        try BloomBoxRemotePairingRecord.validate(data)
-        return data
-    }
-
     // Preserve every known remote key, including the optional alt_irk.
-    // Do not manufacture a USB/lockdown pairing or pass mixed records to SideStore.
     static func remoteXML(_ data: Data) throws -> Data {
         try BloomBoxRemotePairingRecord.validate(data)
         guard let dict = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
@@ -157,150 +129,6 @@ struct BloomBoxJITPairingStorage {
               let ad = try? PropertyListSerialization.propertyList(from: a, format: nil) as? NSDictionary,
               let bd = try? PropertyListSerialization.propertyList(from: b, format: nil) as? NSDictionary else { return false }
         return ad.isEqual(bd)
-    }
-
-    /// Stage signing assets exclusively in the private guest Documents.
-    func bloomSignAssetURL(id: UUID, ext: String) throws -> URL {
-        guard ["json", "p12", "mobileprovision"].contains(ext) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
-        let file = sideStoreRemoteURL.deletingLastPathComponent().appendingPathComponent("BloomSign-asset-" + id.uuidString + "." + ext)
-        guard isLocal(file) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
-        return file
-    }
-
-    func stageBloomSignAsset(_ data: Data, id: UUID, ext: String) throws {
-        guard !data.isEmpty, data.count <= 4_194_304 else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
-        let file = try bloomSignAssetURL(id: id, ext: ext)
-        guard !exists(file) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: file, options: [.withoutOverwriting, .completeFileProtection])
-    }
-
-    /// One-time pairing staging within the signer's private data container.
-    func stageBloomSignPairing(_ data: Data, id: UUID) throws -> URL {
-        let file = sideStoreRemoteURL.deletingLastPathComponent()
-            .appendingPathComponent("BloomSign-pairing-" + id.uuidString + ".plist")
-        guard isLocal(file), !exists(file) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
-        let bytes = try Self.remoteXML(data)
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try bytes.write(to: file, options: [.withoutOverwriting, .completeFileProtection])
-        return file
-    }
-
-    // Expose only the allowlisted boolean values, never the guest preference dictionary.
-    func bloomSignBoolean(_ key: String) -> Bool? {
-        guard ["isBackgroundRefreshEnabled", "isCellularRefreshEnabled", "isIdleTimeoutDisableEnabled",
-               "isAutoLaunchAppAfterInstallEnabled", "useLocalVPN", "useOnDeviceAnisette",
-               "disableAnisetteRotation", "customizeAppId", "customizeProvisioningProfile", "customizeInfoPlist", "customizeEntitlements", "customizeAppIcon"].contains(key) else { return nil }
-        guard isLocal(sideStorePreferencesURL),
-              let values = try? preferences(),
-              let value = values[key] as? NSNumber,
-              CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
-        return value.boolValue
-    }
-
-    private func preferences() throws -> [String: Any] {
-        guard exists(sideStorePreferencesURL) else { return [:] }
-        guard let dict = try PropertyListSerialization.propertyList(from: readLocal(sideStorePreferencesURL), format: nil) as? [String: Any] else {
-            throw BloomBoxRemotePairingRecord.PairingError.invalid
-        }
-        return dict
-    }
-
-    // Called in the HOST on cold launch, never from SideStore or a guest.
-    // A successful hand-off is one-time so a deliberate later reset stays reset.
-    // If anything existing disagrees, require a deliberate manual import instead.
-    func handOffInstallerPairing() -> HandoffResult {
-        let fm = FileManager.default
-        guard exists(installerURL) else { return .missing }
-        let seed: Data
-        do { seed = try readInstallerSeed() }
-        catch BloomBoxRemotePairingRecord.PairingError.invalid { return .invalid }
-        catch { return .failed }
-        guard isLocal(handoffMarker), isLocal(sideStoreRemoteURL), isLocal(sideStorePreferencesURL),
-              isLocal(pairingURL), isLocal(legacyURL) else { return .invalid }
-        if exists(handoffMarker) { return .alreadyDelivered }
-        do {
-            // Do not overwrite even an invalid or old manually managed record.
-            for file in [pairingURL, legacyURL] where exists(file) {
-                guard Self.matches(try readLocal(file), seed) else { return .conflict }
-            }
-            for name in ["PairingFile_Lockdown.plist", "ALTPairingFile.mobiledevicepairing"] {
-                if exists(sideStoreRemoteURL.deletingLastPathComponent().appendingPathComponent(name)) { return .conflict }
-            }
-            let remoteExists = exists(sideStoreRemoteURL)
-            if remoteExists {
-                guard Self.matches(try readSideStoreRemote(), seed) else { return .conflict }
-            }
-            var prefs = try preferences()
-            if let active = prefs["activePairingProtocol"] as? String, active != "rppairing" { return .conflict }
-            if let preferred = prefs["preferredPairingProtocol"] as? String, preferred != "rppairing" { return .conflict }
-            // Existing explicit reset is not undone if we already delivered a seed (marker above).
-            let xml = try Self.remoteXML(seed)
-            if !exists(pairingURL) { try save(seed) }
-            if !remoteExists {
-                try fm.createDirectory(at: sideStoreRemoteURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try xml.write(to: sideStoreRemoteURL, options: [.withoutOverwriting, .completeFileProtection])
-            }
-            guard Self.matches(try readSideStoreRemote(), seed),
-                  Self.matches(try load(), seed) else { return .failed }
-            if prefs["isPairingReset"] as? Bool != false || prefs["activePairingProtocol"] as? String != "rppairing" {
-                prefs["isPairingReset"] = false
-                prefs["activePairingProtocol"] = "rppairing"
-                let bytes = try PropertyListSerialization.data(fromPropertyList: prefs, format: .binary, options: 0)
-                try fm.createDirectory(at: sideStorePreferencesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try bytes.write(to: sideStorePreferencesURL, options: [.atomic, .completeFileProtection])
-            }
-            let verified = try preferences()
-            guard verified["isPairingReset"] as? Bool == false,
-                  verified["activePairingProtocol"] as? String == "rppairing" else { return .failed }
-            try Data("delivered".utf8).write(to: handoffMarker, options: [.atomic, .completeFileProtection])
-            return .delivered
-        } catch { return .failed }
-    }
-
-    // Plan B: only change SideStore's supported Anisette preferences, and only
-    // for a validated installer handoff. Never read or copy credentials,
-    // signing certificates, session tokens or ADI blobs here.
-    enum AnisetteRepairResult: String {
-        case notApplicable, alreadyConfigured, configured, failed
-    }
-
-    private var anisetteRepairMarker: URL {
-        installerURL.deletingLastPathComponent().appendingPathComponent("BloomBoxInstallerAnisette-v1")
-    }
-
-    func configureInstallerAnisette() -> AnisetteRepairResult {
-        guard exists(handoffMarker), isLocal(handoffMarker),
-              isLocal(anisetteRepairMarker), isLocal(sideStorePreferencesURL),
-              let seed = try? readInstallerSeed(),
-              let remote = try? readSideStoreRemote(),
-              Self.matches(seed, remote) else { return .notApplicable }
-        if exists(anisetteRepairMarker) { return .alreadyConfigured }
-        do {
-            var prefs = try preferences()
-            guard prefs["isPairingReset"] as? Bool == false,
-                  prefs["activePairingProtocol"] as? String == "rppairing" else { return .notApplicable }
-            // SideInstaller 2.2.0, SideStoreAnisetteHandoff. Use the official
-            // remote server and its compatible client headers. Do not reset
-            // adi.pb automatically: SideStore offers a user-controlled reset.
-            let desired: [String: Any] = [
-                "useOnDeviceAnisette": false,
-                "disableAnisetteRotation": true,
-                "menuAnisetteURL": "https://new.ani.sidestore.io",
-                "customAnisetteClientInfo": "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>",
-                "customAnisetteUserAgent": "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
-            ]
-            for (key, value) in desired { prefs[key] = value }
-            let bytes = try PropertyListSerialization.data(fromPropertyList: prefs, format: .binary, options: 0)
-            try bytes.write(to: sideStorePreferencesURL, options: [.atomic, .completeFileProtection])
-            let saved = try preferences()
-            guard desired.allSatisfy({ key, value in
-                guard let actual = saved[key] else { return false }
-                return (value as? NSObject)?.isEqual(actual) == true
-            }) else { return .failed }
-            try Data("configured".utf8).write(to: anisetteRepairMarker, options: [.atomic, .completeFileProtection])
-            return .configured
-        } catch { return .failed }
     }
 
     var hasRecord: Bool {

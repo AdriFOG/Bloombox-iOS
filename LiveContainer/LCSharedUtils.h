@@ -5,6 +5,9 @@
 + (NSString *)appGroupID;
 + (NSURL*) appGroupPath;
 + (NSString *)certificatePassword;
++ (NSData *)guestCertificate;
++ (BOOL)saveGuestCertificate:(NSData *)data password:(NSString *)password NS_SWIFT_NAME(saveGuestCertificate(_:password:));
++ (BOOL)removeGuestCertificate NS_SWIFT_NAME(removeGuestCertificate());
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode;
 + (BOOL)launchToGuestAppWithURL:(NSURL *)url;
 + (void)setWebPageUrlForNextLaunch:(NSString*)urlString;

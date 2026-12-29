@@ -10,7 +10,7 @@ enum LiveContainerDiagnosticsAdapter {
 
     static func inspectorApps(_ apps: [LCAppModel]) -> [BloomBoxInspectorApp] {
         apps.compactMap { app in
-            guard !(app.appInfo is BuiltInSideStoreAppInfo),
+            guard
                   let key = app.appInfo.relativeBundlePath, !key.isEmpty,
                   let path = app.appInfo.bundlePath() else { return nil }
             return BloomBoxInspectorApp(id: key, name: app.appInfo.displayName() ?? "App",

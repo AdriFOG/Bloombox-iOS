@@ -33,7 +33,7 @@ extension BloomBoxMinimalView {
                 guard BBGuestShortcut.eligible(app) else { return nil }
                 return { action(app) }
             }
-            let canUninstall = !(app.appInfo is BuiltInSideStoreAppInfo) && !app.uiIsShared &&
+            let canUninstall = !app.uiIsShared &&
                 !app.isAppRunning && !app.isSigningInProgress
             return BBMinimalGuest(key: liveBoardAppKey(app), displayName: app.displayName,
                 icon: { dark in AnyView(LiveBoardIconImage(app: app, dark: dark)) },

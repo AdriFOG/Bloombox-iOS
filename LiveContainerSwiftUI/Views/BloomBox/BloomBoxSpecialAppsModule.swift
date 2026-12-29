@@ -22,12 +22,7 @@ struct BloomBoxSpecialAppsModule: View {
         }
     }
 
-    let sideStoreAvailable: Bool
-    let signingToolsAvailable: Bool
     let huskStatus: HuskStatus
-    let openSideStore: () -> Void
-    let sideStoreConnection: () -> AnyView
-    let sideStoreCertificates: () -> AnyView
     let jitlessDiagnostics: () -> AnyView
     let huskSettings: () -> AnyView
     let retroArchStatus: RetroArchStatus
@@ -54,47 +49,11 @@ struct BloomBoxSpecialAppsModule: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    appHeading("SideStore", symbol: "arrow.down.app.fill", tint: .orange,
-                               status: sideStoreAvailable ? "Disponible" : "No disponible")
-                    if sideStoreAvailable {
-                        specialButton(
-                            "Abrir SideStore",
-                            subtitle: "Instalaciones, certificados y renovación",
-                            symbol: "arrow.up.forward.app"
-                        ) {
-                            openSideStore()
-                        }
-                        if signingToolsAvailable {
-                            separator
-                            NavigationLink(destination: sideStoreConnection()) {
-                                specialRow("Conexión y pairing",
-                                           subtitle: "VPN local, Clash Mi y emparejamiento",
-                                           symbol: "network")
-                            }
-                            separator
-                            NavigationLink(destination: sideStoreCertificates()) {
-                                specialRow("Certificados y firma",
-                                           subtitle: "Certificados administrados por BloomBox",
-                                           symbol: "checkmark.seal")
-                            }
-                        } else {
-                            Text("La configuración de firma no está disponible en esta instalación.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .padding(.vertical, 7)
-                        }
-                        separator
                         NavigationLink(destination: jitlessDiagnostics()) {
                             specialRow("Diagnóstico JIT-less",
                                        subtitle: "Comprobar instalación y permisos",
                                        symbol: "waveform.path.ecg")
                         }
-                    } else {
-                        Text("SideStore no está integrado en esta instalación de BloomBox.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 8)
-                    }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {

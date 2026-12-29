@@ -222,7 +222,6 @@
 "Abrir la app mientras JIT espera" = "Open app while JIT waits";
 "La navegación de sesión requiere iOS 16 o posterior." = "Session navigation requires iOS 16 or later.";
 "Desactiva Classic Mode en los ajustes de esta app para mantener abierto el launcher." = "Turn off Classic Mode in this app's settings to keep the launcher open.";
-"SideStore no está disponible en esta instalación." = "SideStore is unavailable in this installation.";
 
 "Cambiar perfil" = "Switch profile";
 
@@ -458,20 +457,16 @@
 "Los tweaks son código nativo: solo instala correcciones de autores confiables. La tienda no realiza instalaciones silenciosas ni distribuye juegos." = "Tweaks are native code: only install fixes from trusted developers. The store does not install anything silently or distribute games.";
 "Este tweak es de terceros y no ha sido probado en BloomBox. Puede cerrar la app, afectar sus datos o requerir funciones no disponibles. Haz un respaldo antes de continuar." = "This third-party tweak has not been tested in BloomBox. It could crash the app, affect its data, or require unavailable features. Back up your data before continuing.";
 "BloomBox no distribuye IPAs de terceros. Cada ficha enlaza al autor original. Solo descarga archivos de proyectos en los que confíes. La ejecución dentro del contenedor puede fallar por restricciones de iOS o JIT." = "BloomBox does not distribute third-party IPAs. Each listing links to the original developer. Only download from projects you trust. Apps may fail to run in the container due to iOS or JIT restrictions.";
-"Abre Mis apps en SideStore. Se usará su sesión para solicitar RAM+; si te pide iniciar sesión, hazlo allí." = "Open My Apps in SideStore. Its session will be used to request RAM+; sign in there if prompted.";
 "Solicitud cancelada. Si ya se envió a Apple, el permiso podría haberse aplicado; vuelve a comprobar antes de repetirla." = "Request canceled. If it already reached Apple, the entitlement may have been applied; check before trying again.";
 "La solicitud venció. Si llegó a enviarse a Apple, su resultado no está confirmado. Puedes iniciar una nueva comprobación." = "The request timed out. If it reached Apple, the result is unconfirmed. You can check again.";
 "RAM+ está activa en esta instalación." = "RAM+ is active for this installation.";
-"SideStore recibió la solicitud. Cuando termine, vuelve a abrir BloomBox para comprobar la firma." = "SideStore received the request. Reopen BloomBox afterward to check its signature.";
 "La IPA no conserva la identidad o las extensiones instaladas. No se instalará." = "The IPA does not preserve the installed identity or extensions. It will not be installed.";
 "Buscando la release estable más reciente de BloomBox…" = "Checking the latest stable BloomBox release…";
 "No se pudo consultar la última release oficial de GitHub. Revisa Internet y reintenta." = "Could not fetch the latest official GitHub release. Check your Internet connection and try again.";
 "La release más reciente cambió desde tu confirmación. Vuelve a revisar antes de instalar." = "The latest release changed since you confirmed. Review it again before installing.";
 "No se pudo descargar la última IPA desde GitHub." = "Could not download the latest IPA from GitHub.";
 "El tamaño descargado no coincide con la release oficial. No se instalará." = "The download size does not match the official release. Installation canceled.";
-"SideStore no pudo abrir la instalación. Comparte la IPA validada o reintenta." = "SideStore could not open the installer. Share the verified IPA or try again.";
 " No se reemplazó BloomBox." = " BloomBox was not replaced.";
-"IPA compatible. El origen del archivo no está autenticado: compártelo con SideStore, instala encima sin borrar la app y conserva las extensiones." = "Compatible IPA. The file source is not authenticated: share it with SideStore, install over the existing app without deleting it, and keep all extensions.";
 "Buscando de nuevo la última release estable de BloomBox." = "Rechecking the latest stable BloomBox release.";
 "Prueba experimental: RAM+ ya está activa. Se comprobará la última release estable, sin repetir la solicitud a Apple." = "Experimental test: RAM+ is already active. The latest stable release will be checked without requesting the entitlement from Apple again.";
 "El switch está encendido, pero RAM+ todavía no está confirmada. Completa la activación y vuelve a comprobar." = "The switch is on, but RAM+ is not confirmed yet. Finish activation and check again.";
@@ -479,32 +474,22 @@
 "Perfil vigente" = "Current profile";
 "Perfil corresponde a esta app" = "Profile matches this app";
 "LiveProcess se comprueba por separado en su firma; esto no confirma su proceso en ejecución ni el permiso de cada app invitada." = "LiveProcess is verified separately in its signature. This does not confirm that it is running or that every guest has the entitlement.";
-"Activar con la sesión de SideStore" = "Enable using SideStore session";
 "BloomBox solicitará Increased Memory Limit para su App ID y para LiveProcess si tiene uno separado. Se conservarán los demás permisos." = "BloomBox will request Increased Memory Limit for its App ID and for LiveProcess if it has a separate ID. Other entitlements will be preserved.";
-"SideStore hace el inicio de sesión. BloomBox no guarda tu contraseña ni la sesión de Apple." = "SideStore handles sign-in. BloomBox never stores your Apple password or session.";
-"Esperando una consulta de SideStore a Apple. Abre Mis apps con la misma cuenta que firmó BloomBox. Si la sesión venció, SideStore puede pedir iniciar sesión." = "Waiting for SideStore to check with Apple. Open My Apps using the account that signed BloomBox. SideStore may ask you to sign in again if the session expired.";
 "Apple aprobó RAM+, pero falta firmar e instalar BloomBox con el permiso. Se buscará la release oficial más reciente. Si usas una compilación experimental, confirma antes de reemplazarla." = "Apple approved RAM+, but BloomBox still needs to be signed and installed with the entitlement. The latest official release will be checked. Confirm before replacing an experimental build.";
 "Preparando instalación" = "Preparing installation";
 "Confirma el cambio de versión" = "Confirm version change";
 "Preparando reinstalación…" = "Preparing reinstall…";
 "Buscar última release e instalar" = "Find latest release and install";
-"Si SideStore no acepta la entrega automática, guarda la IPA en Archivos, abre SideStore y selecciónala con +. Instálala encima de BloomBox, con todas sus extensiones." = "If SideStore cannot accept the automatic handoff, save the IPA in Files, open SideStore, and select it using +. Install over BloomBox and keep all extensions.";
 "Confirmar actualización a la última release" = "Confirm update to latest release";
 "Advertencia: la última release pública puede reemplazar funciones de compilaciones experimentales, incluido JIT. No se borrarán los datos intencionalmente, pero haz un respaldo antes de actualizar." = "Warning: the latest public release may replace experimental features, including JIT. Data is not intentionally erased, but back up before updating.";
-"RAM+ ya está activa. Estos controles prueban la descarga de la última release estable SIN volver a solicitar el permiso a Apple. Reinstalar puede reemplazar JIT experimental o perder RAM+ si SideStore no conserva el permiso." = "RAM+ is already active. These controls test downloading the latest stable release WITHOUT requesting Apple permission again. Reinstalling could replace experimental JIT or lose RAM+ if SideStore does not preserve the entitlement.";
 "Probar actualización RAM+ (experimental)" = "Test RAM+ update (experimental)";
 "No se pudo confirmar la respuesta de Apple después de enviar la solicitud. Comprueba el App ID antes de repetirla para evitar modificaciones duplicadas." = "Apple's response could not be confirmed after submitting the request. Check the App ID before retrying to avoid duplicate changes.";
 "Activar y reinstalar" = "Enable and reinstall";
 "La confirmación de Apple y el permiso de esta instalación se validan por separado. Nunca borres BloomBox para aplicar RAM+." = "Apple approval and the entitlement in this installation are verified separately. Never delete BloomBox to apply RAM+.";
-"Si la integración experimental no funciona, usa la misma cuenta Apple en GetMoreRam, selecciona este App ID y pulsa Add Increased Memory Limit. Después reinstala desde SideStore." = "If the experimental integration fails, use the same Apple account in GetMoreRam, select this App ID, and tap Add Increased Memory Limit. Then reinstall through SideStore.";
 "GetMoreRam · instrucciones e instalación" = "GetMoreRam · instructions and installation";
 "RAM+ aún no está confirmada" = "RAM+ not confirmed yet";
-"Activar con SideStore" = "Enable with SideStore";
 "Después" = "Afterward";
-"El switch está encendido, pero esta instalación no supera las validaciones. Solicita el permiso con SideStore y reinstala BloomBox. Encender el switch no aumenta la memoria por sí solo." = "The switch is on, but this installation did not pass verification. Request the entitlement with SideStore and reinstall BloomBox. Turning on the switch does not increase memory by itself.";
 "Al activarlo, BloomBox intenta programar una Live Activity que empezará cuando falten ocho horas para la caducidad de la primera app. iOS controla si la Isla Dinámica se muestra." = "When enabled, BloomBox schedules a Live Activity to begin eight hours before the first app expires. iOS controls whether it appears in Dynamic Island.";
-"La prueba crea un contador real de tres minutos, independiente de las fechas de SideStore. No cambia la caducidad de ninguna app." = "The test creates a real three-minute countdown, independently of SideStore dates. It does not change any app's expiration.";
-"Las fechas proceden de widget_data.json, publicado por SideStore en el App Group compartido. BloomBox no modifica su base de datos ni refresca las firmas automáticamente." = "Dates come from widget_data.json, published by SideStore in the shared App Group. BloomBox does not modify its database or refresh signatures automatically.";
 "Al refrescar tus apps, vuelve a BloomBox para sincronizar la nueva fecha y cancelar el contador anterior. Si faltan datos, la función no inventará fechas." = "After refreshing your apps, return to BloomBox to sync the new date and cancel the old countdown. Missing dates are never fabricated.";
 
 /* Additional static controls, accessibility text, test toggles and store actions. */
@@ -520,8 +505,6 @@
 "Reproduce las dos pantallas. No borra perfiles, contenedores, apps ni fotos; tampoco reinicia el primer arranque. El idioma seleccionado sí se guarda." = "Preview both setup screens. Profiles, containers, apps, and photos are not removed, and first-time setup is not reset. The selected language is saved.";
 "Perfiles · crear y cambiar" = "Profiles · create and switch";
 "El primer perfil conserva sus contenedores. Los perfiles nuevos crean un contenedor aislado por app cuando la abres." = "The first profile keeps its containers. New profiles create a separate container for each app when launched.";
-"Almacenamiento · BloomBox, SideStore y apps" = "Storage · BloomBox, SideStore, and apps";
-"Mide el espacio utilizado por las apps invitadas, SideStore y BloomBox. Permite identificar datos, cachés y archivos temporales sin borrarlos." = "Measures the space used by guest apps, SideStore, and BloomBox. Helps identify app data, caches, and temporary files without deleting them.";
 "Usar pantalla JIT anterior" = "Use previous JIT screen";
 "Probar script JIT de MeloNX en otras apps" = "Test MeloNX JIT script in other apps";
 "Interruptor maestro de seguridad: permite las pruebas de script solo en las apps que selecciones abajo. No cambia el JIT de MeloNX ni activa JIT en todas las apps." = "Main safety switch: allows script testing only for apps selected below. It does not change MeloNX's JIT or turn on JIT for every app.";
@@ -631,11 +614,8 @@
 "Solicitar RAM+" = "Request RAM+";
 "iOS aplica el permiso al firmar e instalar la app. Apagar el switch cancela una solicitud pendiente; no retira un permiso ya instalado." = "iOS applies the entitlement when the app is signed and installed. Turning the switch off cancels a pending request; it does not remove an installed entitlement.";
 "Elegir IPA manualmente" = "Choose IPA manually";
-"Compartir IPA con SideStore" = "Share IPA with SideStore";
-"Abrir SideStore" = "Open SideStore";
 "Controles RAM+ habilitados para pruebas" = "RAM+ test controls enabled";
 "Solicitud en curso…" = "Request in progress…";
-"Volver a SideStore" = "Return to SideStore";
 "Cancelar solicitud" = "Cancel request";
 "Copiar identificador" = "Copy identifier";
 "Comprobar de nuevo" = "Check again";
@@ -802,7 +782,6 @@
 "Abrir el administrador no borra nada. Las opciones de borrar temporales, cachés y otros datos son independientes." = "Opening the manager does not delete anything. Options to remove temporary files, caches, and other data are separate.";
 "Actualizar tamaños" = "Refresh sizes";
 "BloomBox (aplicación)" = "BloomBox (app)";
-"Incluye BloomBox, SideStore, las apps invitadas y los datos accesibles. No mide apps externas ni archivos del sistema iOS." = "Includes BloomBox, SideStore, guest apps, and accessible data. Does not measure external apps or iOS system files.";
 "Menú circular a pantalla completa" = "Full-screen circular menu";
 "Mantén presionada la barrita y arrástrala a cualquier borde; recordará su posición. Tócala para abrir Inicio, tamaño y apps. Los botones salen hacia el centro y desaparecen al tocar fuera o tras 5 segundos." = "Long-press the handle and drag it to any screen edge; its position will be saved. Tap it for Home, size, and apps. Buttons expand toward the center and disappear when you tap outside or after 5 seconds.";
 "Iniciar con controles contraídos" = "Start with controls collapsed";
@@ -876,12 +855,10 @@
 "Permiso no confirmado" = "Entitlement not confirmed";
 "El SHA-256 descargado no coincide con el publicado." = "Downloaded SHA-256 does not match the published value.";
 "No se pudo verificar la estructura de la IPA." = "Could not verify IPA structure.";
-"No se pudo preparar el enlace de SideStore." = "Could not prepare the SideStore link.";
 "Elige un archivo .ipa." = "Choose an .ipa file.";
 "Permiso del proceso BloomBox" = "BloomBox process entitlement";
 "Permiso incluido en el perfil" = "Entitlement included in profile";
 "IPA oficial no disponible" = "Official IPA unavailable";
-"Preparada para SideStore" = "Ready for SideStore";
 "Identificador no disponible" = "Identifier unavailable";
 "Aislamiento y permisos" = "Isolation and permissions";
 "Accede a los proveedores JIT y a su configuración existente." = "Access available JIT providers and their settings.";
@@ -958,11 +935,6 @@
 "Archivo recibido desde Archivos" = "File received from Files";
 "¿Dónde quieres instalar esta aplicación?" = "Where do you want to install this app?";
 "Instalar dentro de BloomBox" = "Install in BloomBox";
-"Instalar con SideStore" = "Install with SideStore";
-"Se abrirá Compartir: selecciona SideStore para importar el IPA." = "The Share sheet will open: choose SideStore to import the IPA.";
-"Abrir SideStore para importar el archivo" = "Open SideStore to import the file";
-"SideStore: espacios libres sin verificar" = "SideStore: available slots not verified";
-"Con una cuenta gratuita normalmente hay un máximo de 3 aplicaciones nativas, incluyendo SideStore. BloomBox no puede leer con seguridad cuántos espacios te quedan: revisa Mis apps en SideStore. El límite de App IDs es diferente." = "A free Apple account typically allows up to 3 natively installed apps, including SideStore. BloomBox cannot reliably read your remaining slots: check My Apps in SideStore. The App ID limit is separate.";
 "Instalando..." = "Installing...";
 "¡Instalada!" = "Installed!";
 "Preparando tu nueva app..." = "Preparing your new app...";
@@ -993,7 +965,6 @@
 "Ver y administrar tweaks descargados" = "View and manage downloaded tweaks";
 "Herramientas para apps con integración propia en BloomBox." = "Tools for apps with their own BloomBox integration.";
 "La configuración de firma no está disponible en esta instalación." = "Signing settings are not available in this installation.";
-"SideStore no está integrado en esta instalación de BloomBox." = "SideStore is not included in this BloomBox installation.";
 "Administrador de archivos Android" = "Android file manager";
 "Estas opciones reutilizan los gestores existentes. Solo se muestran archivos y funciones a los que Bloombox tiene acceso." = "These options reuse existing tools. Only files and features accessible to BloomBox are shown.";
 "Buscar por nombre o nivel" = "Search by name or level";
@@ -1117,17 +1088,11 @@
 "La papelera está vacía." = "Trash is empty.";
 "Importa documentos o crea tu primera carpeta." = "Import documents or create your first folder.";
 "Copiar en" = "Copy to";
-"Datos de SideStore actualizados" = "SideStore data updated";
-"Todavía no se han consultado las fechas de SideStore." = "SideStore expiration dates have not been checked yet.";
-"Prueba la Isla Dinámica sin esperar al vencimiento de SideStore." = "Test Dynamic Island without waiting for SideStore to expire.";
 "Las Actividades en vivo están desactivadas. Actívalas en Ajustes → BloomBox → Actividades en vivo." = "Live Activities are off. Turn them on in Settings → BloomBox → Live Activities.";
 "Prueba activa durante 3 minutos. Sal de BloomBox para comprobar la Isla Dinámica; mantén pulsada la isla para expandirla." = "The test runs for 3 minutes. Leave BloomBox to see Dynamic Island. Touch and hold it to expand.";
 "Prueba detenida; los recordatorios reales no se modificaron." = "Test stopped. Your reminders are unchanged.";
 "Recordatorios desactivados." = "Reminders are off.";
-"SideStore aún no ha publicado widget_data.json en el App Group compartido. Abre SideStore, actualiza su información y vuelve a BloomBox." = "SideStore has not saved widget_data.json to the shared App Group yet. Open SideStore, refresh its data, then return to BloomBox.";
-"SideStore no muestra aplicaciones activas con caducidad futura." = "SideStore shows no active apps with a future expiration date.";
 "Isla Dinámica programada para las últimas 8 horas." = "Dynamic Island is scheduled for the final 8 hours.";
-"Cuenta regresiva activa para la caducidad de SideStore." = "The SideStore expiration countdown is running.";
 "Notificaciones programadas; Live Activities no disponibles." = "Notifications scheduled. Live Activities are unavailable.";
 "Revisar RAM+" = "Check RAM+";
 "Última comprobación" = "Last checked";
@@ -1147,7 +1112,6 @@
 
 "Menú de GameBox" = "GameBox menu";
 "Abrir apps especiales" = "Open special apps";
-"No se pudo abrir SideStore" = "Could not open SideStore";
 "No se pudo exportar el tema" = "Could not export the theme";
 
 "No se pudo descargar el tema original de GitHub." = "Could not download the original theme from GitHub.";
@@ -1471,11 +1435,8 @@
 "lc.settings.FrameIcon" = "Frame Shortcut Icon";
 "lc.settings.FrameIconDesc" = "Frame shortcut icons with LiveContainer icon.";
 "lc.settings.hideCollapsedDock" = "Hide Collapsed Dock";
-"lc.settings.importCertFromBuiltinSideStore" = "Import Certificate From Built-in SideStore";
-"lc.settings.importCertFromBuiltinSideStore.certNotFounndErr" = "Certificate not found. Did you log into built-in SideStore?";
-"lc.settings.importCertFromBuiltinSideStoreDesc" = "Built-in SideStore detected. Would you like to import certificate from it?";
 "lc.settings.importCertificate" = "Import Certificate";
-"lc.settings.importCertificateDesc" = "To use JITLess mode without AltStore/SideStore, you have to import the certificate used to sign LiveContainer. Continue?";
+"lc.settings.importCertificateDesc" = "For JITLess, import only your own authorized .p12 from the team that signed BloomBox.";
 "lc.settings.importCertificateFromStore %@" = "Import Certificate From %@";
 "lc.settings.importCertificateInputPassword" = "Please Input Password of the Certificate";
 "lc.settings.injectLCItself" = "Load Tweaks to LiveContainer Itself";
@@ -1496,7 +1457,6 @@
 "lc.settings.multiLCDesc" = "By installing multiple LiveContainers, and converting apps to Shared Apps, you can open one app between all LiveContainers with most of its data and settings.";
 "lc.settings.multiLCInstall" = "Install Another LiveContainer";
 "lc.settings.multiLCInstall.allowGameMode" = "Allow Game Mode";
-"lc.settings.multiLCInstall.installWithBuiltInSideStore" = "Install with Built-in SideStore";
 "lc.settings.multiLCInstall.useGameCategory" = "Set Category as Game";
 "lc.settings.multiLCInstallAlertDesc %@" = "LiveContainer will create an IPA for another instance. Share it with %@ to install it. Continue?";
 "lc.settings.multiLCIsSecond" = "This is the second LiveContainer";
@@ -1528,7 +1488,7 @@
 "lc.settings.strictHiding" = "Strict Hiding Mode";
 "lc.settings.strictHidingDesc" = "Enabling this mode will only allow hidden apps to be launched by triple clicking the installed app counter.";
 "lc.settings.testJitLess" = "Test JIT-Less Mode";
-"lc.settings.unsupportedInstallMethod" = "Unsupported installation method. Please use AltStore or SideStore to setup this feature.";
+"lc.settings.unsupportedInstallMethod" = "Unsupported installation method. Use a compatible external installer.";
 "lc.settings.warning" = "Please don't use LiveContainer for piracy.";
 "lc.shareExtension.error.noContainer" = "No container is available for this app.";
 "lc.signer.crashDuringSignErr" = "LiveContainer seems to crash during last app signing, and the app might be corrupted. Please consider reinstalling the app or switching to another signer.";

@@ -4,7 +4,7 @@ func check(_ ok: @autoclosure () -> Bool, _ explanation: String) {
     if !ok() { fatalError(explanation) }
 }
 let builtIn = BloomBoxAppLibraryPolicy.Entry(
-    key: "manzana:sidestore", name: "SideStore", bundleID: "", isBuiltIn: true)
+    key: "manzana:tweakstore", name: "Tweak Store", bundleID: "", isBuiltIn: true)
 let game = BloomBoxAppLibraryPolicy.Entry(
     key: "melon", name: "MeloNX", bundleID: "com.game.melon", isBuiltIn: false)
 let chat = BloomBoxAppLibraryPolicy.Entry(

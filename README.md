@@ -1,3 +1,10 @@
+# BloomBox Standalone
+
+Esta rama parte de v5.2.1. Requiere instalación, firma y renovación externas. No incluye inicio de sesión de Apple, SideStore ni BloomSign. Consulta [la guía de esta edición](STANDALONE.md) antes de preparar una instalación. Los enlaces de descarga, las instrucciones de instalación y los flujos de CI de la edición original no corresponden a esta variante.
+
+<details>
+<summary>Documentación histórica y créditos de la edición original</summary>
+
 <div align="center">
 
 <img src="screenshots/BloomBox-Mascot.svg" width="180" height="180" alt="BloomBox green mascot on a purple gradient">
@@ -230,3 +237,5 @@ These acknowledgments do not imply endorsement by the original developers. Their
 **Attribution required for marked original BloomBox code:** the [GNU AGPL-3.0](LICENSE) remains unchanged. Original source files expressly marked as covered have an additional [AGPL section 7(b) attribution-preservation term](LICENSE-ADDITIONAL-TERMS.md). If you redistribute their original material or modifications, keep the author credit in the source or Appropriate Legal Notices. See the [copyable notice](NOTICE.md).
 
 The extra term does **not** relicense upstream code. Husk pairing components retain GPL-2.0-or-later, and LiveContainer, SideStore, StikJIT and other projects retain their own licenses and [third-party notices](THIRD_PARTY_NOTICES.md). See [screenshot provenance](screenshots/showcase/README.md).
+
+</details>

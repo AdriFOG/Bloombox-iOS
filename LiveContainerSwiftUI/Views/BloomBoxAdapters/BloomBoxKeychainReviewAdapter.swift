@@ -3,7 +3,6 @@ import Foundation
 enum BloomBoxKeychainReviewAdapter {
     @discardableResult
     static func record(app: LCAppInfo, containers: [LCContainer]) throws -> URL? {
-        guard !(app is BuiltInSideStoreAppInfo) else { return nil }
         let snapshot = containers.map {
             BloomBoxKeychainReview.Container(folder: $0.folderName, owner: $0.appIdentifier, group: $0.keychainGroupId)
         }

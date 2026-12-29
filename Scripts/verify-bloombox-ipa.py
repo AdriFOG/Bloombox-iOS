@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the BloomBox+SideStore IPA, including the ActivityKit extension."""
+"""Validate the unsigned standalone artifact before external signing."""
 import hashlib
 import base64
 import plistlib
@@ -7,22 +7,27 @@ import sys
 import zipfile
 from pathlib import Path
 
-ipa = Path(sys.argv[1] if len(sys.argv) > 1 else "LiveContainer+SideStore.ipa")
+ipa = Path(sys.argv[1] if len(sys.argv) > 1 else "BloomBox-Standalone.ipa")
 if not ipa.is_file():
     raise SystemExit(f"Missing IPA: {ipa}")
 with zipfile.ZipFile(ipa) as archive:
     entries = set(archive.namelist())
     app = "Payload/LiveContainer.app/"
-    widget = app + "PlugIns/ManzanaExpiryWidget.appex/"
+
     for relative in (
-        app + "Info.plist", widget + "Info.plist", widget + "ManzanaExpiryWidget",
+        app + "Info.plist",
+        app + "PlugIns/ShareExtension.appex/ShareExtension",
+        app + "PlugIns/LaunchAppExtension.appex/LaunchAppExtension",
         app + "PlugIns/LiveProcess.appex/LiveProcess",
         app + "PlugIns/JITHelper.appex/ShareExtension",
     ):
         if relative not in entries:
             raise SystemExit(f"Missing essential IPA component: {relative}")
-    if not any("/SideStoreApp.framework/" in name for name in entries):
-        raise SystemExit("Embedded SideStore app is missing")
+    banned = ("sidestore", "bloomsign", "manzanaexpirywidget", "livewidgetextension", "altwidgetextension")
+    if any(part in path.lower() for part in banned for path in entries):
+        raise SystemExit("Unexpected embedded signing component")
+    if archive.testzip() is not None or len(entries) != len(archive.namelist()):
+        raise SystemExit("Invalid archive or duplicate entry")
     # Verify the bytes in the IPA itself, not just a successful CI lint of
     # a source file that Xcode may have excluded from the app.
     translation_path = app + "en.lproj/Localizable.strings"
@@ -55,10 +60,11 @@ with zipfile.ZipFile(ipa) as archive:
         raise SystemExit("BloomBox sleeping Kirby animation changed during packaging")
 
     host = plistlib.loads(archive.read(app + "Info.plist"))
-    ext = plistlib.loads(archive.read(widget + "Info.plist"))
+    if any(part in str(host).lower() for part in (*banned, "refreshallintent", "bgtask.bloombox-update")):
+        raise SystemExit("Legacy signing route in host metadata")
     # Check the packaged URL registrations, not just the source plist.
     url_types = host.get("CFBundleURLTypes", [])
-    for scheme in ("livecontainer", "bloombox", "sidestore", "sidestore-com.kdt.livecontainer"):
+    for scheme in ("livecontainer", "bloombox"):
         if not any(item.get("CFBundleURLSchemes") == [scheme] for item in url_types):
             raise SystemExit(f"Missing dedicated URL registration in packaged BloomBox: {scheme}")
     # Opening an IPA in Files must survive Xcode packaging and post-branding.
@@ -81,8 +87,7 @@ with zipfile.ZipFile(ipa) as archive:
             raise SystemExit(f"Packaged BloomBox lost its {extension} imported type")
     if host.get("CFBundleName") != "BloomBox" or host.get("CFBundleDisplayName") != "BloomBox":
         raise SystemExit("Wrong app! Latest BloomBox display name missing from final IPA")
-    if host.get("NSSupportsLiveActivities") is not True:
-        raise SystemExit("NSSupportsLiveActivities is not enabled")
+
     ui = app + "Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI"
     if ui not in entries or len(archive.read(ui)) < 100000:
         raise SystemExit("The compiled BloomBox UI is missing/invalid")
@@ -103,16 +108,12 @@ with zipfile.ZipFile(ipa) as archive:
         if not (source_root / item).is_file():
             raise SystemExit("Wrong source branch: missing BloomBox UI file " + item)
     home_source = (source_root / "BloomBox/BloomBoxHomeScreen.swift").read_text()
-    for expected in ("ManzanaPageWidgets", "LiveBoardHiddenPages", "ManzanaMotionWallpaper", "ManzanaExpiryReminderCenter"):
+    for expected in ("ManzanaPageWidgets", "LiveBoardHiddenPages", "ManzanaMotionWallpaper"):
         if expected not in home_source:
             raise SystemExit("Missing an expected BloomBox UI feature: " + expected)
 
-    if ext.get("CFBundleExecutable") != "ManzanaExpiryWidget":
-        raise SystemExit("The widget executable is not declared")
-    if ext.get("CFBundleVersion") != host.get("CFBundleVersion"):
-        raise SystemExit("Mismatched widget and host bundle versions")
-    if not ext.get("CFBundleIdentifier", "").startswith(host.get("CFBundleIdentifier", "") + "."):
-        raise SystemExit("Widget bundle identifier is not scoped under BloomBox")
-    if ext.get("NSExtension", {}).get("NSExtensionPointIdentifier") != "com.apple.widgetkit-extension":
-        raise SystemExit("Missing WidgetKit extension point")
-print(f"Validated {ipa.name}: Dynamic Island extension, JIT helper, LiveProcess and SideStore are present.")
+    for name in ("LiveProcess", "JITHelper", "ShareExtension", "LaunchAppExtension"):
+        ext = plistlib.loads(archive.read(app + "PlugIns/" + name + ".appex/Info.plist"))
+        if not ext.get("CFBundleIdentifier", "").startswith(host["CFBundleIdentifier"] + "."):
+            raise SystemExit("Misconfigured extension ID: " + name)
+print(f"Validated standalone package {ipa.name}")

@@ -28,7 +28,7 @@ enum LiveContainerHomeAdapter {
     }
 
     static func isEmbeddedSigner(_ app: LCAppModel) -> Bool {
-        app.appInfo is BuiltInSideStoreAppInfo
+        false // Standalone has no embedded system guest.
     }
 
     static func eligibleGuests(_ apps: [LCAppModel]) -> [LCAppModel] {
@@ -91,9 +91,6 @@ enum LiveContainerHomeAdapter {
         return app.uiNetworkBlocked
     }
 
-    static func builtInSignerIcon(dark: Bool) -> UIImage? {
-        BuiltInSideStoreAppInfo.shared.iconIsDarkIcon(dark)
-    }
 
     struct InstalledAndroidApp {
         let key: String

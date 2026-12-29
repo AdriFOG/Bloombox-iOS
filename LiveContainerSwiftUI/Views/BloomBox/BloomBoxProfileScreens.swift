@@ -16,13 +16,7 @@ struct BloomBoxWizardFlowView: View {
     @State private var selectedTheme = "KirbyPink"
     @State private var selectedLauncher = "minimal"
     @State private var autoGameBox = false
-    @State private var restoredCheckpoint = false
-    @State private var renewal = true
-    @State private var automaticUpdates = true
-    @State private var wifi = true
-    @State private var importantAlerts = true
     @State private var safeCleanup = true
-    @State private var experimental = false
     @State private var showBloomCatalog = true
     @State private var showAccretionCatalog = false
     @State private var externalAcknowledged = false
@@ -42,11 +36,15 @@ struct BloomBoxWizardFlowView: View {
                     name: $name, accentHex: $accentHex, photo: $photo,
                     isPreview: isPreview, isWizardPage: true, isEditing: false,
                     onBack: { forward(to: 0) },
-                    onContinue: { completeProfile() }
+                    onContinue: { forward(to: 2) }
                 )
             case 2:
-                BloomBoxAppleAccountView(accentHex: accentHex, isPreview: isPreview,
-                    onBack: { forward(to: 1) }, onNext: { forward(to: 3) })
+                VStack(spacing: 24) {
+                    ScrollView { BloomBoxUpdateView(ownsBackdrop: false) }
+                    Button(BloomBoxL10n.pick("Continuar", "Continue", useEnglish: BloomBoxL10n.isEnglish)) { forward(to: 3) }
+                        .buttonStyle(.borderedProminent)
+                    Button(BloomBoxL10n.pick("Atrás", "Back", useEnglish: BloomBoxL10n.isEnglish)) { forward(to: 1) }
+                }.padding()
             case 3:
                 BloomBoxWizardHighlightsView(
                     accentHex: accentHex,
@@ -95,20 +93,7 @@ struct BloomBoxWizardFlowView: View {
                             BBExternalStoreConsent.finishWizard(bloom: showBloomCatalog, accretion: showAccretionCatalog,
                                                                 acknowledged: externalAcknowledged, preview: isPreview)
                             let standard = UserDefaults.standard
-                            standard.set(renewal, forKey: BloomBoxAutomaticPolicy.renewalKey)
-                            standard.set(automaticUpdates, forKey: BloomBoxAutomaticPolicy.installKey)
-                            standard.set(importantAlerts, forKey: BloomBoxAutomaticPolicy.alertsKey)
                             standard.set(safeCleanup, forKey: BloomBoxAutomaticPolicy.cleanupKey)
-                            let updater = BloomBoxUpdater.shared
-                            updater.autoInstallStable = automaticUpdates
-                            updater.autoDownload = automaticUpdates
-                            updater.wifiOnly = wifi
-                            updater.notifyBeta = experimental
-                            updater.notifyNightly = experimental
-                            if importantAlerts {
-                                Task { await updater.requestNotifications() }
-                            }
-                            defaults.removeObject(forKey: BloomBoxAccountPolicy.resumeKey)
                         }
                         onFinish()
                     }
@@ -116,7 +101,6 @@ struct BloomBoxWizardFlowView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: page)
-        .onAppear { restoreAccountCheckpoint() }
     }
 
     private var automationPage: some View {
@@ -129,22 +113,12 @@ struct BloomBoxWizardFlowView: View {
                 VStack(spacing: 18) {
                     HStack { Spacer(); Text("07 / 09").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                     Image(systemName: "sparkles").font(.system(size: 52)).foregroundStyle(tint)
-                    Text(BloomBoxL10n.pick("Haz que BloomBox trabaje por ti", "Let BloomBox work for you", useEnglish: en))
+                    Text(BloomBoxL10n.pick("Mantenimiento local", "Local maintenance", useEnglish: en))
                         .font(.system(size: 29, weight: .bold, design: .rounded)).multilineTextAlignment(.center)
                     Text(BloomBoxL10n.pick("Configúralo una vez y disfruta de tus aplicaciones.", "Set it up once and enjoy your apps.", useEnglish: en))
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     VStack(spacing: 16) {
-                        automationToggle(BloomBoxL10n.pick("Renovación automática", "Automatic renewal", useEnglish: en), BloomBoxL10n.pick("Renueva BloomBox con la VPN de firma activa.", "Refresh BloomBox when its signature needs renewal.", useEnglish: en), "arrow.clockwise", $renewal)
-                        Divider()
-                        automationToggle(BloomBoxL10n.pick("Actualizaciones automáticas", "Automatic updates", useEnglish: en), BloomBoxL10n.pick("Descarga versiones estables y solicita su instalación.", "Download stable updates and request installation.", useEnglish: en), "arrow.down.circle", $automaticUpdates)
-                        Divider()
-                        automationToggle(BloomBoxL10n.pick("Solo mediante Wi-Fi", "Wi-Fi only", useEnglish: en), BloomBoxL10n.pick("Evita usar datos móviles para actualizar.", "Avoid using mobile data for updates.", useEnglish: en), "wifi", $wifi)
-                        Divider()
-                        automationToggle(BloomBoxL10n.pick("Notificaciones importantes", "Important notifications", useEnglish: en), BloomBoxL10n.pick("Avisos de firma y actualizaciones, con permiso de iOS.", "Signing and update alerts, with iOS permission.", useEnglish: en), "bell", $importantAlerts)
-                        Divider()
                         automationToggle(BloomBoxL10n.pick("Limpieza automática", "Automatic cleanup", useEnglish: en), BloomBoxL10n.pick("Elimina temporales antiguos de BloomBox sin tocar apps.", "Remove old BloomBox-owned temporary files.", useEnglish: en), "trash", $safeCleanup)
-                        Divider()
-                        automationToggle(BloomBoxL10n.pick("Versiones experimentales", "Experimental versions", useEnglish: en), BloomBoxL10n.pick("Recibe avisos de Beta y Nightly.", "Receive Beta and Nightly alerts.", useEnglish: en), "flask", $experimental)
                     }.padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
                     Button { forward(to: 7) } label: {
                         Text(BloomBoxL10n.pick("Continuar", "Continue", useEnglish: en)).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 9)
@@ -167,29 +141,8 @@ struct BloomBoxWizardFlowView: View {
         }.tint(BloomBoxWizardPalette.color(accentHex))
     }
 
-    @MainActor private func completeProfile() {
-        if isPreview { forward(to: 2); return }
-        // Guest authentication can restart the host. Save profile and checkpoint first.
-        BloomBoxProfileStore.finishInitialSetup(name: name, accentHex: accentHex, image: photo)
-        let defaults = LiveContainerPreferencesAdapter.defaults
-        defaults.set(true, forKey: BloomBoxAccountPolicy.resumeKey)
-        defaults.synchronize()
-        forward(to: BloomBoxAccountPolicy.initialAccountPage(BloomBoxAppleAccount.state()))
-    }
-
-    @MainActor private func restoreAccountCheckpoint() {
-        guard !restoredCheckpoint else { return }
-        restoredCheckpoint = true
-        guard !isPreview, LiveContainerPreferencesAdapter.defaults.bool(forKey: BloomBoxAccountPolicy.resumeKey),
-              let profile = BloomBoxProfileStore.profiles.first(where: { $0.id == BloomBoxUserProfile.primaryID }) else { return }
-        name = profile.name
-        accentHex = profile.accentHex
-        photo = BloomBoxProfileStore.photo(for: profile)
-        page = BloomBoxAccountPolicy.initialAccountPage(BloomBoxAppleAccount.state())
-    }
 
     private func forward(to newPage: Int) {
-        if !isPreview && newPage < 2 { LiveContainerPreferencesAdapter.defaults.removeObject(forKey: BloomBoxAccountPolicy.resumeKey) }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.34)) { page = newPage }
     }
 }

@@ -10,16 +10,9 @@
       "LiveContainerSwiftUI/Models/",
       "LiveContainerSwiftUI/Utilities/"
     ],
-    "sideStoreEmbedded": [
-      "SideStoreSupport/",
-      ".github/sidelc/",
-      "tmp/SideStore.ipa"
-    ],
     "adaptersPlanned": "LiveContainerSwiftUI/Views/BloomBoxAdapters/"
   },
   "pinnedDependencyPaths": [
-    "tmp/SideStore.ipa",
-    "dylibify",
     "Vendor/StikJIT/idevice/libidevice_ffi.a",
     "Resources/BundledRuntime/LiveExec32.ipa"
   ],
@@ -29,8 +22,6 @@
     "LiveContainerSwiftUI/Views/BloomBox/BloomBoxAppLibraryPolicy.swift",
     "LiveContainerSwiftUI/Views/BloomBox/BloomBoxArtworkLibrary.swift",
     "LiveContainerSwiftUI/Views/BloomBox/BloomBoxBundledThemes.swift",
-    "LiveContainerSwiftUI/Views/BloomBox/BloomBoxExpiryReminderCenter.swift",
-    "LiveContainerSwiftUI/Views/BloomBox/BloomBoxExpiryReminderSettings.swift",
     "LiveContainerSwiftUI/Views/BloomBox/BloomBoxFileStore.swift",
     "LiveContainerSwiftUI/Views/BloomBox/BloomBoxFilesView.swift",
     "LiveContainerSwiftUI/Views/BloomBox/BloomBoxFolderPanel.swift",

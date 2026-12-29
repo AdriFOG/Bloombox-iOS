@@ -115,7 +115,6 @@ enum BloomBoxInstalledTweaks {
         let all = model.apps + (model.isHiddenAppUnlocked ? model.hiddenApps : [])
         var seen = Set<String>()
         return all.filter { app in
-            !(app.appInfo is BuiltInSideStoreAppInfo) &&
             !app.uiIsLocked &&
             seen.insert(appID(app)).inserted
         }.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }

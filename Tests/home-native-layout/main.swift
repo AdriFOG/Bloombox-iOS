@@ -7,12 +7,12 @@ model.pages = [
     ["A", "A", "Missing"] + Array(repeating: nil, count: 21),
     ["B"] + Array(repeating: nil, count: 23)
 ]
-model.dock = ["A", "A", "manzana:sidestore"]
+model.dock = ["A", "A", "manzana:tweakstore"]
 model.folders = [
     .init(id: "folder:test", name: "Tools", apps: ["B", "B", "C"])
 ]
-model.reconcile(["A", "B", "C", "manzana:sidestore"], favorites: [])
-assert(model.dock == ["A", "manzana:sidestore"])
+model.reconcile(["A", "B", "C", "manzana:tweakstore"], favorites: [])
+assert(model.dock == ["A", "manzana:tweakstore"])
 assert(model.folders.first?.apps == ["B", "C"])
 assert(model.pages.flatMap { $0.compactMap { $0 } }.contains("folder:test"))
 assert(!model.pages.flatMap { $0.compactMap { $0 } }.contains("Missing"))

@@ -8,15 +8,5 @@
     "url": "https://github.com/LiveContainer/LiveExec32/releases/download/nightly/com.kdt.liveexec32_0.0.1.ipa",
     "sha256": "73c416f284e9470faeef1965122718d626fa8b2857cd9c54ad7f7e34b94aff54",
     "max_bytes": 30000000
-  },
-  "tmp/SideStore.ipa": {
-    "url": "https://github.com/LiveContainer/SideStore/releases/download/nightly/SideStore.ipa",
-    "sha256": "f65f5a5e1adca962e663563bc8ade90f64da98dd7f1d1b51f2d5b33002ced00e",
-    "max_bytes": 50000000
-  },
-  "dylibify": {
-    "url": "https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify",
-    "sha256": "6d23f6a2fc4d8442f87caa1161aebe6ecaafd0e8c41ce205da007efb04fc82c7",
-    "max_bytes": 200000
   }
 }

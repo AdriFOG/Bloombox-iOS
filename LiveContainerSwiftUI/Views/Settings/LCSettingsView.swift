@@ -14,7 +14,6 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
     case StikJIT = 1
     case JITStreamerEBLegacy = 2
     case StikJITLC = 3
-    case SideStore = 4
     case StosDebug = 5
     case StosDebugLC = 6
     case BuiltIn = 7
@@ -26,7 +25,6 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
         case .StikJITLC: "StikDebug (Another LiveContainer/Multitask)"
         case .StosDebug: "StosDebug"
         case .StosDebugLC: "StosDebug (Another LiveContainer/Multitask)"
-        case .SideStore: "SideStore"
         case .JITStreamerEBLegacy: "JitStreamer-EB (Relaunch)"
         case .SideJITServer: "SideJITServer/JITStreamer 2.0"
         }
@@ -43,10 +41,11 @@ struct LCSettingsView: View {
     @State private var certificateDataFound = false
     
     @StateObject private var certificateImportAlert = YesNoHelper()
-    @StateObject private var certificateImportFromBuiltInSideStoreAlert = YesNoHelper()
     @StateObject private var certificateRemoveAlert = YesNoHelper()
     @StateObject private var certificateImportFileAlert = AlertHelper<URL>()
-    @StateObject private var certificateImportPasswordAlert = InputHelper()
+    @State private var pendingCertificate: URL?
+    @State private var askCertificatePassword = false
+    @State private var guestPassword = ""
     
     @AppStorage("LCFrameShortcutIcons") var frameShortIcon = false
     @AppStorage("LCSwitchAppWithoutAsking") var silentSwitchApp = false
@@ -73,14 +72,11 @@ struct LCSettingsView: View {
     @EnvironmentObject private var sharedModel : SharedModel
     @ObservedObject private var updater = BloomBoxUpdater.shared
     
-    @State private var isViewAppeared = false
     @State private var labTaps = 0
     @State private var lastLabTap = Date.distantPast
     @State private var showBloomBoxLab = false
     @State private var showExperimentalSettings = false
-    @State private var bloomSignOpening = false
     
-    let storeName = LCUtils.getStoreName()
     
     private let openPersonalization: ((String) -> Void)?
     private let canOpenThemes: Bool
@@ -127,9 +123,6 @@ struct LCSettingsView: View {
             ?? .initial
     }
 
-    private var accountAvailable: Bool {
-        UserDefaults.sideStoreExist() && sharedModel.multiLCStatus != 2
-    }
 
     private func glassCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
@@ -188,9 +181,7 @@ struct LCSettingsView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(profile.name).font(.title2.weight(.bold)).foregroundStyle(.primary)
-                Text(accountAvailable
-                     ? (BloomBoxL10n.pick("Cuenta Apple, firma y perfil", "Apple Account, signing and profile", useEnglish: BloomBoxL10n.isEnglish))
-                     : (BloomBoxL10n.pick("Firma y seguridad", "Signing and security", useEnglish: BloomBoxL10n.isEnglish)))
+                Text(BloomBoxL10n.pick("Seguridad y perfil local", "Security and local profile", useEnglish: BloomBoxL10n.isEnglish))
                     .font(.subheadline).foregroundStyle(.secondary)
             }.fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
@@ -211,16 +202,8 @@ struct LCSettingsView: View {
             let rainbow = AngularGradient(colors: [.pink, .purple, .blue, .cyan, .green, .yellow, .pink],
                                           center: .center, angle: .degrees(angle))
             glassCard {
-                if accountAvailable {
-                    NavigationLink {
-                        BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex,
-                            isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
-                    } label: { profileRow }
-                    .buttonStyle(.plain)
-                } else {
                     Button { settingsCategory = .security } label: { profileRow }
                         .buttonStyle(.plain)
-                }
             }
             .overlay(shape.strokeBorder(rainbow, lineWidth: 1.5).allowsHitTesting(false))
         }
@@ -265,11 +248,8 @@ struct LCSettingsView: View {
         let releaseTag = updater.installedTag.trimmingCharacters(in: .whitespacesAndNewlines)
         let bundleVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
         let version = !releaseTag.isEmpty ? releaseTag : (bundleVersion.isEmpty ? "—" : "v" + bundleVersion)
-        let releaseDate = updater.releases.first { $0.id == releaseTag }?.published_at
-        let date = releaseDate ?? updater.installedDate
-        let dateLabel = releaseDate != nil
-            ? (BloomBoxL10n.pick("Lanzamiento", "Released", useEnglish: english))
-            : (BloomBoxL10n.pick("Compilación", "Built", useEnglish: english))
+        let date = updater.installedDate
+        let dateLabel = BloomBoxL10n.pick("Compilación", "Built", useEnglish: english)
 
         return VStack(spacing: 4) {
             Text("BloomBox " + version)
@@ -313,17 +293,9 @@ struct LCSettingsView: View {
                         NavigationLink { BloomBoxProfileManagementView() } label: {
                             Label(BloomBoxL10n.pick("Administrar perfiles", "Manage profiles", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.2")
                         }
-                        if accountAvailable {
-                            NavigationLink {
-                                BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex, isPreview: false,
-                                    onBack: nil, onNext: nil, profile: settingsProfile)
-                            } label: {
-                                Label(BloomBoxL10n.pick("Cuenta Apple", "Apple account", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.crop.circle")
-                            }
-                        }
-                    }.navigationTitle(BloomBoxL10n.pick("Cuentas", "Accounts", useEnglish: BloomBoxL10n.isEnglish))
+                    }.navigationTitle(BloomBoxL10n.pick("Perfiles locales", "Local profiles", useEnglish: BloomBoxL10n.isEnglish))
                 } label: {
-                    Label(BloomBoxL10n.pick("Cuentas", "Accounts", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.2.fill")
+                    Label(BloomBoxL10n.pick("Perfiles locales", "Local profiles", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.2.fill")
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
                 glassCard {
@@ -334,7 +306,7 @@ struct LCSettingsView: View {
                         }
                         categoryRow(.appearance, "paintpalette", "Temas, apariencia e interfaces", "Themes, appearance and interfaces")
                         settingsDivider
-                        categoryRow(.applications, "square.stack", "Apps instaladas, firma y renovación", "Installed apps, signing and renewal")
+                        categoryRow(.applications, "square.stack", "Aplicaciones en BloomBox", "Apps in BloomBox")
                         settingsDivider
                         NavigationLink {
                             LCStorageManagementView()
@@ -342,7 +314,7 @@ struct LCSettingsView: View {
                             settingsRow(
                                 BloomBoxL10n.pick("Almacenamiento", "Storage", useEnglish: BloomBoxL10n.isEnglish),
                                 icon: "externaldrive.fill",
-                                subtitle: BloomBoxL10n.pick("BloomBox, SideStore y apps", "BloomBox, SideStore and apps", useEnglish: BloomBoxL10n.isEnglish)
+                                subtitle: BloomBoxL10n.pick("BloomBox y apps", "BloomBox and apps", useEnglish: BloomBoxL10n.isEnglish)
                             )
                         }
                         .buttonStyle(.plain)
@@ -357,7 +329,7 @@ struct LCSettingsView: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("bloombox.settings.my-tweaks")
                         settingsDivider
-                        categoryRow(.updates, "arrow.triangle.2.circlepath", "Stable, Beta y Nightly", "Stable, Beta and Nightly")
+                        categoryRow(.updates, "arrow.triangle.2.circlepath", "Firma e instalación externas", "External signing and installation")
                         settingsDivider
                         categoryRow(.security, "checkmark.shield", "Seguridad y privacidad", "Security and privacy")
                         settingsDivider
@@ -522,33 +494,11 @@ struct LCSettingsView: View {
                     Text("lc.settings.FrameIconDesc".loc)
                 }
     }
-    private func bloomSignRoute(_ mode: BloomBoxAccountPolicy.Destination, _ es: String, _ en: String, _ icon: String) -> some View {
-        Button {
-            guard accountAvailable, !bloomSignOpening else { return }
-            bloomSignOpening = true
-            Task { @MainActor in
-                defer { bloomSignOpening = false }
-                do { try await BloomBoxAppleAccount.open(mode: mode.rawValue) }
-                catch {
-                    errorInfo = BloomBoxL10n.pick("No se pudo abrir el motor de firma.", "Could not open the signing engine.", useEnglish: BloomBoxL10n.isEnglish)
-                    errorShow = true
-                }
-            }
-        } label: {
-            HStack {
-                Label(BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish), systemImage: icon)
-                Spacer()
-                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .disabled(bloomSignOpening)
-        .accessibilityIdentifier("bloombox.bloomsign.route." + mode.rawValue)
-    }
 
     private var installedBloomBoxApps: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(BloomBoxL10n.pick("En BloomBox", "In BloomBox", useEnglish: BloomBoxL10n.isEnglish)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-            BloomSignGlassCard(accentHex: settingsProfile.accentHex) {
+            glassCard {
             let guests = LiveContainerHomeAdapter.eligibleGuests(LiveContainerHomeAdapter.moduleGuests(sharedModel.apps, sharedModel: sharedModel))
                 .filter { !$0.uiIsLocked || sharedModel.isHiddenAppUnlocked }
                 .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
@@ -604,20 +554,6 @@ struct LCSettingsView: View {
     }
 
     @ViewBuilder private var securitySettings: some View {
-                if accountAvailable {
-                    Section("BloomSign") {
-                        NavigationLink {
-                            BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex, isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
-                        } label: {
-                            Label(BloomBoxL10n.pick("Cuenta Apple y estado de firma", "Apple account and signing status", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.crop.circle")
-                        }
-                        NavigationLink {
-                            BloomSignManagementView(certificates: true)
-                        } label: {
-                            Label(BloomBoxL10n.pick("Certificados locales", "Local certificates", useEnglish: BloomBoxL10n.isEnglish), systemImage: "key")
-                        }
-                    }
-                }
                 if sharedModel.multiLCStatus != 2 {
                     Section{
                         if !certificateDataFound {
@@ -631,16 +567,6 @@ struct LCSettingsView: View {
                                 Task{ await removeCertificate() }
                             } label: {
                                 Text("lc.settings.removeCertificate".loc)
-                            }
-                        }
-                        if UserDefaults.sideStoreExist() || store == .AltStore || store == .SideStore {
-                            Button {
-                                Task{ await importCertificateFromSideStore() }
-                            } label: {
-                                let name = UserDefaults.sideStoreExist() ? "SideStore" : storeName
-                                Text(BloomBoxL10n.isEnglish
-                                     ? (certificateDataFound ? "Refresh certificate from " : "Import certificate from ") + name
-                                     : (certificateDataFound ? "Actualizar certificado de " : "Importar certificado de ") + name)
                             }
                         }
                         if #available(iOS 26.0, *), !certificateDataFound {
@@ -696,20 +622,6 @@ struct LCSettingsView: View {
                 }
     }
     @ViewBuilder private var advancedSettings: some View {
-                if accountAvailable {
-                    Section(BloomBoxL10n.pick("Conexión de firma", "Signing connection", useEnglish: BloomBoxL10n.isEnglish)) {
-                        NavigationLink {
-                            BloomSignNativePreferencesView(keys: [.localVPN], heading: BloomBoxL10n.pick("Conexión de firma", "Signing connection", useEnglish: BloomBoxL10n.isEnglish), showPairing: true)
-                        } label: {
-                            Label(BloomBoxL10n.pick("Conexión y emparejamiento", "Connection and pairing", useEnglish: BloomBoxL10n.isEnglish), systemImage: "network")
-                        }
-                        NavigationLink {
-                            BloomSignManagementView(certificates: false)
-                        } label: {
-                            Label(BloomBoxL10n.pick("Servidores Anisette", "Anisette servers", useEnglish: BloomBoxL10n.isEnglish), systemImage: "network")
-                        }
-                    }
-                }
                 if (store != .Unknown && store != .ADP) || LCUtils.isAppGroupAltStoreLike() {
                     Section{
                         NavigationLink {
@@ -812,91 +724,8 @@ struct LCSettingsView: View {
                     .accessibilityIdentifier("bloombox.settings.experimental.open")
                 }
     }
-    // Only injected into the existing BloomBox Lab sheet; never part of normal settings.
-    private var bloomSignLabSettings: some View {
-        Form {
-            Section(BloomBoxL10n.pick("Aplicaciones y preferencias", "Applications and preferences", useEnglish: BloomBoxL10n.isEnglish)) {
-                NavigationLink {
-                    BloomSignNativeAppsView(showAdvancedActions: true)
-                } label: {
-                    Label(BloomBoxL10n.pick("Apps, respaldos y restauración", "Apps, backups and restore", useEnglish: BloomBoxL10n.isEnglish), systemImage: "externaldrive")
-                }
-                NavigationLink {
-                    BloomSignSourcesView()
-                } label: {
-                    Label(BloomBoxL10n.pick("Repositorios", "Sources", useEnglish: BloomBoxL10n.isEnglish), systemImage: "square.grid.2x2")
-                }
-                NavigationLink {
-                    BloomSignNativePreferencesView(keys: [.autoLaunch, .customizeAppID, .customizeProfile, .customizeName, .customizeIcon, .reviewEntitlements], heading: BloomBoxL10n.pick("Instalación", "Installation", useEnglish: BloomBoxL10n.isEnglish))
-                } label: {
-                    Label(BloomBoxL10n.pick("Preferencias de instalación", "Installation preferences", useEnglish: BloomBoxL10n.isEnglish), systemImage: "slider.horizontal.3")
-                }
-                NavigationLink {
-                    BloomSignNativePreferencesView(keys: [.backgroundRefresh, .cellularRefresh, .keepScreenAwake], heading: BloomBoxL10n.pick("Preferencias de renovación", "Refresh preferences", useEnglish: BloomBoxL10n.isEnglish))
-                } label: {
-                    Label(BloomBoxL10n.pick("Preferencias de renovación", "Refresh preferences", useEnglish: BloomBoxL10n.isEnglish), systemImage: "slider.horizontal.3")
-                }
-            }
-            Section(BloomBoxL10n.pick("Firma y cuenta", "Signing and account", useEnglish: BloomBoxL10n.isEnglish)) {
-                NavigationLink {
-                    BloomSignSigningAssetsView()
-                } label: {
-                    Label(BloomBoxL10n.pick("Administrar certificados y perfiles", "Manage signing assets", useEnglish: BloomBoxL10n.isEnglish), systemImage: "doc.badge.gearshape")
-                }
-                NavigationLink {
-                    BloomSignDeveloperInventoryView()
-                } label: {
-                    Label(BloomBoxL10n.pick("Certificados, perfiles y dispositivos", "Certificates, profiles and devices", useEnglish: BloomBoxL10n.isEnglish), systemImage: "checkmark.seal")
-                }
-                Text(BloomBoxL10n.isEnglish ? "Read-only account inventory; changes and backups still require recovery." : "Consulta de cuenta en modo lectura; cambios y respaldos aún requieren recuperación.")
-                    .font(.caption).foregroundStyle(.secondary)
-                NavigationLink {
-                    BloomSignNativePreferencesView(keys: [.localAnisette, .disableAnisetteRotation], heading: "Anisette")
-                } label: {
-                    Label("Anisette", systemImage: "server.rack")
-                }
-            }
-            Section("BloomSign") {
-                NavigationLink {
-                    Form {
-                        Section {
-                            Text(BloomBoxL10n.isEnglish ? "Temporary access to the original embedded engine for operations not yet implemented in BloomBox. These actions will open its interface." : "Acceso temporal al motor integrado para operaciones aún no implementadas en BloomBox. Estas acciones abrirán su interfaz.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        Section(BloomBoxL10n.pick("Recuperación", "Recovery", useEnglish: BloomBoxL10n.isEnglish)) {
-                            bloomSignRoute(.manage, "Cuenta y ajustes originales", "Original account and settings", "gearshape")
-                            bloomSignRoute(.sources, "Repositorios", "Sources", "square.grid.2x2")
-                            bloomSignRoute(.certificates, "Certificados", "Certificates", "checkmark.seal")
-                            bloomSignRoute(.profiles, "Perfiles", "Profiles", "doc")
-                            bloomSignRoute(.devices, "Dispositivos y App IDs", "Devices and App IDs", "iphone")
-                            bloomSignRoute(.pairing, "Importar pairing", "Import pairing", "link")
-                            bloomSignRoute(.anisette, "Servidores Anisette", "Anisette servers", "server.rack")
-                            bloomSignRoute(.connection, "Conexión avanzada", "Advanced connection", "network")
-                            bloomSignRoute(.discovery, "Descubrimiento de red", "Network discovery", "wifi")
-                            bloomSignRoute(.jit, "Servidor JIT del motor", "Signer JIT server", "bolt")
-                            bloomSignRoute(.backups, "Respaldos", "Backups", "externaldrive")
-                            bloomSignRoute(.customizations, "Personalización de firma", "Signing customizations", "slider.horizontal.3")
-                            bloomSignRoute(.diagnostics, "Diagnóstico original", "Original diagnostics", "stethoscope")
-                        }
-                    }.navigationTitle(BloomBoxL10n.pick("Recuperación del motor", "Engine recovery", useEnglish: BloomBoxL10n.isEnglish))
-                } label: {
-                    Label(BloomBoxL10n.pick("Recuperación del motor", "Engine recovery", useEnglish: BloomBoxL10n.isEnglish), systemImage: "wrench.and.screwdriver")
-                }
-            }
-        }
-        .navigationTitle("BloomSign")
-        .navigationBarTitleDisplayMode(.inline)
-        .alert("lc.common.error".loc, isPresented: $errorShow) { } message: { Text(errorInfo) }
-    }
 
     @ViewBuilder private var diagnosticSettings: some View {
-                if accountAvailable {
-                    Section("BloomSign") {
-                        Label(BloomSignSourceAdapter.available ? (BloomBoxL10n.pick("Motor de firma disponible", "Signing engine available", useEnglish: BloomBoxL10n.isEnglish)) : (BloomBoxL10n.pick("Motor de firma no disponible", "Signing engine unavailable", useEnglish: BloomBoxL10n.isEnglish)), systemImage: "shield.lefthalf.filled")
-                        Text(BloomBoxL10n.isEnglish ? "Local engine status only. Account and device connection must be checked separately." : "Estado local del motor. La cuenta y la conexión del dispositivo se comprueban por separado.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
                 Section {
                     NavigationLink {
                         BloomBoxInspectorView(apps: LiveContainerDiagnosticsAdapter.inspectorApps(sharedModel.apps))
@@ -960,19 +789,9 @@ struct LCSettingsView: View {
                             Text("Disable LiveProcess watchdog termination")
                         }
                         Button {
-                            export()
-                        } label: {
-                            Text("Export Cert")
-                        }
-                        Button {
                             exportDyld()
                         } label: {
                             Text("Export Dyld")
-                        }
-                        Button {
-                            Task { await nukeSideStore() }
-                        } label: {
-                            Text("Nuke SideStore")
                         }
                         Button {
                             exportMainBundle()
@@ -1001,7 +820,7 @@ struct LCSettingsView: View {
     private var categoryForm: AnyView {
         switch settingsCategory {
         case .appearance: return AnyView(Form { appearanceSettings })
-        case .applications: return AnyView(BloomSignNativeAppsView(dashboard: true, guestContent: AnyView(installedBloomBoxApps), accentHex: settingsProfile.accentHex))
+        case .applications: return AnyView(ScrollView { installedBloomBoxApps.padding() })
         case .updates: return AnyView(BloomBoxUpdateView(ownsBackdrop: false))
         case .security: return AnyView(Form { securitySettings })
         case .advanced: return AnyView(Form { advancedSettings })
@@ -1073,18 +892,6 @@ struct LCSettingsView: View {
             } message: {
                 Text("lc.settings.removeCertificateDesc".loc)
             }
-            .alert("lc.settings.importCertFromBuiltinSideStore".loc, isPresented: $certificateImportFromBuiltInSideStoreAlert.show) {
-                Button {
-                    certificateImportFromBuiltInSideStoreAlert.close(result: true)
-                } label: {
-                    Text("lc.common.ok".loc)
-                }
-                Button("lc.common.cancel".loc, role: .cancel) {
-                    certificateImportFromBuiltInSideStoreAlert.close(result: false)
-                }
-            } message: {
-                Text("lc.settings.importCertFromBuiltinSideStoreDesc".loc)
-            }
     }
 
     private var pageWithImporters: some View {
@@ -1094,19 +901,19 @@ struct LCSettingsView: View {
             }, onDismiss: {
                 certificateImportFileAlert.close(result: nil)
             })
-            .textFieldAlert(
-                isPresented: $certificateImportPasswordAlert.show,
-                title: "lc.settings.importCertificateInputPassword".loc,
-                text: $certificateImportPasswordAlert.initVal,
-                placeholder: "",
-                action: { newText in
-                    certificateImportPasswordAlert.close(result: newText)
-                },
-                actionCancel: {_ in
-                    certificateImportPasswordAlert.close(result: nil)
-                    certificateImportPasswordAlert.show = false
+            .alert("lc.settings.importCertificateInputPassword".loc, isPresented: $askCertificatePassword) {
+                SecureField("P12", text: $guestPassword)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("OK") {
+                    if let url = pendingCertificate { saveCertificate(url, password: guestPassword) }
+                    guestPassword = ""
+                    pendingCertificate = nil
                 }
-            )
+                Button("lc.common.cancel".loc, role: .cancel) {
+                    guestPassword = ""
+                    pendingCertificate = nil
+                }
+            }
     }
 
     var body: some View {
@@ -1115,7 +922,7 @@ struct LCSettingsView: View {
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .sheet(isPresented: $showBloomBoxLab) {
-            BloomBoxLabView(signingTools: accountAvailable ? AnyView(bloomSignLabSettings) : nil)
+            BloomBoxLabView()
         }
         .sheet(isPresented: $showExperimentalSettings) {
             BloomBoxModulesPanel(
@@ -1129,8 +936,6 @@ struct LCSettingsView: View {
                 case .interface, .desktop, .wallpaper:
                     if let openPersonalization { openPersonalization("interface") }
                     else { settingsCategory = .appearance }
-                case .sidestore:
-                    if UserDefaults.sideStoreExist() { LCUtils.openSideStore() }
                 case .jit, .settings:
                     settingsCategory = .advanced
                 }
@@ -1140,17 +945,6 @@ struct LCSettingsView: View {
         }
         .onAppear() {
             certificateDataFound = LCUtils.bloomBoxJITLessCertificatePresent
-            if !isViewAppeared {
-                guard sharedModel.selectedTab == .settings, let link = sharedModel.deepLink else { return }
-                sharedModel.deepLink = nil
-                handleURL(url: link)
-                isViewAppeared = true
-            }
-        }
-        .onChange(of: sharedModel.deepLink) { link in
-            guard sharedModel.selectedTab == .settings, let link else { return }
-            sharedModel.deepLink = nil
-            handleURL(url: link)
         }
     }
     
@@ -1166,39 +960,6 @@ struct LCSettingsView: View {
         UIApplication.shared.open(URL(string: "https://twitter.com/khanhduytran0")!)
     }
 
-    func export() {
-        let fileManager = FileManager.default
-        let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
-        
-        // 1. Copy embedded.mobileprovision from the main bundle to Documents
-        if let embeddedURL = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
-            let destinationURL = documentsURL.appendingPathComponent("embedded.mobileprovision")
-            do {
-                try fileManager.copyItem(at: embeddedURL, to: destinationURL)
-                print("Successfully copied embedded.mobileprovision to Documents.")
-            } catch {
-                print("Error copying embedded.mobileprovision: \(error)")
-            }
-        } else {
-            print("embedded.mobileprovision not found in the main bundle.")
-        }
-        
-        // 2. Read "certData" from UserDefaults and save to cert.p12 in Documents
-        if let certData = LCUtils.certificateData() {
-            let certFileURL = documentsURL.appendingPathComponent("cert.p12")
-            do {
-                try certData.write(to: certFileURL)
-                print("Successfully wrote certData to cert.p12 in Documents.")
-            } catch {
-                print("Error writing certData to cert.p12: \(error)")
-            }
-        } else {
-            print("certData not found in UserDefaults.")
-        }
-        
-        // Keep the certificate password out of Documents and shared exports.
-
-    }
     
     func exportMainBundle() {
         let url = Bundle.main.bundleURL
@@ -1230,96 +991,46 @@ struct LCSettingsView: View {
         guard let certificateURL = await certificateImportFileAlert.open() else {
             return
         }
-        guard let certificatePassword = await certificateImportPasswordAlert.open() else {
-            return
-        }
-        let certificateData : Data
-        do {
-            certificateData = try Data(contentsOf: certificateURL)
-        } catch {
-            errorInfo = error.localizedDescription
-            errorShow = true
-            return
-        }
-        
-        guard let _ = LCUtils.getCertTeamId(withKeyData: certificateData, password: certificatePassword) else {
+        pendingCertificate = certificateURL
+        guestPassword = ""
+        askCertificatePassword = true
+    }
+
+    private func saveCertificate(_ url: URL, password: String) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url),
+              let team = LCUtils.getCertTeamId(withKeyData: data, password: password),
+              !team.isEmpty, team == LCSharedUtils.teamIdentifier() else {
             errorInfo = "lc.settings.invalidCertError".loc
             errorShow = true
             return
         }
-
-        LCUtils.appGroupUserDefault.set(certificateData, forKey: "LCCertificateData")
-        LCUtils.appGroupUserDefault.set(certificatePassword, forKey: "LCCertificatePassword")
-        LCUtils.appGroupUserDefault.set(NSDate.now, forKey: "LCCertificateUpdateDate")
-        certificateDataFound = true
-
-        UserDefaults.standard.set(LCSharedUtils.appGroupID(), forKey: "LCAppGroupID")
-    }
-    
-    func importCertificateFromSideStore() async {
-        if UserDefaults.sideStoreExist() {
-            guard let confirmed = await certificateImportFromBuiltInSideStoreAlert.open(), confirmed else { return }
-            let imported = await MainActor.run {
-                LCUtils.bloomBoxImportBundledJITLessCertificate(replaceExisting: true)
-            }
-            certificateDataFound = LCUtils.bloomBoxJITLessCertificatePresent
-            if !imported {
-                errorInfo = BloomBoxL10n.isEnglish
-                    ? "No usable certificate for this signing team was found in bundled SideStore. Sign in and finish signing setup, or import the P12 used to sign BloomBox. Your existing certificate has not been replaced."
-                    : "No se encontró un certificado utilizable de este equipo de firma en SideStore integrado. Inicia sesión y termina la configuración de firma, o importa el P12 con el que firmaste BloomBox. No se reemplazó tu certificado existente."
-                errorShow = true
-            }
+        guard LCSharedUtils.saveGuestCertificate(data, password: password) else {
+            certificateKeychainError()
             return
         }
-
-        let storeScheme : String
-        if store == .AltStore {
-            storeScheme = "altstore-classic"
-        } else {
-            storeScheme = "sidestore"
-        }
-        
-        guard let url = URL(string: "\(storeScheme.lowercased())://certificate?callback_template=livecontainer%3A%2F%2Fcertificate%3Fcert%3D%24%28BASE64_CERT%29%26password%3D%24%28PASSWORD%29") else {
-            errorInfo = "Failed to initialize certificate import URL."
-            errorShow = true
-            return
-        }
-        await UIApplication.shared.open(url)
-    }
-    func onSideStoreCertificateCallback(certificateData: Data, password: String) {
-        LCUtils.appGroupUserDefault.set(certificateData, forKey: "LCCertificateData")
-        LCUtils.appGroupUserDefault.set(password, forKey: "LCCertificatePassword")
-        LCUtils.appGroupUserDefault.set(NSDate.now, forKey: "LCCertificateUpdateDate")
+        LCUtils.appGroupUserDefault.set(Date(), forKey: "LCCertificateUpdateDate")
         certificateDataFound = true
     }
-    
+
     func removeCertificate() async {
-        guard let doRemove = await certificateRemoveAlert.open(), doRemove else {
+        guard await certificateRemoveAlert.open() == true else { return }
+        guard LCSharedUtils.removeGuestCertificate() else {
+            certificateKeychainError()
             return
         }
-
-        LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificateData")
-        LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificatePassword")
-        LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificateUpdateDate")
+        LCUtils.appGroupUserDefault.removeObject(forKey: "LCCertificateUpdateDate")
         certificateDataFound = false
+    }
 
-        UserDefaults.standard.set(nil, forKey: "LCAppGroupID")
+    private func certificateKeychainError() {
+        errorInfo = BloomBoxL10n.pick("No se pudo modificar el llavero. Comprueba el grupo de apps y la firma externa.",
+                                     "Could not update Keychain. Check the app group and external signature.",
+                                     useEnglish: BloomBoxL10n.isEnglish)
+        errorShow = true
     }
-    
-    func nukeSideStore() async {
-        guard let doRemove = await certificateRemoveAlert.open(), doRemove else {
-            return
-        }
-        do {
-            let fm = FileManager.default
-            let sidestoreAppGroupURL = LCPath.lcGroupDocPath.deletingLastPathComponent()
-            try fm.removeItem(at: sidestoreAppGroupURL.appendingPathComponent("Database"))
-            try fm.removeItem(at: sidestoreAppGroupURL.appendingPathComponent("Apps"))
-        } catch {
-            print("wtf \(error)")
-        }
-    }
-    
+
     func exportDyld() {
         let url = URL(fileURLWithPath: "/usr/lib/dyld")
         let fileManager = FileManager.default
@@ -1333,20 +1044,6 @@ struct LCSettingsView: View {
         }
     }
     
-    func handleURL(url: URL) {
-        if url.host == "certificate" {
-            if let components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-                let queryItems = components.queryItems?.reduce(into: [String: String]()) { $0[$1.name.lowercased()] = $1.value } ?? [:]
-                guard let encodedCert = queryItems["cert"]?.removingPercentEncoding,
-                      let password = queryItems["password"],
-                      let certData = Data(base64Encoded: encodedCert)
-                else { return }
-                
-                onSideStoreCertificateCallback(certificateData: certData, password: password)
-                
-            }
-        }
-    }
 }
 
 

@@ -13,7 +13,6 @@ struct BloomBoxThemeShareSheet: UIViewControllerRepresentable {
 
 
 func liveBoardAppKey(_ app: LCAppModel) -> String {
-    if app.appInfo is BuiltInSideStoreAppInfo { return "builtin:sidestore" }
     return "\(app.uiIsShared ? "shared" : "local"):\(app.appInfo.relativeBundlePath ?? app.bundleIdentifier)"
 }
 

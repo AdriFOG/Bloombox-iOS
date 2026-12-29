@@ -100,7 +100,7 @@ enum BloomBoxGameBoxArtworkLookup {
     }
 
     private static let excludedAppWords: [String] = [
-        "youtube", "sidestore", "takopi", "nikaview", "tweakstore",
+        "youtube", "takopi", "nikaview", "tweakstore",
         "appstore", "settings", "instalar", "bloombox", "discord",
         "spotify", "instagram", "safari", "files", "browser", "music",
         // Husk runs Android apps; it is not Minecraft Dungeons.

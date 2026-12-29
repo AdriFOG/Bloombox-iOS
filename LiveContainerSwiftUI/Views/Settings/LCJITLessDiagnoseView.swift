@@ -163,7 +163,7 @@ struct LCJITLessDiagnoseView : View {
     @State var loaded = false
     @State var appGroupId = "Unknown"
     @State var appGroupIdColor : Color = .gray
-    @State var store : Store = .SideStore
+    @State var store : Store = .Unknown
     @State var certificateDataFound = false
     @State var certificatePasswordFound = false
     @State var appGroupAccessible = false
@@ -214,8 +214,6 @@ struct LCJITLessDiagnoseView : View {
                         if store == .AltStore {
                             Text("AltStore")
                                 .foregroundStyle(.gray)
-                        } else if store == .SideStore {
-                            Text("SideStore")
                                 .foregroundStyle(.gray)
                         } else if store == .ADP {
                             Text("lc.common.ADP".loc)
@@ -359,15 +357,7 @@ struct LCJITLessDiagnoseView : View {
         
         if let fetchedAppGroupId = LCSharedUtils.appGroupID() {
             appGroupId = fetchedAppGroupId
-            if UserDefaults.sideStoreExist() {
-                if fetchedAppGroupId == "group.com.SideStore.SideStore." + teamId {
-                    appGroupIdColor = .green
-                } else {
-                    appGroupIdColor = .orange
-                }
-            } else {
-                appGroupIdColor = .green
-            }
+            appGroupIdColor = LCSharedUtils.appGroupPath() == nil ? .orange : .green
         } else {
             appGroupId = "lc.common.unknown".loc
             appGroupIdColor = .red

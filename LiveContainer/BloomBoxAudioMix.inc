@@ -29,8 +29,7 @@ static IMP BBAudioOrigSetCategoryModePolicyOptions = NULL;
 static BOOL BBAudioMixHooksInstalled = NO;
 
 static BOOL BBAudioMixEnabledForCurrentGuest(void) {
-    // The built-in SideStore and the normal BloomBox host must not be hooked.
-    if (isSideStore || !lcSharedDefaults || lcGuestAppId.length == 0) return NO;
+    if (!lcSharedDefaults || lcGuestAppId.length == 0) return NO;
     NSString *bundleID = [lcGuestAppId
         stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].lowercaseString;
     if (bundleID.length == 0) return NO;

@@ -6,7 +6,7 @@
 import SwiftUI
 
 /// Empty destination for a future first-party BloomBox feature.
-/// No guest, gamepad, JIT or SideStore runtime is mounted in this section.
+/// No guest, gamepad, or JIT runtime is mounted in this section.
 struct BloomBoxReservedSection: View {
     let backToHome: () -> Void
 
