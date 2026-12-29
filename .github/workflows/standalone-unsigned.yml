@@ -1,0 +1,76 @@
+name: BloomBox Standalone unsigned
+on:
+  push:
+    branches: [feature/bloombox-standalone]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bloombox-standalone-unsigned
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: startsWith(github.event.head_commit.message, 'Build Standalone')
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Build and validate standalone package
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          log="$RUNNER_TEMP/standalone-build.log"
+          if ! bash Scripts/build-standalone.sh > "$log" 2>&1; then
+            grep -E 'error:|fatal error|Undefined symbols|ARCHIVE FAILED|BUILD FAILED' "$log" | tail -80 || true
+            tail -100 "$log"
+            exit 1
+          fi
+          tail -24 "$log"
+      - name: Check ZIP, device binaries, metadata and dependencies
+        run: |
+          set -euo pipefail
+          ipa=BloomBox-Standalone.ipa
+          python3 Scripts/verify-bloombox-ipa.py "$ipa"
+          unzip -tq "$ipa"
+          dest="$RUNNER_TEMP/standalone-audit"
+          unzip -q "$ipa" -d "$dest"
+          host="$dest/Payload/LiveContainer.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :BloomBoxBuildCommit' "$host/Info.plist")" = "$GITHUB_SHA"
+          test ! -e "$host/embedded.mobileprovision"
+          test ! -e "$host/_CodeSignature/CodeResources"
+          for bundle in "$host" "$host"/PlugIns/*.appex; do
+            plutil -lint "$bundle/Info.plist"
+            exe="$bundle/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$bundle/Info.plist")"
+            file "$exe"
+            lipo -verify_arch arm64 "$exe"
+            xcrun vtool -show-build "$exe" | grep -E 'platform +IOS$'
+            test ! -e "$bundle/embedded.mobileprovision"
+          done
+          find "$host" -type f -exec file {} + | awk -F ': ' '/Mach-O/{print $1}' > "$RUNNER_TEMP/machos"
+          test -s "$RUNNER_TEMP/machos"
+          while IFS= read -r binary; do
+            otool -L "$binary" > "$RUNNER_TEMP/linked"
+            if grep -Ei 'SideStore|BloomSign|ManzanaExpiry' "$RUNNER_TEMP/linked"; then exit 1; fi
+          done < "$RUNNER_TEMP/machos"
+          shasum -a 256 "$ipa" | tee "$ipa.sha256"
+          stat -f 'IPA bytes %z' "$ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BloomBox-Standalone-unsigned
+          path: |
+            BloomBox-Standalone.ipa
+            BloomBox-Standalone.ipa.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
