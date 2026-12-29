@@ -5,6 +5,8 @@ struct BloomRuntimeView: View {
     @Environment(\.scenePhase) private var scene
     @State private var session = BRSession()
 
+    @State private var showCapabilities = false
+
     var body: some View {
         let ticket = session.generation
         VStack(alignment: .leading, spacing: 0) {
@@ -50,6 +52,15 @@ struct BloomRuntimeView: View {
         }
         .navigationTitle("BloomRuntime")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button("Pruebas") { showCapabilities = true }
+                    .accessibilityIdentifier("bloomruntime.tests")
+            }
+        }
+        .sheet(isPresented: $showCapabilities) {
+            BRCapabilitiesView(reader: session.phase)
+        }
         .onAppear { if scene == .active { session.start() } }
         .onDisappear { session.stop() }
         .onChange(of: scene) { next in
@@ -89,10 +100,11 @@ struct BloomRuntimeView: View {
     }
 }
 
-private struct BRWebPage: UIViewRepresentable {
+struct BRWebPage: UIViewRepresentable {
     let html: String
     let follow: (String) -> Void
     let failed: () -> Void
+    var finished: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(page: self) }
 
@@ -133,14 +145,15 @@ private struct BRWebPage: UIViewRepresentable {
             if case .tap(let address) = decision { page.follow(address) }
         }
 
-#if targetEnvironment(simulator) && BR_EXPERIMENT
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            page.finished()
+#if targetEnvironment(simulator) && BR_EXPERIMENT
             if page.html.contains("27cceacd") && page.html.contains("Madeira") && page.html.contains("Laboratorio") {
                 print("BR_SIMULATOR_OK CPython 3.13.18 + WebKit")
                 fflush(stdout)
             }
-        }
 #endif
+        }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { page.failed() }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             page.failed()

@@ -13,6 +13,7 @@ test_entry() {
     local mode="$1"
     shift
     swiftc -swift-version 5 -parse-as-library -import-objc-header "$src/BRPython.h" \
+        "$src/BRCapabilities.swift" "$tests/CapabilitiesTests.swift" \
         "$src/BRCatalog.swift" "$src/BRPage.swift" "$tests/Entry.swift" "$work/$mode.o" "$@" -o "$work/$mode-run"
     # Neither ambient Python paths nor the working directory are bundle resources.
     (cd "$work" && PYTHONPATH="$OLDPWD/Experimental/BloomRuntime" PYTHONHOME="/unavailable" \

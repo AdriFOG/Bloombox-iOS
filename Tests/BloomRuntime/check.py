@@ -38,3 +38,19 @@ assert len(opens) == 1 and ast.literal_eval(opens[0].args[1]) == "rb"
 assert "BloomRuntimeView()" in (package.parent / "DemoApp.swift").read_text()
 assert '#if BR_EXPERIMENT' in native and 'decoded.runtime == "3.13.18"' in native
 print("PASS Experimental → BloomRuntime, fixed package and WebKit policy")
+
+panel = (src / "BRCapabilitiesView.swift").read_text()
+model = (src / "BRCapabilities.swift").read_text()
+assert 'Button("Pruebas")' in view and 'BRCapabilitiesView(reader: session.phase)' in view
+assert 'didFinish navigation' in view and 'page.finished()' in view
+assert 'probe.finish(ticket)' in panel and 'probe.follow($0, ticket: ticket)' in panel
+assert native.count("openURL(") == 1 and "openURL(request.url)" in panel
+assert panel.index("handoff.confirm(host, active: scene == .active)") < panel.index("openURL(request.url)")
+assert "URL(string: host.rawValue)" in model and "BRCatalog.decode(BRCatalog.fixture)" in model
+for scheme in ("ashellplus://", "ashellmini://"):
+    assert native.count(scheme) == 1 and scheme + 'baristore"' in model
+for term in ("ashell://", "canOpenURL", "onOpenURL", "LSApplicationQueriesSchemes", "CFBundleURLTypes"):
+    assert term not in native and term not in (package.parent / "package.py").read_text()
+assert "BRHandoff" not in view and "openURL" not in view
+assert "ashell" not in (src / "BRPage.swift").read_text()
+print("PASS native-only handoff and no new queries, callback or WebKit bridge")

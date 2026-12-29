@@ -16,6 +16,7 @@ import Foundation
                 return
             }
         }
+        testCapabilities()
         let expectedCards = try BRCatalog.decode(BRCatalog.fixture)
         var session = BRSession()
         session.start()

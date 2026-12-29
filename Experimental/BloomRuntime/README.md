@@ -2,6 +2,33 @@
 
 Esta IPA usa una app de prueba independiente, `com.adrifog.bloomruntime.experimental`. Arranca directamente en la misma vista SwiftUI del prototipo. No enlaza el resto de BloomBox. El proyecto anfitrión mantiene la simulación explícita al entrar en Módulos → Experimental → BloomRuntime si se compila sin el adaptador.
 
+## Pruebas de presentación y apertura externa
+
+**Pruebas** está en la barra de navegación de BloomRuntime. La lectura de la pantalla principal indica la última respuesta validada de CPython o el modo Swift. **Probar WebKit** usa solo las tres fichas ficticias que ya incluye Swift. Es independiente de la lectura del intérprete. Toca una ficha y luego «Volver al catálogo». La prueba espera `didFinish` de cada documento y descarta eventos de pantallas anteriores. No comprueba por sí sola la legibilidad ni VoiceOver.
+
+### Compatibilidad de interfaz
+
+| Función del entorno externo | Alcance en BloomRuntime |
+| --- | --- |
+| Ventana web, ajuste de tamaño, apariencia y navegación | SwiftUI y WKWebView local con estilo claro y oscuro, lista, detalle y regreso. Probar rotación y texto grande en el dispositivo. |
+| Estado, preguntas y cancelación | Estados nativos de carga, error, pausa y confirmación. Sin sondeo de un servicio, teclado de terminal, servidor local ni ejecución de JavaScript. |
+| Presentación tras volver de otra app | Al perder actividad se retira la vista de prueba y se descarta la confirmación pendiente. La lectura se reanuda solo a petición. Volver al primer plano no acredita un resultado externo. |
+| Varias ventanas, automatizaciones, comandos, archivos compartidos y módulos | Fuera de alcance. La app no necesita a-Shell para leer datos ni mostrar la prueba. |
+| Identidad, disponibilidad y estado de BariStore | No se encontró una consulta pública de preparación ni un acuse de BariStore para esta apertura. Solo se muestra la respuesta de iOS o la falta de respuesta. |
+
+**Elegir a-Shell** o **Elegir a-Shell mini** muestra la confirmación antes de salir. Cada anfitrión tiene un único destino de inicio documentado en [BariStore Shortcuts](https://github.com/barismd/BariStore/blob/068828d45fb95052b9afba6e83bc3da55b6a2e5e/docs/shortcut.md#L35-L42). No se usa el esquema compartido, que puede resolver a otra variante. El esquema personalizado no autentica al receptor. Elige solo un entorno de confianza que ya hayas configurado. No se envían parámetros, fichas, archivos, credenciales ni enlaces de retorno. No hay segundo intento automático.
+
+`OpenURLAction` devuelve si el sistema aceptó la petición. Un rechazo puede tener varias causas. Tras 15 segundos sin respuesta se muestra «Sin respuesta» y se ignoran respuestas tardías. No hay sondeo mediante `canOpenURL` ni ampliación del plist. La app externa conserva sus propios permisos y consentimiento. No se observa su actividad. Si cambia el contrato documentado, revisar las dos constantes y los tests antes de otra compilación.
+
+Fuentes revisadas junto con el contrato de apertura
+
+- [Página y ciclo de vida de BariStore](https://github.com/barismd/BariStore/blob/068828d45fb95052b9afba6e83bc3da55b6a2e5e/docs/how-it-works.md#the-store-page). Su interfaz interna no es un protocolo público entre apps.
+- [a-Shell](https://github.com/holzschu/a-shell/blob/f3ccaa5023adf8e9c8a24350a565deed5acb9988/README.md) documenta ventanas, VoiceOver, archivos y Atajos. No se incorpora su código ni el de BariStore.
+
+### Pruebas físicas pendientes para estas fases
+
+Con una futura compilación autorizada, repite la comprobación de lectura de abajo. Abre Pruebas, recorre la muestra, reiníciala a mitad de carga y verifica que al volver del fondo quede en pausa. Comprueba con VoiceOver y texto grande que los dos botones de elección y la confirmación se distingan. Cancelar o salir durante la confirmación no debe abrir nada. Sin anfitrión comprueba el rechazo. Con el entorno de confianza de tu elección confirma solo la apertura y vuelve. Comprueba que no se muestre éxito interno. No es necesario realizar ninguna otra operación externa.
+
 ## Prueba en el iPhone
 
 1. Abre **BR Experimental** sin conexión. Busca «CPython 3.13.18 · Lectura 1» en verde. «Adaptador incluido» por sí solo no acredita una lectura. Esta IPA exige la versión exacta y muestra un error si falla. Una biblioteca dinámica ausente impide el arranque.
