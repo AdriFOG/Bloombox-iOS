@@ -633,6 +633,17 @@ struct BloomBoxModulesPanel: View {
             if module == .experimental {
                 VStack(alignment: .leading, spacing: 12) {
                     BloomClassicExperimentsHeading()
+                    NavigationLink {
+                        BloomRuntimeView()
+                    } label: {
+                        Label("BloomRuntime · Catálogo de prueba", systemImage: "rectangle.stack")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .accessibilityIdentifier("bloombox.experiments.bloomruntime")
+                    Text("Tres fichas ficticias para explorar sin conexión. Solo lectura.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Divider()
                     Picker("Idioma de BloomBox", selection: $preferredLanguage) {
                         Text("Automático (iPhone)").tag("system")
                         Text("Español").tag("es")
