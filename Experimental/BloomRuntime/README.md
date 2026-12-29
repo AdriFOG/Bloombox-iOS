@@ -52,3 +52,7 @@ Con una futura compilación autorizada, repite la comprobación de lectura de ab
 ## Verificación local
 
 En Linux con Swift, Clang y CPython 3.13 de desarrollo, ejecuta `bash Tests/BloomRuntime/test.sh`. Para probar también el diseño offline con Playwright y Chromium locales, antepón `BR_BROWSER=1`. La variable BR_TEST_STDLIB permite probar la misma selección de módulos de la IPA. Compara tamaño comprimido y sin comprimir con `unzip -l`, tiempo hasta la primera lectura con Instruments y memoria al repetir lecturas en dispositivo.
+
+## Registro de compilación de prueba
+
+- 29 de diciembre de 2026: compilación autorizada para validar el diagnóstico y la apertura externa de las fases 2 y 3 (base `e6482acf`).
