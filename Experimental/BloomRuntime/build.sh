@@ -82,11 +82,20 @@ else
     "$hostpython" -Ic 'import subprocess,sys
 subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=300, check=True)' "$id"
     xcrun simctl install "$id" "$app"
-    xcrun simctl launch --stdout="$work/out.log" --stderr="$work/err.log" "$id" com.adrifog.bloomruntime.experimental
-    for attempt in {1..75}; do
-        if grep -F 'BR_SIMULATOR_OK CPython 3.13.18 + WebKit' "$work/out.log"; then exit 0; fi
+    # Capture the Simulator's console on the host. A host temp path passed as
+    # --stdout is not reliably visible to the simulated process.
+    console="$work/console.log"
+    xcrun simctl launch --console "$id" com.adrifog.bloomruntime.experimental > "$console" 2>&1 &
+    connection=$!
+    for attempt in {1..150}; do
+        if grep -F 'BR_SIMULATOR_OK CPython 3.13.18 + WebKit' "$console"; then
+            xcrun simctl terminate "$id" com.adrifog.bloomruntime.experimental
+            wait "$connection" || true
+            exit 0
+        fi
+        kill -0 "$connection" 2>/dev/null || break
         sleep 1
     done
-    tail -n 25 "$work/out.log" "$work/err.log"
+    tail -n 30 "$console"
     exit 1
 fi

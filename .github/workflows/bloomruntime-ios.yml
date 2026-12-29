@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bloomruntime-experimental-arm-sim
+  group: bloomruntime-experimental-${{ contains(github.event.head_commit.message, 'simulator only') && 'test' || 'full' }}
   cancel-in-progress: false
 
 jobs:
@@ -16,12 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - sdk: iphoneos
-            runner: macos-26-intel
-          - sdk: iphonesimulator
-            runner: macos-26
-    runs-on: ${{ matrix.runner }}
+        sdk: ${{ fromJSON(contains(github.event.head_commit.message, 'simulator only') && '["iphonesimulator"]' || '["iphoneos","iphonesimulator"]') }}
+    runs-on: macos-26-intel
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
