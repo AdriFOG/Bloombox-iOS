@@ -22,7 +22,6 @@ print(next((d["udid"] for k in sorted(devices,reverse=True) if ".iOS-" in k
             exit 0
         fi
         echo "Simulator $id ($arch)"
-        xcrun simctl boot "$id" || echo "Checking whether already booted after compilation"
         ;;
     *) exit 2 ;;
 esac
@@ -79,8 +78,9 @@ if [ "$sdk" = iphoneos ]; then
     "$hostpython" -IB "$demo/package.py" verify "$ipa" "$GITHUB_SHA" "$work/src"
     shasum -a 256 BloomRuntime-Experimental.ipa | tee BloomRuntime-Experimental.ipa.sha256
 else
+    xcrun simctl boot "$id" || echo "Checking boot status"
     "$hostpython" -Ic 'import subprocess,sys
-subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=300, check=True)' "$id"
+subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=480, check=True)' "$id"
     xcrun simctl install "$id" "$app"
     # Capture the Simulator's console on the host. A host temp path passed as
     # --stdout is not reliably visible to the simulated process.

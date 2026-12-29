@@ -12,7 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 APP = "Payload/BloomRuntime.app/"
 ID = "com.adrifog.bloomruntime.experimental"
-STD = """abc codecs io keyword operator reprlib types enum functools copyreg
+STD = """_apple_support abc codecs io keyword operator reprlib types enum functools copyreg
 _collections_abc linecache encodings/__init__ encodings/aliases encodings/utf_8
 encodings/ascii encodings/latin_1 json/__init__ json/decoder json/encoder json/scanner
 re/__init__ re/_casefix re/_compiler re/_constants re/_parser collections/__init__""".split()
@@ -64,6 +64,7 @@ def verify(ipa, commit, source=None):
         expected = set(LOCAL) | set(FILES) | {"Info.plist", "BloomRuntimeDev", FW+"Python", FW+"Info.plist"}
         assert set(names) == {APP + n for n in expected}
         assert all(f.external_attr >> 28 != 10 for f in archive.infolist())
+        assert "BloomRuntime/lib/python3.13/_apple_support.py" in FILES
         for name, path in LOCAL.items():
             assert archive.read(APP + name) == path.read_bytes()
         if source:
