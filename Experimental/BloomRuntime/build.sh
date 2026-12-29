@@ -22,6 +22,7 @@ print(next((d["udid"] for k in sorted(devices,reverse=True) if ".iOS-" in k
             exit 0
         fi
         echo "Simulator $id ($arch)"
+        xcrun simctl boot "$id" || echo "Checking whether already booted after compilation"
         ;;
     *) exit 2 ;;
 esac
@@ -78,13 +79,14 @@ if [ "$sdk" = iphoneos ]; then
     "$hostpython" -IB "$demo/package.py" verify "$ipa" "$GITHUB_SHA" "$work/src"
     shasum -a 256 BloomRuntime-Experimental.ipa | tee BloomRuntime-Experimental.ipa.sha256
 else
-    xcrun simctl bootstatus "$id" -b
+    "$hostpython" -Ic 'import subprocess,sys
+subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=300, check=True)' "$id"
     xcrun simctl install "$id" "$app"
     xcrun simctl launch --stdout="$work/out.log" --stderr="$work/err.log" "$id" com.adrifog.bloomruntime.experimental
     for attempt in {1..75}; do
         if grep -F 'BR_SIMULATOR_OK CPython 3.13.18 + WebKit' "$work/out.log"; then exit 0; fi
         sleep 1
     done
-    tail -25 "$work/out.log" "$work/err.log"
+    tail -n 25 "$work/out.log" "$work/err.log"
     exit 1
 fi

@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bloomruntime-experimental
+  group: bloomruntime-experimental-arm-sim
   cancel-in-progress: false
 
 jobs:
@@ -16,8 +16,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: [iphoneos, iphonesimulator]
-    runs-on: macos-26-intel
+        include:
+          - sdk: iphoneos
+            runner: macos-26-intel
+          - sdk: iphonesimulator
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6

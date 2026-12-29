@@ -32,6 +32,17 @@ def stage(source, app, platform):
         target = app / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
+    # CPython's mobile make target substitutes the *build* interpreter's patch
+    # version. Keep the upstream credits, but describe the actual target.
+    plist = app / FW / "Info.plist"
+    if plist.is_file():
+        framework = plistlib.loads(plist.read_bytes())
+        assert framework["CFBundleShortVersionString"] == "3.13"
+        _, separator, credits = framework["CFBundleLongVersionString"].partition(",")
+        assert separator and "Python Software Foundation" in credits
+        framework["CFBundleLongVersionString"] = "3.13.18," + credits
+        framework["CFBundleSupportedPlatforms"] = [platform]
+        plist.write_bytes(plistlib.dumps(framework))
     info = dict(CFBundleDisplayName="BR Experimental", CFBundleName="BloomRuntime",
                 CFBundleVersion=os.environ.get("GITHUB_RUN_NUMBER", "1"),
                 CFBundleShortVersionString="0.1.0", CFBundleIdentifier=ID,
@@ -66,6 +77,9 @@ def verify(ipa, commit, source=None):
         framework = plistlib.loads(archive.read(APP + FW + "Info.plist"))
         assert framework["CFBundleExecutable"] == "Python" and framework["CFBundlePackageType"] == "FMWK"
         assert framework["CFBundleShortVersionString"] == "3.13"
+        assert framework["CFBundleLongVersionString"].startswith("3.13.18,")
+        assert framework["CFBundleSupportedPlatforms"] == ["iPhoneOS"]
+        assert framework["MinimumOSVersion"] == "16.0"
         for name, kind in (("BloomRuntimeDev", 2), (FW + "Python", 6)):
             data = archive.read(APP + name)
             magic, cpu, _, filetype, count = struct.unpack_from("<5I", data)
