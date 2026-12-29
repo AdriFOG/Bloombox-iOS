@@ -4409,7 +4409,7 @@ struct BloomBoxHomeScreen: View {
     }
 
     private func removeFromHome(_ key: String) {
-        guard key != key != Self.installKey else { return }
+        guard key != Self.installKey else { return }
         withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
             layout.hide(key)
             reconcile()
