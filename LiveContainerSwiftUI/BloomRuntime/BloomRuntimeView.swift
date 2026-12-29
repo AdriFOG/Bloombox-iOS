@@ -9,10 +9,18 @@ struct BloomRuntimeView: View {
         let ticket = session.generation
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Label(BREngine.linked.label, systemImage: "shippingbox")
-                    .font(.subheadline.weight(.semibold))
-                Text("Datos ficticios · Solo lectura · Sin conexión")
-                    .font(.footnote).foregroundStyle(.secondary)
+                if case .visible(let catalog, _) = session.phase,
+                   let version = catalog.runtime, let n = catalog.reading {
+                    Label("CPython \(version) · Lectura \(n)", systemImage: "checkmark.circle.fill")
+                        .font(.headline).foregroundStyle(Color.green)
+                    Button { session.start() } label: {
+                        Label("Volver a leer", systemImage: "arrow.clockwise")
+                    }.buttonStyle(.bordered).accessibilityIdentifier("bloomruntime.reread")
+                } else {
+                    Label(BREngine.linked.label, systemImage: "shippingbox")
+                        .font(.subheadline.weight(.semibold))
+                }
+                Text("Experimental · Solo lectura · Sin conexión").font(.footnote).foregroundStyle(.secondary)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -42,10 +50,11 @@ struct BloomRuntimeView: View {
         }
         .navigationTitle("BloomRuntime")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if scene == .active { session.start() } else { session.stop() } }
+        .onAppear { if scene == .active { session.start() } }
         .onDisappear { session.stop() }
         .onChange(of: scene) { next in
-            if next != .active { session.stop() }
+            if next == .active && session.phase == .idle { session.start() }
+            if next != .active && session.phase != .idle { session.stop() }
         }
         .task(id: ticket) {
             guard ticket == session.generation, session.phase == .loading, scene == .active else { return }
@@ -124,6 +133,14 @@ private struct BRWebPage: UIViewRepresentable {
             if case .tap(let address) = decision { page.follow(address) }
         }
 
+#if targetEnvironment(simulator) && BR_EXPERIMENT
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if page.html.contains("27cceacd") && page.html.contains("Madeira") && page.html.contains("Laboratorio") {
+                print("BR_SIMULATOR_OK CPython 3.13.18 + WebKit")
+                fflush(stdout)
+            }
+        }
+#endif
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { page.failed() }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             page.failed()

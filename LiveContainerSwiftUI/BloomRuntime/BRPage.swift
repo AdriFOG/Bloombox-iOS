@@ -14,6 +14,9 @@ enum BRPage {
         func tile(_ item: BRCard) -> String {
             let symbol: String
             switch item.id {
+            case .public1: symbol = "M"
+            case .public2: symbol = "L"
+            case .public3: symbol = "S"
             case .garden: symbol = "✿"
             case .orbit: symbol = "◌"
             case .tempo: symbol = "◷"
@@ -27,13 +30,17 @@ enum BRPage {
         let body: String
         switch route {
         case .catalog:
-            body = "<h1>Explorar</h1><p>Elige una ficha para ver sus detalles.</p>" +
-                catalog.items.map { item in
+            func rows(publicData: Bool) -> String {
+                catalog.items.filter { $0.id.rawValue.hasPrefix("public") == publicData }.map { item in
                     """
                     <a class="row" href="\(BRRoute.detail(item.id).address)">\(tile(item))
                     <span aria-hidden="true">›</span></a>
                     """
                 }.joined()
+            }
+            let source = catalog.runtime == nil ? "" :
+                "<h1>BariStore</h1><p>Muestra pública · Copia local 27cceacd</p>" + rows(publicData: true)
+            body = source + "<h1>Laboratorio</h1><p>Fichas ficticias para comparar.</p>" + rows(publicData: false)
         case .detail(let id):
             guard let item = catalog.items.first(where: { $0.id == id }) else { return "" }
             body = """
@@ -61,6 +68,7 @@ enum BRPage {
         .row{background:var(--panel);border-radius:20px;margin:10px 0;padding:15px}
         .row:active{opacity:.72}
         .icon{width:48px;height:48px;flex:none;display:grid;place-items:center;border-radius:15px;font-size:32px;color:#271940}
+        .public1,.public2,.public3{background:#ffe0bc;font-weight:700;font-size:22px}
         .garden{background:#bef5cb}.orbit{background:#cbbaff}.tempo{background:#ffdbac}
         .meta{flex:1;min-width:0}small{display:block;margin-top:4px}
         .back{color:var(--accent);font-weight:600}article h1{margin-top:24px;font-size:1.2em}

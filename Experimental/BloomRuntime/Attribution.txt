@@ -1,0 +1,15 @@
+BloomRuntime Experimental 0.1.0
+Original BloomBox contributions (c) 2026 adri23rep-stack
+Project: https://github.com/adri23rep-stack/BloomBox
+Experimental modifications: https://github.com/AdriFOG/Bloombox-iOS/tree/feature/bloomruntime-prototype
+See BloomBox-LICENSE.txt and AdditionalTerms.md. Exact revision in BloomRuntimeBuildCommit.
+
+CPython 3.13.18, Python Software Foundation and contributors.
+https://www.python.org/downloads/release/python-31318/
+Unmodified upstream source compiled for iOS with a reduced library selection.
+See CPython-LICENSE.txt for the complete upstream license and notices.
+
+Public catalogue facts: barismd/BariStore, apps.json, revision
+27cceacd103bdd779b7e64994a66ed8623bd712d. Three names, versions and dates.
+No BariStore software, descriptions, artwork or third-party packages included.
+Names identify their respective projects. No affiliation or endorsement implied.

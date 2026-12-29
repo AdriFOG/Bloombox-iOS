@@ -640,7 +640,7 @@ struct BloomBoxModulesPanel: View {
                             .font(.subheadline.weight(.semibold))
                     }
                     .accessibilityIdentifier("bloombox.experiments.bloomruntime")
-                    Text("Tres fichas ficticias para explorar sin conexión. Solo lectura.")
+                    Text("Catálogo local y fichas de prueba. Solo lectura.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Divider()

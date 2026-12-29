@@ -7,12 +7,12 @@ import Foundation
         let expected: BREngine = mode == "stub" ? .fixture : .python313
         precondition(BREngine.linked == expected)
 
-        if mode == "missing" {
+        if mode == "missing" || mode == "broken" {
             do {
                 _ = try await BRCatalog.load()
                 fatalError("A broken package must not fall back silently")
             } catch BRCatalog.Failure.runtime {
-                print("PASS missing bundled package, no fallback")
+                print("PASS \(mode) bundled package, no fallback")
                 return
             }
         }
@@ -21,7 +21,15 @@ import Foundation
         session.start()
         let ticket = session.generation
         let catalog = try await BRCatalog.load()
-        precondition(catalog == expectedCards && catalog.items.count == 3)
+        if mode == "python" {
+            precondition(catalog.items.count == 6 && Array(catalog.items.suffix(3)) == expectedCards.items)
+            precondition(catalog.items.prefix(3).map(\.title) == ["Madeira", "LinuxRunner", "Stremio"])
+            precondition(catalog.runtime?.hasPrefix("3.13.") == true && catalog.reading == 1)
+            let again = try await BRCatalog.load()
+            precondition(again.items == catalog.items && again.reading == 2)
+        } else {
+            precondition(catalog == expectedCards && catalog.items.count == 3)
+        }
         session.receive(.success(catalog), generation: ticket)
         precondition(session.phase == .visible(catalog, .catalog))
         let html = BRPage.html(catalog, route: .catalog)
@@ -102,7 +110,7 @@ import Foundation
         precondition(BRPythonCatalog(&byte, 1) == -1 && byte == 87)
         try await withThrowingTaskGroup(of: BRCatalog.self) { group in
             for _ in 0..<12 { group.addTask { try await BRCatalog.load() } }
-            for try await result in group { precondition(result == expectedCards) }
+            for try await result in group { precondition(result.items == catalog.items && result.runtime == catalog.runtime) }
         }
         print("PASS \(mode) · entry, presentation, routes, validation, cancellation, retry and isolation")
     }

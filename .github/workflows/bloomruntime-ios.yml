@@ -1,0 +1,43 @@
+name: BloomRuntime Experimental
+on:
+  push:
+    branches: [feature/bloomruntime-prototype]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bloomruntime-experimental
+  cancel-in-progress: false
+
+jobs:
+  demo:
+    if: startsWith(github.event.head_commit.message, 'Build BloomRuntime')
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [iphoneos, iphonesimulator]
+    runs-on: macos-26-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Build pinned CPython and validate demo
+        run: bash Experimental/BloomRuntime/build.sh "${{ matrix.sdk }}"
+      - uses: actions/upload-artifact@v4
+        if: matrix.sdk == 'iphoneos'
+        with:
+          name: BloomRuntime-Experimental
+          path: |
+            BloomRuntime-Experimental.ipa
+            BloomRuntime-Experimental.ipa.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

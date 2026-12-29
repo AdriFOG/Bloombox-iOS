@@ -26,12 +26,15 @@ assert 'PyImport_ImportModule("bloomruntime_catalog")' in native
 assert "PyConfig_InitIsolatedConfig" in native
 assert "config.module_search_paths_set = 1" in native
 package = Path("Experimental/BloomRuntime/bloomruntime_catalog")
-assert {p.name for p in package.iterdir()} == {"__init__.py"}
+assert {p.name for p in package.iterdir()} == {"__init__.py", "public.json"}
 raw = (package / "__init__.py").read_bytes()
-# A reviewed change to the release resource requires updating this pin.
-assert hashlib.sha256(raw).hexdigest() == "1f0696a4697dc09886702b25f1ec07e02f00a617fe9a26ee30ed0a45b06a6174"
+assert hashlib.sha256(raw).hexdigest() == "a0a6ecdcb1de5298ca0cbd51b92546e9286a828631ee9a9051a1cfd816c0fb10"
+assert hashlib.sha256((package / "public.json").read_bytes()).hexdigest() == "21b3cb650694ea7b80f4d21ac94137899ea28bac2e05caf2ba1930e985b87ea2"
 tree = ast.parse(raw)
-assert [n.name for n in ast.walk(tree) if isinstance(n, ast.alias)] == ["json"]
+assert [n.name for n in ast.walk(tree) if isinstance(n, ast.alias)] == ["json", "sys"]
 assert [n.name for n in tree.body if isinstance(n, ast.FunctionDef)] == ["catalog_v1"]
-assert {ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)} == {"json.dumps", "dict"}
+opens = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "open"]
+assert len(opens) == 1 and ast.literal_eval(opens[0].args[1]) == "rb"
+assert "BloomRuntimeView()" in (package.parent / "DemoApp.swift").read_text()
+assert '#if BR_EXPERIMENT' in native and 'decoded.runtime == "3.13.18"' in native
 print("PASS Experimental → BloomRuntime, fixed package and WebKit policy")
