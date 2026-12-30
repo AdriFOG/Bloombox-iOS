@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import _bloom_ios as ios
 import operations
+import memory_guard
 import packages_adapter
 from versions import Failure, PINS, activate, download, selected, verify
 
@@ -130,14 +131,25 @@ def connect():
     modules.safe_mode()
     update.newer_available = lambda: None
     update.download_and_replace = blocked
+    app.App = memory_guard.protect(app.App)
     app.App.give_certificate = lambda *args: False
     install.reads_pairing_file = lambda kind: False
     install.place_pairing_file = blocked
     install.takes_certificate = lambda kind: False
     # Certain installers request a private P12 inside the signed IPA. Never
     # allow a key or pairing record to travel as part of a renewal either.
-    install.alt_certificate = lambda *args: []
-    app.App._authorize_handoff = lambda self, entry: blocked
+    def no_export(*args):
+        return []
+
+    install.alt_certificate = no_export
+
+    def deny_transfer(kind, *args):
+        # The combined host contains a SideStore framework. There is no
+        # certificate payload: the embedding provider returns an empty list.
+        if kind != "certificate" or install.alt_certificate is not no_export:
+            blocked()
+
+    app.App._authorize_handoff = lambda self, entry: deny_transfer
     original = web.action
 
     def constrained(instance, request, window):
@@ -203,6 +215,7 @@ def command(r):
     op = r["op"]
     if op == "initialize":
         root = Path(r["root"])
+        memory_guard.configure(r.get("host"))
         os_version, languages = r["ios"], r["languages"]
         os.environ["BARISTORE_HOME"] = str(root / "Data")
         (root / "Data").mkdir(mode=0o700, exist_ok=True)
@@ -258,8 +271,11 @@ def command(r):
         token = r["token"]
         if op == "inspect":
             return {"package": packages_adapter.inspect(root, token)}
+        signer = r["signer"]
+        memory = r.get("memory") is True
+        host_only = r.get("hostOnly") is True
         operation = operations.Operation()
-        return operation.start(lambda task: packages_adapter.run(task, root, token, op, r["signer"]))
+        return operation.start(lambda task: packages_adapter.run(task, root, token, op, signer, memory, host_only))
     if op == "refresh":
         connect()
         operation = operations.Operation()

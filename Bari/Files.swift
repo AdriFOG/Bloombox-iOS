@@ -8,6 +8,7 @@ struct Package: Decodable, Identifiable {
         let name: String
     }
     var id: String { token }
+    let host: Bool
     let token: String
     let title: String
     let identifier: String
@@ -83,14 +84,22 @@ struct IPAControls: View {
                     }
                 Button("Descartar copia firmada", role: .destructive) { model.discardOutput() }
             } else {
-                Button {
-                    model.installing = true
-                    importing = true
-                } label: { Label("Instalar", systemImage: "arrow.down.app") }
+                if model.ramOnly {
+                    Text("Usa la IPA completa de BloomBox y el mismo equipo de Apple. Se revisarán los perfiles de BloomBox y LiveProcess antes de exportar. La instalación actual queda intacta.")
+                        .font(.footnote)
+                } else {
+                    Toggle("Solicitar RAM+ (Increased Memory Limit)", isOn: $model.memory)
+                    Text("Si BariStore ya lo solicita en sus ajustes, también se comprobará. Un perfil sin el permiso detiene la operación.")
+                        .font(.footnote)
+                    Button {
+                        model.installing = true
+                        importing = true
+                    } label: { Label("Instalar", systemImage: "arrow.down.app") }
+                }
                 Button {
                     model.installing = false
                     importing = true
-                } label: { Label("Firmar", systemImage: "signature") }
+                } label: { Label(model.ramOnly ? "Elegir y firmar BloomBox con RAM+" : "Firmar", systemImage: "signature") }
                 Text("Instalar agrega la app a iOS. Firmar crea una copia para guardar en Archivos.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -99,16 +108,18 @@ struct IPAControls: View {
             guard case let .success(url) = choice else { return }
             Task { await model.inspect(url) }
         }
-        .confirmationDialog(model.installing ? "Instalar en el iPhone" : "Firmar sin instalar",
+        .confirmationDialog(model.installing && model.package?.host != true ? "Instalar en el iPhone" : "Firmar sin instalar",
             isPresented: Binding(get: { model.package != nil },
                                  set: { if !$0 { model.package = nil } }),
             titleVisibility: .visible, presenting: model.package) { item in
                 ForEach(item.signers) { signer in
-                    Button((model.installing ? "Instalar con " : "Firmar con ") + signer.name) {
+                    let install = model.installing && !item.host
+                    Button((install ? "Instalar con " : "Firmar con ") + signer.name) {
                         Task {
-                            model.message = model.installing ? "Instalando…" : "Firmando…"
-                            await model.run(model.installing ? "install" : "sign",
-                                            ["token":item.token, "signer":signer.id])
+                            model.message = install ? "Instalando…" : "Firmando…"
+                            await model.run(install ? "install" : "sign",
+                                            ["token":item.token, "signer":signer.id, "memory":model.memory,
+                                             "hostOnly":model.ramOnly])
                         }
                     }
                 }
@@ -118,7 +129,9 @@ struct IPAControls: View {
                     }
                 }
             } message: { item in
-                Text("\(item.title) \(item.version)\n\(item.identifier)")
+                Text("\(item.title) \(item.version)\n\(item.identifier)" + (item.host
+                    ? "\nSolo se creará una copia de BloomBox con RAM+. Se necesitan perfiles propios para las extensiones. Actualiza desde fuera para evitar interrumpir la firma."
+                    : model.memory ? "\nSe solicitará RAM+." : ""))
             }
     }
 }

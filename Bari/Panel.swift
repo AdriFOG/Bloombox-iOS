@@ -100,6 +100,10 @@ final class SigningModel: ObservableObject {
         initialRequestHandled = true
         let item = context?.inputItems.first as? NSExtensionItem
         let route = item?.userInfo?["BloomDestination"] as? String ?? "panel"
+        if route == "ram" {
+            ramOnly = true
+            memory = true
+        }
         if ["installIPA", "signIPA"].contains(route) {
             installing = route == "installIPA"
             let type = "com.bloombox.ipa-archive"
@@ -123,6 +127,8 @@ final class SigningModel: ObservableObject {
         await run("page")
     }
     @Published var installing = false
+    @Published var memory = false
+    @Published var ramOnly = false
     @Published var package: Package?
     @Published var output: URL?
     @Published var generation = UUID()
@@ -146,6 +152,7 @@ final class SigningModel: ObservableObject {
             attributes.isExcludedFromBackup = true
             try directory.setResourceValues(attributes)
             let result = try await Engine.request(["op":"initialize", "root":directory.path,
+                "host":Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().path,
                 "languages":Locale.preferredLanguages, "ios":UIDevice.current.systemVersion])
             receive(result)
             unlocked = result.error == nil

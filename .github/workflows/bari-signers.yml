@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bloom-dual-signers
+  group: bloom-dual-signers-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,6 +37,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 Tests/branding-tests/test_versions.py
+          python3 Tests/ipa-file-routing/test_routing.py
+          swiftc LiveContainerSwiftUI/Utilities/BloomBoxRAMValidation.swift Tests/ram-validation/main.swift -o "$RUNNER_TEMP/ram-validation"
+          "$RUNNER_TEMP/ram-validation"
           python3.13 -IB Bari/build.py "$RUNNER_TEMP/Bari"
           gh release download v5.2.1 --repo "$GITHUB_REPOSITORY" --pattern BloomBox-SideStore-unsigned.ipa --dir "$RUNNER_TEMP"
           echo "8a29f257d011374c86f5e87f51f5e79ab3b44ed19341471e3a3f6319e8b5a600  $RUNNER_TEMP/BloomBox-SideStore-unsigned.ipa" | shasum -a 256 -c -

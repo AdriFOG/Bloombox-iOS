@@ -331,7 +331,50 @@ struct BloomBoxRAMPlusView: View {
     @AppStorage("BloomBoxRAMPlusExperimentalControls", store: LCUtils.appGroupUserDefault)
     private var experimentalControlsEnabled = false
 
+    @AppStorage(BBSigner.key) private var signer = ""
     var body: some View {
+        if signer == BBSigner.bari.rawValue {
+            bariRAM
+        } else {
+            legacyRAM
+        }
+    }
+
+    private var bariRAM: some View {
+        Form {
+            Section("Instalación actual") {
+                if ram.validation.confirmed {
+                    Label("RAM+ activa en BloomBox", systemImage: "checkmark.seal.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    Label("RAM+ sin confirmar", systemImage: "questionmark.circle")
+                }
+                check("Permiso del proceso BloomBox", ram.validation.runtimeGranted)
+                check("Permiso incluido en el perfil", ram.validation.profileGranted)
+                check("Perfil vigente", ram.validation.profileCurrent)
+                check("Perfil corresponde a esta app", ram.validation.profileMatches)
+                check("Firma de LiveProcess", ram.extensionSigned)
+                Text("LiveProcess se comprueba por separado. Esta vista puede verificar su firma, pero no el consumo de memoria en otra ventana.")
+                    .font(.footnote)
+                Button("Volver a comprobar") { ram.refresh() }
+            }
+            Section("Increased Memory Limit · BariStore") {
+                Text("1. Respalda tus datos. Elige la IPA completa de esta edición y usa el mismo equipo de Apple. BariStore pedirá RAM+ al firmar. Los perfiles individuales pueden ocupar App IDs.")
+                BBPanelLink("Preparar una copia con RAM+", "signature", "ram")
+                Text("2. Guarda la copia en Archivos y termina la operación. Actualiza desde otro instalador que respete la firma, los identificadores y las extensiones. No desinstales BloomBox. Si pide borrar la app o cambiar su identidad, cancela.")
+                Text("3. Abre BloomBox de nuevo y comprueba aquí que iOS aplicó el permiso. Una IPA firmada todavía no lo activa.")
+            }
+            Section("Otras apps de iOS") {
+                Text("En Firmas activa Solicitar RAM+ antes de instalar. Revisa el perfil en Registradas por BariStore.")
+                BBSigningAccess()
+            }
+        }
+        .navigationTitle("RAM+")
+        .onAppear { ram.refresh() }
+        .onChange(of: scenePhase) { state in if state == .active { ram.refresh() } }
+    }
+
+    private var legacyRAM: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {

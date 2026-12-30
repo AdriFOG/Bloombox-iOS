@@ -1,6 +1,7 @@
 """Run with python3.13 -IB Tests/Bari/check.py /path/to/official/commit.zip 1.7.5."""
 import json
 import os
+import plistlib
 import shutil
 import uuid
 import zipfile
@@ -85,6 +86,54 @@ def sign_and_install(root, external):
         renewal.assert_called_once_with(sample.bundle_id)
     install.save_installed(old)
     print("PASS synthetic identity, signed IPA and simulated device install")
+    assert call("sign", token=choose(), signer=signer.serial, memory=True)["working"]
+    denied = result()
+    assert denied.get("error") and denied["fallback"] and not denied.get("output"), denied
+    test_ram(root, fixtures)
+
+
+def test_ram(root, fixtures):
+    from baristore import install, enterprise, app
+    import memory_guard
+    team, ident = "ENTTEAM123", "org.bloom.sample"
+    def profile(bundle_id, grant):
+        values = {"application-identifier": team + "." + bundle_id, "com.apple.developer.team-identifier": team,
+                  install.INCREASED_MEMORY: grant}
+        return fixtures.profile(fixtures.Enterprise.cert, Entitlements=values)
+    certificate = enterprise.save(fixtures.Enterprise.p12, "secret", profile(ident, True), fixtures.UDID)
+    plug_ids = {name + ".appex": ident + "." + name for name in ("LiveProcess", "BloomBari")}
+    for key, value in plug_ids.items():
+        enterprise.add_extension_profile(certificate.serial, profile(value, key == "LiveProcess.appex"), fixtures.UDID)
+    installed = dict(team=team, id=ident, extensions=plug_ids, groups=set())
+    def build():
+        token = str(uuid.uuid4())
+        path = root / "Inbox" / (token + ".ipa")
+        shutil.copy(fixtures.app_ipa(ident, "TestHost"), path)
+        with zipfile.ZipFile(path, "a") as archive:
+            for name, value in plug_ids.items():
+                base = "Payload/TestHost.app/PlugIns/" + name + "/"
+                exe = Path(name).stem
+                archive.writestr(base + "Info.plist", plistlib.dumps(dict(CFBundleExecutable=exe,
+                    CFBundleIdentifier=value, CFBundleName=exe, CFBundleShortVersionString="1.0")))
+                archive.writestr(base + exe, fixtures.helpers.macho(0x8000))
+        assert call("inspect", token=token)["package"]["host"]
+        return token
+    with patch.dict(memory_guard.host, installed), patch.object(app.App, "install_ready") as install_ready:
+        assert call("install", token=build(), signer=certificate.serial)["working"]
+        assert result().get("error")
+        original = build()
+        assert call("sign", token=original, signer=certificate.serial, hostOnly=True)["working"]
+        ready = result()
+        assert ready.get("output") == original, ready
+        with patch.dict(memory_guard.host, team="OTHER"):
+            assert call("sign", token=build(), signer=certificate.serial, hostOnly=True)["working"]
+            assert result().get("error")
+        enterprise.add_extension_profile(certificate.serial, profile(ident + ".LiveProcess", False), fixtures.UDID)
+        assert call("sign", token=build(), signer=certificate.serial, hostOnly=True)["working"]
+        missing = result()
+        assert missing.get("error") and not missing.get("output"), missing
+        install_ready.assert_not_called()
+    print("PASS RAM+ signed host and LiveProcess, refused partial grant, team change and self-replacement")
 
 
 def test_questions(app):
