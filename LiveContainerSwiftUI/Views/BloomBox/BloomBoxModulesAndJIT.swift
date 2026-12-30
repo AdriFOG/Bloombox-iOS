@@ -1468,7 +1468,7 @@ private struct BloomBoxConnectivityRow: View {
 
 
 
-private struct BBSigningAccess: View {
+struct BBSigningAccess: View {
     @State private var presenting = false
     var body: some View {
         Button { presenting = true } label: {
@@ -1482,7 +1482,7 @@ private struct BBSigningAccess: View {
     }
 }
 
-private struct BBSigningPanel: UIViewControllerRepresentable {
+struct BBSigningPanel: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController { BBFirmas.panel() }
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }

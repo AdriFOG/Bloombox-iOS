@@ -308,6 +308,7 @@ struct LCSettingsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 accountCard
+                glassCard { BBSignerSettings() }
                 NavigationLink(isActive: $showAccounts) {
                     Form {
                         NavigationLink { BloomBoxProfileManagementView() } label: {
