@@ -2218,7 +2218,7 @@ struct BloomBoxMinimalDockSettings: View {
     private var en: Bool { BloomBoxL10n.isEnglish }
 
     var body: some View {
-        Form {
+        BloomSettingsForm {
             SwiftUI.Section {
                 preview.frame(height: 324).allowsHitTesting(false).accessibilityHidden(true)
             }

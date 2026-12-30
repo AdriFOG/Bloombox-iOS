@@ -201,7 +201,7 @@ struct BloomFlowSettingsView: View {
 
     var body: some View {
         let prefs = settings.value
-        Form {
+        BloomSettingsForm {
             Section {
                 Toggle(english ? "Enable BloomFlow" : "Activar BloomFlow",
                        isOn: Binding(get: { settings.enabled }, set: { settings.enabled = $0 }))

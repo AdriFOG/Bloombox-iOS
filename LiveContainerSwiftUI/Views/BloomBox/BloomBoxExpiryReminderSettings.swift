@@ -13,7 +13,7 @@ struct BloomBoxExpiryReminderSettings: View {
     }
 
     var body: some View {
-        Form {
+        BloomSettingsForm {
             Section {
                 Toggle("Contador de caducidad (8 horas)", isOn: Binding(
                     get: { center.enabled },

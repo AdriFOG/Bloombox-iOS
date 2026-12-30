@@ -42,7 +42,7 @@ struct LCDataManagementView : View {
     
     var body: some View {
     
-        Form {
+        BloomSettingsForm {
             Section {
                 if sharedModel.multiLCStatus != 2 {
                     Button {

@@ -596,7 +596,7 @@ private struct BloomDebImportButton: View {
         }
         .sheet(item: $review) { package in
             NavigationView {
-                Form {
+                BloomSettingsForm {
                     Section {
                         Text(verbatim: package.package).font(.headline)
                         Text(verbatim: package.version + " · " + package.architecture)

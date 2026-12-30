@@ -267,7 +267,7 @@ struct BloomBoxTopBarSettings: View {
     }
 
     var body: some View {
-        Form {
+        BloomSettingsForm {
             Section {
                 phonePreview
                 Toggle(en ? "Use iOS status bar" : "Usar barra de iOS", isOn: flag(\.system))

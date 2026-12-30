@@ -230,7 +230,7 @@ struct LCSettingsView: View {
     private var creditsCard: some View {
         let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
         return NavigationLink {
-            BloomBoxCreditsView()
+            BloomBoxCreditsView().modifier(BloomBoxSettingsBackground())
         } label: {
             TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion || performancePhase == .background)) { context in
                 let angle = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 8) * 45
@@ -309,8 +309,8 @@ struct LCSettingsView: View {
             VStack(spacing: 16) {
                 accountCard
                 NavigationLink(isActive: $showAccounts) {
-                    Form {
-                        NavigationLink { BloomBoxProfileManagementView() } label: {
+                    BloomSettingsForm {
+                        NavigationLink { BloomBoxProfileManagementView().modifier(BloomBoxSettingsBackground()) } label: {
                             Label(BloomBoxL10n.pick("Administrar perfiles", "Manage profiles", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.2")
                         }
                         if accountAvailable {
@@ -397,7 +397,7 @@ struct LCSettingsView: View {
         case "minimal":
             let title = BloomBoxL10n.pick("Apariencia de Minimal", "Minimal appearance", useEnglish: en)
             NavigationLink {
-                Form { minimalAppearanceRows }
+                BloomSettingsForm { minimalAppearanceRows }
                     .navigationTitle(title)
                     .navigationBarTitleDisplayMode(.inline)
             } label: {
@@ -632,7 +632,7 @@ struct LCSettingsView: View {
                         }
                         
                         NavigationLink {
-                            LCJITLessDiagnoseView()
+                            LCJITLessDiagnoseView().modifier(BloomBoxSettingsBackground())
                         } label: {
                             Text("lc.settings.jitlessDiagnose".loc)
                         }
@@ -712,7 +712,7 @@ struct LCSettingsView: View {
                         
                         if(sharedModel.multiLCStatus == 2) {
                             NavigationLink {
-                                LCJITLessDiagnoseView()
+                                LCJITLessDiagnoseView().modifier(BloomBoxSettingsBackground())
                             } label: {
                                 Text("lc.settings.jitlessDiagnose".loc)
                             }
@@ -725,7 +725,7 @@ struct LCSettingsView: View {
                 if #available(iOS 16.1, *) {
                     Section {
                         NavigationLink {
-                            LCMultitaskSettingView()
+                            LCMultitaskSettingView().modifier(BloomBoxSettingsBackground())
                         } label: {
                             Text("lc.appBanner.multitask".loc)
                         }
@@ -820,7 +820,7 @@ struct LCSettingsView: View {
     @ViewBuilder private var aboutSettings: some View {
                 Section {
                     NavigationLink {
-                        BloomBoxCreditsView()
+                        BloomBoxCreditsView().modifier(BloomBoxSettingsBackground())
                     } label: {
                         Label(BloomBoxL10n.pick("Créditos y agradecimientos", "Credits and acknowledgments", useEnglish: BloomBoxL10n.isEnglish),
                               systemImage: "heart.text.square")
@@ -848,7 +848,7 @@ struct LCSettingsView: View {
                         }
                 }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .background(Color(UIColor.systemGroupedBackground))
+                    .background(Color.clear)
                     .listRowInsets(EdgeInsets())
                 
                 if sharedModel.developerMode {
@@ -912,7 +912,7 @@ struct LCSettingsView: View {
 
     private var categoryForm: AnyView {
         switch settingsCategory {
-        case .appearance: return AnyView(Form { appearanceSettings })
+        case .appearance: return AnyView(BloomSettingsForm { appearanceSettings })
         case .applications:
             return AnyView(ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -922,21 +922,20 @@ struct LCSettingsView: View {
                         NavigationLink("Gestionar apps y firmas") { BBSignerTools() }
                     }
                     installedBloomBoxApps
-                }.padding()
-            })
-        case .updates: return AnyView(BloomBoxUpdateView(ownsBackdrop: false))
-        case .security: return AnyView(Form { securitySettings })
-        case .advanced: return AnyView(Form { advancedSettings })
-        case .diagnostics: return AnyView(Form { diagnosticSettings })
-        case .about: return AnyView(Form { aboutSettings })
-        case nil: return AnyView(mainSettings)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding()
+            }.modifier(BloomBoxSettingsBackground()))
+        case .updates: return AnyView(BloomBoxUpdateView(ownsBackdrop: false).modifier(BloomBoxSettingsBackground()))
+        case .security: return AnyView(BloomSettingsForm { securitySettings })
+        case .advanced: return AnyView(BloomSettingsForm { advancedSettings })
+        case .diagnostics: return AnyView(BloomSettingsForm { diagnosticSettings })
+        case .about: return AnyView(BloomSettingsForm { aboutSettings })
+        case nil: return AnyView(mainSettings.modifier(BloomBoxSettingsBackground()))
         }
     }
 
     private var settingsPage: some View {
         categoryForm
             .id(settingsCategory)
-            .modifier(BloomBoxSettingsBackground())
             .navigationBarTitle(settingsCategory?.title ?? "lc.tabView.settings".loc, displayMode: .inline)
             .navigationBarItems(leading: settingsBackButton, trailing: settingsCloseButton)
     }
@@ -1281,14 +1280,23 @@ struct LCSettingsView: View {
 }
 
 
-private struct BloomBoxSettingsBackground: ViewModifier {
+struct BloomSettingsForm<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        Form {
+            content().listRowBackground(Color.primary.opacity(0.065))
+        }.modifier(BloomBoxSettingsBackground())
+    }
+}
+
+struct BloomBoxSettingsBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 16.0, *) {
-            content.scrollContentBackground(.hidden)
+            content.frame(maxWidth: .infinity, maxHeight: .infinity).scrollContentBackground(.hidden)
                 .background(BloomBoxUpdateBackdrop().ignoresSafeArea())
                 .toolbarBackground(.hidden, for: .navigationBar)
         } else {
-            content.background(BloomBoxUpdateBackdrop().ignoresSafeArea())
+            content.frame(maxWidth: .infinity, maxHeight: .infinity).background(BloomBoxUpdateBackdrop().ignoresSafeArea())
         }
     }
 }

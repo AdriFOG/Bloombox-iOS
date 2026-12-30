@@ -165,7 +165,7 @@ struct BloomBoxLabView: View {
 
     var body: some View {
         NavigationView {
-            Form {
+            BloomSettingsForm {
                 Section {
                     Label(en ? "Experimental tools" : "Herramientas experimentales", systemImage: "flask.fill")
                         .font(.headline).foregroundStyle(.purple)

@@ -80,7 +80,7 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate {
     let storeName = LCUtils.getStoreName()
 
     var body: some View {
-        Form {
+        BloomSettingsForm {
             Section {
                 InstallAnotherLCButton(lcName: "LiveContainer2", delegate: self)
                 InstallAnotherLCButton(lcName: "LiveContainer3", delegate: self)

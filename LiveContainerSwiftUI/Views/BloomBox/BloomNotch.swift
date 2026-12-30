@@ -113,7 +113,7 @@ struct BloomNotchSettingsView: View {
     }
 
     var body: some View {
-        Form {
+        BloomSettingsForm {
             Section {
                 Picker(tr("Estilo", "Style"), selection: $choices.style) {
                     Text("BloomNotch").tag(BloomNotchPreferences.Style.notch)

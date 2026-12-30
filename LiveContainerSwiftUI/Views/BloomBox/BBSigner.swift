@@ -107,7 +107,7 @@ struct BBPanelLink: View {
 
 struct BBBariTools: View {
     var body: some View {
-        Form {
+        BloomSettingsForm {
             Section("Firmas") {
                 BBSigningAccess()
                 BBPanelLink("Mis apps y actualizaciones", "square.grid.2x2", "apps")
@@ -169,7 +169,7 @@ struct BBSignerTools: View {
         if choice == BBSigner.bari.rawValue {
             BBBariTools()
         } else {
-            Form {
+            BloomSettingsForm {
                 Section("Apps y firma") {
                     SideStoreLink("Mis apps y renovación", "arrow.clockwise", .apps)
                     SideStoreLink("Repositorios", "shippingbox", .sources)

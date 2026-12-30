@@ -21,7 +21,7 @@ struct LCStorageManagementView: View {
     }
 
     var body: some View {
-        Form {
+        BloomSettingsForm {
             LCStorageSummarySection(
                 breakdown: model.breakdown,
                 isCalculating: model.isCalculating,

@@ -105,7 +105,7 @@ struct BloomBoxClassicBarSettings: View {
     @State private var held = false
 
     var body: some View {
-        Form {
+        BloomSettingsForm {
             Section {
                 VStack(spacing: 4) {
                     HStack(spacing: 14) {

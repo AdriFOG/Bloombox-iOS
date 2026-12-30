@@ -352,7 +352,7 @@ struct BloomBoxIPhoneAppearanceView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .modifier(BloomBoxSettingsBackground())
         .navigationTitle(t("Apariencia del iPhone", "iPhone appearance"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

@@ -799,7 +799,7 @@ private struct BloomBoxUpdateShare: UIViewControllerRepresentable {
 
 struct BloomBoxUpdateBackdrop: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let symbols = ["flower", "arrow.down.circle", "gearshape", "sparkles", "shippingbox", "heart", "gamecontroller", "music.note"]
+    private let symbols = ["leaf.fill", "arrow.down.circle", "gearshape", "sparkles", "shippingbox", "heart", "gamecontroller", "music.note"]
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
             Canvas { context, size in
@@ -811,6 +811,6 @@ struct BloomBoxUpdateBackdrop: View {
                     context.draw(Text(Image(systemName: symbols[index % symbols.count])).font(.system(size: 20 + CGFloat(index % 4) * 7)).foregroundColor(.purple.opacity(0.12)), at: CGPoint(x: x, y: y))
                 }
             }
-        }.background(Color.black.opacity(0.92)).allowsHitTesting(false).accessibilityHidden(true)
+        }.background(Color(uiColor: .systemBackground)).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
