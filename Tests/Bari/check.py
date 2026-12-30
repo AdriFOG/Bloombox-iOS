@@ -1,5 +1,9 @@
 """Run with python3.13 -IB Tests/Bari/check.py /path/to/official/commit.zip 1.7.5."""
 import json
+import os
+import shutil
+import uuid
+import zipfile
 from pathlib import Path
 import sys
 import tempfile
@@ -27,6 +31,45 @@ def result():
             return reply
         time.sleep(.05)
     raise AssertionError("Task timed out")
+
+
+def sign_and_install(root, external):
+    # Fixtures are created by the publisher's test helpers in a separate checkout.
+    # No account, real signing identity, device service or live installation.
+    sys.path.insert(0, str(external / "tests"))
+    with patch.dict(os.environ):
+        import test_enterprise as fixtures
+    from baristore import app, enterprise
+    fixtures.Enterprise.setUpClass()
+    signer = enterprise.save(fixtures.Enterprise.p12, "secret",
+                             fixtures.profile(fixtures.Enterprise.cert), fixtures.UDID)
+    inbox = root / "Inbox"
+    inbox.mkdir()
+    source = fixtures.app_ipa("org.bloom.sample", "BloomTest")
+
+    def choose():
+        token = str(uuid.uuid4())
+        shutil.copy(source, inbox / (token + ".ipa"))
+        info = call("inspect", token=token)["package"]
+        assert info["identifier"] == "org.bloom.sample" and info["signers"][0]["id"] == signer.serial
+        return token
+
+    assert call("inspect", token="../Data")["fallback"]
+    with patch.object(app.App, "install_ready", side_effect=AssertionError("unexpected install")) as put:
+        token = choose()
+        assert call("sign", token=token, signer=signer.serial)["working"]
+        assert result()["output"] == token
+        put.assert_not_called()
+        with zipfile.ZipFile(root / "Output" / (token + ".ipa")) as archive:
+            assert "Payload/BloomTest.app/_CodeSignature/CodeResources" in archive.namelist()
+            assert not any(k.endswith((".p12", "pairing.plist")) for k in archive.namelist())
+    with patch.object(app.App, "job", return_value=app.App().enterprise_job(None, signer)), \
+         patch.object(app.App, "load_device_apps"), \
+         patch.object(app.App, "install_ready", return_value="Installed") as put:
+        assert call("install", token=choose(), signer=signer.serial)["working"]
+        assert result()["message"] == "Instalada"
+        put.assert_called_once()
+    print("PASS synthetic identity, signed IPA and simulated device install")
 
 
 def check(root, archive, version):
@@ -57,6 +100,8 @@ def check(root, archive, version):
     with patch.object(app.App, "refresh_all", side_effect=app.TaskError("Test failure")):
         assert call("refresh")["working"]
         assert "Test failure" in result()["error"]
+    if len(sys.argv) > 3:
+        sign_and_install(root, Path(sys.argv[3]).resolve())
     folder = root / versions.PINS[version][0] / "baristore"
     (folder / "untrusted.py").write_text("raise AssertionError()")
     try:

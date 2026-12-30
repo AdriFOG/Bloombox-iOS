@@ -22,8 +22,10 @@ class Operation:
     def _run(self, operation):
         try:
             self.result = operation(self)
+        except Failure as exc:
+            self.result = {"error": str(exc), "fallback": True}
         except Exception as exc:
-            self.result = {"error": "No se pudo completar la tarea (" + type(exc).__name__ + ")."}
+            self.result = {"fallback": True, "error": "No se pudo completar la tarea (" + type(exc).__name__ + ")."}
         finally:
             if self.store:
                 self.store._drop_session(wait=False)

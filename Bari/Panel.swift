@@ -36,6 +36,9 @@ struct Response: Decodable {
     var running: String?
     var previous: String?
     var versions: [String]?
+    var package: Package?
+    var output: String?
+    var fallback: Bool?
     var page: URL?
     var external: URL?
     var reload: Bool?
@@ -77,6 +80,8 @@ final class SigningModel: ObservableObject {
     @Published var previous: String?
     @Published var restart = false
     @Published var page: URL?
+    @Published var package: Package?
+    @Published var output: URL?
     @Published var generation = UUID()
     @Published var message = ""
     @Published var error: String?
@@ -108,7 +113,37 @@ final class SigningModel: ObservableObject {
         }
     }
 
+    func discardOutput() {
+        if let output { try? FileManager.default.removeItem(at: output) }
+        output = nil
+    }
+
+    func inspect(_ source: URL) async {
+        guard !busy, !working else { return }
+        busy = true
+        message = ""
+        let token = UUID().uuidString
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try LocalFiles.stage(source, token: token)
+            }.value
+            let reply = try await Engine.request(["op":"inspect", "token":token])
+            if reply.package == nil, let url = try? LocalFiles.location("Inbox", token: token) {
+                try? FileManager.default.removeItem(at: url)
+            }
+            receive(reply)
+        } catch { self.error = "No se pudo leer la IPA. Elige un archivo .ipa o .tipa." }
+        busy = false
+    }
+
     func receive(_ response: Response) {
+        if let package = response.package { self.package = package }
+        if let token = response.output {
+            output = try? LocalFiles.location("Output", token: token)
+        }
+        if response.fallback == true, page == nil {
+            Task { await run("page") }
+        }
         if let list = response.versions {
             versions = list
             active = response.active
@@ -150,6 +185,7 @@ final class SigningModel: ObservableObject {
     }
 
     func finish() {
+        discardOutput()
         context?.completeRequest(returningItems: nil, completionHandler: nil)
     }
 }
@@ -180,6 +216,7 @@ struct SigningPanel: View {
                                 if model.restart {
                                     Text("Cierra y vuelve a abrir Firmas para usar la versión seleccionada.")
                                 } else {
+                                    IPAControls(model: model)
                                     Button {
                                         model.message = "Renovando las apps de BariStore…"
                                         Task { await model.run("refresh") }
@@ -220,7 +257,7 @@ struct SigningPanel: View {
                         if model.page == nil { model.finish() }
                         else { Task { await model.run("close") } }
                     }
-                    .disabled(model.busy || model.working)
+                    .disabled(model.busy || model.working || model.output != nil)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if model.busy { ProgressView() }

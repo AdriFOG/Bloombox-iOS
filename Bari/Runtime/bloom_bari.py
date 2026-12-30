@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 import _bloom_ios as ios
 import operations
+import packages_adapter
 from versions import Failure, PINS, activate, download, selected, verify
 
 root = None
@@ -215,6 +216,13 @@ def command(r):
         return page()
     if server:
         raise Failure("Cierra la página para continuar.")
+    if op in {"inspect", "install", "sign"}:
+        connect()
+        token = r["token"]
+        if op == "inspect":
+            return {"package": packages_adapter.inspect(root, token)}
+        operation = operations.Operation()
+        return operation.start(lambda task: packages_adapter.run(task, root, token, op, r["signer"]))
     if op == "refresh":
         connect()
         operation = operations.Operation()
@@ -232,7 +240,7 @@ def dispatch(json_request):
     try:
         return json.dumps(command(json.loads(json_request)))
     except Failure as exc:
-        return json.dumps(dict(error=str(exc)))
+        return json.dumps(dict(error=str(exc), fallback=json.loads(json_request).get("op") in {"inspect", "install", "sign"}))
     except ImportError as exc:
         return json.dumps(dict(error="Falta un componente de iOS: " + (exc.name or "Python")))
     except Exception as exc:

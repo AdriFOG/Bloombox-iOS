@@ -1,0 +1,124 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import UIKit
+
+struct Package: Decodable, Identifiable {
+    struct Signer: Decodable, Identifiable {
+        let id: String
+        let name: String
+    }
+    var id: String { token }
+    let token: String
+    let title: String
+    let identifier: String
+    let version: String
+    let signers: [Signer]
+}
+
+enum LocalFiles {
+    static func location(_ folder: String, token: String) throws -> URL {
+        guard UUID(uuidString: token) != nil else { throw CocoaError(.fileReadInvalidFileName) }
+        let fm = FileManager.default
+        let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                              appropriateFor: nil, create: false)
+        return base.appendingPathComponent("Firmas").appendingPathComponent(folder)
+            .appendingPathComponent(token).appendingPathExtension("ipa")
+    }
+
+    static func stage(_ source: URL, token: String) throws {
+        let access = source.startAccessingSecurityScopedResource()
+        defer { if access { source.stopAccessingSecurityScopedResource() } }
+        guard ["ipa", "tipa"].contains(source.pathExtension.lowercased()),
+              try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let destination = try location("Inbox", token: token)
+        let fm = FileManager.default
+        try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true,
+                               attributes: [.protectionKey: FileProtectionType.complete])
+        do {
+            try fm.copyItem(at: source, to: destination)
+            try fm.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
+        } catch {
+            try? fm.removeItem(at: destination)
+            throw error
+        }
+    }
+}
+
+struct SaveSignedIPA: UIViewControllerRepresentable {
+    let url: URL
+    let saved: () -> Void
+    final class Delegate: NSObject, UIDocumentPickerDelegate {
+        let saved: () -> Void
+        init(_ saved: @escaping () -> Void) { self.saved = saved }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            if !urls.isEmpty { saved() }
+        }
+    }
+    func makeCoordinator() -> Delegate { Delegate(saved) }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ view: UIDocumentPickerViewController, context: Context) {}
+}
+
+struct IPAControls: View {
+    @ObservedObject var model: SigningModel
+    @State private var importing = false
+    @State private var saving = false
+    @State private var installing = false
+
+    var body: some View {
+        Group {
+            if let signed = model.output {
+                Button("Guardar IPA firmada en Archivos") { saving = true }
+                    .sheet(isPresented: $saving) {
+                        SaveSignedIPA(url: signed) {
+                            model.discardOutput()
+                            model.message = "IPA guardada."
+                            saving = false
+                        }
+                    }
+                Button("Descartar copia firmada", role: .destructive) { model.discardOutput() }
+            } else {
+                Button {
+                    installing = true
+                    importing = true
+                } label: { Label("Instalar", systemImage: "arrow.down.app") }
+                Button {
+                    installing = false
+                    importing = true
+                } label: { Label("Firmar", systemImage: "signature") }
+                Text("Instalar agrega la app a iOS. Firmar crea una copia para guardar en Archivos.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { choice in
+            guard case let .success(url) = choice else { return }
+            Task { await model.inspect(url) }
+        }
+        .confirmationDialog(installing ? "Instalar en el iPhone" : "Firmar sin instalar",
+            isPresented: Binding(get: { model.package != nil },
+                                 set: { if !$0 { model.package = nil } }),
+            titleVisibility: .visible, presenting: model.package) { item in
+                ForEach(item.signers) { signer in
+                    Button((installing ? "Instalar con " : "Firmar con ") + signer.name) {
+                        Task {
+                            model.message = installing ? "Instalando…" : "Firmando…"
+                            await model.run(installing ? "install" : "sign",
+                                            ["token":item.token, "signer":signer.id])
+                        }
+                    }
+                }
+                Button("Cancelar", role: .cancel) {
+                    if let url = try? LocalFiles.location("Inbox", token: item.token) {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                }
+            } message: { item in
+                Text("\(item.title) \(item.version)\n\(item.identifier)")
+            }
+    }
+}
