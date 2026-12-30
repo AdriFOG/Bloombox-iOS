@@ -8,11 +8,13 @@ import threading
 from urllib.parse import urlsplit
 
 import _bloom_ios as ios
+import operations
 from versions import Failure, PINS, activate, download, selected, verify
 
 root = None
 loaded = None
 server = None
+operation = None
 events = queue.Queue()
 closing = threading.Event()
 
@@ -130,6 +132,11 @@ def connect():
     app.App.give_certificate = lambda *args: False
     install.reads_pairing_file = lambda kind: False
     install.place_pairing_file = blocked
+    install.takes_certificate = lambda kind: False
+    # Certain installers request a private P12 inside the signed IPA. Never
+    # allow a key or pairing record to travel as part of a renewal either.
+    install.alt_certificate = lambda *args: []
+    app.App._authorize_handoff = lambda self, entry: blocked
     original = web.action
 
     def constrained(instance, request, window):
@@ -181,7 +188,7 @@ def status():
 
 
 def command(r):
-    global root, languages, os_version
+    global root, languages, os_version, operation
     op = r["op"]
     if op == "initialize":
         root = Path(r["root"])
@@ -189,6 +196,15 @@ def command(r):
         os.environ["BARISTORE_HOME"] = str(root / "Data")
         (root / "Data").mkdir(mode=0o700, exist_ok=True)
         return status()
+    if operation:
+        if op == "cancel":
+            return operation.cancel()
+        if op == "poll":
+            result = operation.poll()
+            if not result["working"]:
+                operation = None
+            return result
+        raise Failure("Ya hay una operación en curso.")
     if op == "poll":
         if closing.is_set():
             return close_page()
@@ -199,6 +215,10 @@ def command(r):
         return page()
     if server:
         raise Failure("Cierra la página para continuar.")
+    if op == "refresh":
+        connect()
+        operation = operations.Operation()
+        return operation.start(operations.refresh)
     if op == "approve" and r.get("version") in PINS:
         download(root, r["version"])
         return status()

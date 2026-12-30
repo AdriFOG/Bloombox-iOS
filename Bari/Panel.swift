@@ -40,6 +40,7 @@ struct Response: Decodable {
     var external: URL?
     var reload: Bool?
     var closed: Bool?
+    var working: Bool?
     var error: String?
     var message: String?
 }
@@ -70,6 +71,7 @@ final class SigningModel: ObservableObject {
     weak var context: NSExtensionContext?
     @Published var unlocked = false
     @Published var busy = false
+    @Published var working = false
     @Published var versions: [String] = []
     @Published var active: String?
     @Published var previous: String?
@@ -124,8 +126,9 @@ final class SigningModel: ObservableObject {
                 if !ok { Task { @MainActor in self?.error = "iOS no permitió abrir el enlace desde la extensión." } }
             }
         }
+        if let working = response.working { self.working = working }
         if let message = response.message { self.message = message }
-        if let error = response.error { self.error = error }
+        if let error = response.error { message = ""; self.error = error }
     }
 
     func run(_ op: String, _ args: [String: Any] = [:]) async {
@@ -139,7 +142,7 @@ final class SigningModel: ObservableObject {
     }
 
     func poll() async {
-        guard page != nil, !polling, !busy else { return }
+        guard page != nil || working, !polling, !busy else { return }
         polling = true
         defer { polling = false }
         do { receive(try await Engine.request(["op":"poll"])) }
@@ -162,6 +165,13 @@ struct SigningPanel: View {
             Group {
                 if let url = model.page {
                     LocalPage(url: url, model: model).id(model.generation)
+                } else if model.working {
+                    VStack(spacing: 20) {
+                        ProgressView()
+                        Text(model.message)
+                        Button("Cancelar", role: .cancel) { Task { await model.run("cancel") } }
+                    }
+                    .padding()
                 } else if model.unlocked {
                     Form {
                         Section {
@@ -170,6 +180,11 @@ struct SigningPanel: View {
                                 if model.restart {
                                     Text("Cierra y vuelve a abrir Firmas para usar la versión seleccionada.")
                                 } else {
+                                    Button {
+                                        model.message = "Renovando las apps de BariStore…"
+                                        Task { await model.run("refresh") }
+                                    } label: { Label("Renovar", systemImage: "arrow.clockwise") }
+                                    if !model.message.isEmpty { Text(model.message).font(.callout) }
                                     Button("Configurar BariStore") { Task { await model.run("page") } }
                                 }
                             } else {
@@ -205,7 +220,7 @@ struct SigningPanel: View {
                         if model.page == nil { model.finish() }
                         else { Task { await model.run("close") } }
                     }
-                    .disabled(model.busy)
+                    .disabled(model.busy || model.working)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if model.busy { ProgressView() }
