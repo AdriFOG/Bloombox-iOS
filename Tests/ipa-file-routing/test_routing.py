@@ -41,7 +41,15 @@ assert "BloomBoxIPAOpenSheet(" in app_list
 # staged IPA. A ShareLink opens the system share sheet instead of installing.
 contracts = (ROOT / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxIntegrationContracts.swift").read_text()
 adapter = (ROOT / "LiveContainerSwiftUI/Views/BloomBoxAdapters/BloomBoxAppleAccountAdapter.swift").read_text()
-assert '"Instalar en iOS"' in app_list and 'confirmNative = true' in app_list
+assert '"Instalar en iOS · SideStore"' in app_list and 'confirmNative = true' in app_list
+assert '"Instalar en iOS · BariStore"' in app_list and 'bariDestination = .installIPA' in app_list
+assert 'bariDestination = .signIPA' in app_list and 'package: sideStoreIPA' in app_list
+assert 'LiveContainer · Dentro de BloomBox' in app_list
+bridge = (ROOT / "LiveContainerSwiftUI/BloomRuntime/BBFirmas.m").read_text()
+panel = (ROOT / "Bari/Panel.swift").read_text()
+assert 'initWithItemProviders:@[self.ticket]' in bridge and 'item.attachments = @[self.ticket, archive]' in bridge
+assert 'com.bloombox.ipa-archive' in bridge and 'com.bloombox.ipa-archive' in panel
+assert 'loadFileRepresentation' in panel and 'try LocalFiles.stage(url, token: token, representation: true)' in panel
 assert 'link.scheme = "sidestore"' in contracts
 assert 'link.host = "install"' in contracts
 assert 'URLQueryItem(name: "url", value: localIPA.absoluteString)' in contracts

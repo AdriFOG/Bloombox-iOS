@@ -13,6 +13,7 @@
 @property(nonatomic, strong) NSExtension *service;
 @property(nonatomic, strong) NSItemProvider *ticket;
 @property(nonatomic, copy) NSString *route;
+@property(nonatomic, copy) NSURL *package;
 @property(nonatomic) BOOL started;
 @property(nonatomic) BOOL resolved;
 @end
@@ -44,7 +45,10 @@
     if (self.resolved) return;
     self.resolved = YES;
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setTitle:@"Elegir «BloomBox • Firmas» en Compartir" forState:UIControlStateNormal];
+    button.titleLabel.numberOfLines = 0;
+    button.titleLabel.textAlignment = NSTextAlignmentCenter;
+    NSString *title = self.package ? @"Elige «BloomBox • Firmas» en Compartir y selecciona de nuevo la IPA dentro del panel." : @"Elegir «BloomBox • Firmas» en Compartir";
+    [button setTitle:title forState:UIControlStateNormal];
     button.frame = self.view.bounds;
     button.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [button addTarget:self action:@selector(picker) forControlEvents:UIControlEventTouchUpInside];
@@ -83,6 +87,20 @@
     NSExtensionItem *item = [NSExtensionItem new];
     item.userInfo = @{@"BloomDestination": self.route ?: @"panel"};
     item.attachments = @[self.ticket];
+    // Send the selected copy only to our own extension. The system share
+    // fallback receives just the inert ticket, never a file or capability.
+    NSURL *file = self.package;
+    if (file.isFileURL && [file.pathExtension.lowercaseString isEqualToString:@"ipa"]) {
+        NSItemProvider *archive = [NSItemProvider new];
+        [archive registerFileRepresentationForTypeIdentifier:@"com.bloombox.ipa-archive"
+                                                  fileOptions:0
+                                                   visibility:NSItemProviderRepresentationVisibilityAll
+                                                  loadHandler:^NSProgress *(void (^complete)(NSURL *, BOOL, NSError *)) {
+            complete(file, NO, nil);
+            return nil;
+        }];
+        item.attachments = @[self.ticket, archive];
+    }
     [self.service instantiateViewControllerWithInputItems:@[item] connectionHandler:^(NSUUID *uuid, UIViewController *remote, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             BBFirmasPanel *panel = weakSelf;
@@ -102,9 +120,10 @@
 @end
 
 @implementation BBFirmas
-+ (UIViewController *)panelForRoute:(NSString *)route {
++ (UIViewController *)panelForRoute:(NSString *)route package:(NSURL *)package {
     BBFirmasPanel *panel = [BBFirmasPanel new];
     panel.route = route;
+    panel.package = package;
     return [[UINavigationController alloc] initWithRootViewController:panel];
 }
 @end

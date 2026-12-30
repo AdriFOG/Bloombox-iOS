@@ -25,10 +25,11 @@ enum LocalFiles {
             .appendingPathComponent(token).appendingPathExtension("ipa")
     }
 
-    static func stage(_ source: URL, token: String) throws {
+    static func stage(_ source: URL, token: String, representation: Bool = false) throws {
         let access = source.startAccessingSecurityScopedResource()
         defer { if access { source.stopAccessingSecurityScopedResource() } }
-        guard ["ipa", "tipa"].contains(source.pathExtension.lowercased()),
+        guard source.isFileURL, representation || ["ipa", "tipa"].contains(source.pathExtension.lowercased()),
+              try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true,
               try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
         else { throw CocoaError(.fileReadCorruptFile) }
         let destination = try location("Inbox", token: token)
@@ -68,7 +69,6 @@ struct IPAControls: View {
     @ObservedObject var model: SigningModel
     @State private var importing = false
     @State private var saving = false
-    @State private var installing = false
 
     var body: some View {
         Group {
@@ -84,11 +84,11 @@ struct IPAControls: View {
                 Button("Descartar copia firmada", role: .destructive) { model.discardOutput() }
             } else {
                 Button {
-                    installing = true
+                    model.installing = true
                     importing = true
                 } label: { Label("Instalar", systemImage: "arrow.down.app") }
                 Button {
-                    installing = false
+                    model.installing = false
                     importing = true
                 } label: { Label("Firmar", systemImage: "signature") }
                 Text("Instalar agrega la app a iOS. Firmar crea una copia para guardar en Archivos.")
@@ -99,15 +99,15 @@ struct IPAControls: View {
             guard case let .success(url) = choice else { return }
             Task { await model.inspect(url) }
         }
-        .confirmationDialog(installing ? "Instalar en el iPhone" : "Firmar sin instalar",
+        .confirmationDialog(model.installing ? "Instalar en el iPhone" : "Firmar sin instalar",
             isPresented: Binding(get: { model.package != nil },
                                  set: { if !$0 { model.package = nil } }),
             titleVisibility: .visible, presenting: model.package) { item in
                 ForEach(item.signers) { signer in
-                    Button((installing ? "Instalar con " : "Firmar con ") + signer.name) {
+                    Button((model.installing ? "Instalar con " : "Firmar con ") + signer.name) {
                         Task {
-                            model.message = installing ? "Instalando…" : "Firmando…"
-                            await model.run(installing ? "install" : "sign",
+                            model.message = model.installing ? "Instalando…" : "Firmando…"
+                            await model.run(model.installing ? "install" : "sign",
                                             ["token":item.token, "signer":signer.id])
                         }
                     }

@@ -100,6 +100,16 @@ final class SigningModel: ObservableObject {
         initialRequestHandled = true
         let item = context?.inputItems.first as? NSExtensionItem
         let route = item?.userInfo?["BloomDestination"] as? String ?? "panel"
+        if ["installIPA", "signIPA"].contains(route) {
+            installing = route == "installIPA"
+            let type = "com.bloombox.ipa-archive"
+            guard let provider = item?.attachments?.first(where: { $0.hasItemConformingToTypeIdentifier(type) }) else {
+                error = "Vuelve a elegir la IPA en el panel de Firmas."
+                return
+            }
+            await inspect(nil, provider: provider, type: type)
+            return
+        }
         guard ["account", "certs", "pairing", "install", "apps", "loopback", "sources",
                "storage", "enterprises", "anisette", "help", "appids"].contains(route) else {
             await run("inventory")
@@ -112,6 +122,7 @@ final class SigningModel: ObservableObject {
         bookmark = route
         await run("page")
     }
+    @Published var installing = false
     @Published var package: Package?
     @Published var output: URL?
     @Published var generation = UUID()
@@ -150,15 +161,29 @@ final class SigningModel: ObservableObject {
         output = nil
     }
 
-    func inspect(_ source: URL) async {
+    func inspect(_ source: URL?, provider: NSItemProvider? = nil, type: String = "") async {
         guard !busy, !working else { return }
         busy = true
         message = ""
         let token = UUID().uuidString
         do {
-            try await Task.detached(priority: .userInitiated) {
-                try LocalFiles.stage(source, token: token)
-            }.value
+            if let provider {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, failure in
+                        // The temporary URL is valid only inside this callback.
+                        do {
+                            if let failure { throw failure }
+                            guard let url else { throw CocoaError(.fileReadUnknown) }
+                            try LocalFiles.stage(url, token: token, representation: true)
+                            continuation.resume()
+                        } catch { continuation.resume(throwing: error) }
+                    }
+                }
+            } else if let source {
+                try await Task.detached(priority: .userInitiated) {
+                    try LocalFiles.stage(source, token: token)
+                }.value
+            } else { throw CocoaError(.fileNoSuchFile) }
             let reply = try await Engine.request(["op":"inspect", "token":token])
             if reply.package == nil, let url = try? LocalFiles.location("Inbox", token: token) {
                 try? FileManager.default.removeItem(at: url)

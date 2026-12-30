@@ -1484,6 +1484,7 @@ struct BBSigningAccess: View {
 
 struct BBSigningPanel: UIViewControllerRepresentable {
     var route = "panel"
-    func makeUIViewController(context: Context) -> UIViewController { BBFirmas.panel(route: route) }
+    var package: URL? = nil
+    func makeUIViewController(context: Context) -> UIViewController { BBFirmas.panel(route: route, package: package) }
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }

@@ -65,7 +65,13 @@ enum BloomBoxSideStoreHandoff {
             var coordinationError: NSError?
             var copyError: Error?
             NSFileCoordinator().coordinate(readingItemAt: original, options: [], error: &coordinationError) { source in
-                do { try fm.copyItem(at: source, to: destination) } catch { copyError = error }
+                do {
+                    let values = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                    guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    try fm.copyItem(at: source, to: destination)
+                } catch { copyError = error }
             }
             if let error = coordinationError { throw error }
             if let error = copyError { throw error }
@@ -91,6 +97,13 @@ private struct BloomBoxIPAOpenSheet: View {
     var nativeOnly = false
     @State private var sideStoreIPA: URL?
     @State private var sideStoreHandoffError: String?
+    private enum BariDestination: String, Identifiable {
+        case installIPA, signIPA
+        var id: String { rawValue }
+    }
+    @State private var bariDestination: BariDestination?
+    @AppStorage(BBSigner.key) private var signer = ""
+    private var usesBari: Bool { signer == BBSigner.bari.rawValue && BBSigner.supported }
     @State private var confirmNative = false
     @State private var submitted = false
     @State private var signerSnapshot: BloomSignSnapshot?
@@ -146,7 +159,7 @@ private struct BloomBoxIPAOpenSheet: View {
                         Text(tr("MediaBloom se instalará como app independiente en iOS.", "MediaBloom will be installed as a standalone iOS app."))
                             .font(.headline)
                     } else {
-                    Text("¿Dónde quieres instalar esta aplicación?")
+                    Text(tr("¿Dónde quieres instalar esta aplicación?", "Where do you want to install this app?"))
                         .font(.headline)
                     Button {
                         if let stagedIPA = sideStoreIPA {
@@ -154,7 +167,7 @@ private struct BloomBoxIPAOpenSheet: View {
                             installInBloomBox(stagedIPA)
                         }
                     } label: {
-                        Label("Instalar dentro de BloomBox", systemImage: "square.stack.3d.up.fill")
+                        Label(tr("LiveContainer · Dentro de BloomBox", "LiveContainer · Inside BloomBox"), systemImage: "square.stack.3d.up.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
@@ -165,11 +178,23 @@ private struct BloomBoxIPAOpenSheet: View {
                     .disabled(nativeBusy || nativeFinished)
                     }
 
-                    if sideStoreIPA != nil {
+                    if sideStoreIPA != nil && usesBari {
+                        Button { bariDestination = .installIPA } label: {
+                            Label(tr("Instalar en iOS · BariStore", "Install on iOS · BariStore"), systemImage: "iphone.and.arrow.forward")
+                                .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 9)
+                        }.buttonStyle(.bordered)
+                        if !nativeOnly {
+                            Button { bariDestination = .signIPA } label: {
+                                Label(tr("Firmar sin instalar", "Sign only"), systemImage: "signature")
+                            }
+                        }
+                        Text(tr("Confirma la identidad de firma en el panel protegido. Instalar en iOS puede ocupar un espacio de tu cuenta.", "Confirm the signing identity in the protected panel. Installing on iOS can use an app slot."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if sideStoreIPA != nil {
                         Button {
                             confirmNative = true
                         } label: {
-                            Label(BloomBoxL10n.isEnglish ? "Install on iOS" : "Instalar en iOS", systemImage: "iphone.and.arrow.forward")
+                            Label(tr("Instalar en iOS · SideStore", "Install on iOS · SideStore"), systemImage: "iphone.and.arrow.forward")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 9)
@@ -191,6 +216,7 @@ private struct BloomBoxIPAOpenSheet: View {
                             Task { await prepareSideStoreShare() }
                         }
                     }
+                    if !usesBari {
                     if nativeBusy {
                         VStack(alignment: .leading, spacing: 10) {
                             ProgressView(value: nativeProgress)
@@ -275,6 +301,7 @@ private struct BloomBoxIPAOpenSheet: View {
                         }.font(.subheadline)
                     }
                     }
+                    }
                 }
                 .padding(20)
             }
@@ -308,6 +335,14 @@ private struct BloomBoxIPAOpenSheet: View {
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(nativeBusy)
         .modifier(BloomBoxIPACompactSheet())
+        .fullScreenCover(item: $bariDestination) { destination in
+            BBSigningPanel(route: destination.rawValue, package: sideStoreIPA).ignoresSafeArea()
+        }
+        .onDisappear {
+            guard !submitted, bariDestination == nil, let copy = sideStoreIPA,
+                  copy.deletingLastPathComponent().lastPathComponent == "BloomBoxSideStoreHandoff" else { return }
+            try? FileManager.default.removeItem(at: copy)
+        }
         .fileImporter(isPresented: $choosingNativeIcon, allowedContentTypes: [.png, .jpeg]) { result in
             guard let prompt = iconPrompt else { return }
             iconPrompt = nil
@@ -334,7 +369,7 @@ private struct BloomBoxIPAOpenSheet: View {
             if !isAPK {
                 if let preparedIPA { sideStoreIPA = preparedIPA }
                 else { await prepareSideStoreShare() }
-                if hasSideStore { signerSnapshot = BloomSignEmbeddedStatusAdapter().snapshot() }
+                if !usesBari && hasSideStore { signerSnapshot = BloomSignEmbeddedStatusAdapter().snapshot() }
             }
         }
         .alert(BloomBoxL10n.isEnglish ? "Install on iOS?" : "¿Instalar en iOS?", isPresented: $confirmNative) {
@@ -544,6 +579,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var didAppear = false
     // ipa choosing stuff
     @State var choosingIPA = false
+    @State private var showSigningPanel = false
+    @AppStorage(BBSigner.key) private var appListSigner = ""
+    private var appListUsesBari: Bool { appListSigner == BBSigner.bari.rawValue }
     @State private var receivedIPA: BloomBoxReceivedIPA?
     @State private var mediaBloomStagedFolder: URL?
     @State var errorShow = false
@@ -1335,7 +1373,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         case .interface, .desktop, .wallpaper: openInterface()
         case .tweaks: sharedModel.selectedTab = .tweaks
         case .sidestore:
-            if UserDefaults.sideStoreExist() { LCUtils.openSideStore(delegate: self) }
+            if appListUsesBari { showSigningPanel = true }
+            else if UserDefaults.sideStoreExist() { LCUtils.openSideStore(delegate: self) }
         }
     }
 
@@ -1506,7 +1545,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    if(UserDefaults.sideStoreExist()) {
+                    if appListUsesBari {
+                        Button("BariStore", systemImage: "signature") { showSigningPanel = true }
+                    } else if UserDefaults.sideStoreExist() {
                         Button {
                             LCUtils.openSideStore(delegate: self)
                         } label: {
@@ -1609,6 +1650,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             choosingIPA = false
             NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "install")
         })
+        .fullScreenCover(isPresented: $showSigningPanel) { BBSigningPanel().ignoresSafeArea() }
         .sheet(item: $receivedIPA, onDismiss: {
             if let folder = mediaBloomStagedFolder {
                 try? FileManager.default.removeItem(at: folder)
@@ -3552,7 +3594,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     @MainActor private func prepareOfficialMediaBloomInstall() async {
         guard !installprogressVisible, receivedIPA == nil, mediaBloomStagedFolder == nil else { return }
-        guard sharedModel.multiLCStatus != 2, UserDefaults.sideStoreExist(), BloomSignSourceAdapter.available else {
+        guard sharedModel.multiLCStatus != 2, appListUsesBari || (UserDefaults.sideStoreExist() && BloomSignSourceAdapter.available) else {
             errorInfo = BloomBoxL10n.isEnglish
                 ? "Install MediaBloom from the primary BloomBox with BloomSign and SideStore available."
                 : "Instala MediaBloom desde el BloomBox principal, con BloomSign y SideStore disponibles."
