@@ -1471,7 +1471,7 @@ struct BBSigningAccess: View {
         }
         .accessibilityIdentifier("bloombox.bari.open")
         .fullScreenCover(isPresented: $presenting) { BBSigningPanel().ignoresSafeArea() }
-        Text("Abre el panel protegido de BloomBox. Para emparejar necesitas Wi-Fi y la VPN local.")
+        Text("Para emparejar usa Wi-Fi y la VPN local. Para renovar, la VPN es obligatoria y también puedes usar datos móviles.")
             .font(.caption).foregroundStyle(.secondary)
     }
 }

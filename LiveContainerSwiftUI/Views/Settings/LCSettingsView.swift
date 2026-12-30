@@ -921,6 +921,9 @@ struct LCSettingsView: View {
                         else { SideStoreLink("Mis apps y renovación", "arrow.clockwise", .apps) }
                         NavigationLink("Gestionar apps y firmas") { BBSignerTools() }
                     }
+                    glassCard {
+                        BloomHostRenewalCard(bari: usesBari, canOpen: accountAvailable)
+                    }
                     installedBloomBoxApps
                 }.frame(maxWidth: .infinity, alignment: .leading).padding()
             }.modifier(BloomBoxSettingsBackground()))
@@ -1279,6 +1282,51 @@ struct LCSettingsView: View {
     }
 }
 
+
+private struct BloomHostRenewalCard: View {
+    let bari: Bool
+    let canOpen: Bool
+    @AppStorage("BloomBox.Bari.refreshOnApplications") private var automatic = false
+    @AppStorage("BloomBox.Bari.refreshOffered") private var offered = 0.0
+    @State private var refreshing = false
+    @State private var expiry: Date?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("BloomBox en este iPhone", systemImage: "iphone").font(.headline)
+            if let expiry {
+                Text("Vence el \(expiry.formatted(date: .abbreviated, time: .shortened))")
+                Text(expiry, style: .relative).font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("No se pudo confirmar la caducidad en este iPhone.").font(.footnote)
+            }
+            if bari && canOpen {
+                Text("Si BloomBox no figura en Mis apps, elige su IPA completa y usa el mismo equipo de Apple. Confirma la actualización en Firmas.").font(.footnote)
+                BBPanelLink("Renovar BloomBox con una IPA", "arrow.down.app", "renewHost")
+                Divider()
+                Toggle("Renovar apps al abrir Aplicaciones", isOn: $automatic)
+                    .accessibilityIdentifier("bloombox.apps.refresh.automatic")
+                Text("Una vez al día, desbloquea Firmas para renovar las apps registradas en BariStore. Mantén la VPN local activa. Con datos móviles, activa el modo avión solo si te lo pide y pulsa Check.").font(.footnote).foregroundStyle(.secondary)
+                Button("Renovar apps ahora") { presentRefresh() }
+                    .accessibilityIdentifier("bloombox.apps.refresh.now")
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear {
+            expiry = BloomBoxHostRenewalReminder.shared.installedExpiry
+            if bari && canOpen && automatic && Date().timeIntervalSince1970 - offered >= 86400 {
+                presentRefresh()
+            }
+        }
+        .fullScreenCover(isPresented: $refreshing) {
+            BBSigningPanel(route: "refreshRegistered").ignoresSafeArea()
+        }
+    }
+
+    private func presentRefresh() {
+        offered = Date().timeIntervalSince1970
+        refreshing = true
+    }
+}
 
 struct BloomSettingsForm<Content: View>: View {
     @ViewBuilder let content: () -> Content

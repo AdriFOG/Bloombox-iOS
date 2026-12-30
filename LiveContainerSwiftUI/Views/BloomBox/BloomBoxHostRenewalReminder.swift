@@ -32,6 +32,8 @@ final class BloomBoxHostRenewalReminder: ObservableObject {
         BloomBoxL10n.isBrazilianPortuguese ? pt : (BloomBoxL10n.isEnglish ? en : es)
     }
 
+    var installedExpiry: Date? { installedProfile()?.expiry }
+
     private func installedProfile() -> (creation: Date, expiry: Date)? {
         guard let bundle = Bundle.main.bundleIdentifier,
               let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),

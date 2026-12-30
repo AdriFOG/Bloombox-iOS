@@ -95,6 +95,7 @@ struct SaveSignedIPA: UIViewControllerRepresentable {
 struct IPAControls: View {
     @ObservedObject var model: SigningModel
     @State private var importing = false
+    @State private var choosingHost = false
     @State private var saving = false
 
     var body: some View {
@@ -134,9 +135,18 @@ struct IPAControls: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
+        .task(id: model.requestHostIPA) {
+            if model.requestHostIPA {
+                model.requestHostIPA = false
+                choosingHost = true
+                importing = true
+            }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { choice in
+            let host = choosingHost
+            choosingHost = false
             guard case let .success(url) = choice else { return }
-            Task { await model.inspect(url) }
+            Task { await model.inspect(url, requireHost: host) }
         }
         .confirmationDialog(model.installing ? "Instalar en el iPhone" : "Firmar sin instalar",
             isPresented: Binding(get: { model.package != nil },

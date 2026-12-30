@@ -16,4 +16,9 @@ assert ".listRowBackground(Color.primary.opacity(" in settings
 apps = settings.split("case .applications:")[-1].split("case .updates:")[0]
 assert "SideStoreLink(" in apps and "BBSigningAccess()" in apps
 assert ".frame(maxWidth: .infinity, alignment: .leading)" in apps and ".modifier(BloomBoxSettingsBackground())" in apps
+assert "BloomHostRenewalCard(bari: usesBari" in apps
+assert "bari && canOpen && automatic" in settings and "offered >= 86400" in settings
+panel = (views.parents[1] / "Bari/Panel.swift").read_text()
+assert 'route == "refreshRegistered"' in panel and 'await run("refresh")' in panel
+assert 'route == "renewHost"' in panel and 'requireHost, let package = reply.package, !package.host' in panel
 print("PASS Settings > Advanced > Signer and provider links")

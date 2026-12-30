@@ -97,6 +97,7 @@ final class SigningModel: ObservableObject {
     @Published var page: URL?
     var bookmark: String?
     var initialRequestHandled = false
+    @Published var requestHostIPA = false
 
     var preparing: Bool {
         let item = context?.inputItems.first as? NSExtensionItem
@@ -122,6 +123,22 @@ final class SigningModel: ObservableObject {
         initialRequestHandled = true
         let item = context?.inputItems.first as? NSExtensionItem
         let route = item?.userInfo?["BloomDestination"] as? String ?? "panel"
+        if route == "renewHost" {
+            installing = true
+            requestHostIPA = true
+            return
+        }
+        if route == "refreshRegistered" {
+            await run("inventory")
+            guard page == nil, error == nil else { return }
+            guard !registered.isEmpty else {
+                message = "No hay apps registradas en BariStore. Para renovar BloomBox, elige su IPA desde Aplicaciones."
+                return
+            }
+            message = "Renovando las apps de BariStore…"
+            await run("refresh")
+            return
+        }
         if route == "ram" {
             ramOnly = true
             memory = true
@@ -193,7 +210,7 @@ final class SigningModel: ObservableObject {
         output = nil
     }
 
-    func inspect(_ source: URL?, provider: NSItemProvider? = nil, type: String = "") async {
+    func inspect(_ source: URL?, provider: NSItemProvider? = nil, type: String = "", requireHost: Bool = false) async {
         guard !busy, !working else { return }
         busy = true
         message = ""
@@ -235,6 +252,14 @@ final class SigningModel: ObservableObject {
             } else { throw CocoaError(.fileNoSuchFile) }
             phase = "Revisar el contenido de la IPA"
             let reply = try await Engine.request(["op":"inspect", "token":token])
+            if requireHost, let package = reply.package, !package.host {
+                if let staged = try? LocalFiles.location("Inbox", token: token) {
+                    try? FileManager.default.removeItem(at: staged)
+                }
+                self.error = "Elige la IPA completa de BloomBox para renovar esta instalación."
+                busy = false
+                return
+            }
             if reply.package == nil, let url = try? LocalFiles.location("Inbox", token: token) {
                 try? FileManager.default.removeItem(at: url)
             }
@@ -448,7 +473,7 @@ struct SigningPanel: View {
                                 Text("Elige una versión oficial para empezar.")
                             }
                         } header: { Text("En este iPhone") }
-                        footer: { Text("Usa Wi-Fi y una VPN local para emparejar. Mantén el panel abierto. Si iOS pausa la ventana flotante, puedes importar un archivo de emparejamiento remoto.") }
+                        footer: { Text("Para renovar necesitas la VPN local. Puedes usar Wi-Fi o datos móviles. Si se solicita, activa el modo avión, pulsa Check y desactívalo al terminar. Mantén el panel abierto.") }
                         if model.active != nil && !model.restart {
                             BariIdentities(model: model).disabled(model.output != nil)
 
