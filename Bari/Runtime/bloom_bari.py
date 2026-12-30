@@ -234,6 +234,18 @@ def command(r):
     if op == "inventory":
         connect()
         return operations.inventory()
+    if op in {"login", "reauth", "refreshOne"}:
+        connect()
+        if op == "refreshOne":
+            ident = r.get("id")
+            if not ident or ident not in [a["id"] for a in operations.inventory()["registered"]]:
+                raise Failure("Esta app no está registrada en BariStore.")
+        operation = operations.Operation()
+        if op == "login":
+            return operation.start(operations.login)
+        if op == "reauth":
+            return operation.start(lambda t: operations.interactive(t, "Signing in", lambda a: a.reauthenticate()))
+        return operation.start(lambda t: operations.interactive(t, "Refreshing", lambda a: a.refresh_app(ident)))
     if op == "adopt":
         connect()
         payload = r.get("payload")
@@ -262,12 +274,16 @@ def command(r):
 
 
 def dispatch(json_request):
+    fallback = False
     try:
-        return json.dumps(command(json.loads(json_request)))
+        request = json.loads(json_request)
+        fallback = request.get("op") in {"inspect", "install", "sign", "adopt", "refresh", "login",
+                                         "reauth", "refreshOne", "inventory"} and not server and not operation
+        return json.dumps(command(request))
     except Failure as exc:
-        return json.dumps(dict(error=str(exc), fallback=json.loads(json_request).get("op") in {"inspect", "install", "sign"}))
+        return json.dumps(dict(error=str(exc), fallback=fallback))
     except ImportError as exc:
-        return json.dumps(dict(error="Falta un componente de iOS: " + (exc.name or "Python")))
+        return json.dumps(dict(fallback=fallback, error="Falta un componente de iOS: " + (exc.name or "Python")))
     except Exception as exc:
         # Never return arbitrary exceptions, file names, local tokens or tracebacks.
-        return json.dumps(dict(error="BariStore no pudo completar la operación (" + type(exc).__name__ + ")."))
+        return json.dumps(dict(fallback=fallback, error="BariStore no pudo completar la operación (" + type(exc).__name__ + ")."))

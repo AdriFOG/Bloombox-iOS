@@ -99,9 +99,16 @@ final class SigningModel: ObservableObject {
         guard !initialRequestHandled, unlocked, active != nil, !restart else { return }
         initialRequestHandled = true
         let item = context?.inputItems.first as? NSExtensionItem
-        guard let route = item?.userInfo?["BloomDestination"] as? String,
-              ["account", "certs", "pairing", "install", "apps", "loopback", "sources",
-               "storage", "enterprises", "anisette", "help", "appids"].contains(route) else { return }
+        let route = item?.userInfo?["BloomDestination"] as? String ?? "panel"
+        guard ["account", "certs", "pairing", "install", "apps", "loopback", "sources",
+               "storage", "enterprises", "anisette", "help", "appids"].contains(route) else {
+            await run("inventory")
+            return
+        }
+        await openPage(route)
+    }
+
+    func openPage(_ route: String) async {
         bookmark = route
         await run("page")
     }
@@ -157,6 +164,7 @@ final class SigningModel: ObservableObject {
                 try? FileManager.default.removeItem(at: url)
             }
             receive(reply)
+            if reply.fallback == true { receive(try await Engine.request(["op":"page"])) }
         } catch { self.error = "No se pudo leer la IPA. Elige un archivo .ipa o .tipa." }
         busy = false
     }
@@ -167,9 +175,6 @@ final class SigningModel: ObservableObject {
         if let package = response.package { self.package = package }
         if let token = response.output {
             output = try? LocalFiles.location("Output", token: token)
-        }
-        if response.fallback == true, page == nil {
-            Task { await run("page") }
         }
         if let list = response.versions {
             versions = list
@@ -206,15 +211,37 @@ final class SigningModel: ObservableObject {
         do {
             let reply = try await Engine.request(args.merging(["op": op]) { _, new in new })
             receive(reply)
+            if reply.fallback == true, op != "page" {
+                receive(try await Engine.request(["op":"page"]))
+            } else if reply.closed == true {
+                try await updateInventory()
+            }
         } catch { self.error = "Se perdió la respuesta de BariStore." }
+    }
+
+    private func updateInventory() async throws {
+        let state = try await Engine.request(["op":"inventory"])
+        receive(state)
+        if state.fallback == true { receive(try await Engine.request(["op":"page"])) }
     }
 
     func poll() async {
         guard page != nil || working, !polling, !busy else { return }
         polling = true
         defer { polling = false }
-        do { receive(try await Engine.request(["op":"poll"])) }
-        catch { self.error = "No se pudo consultar el estado." }
+        do {
+            let reply = try await Engine.request(["op":"poll"])
+            receive(reply)
+            if reply.fallback == true || reply.closed == true || reply.working == false {
+                busy = true
+                defer { busy = false }
+                if reply.fallback == true {
+                    receive(try await Engine.request(["op":"page"]))
+                } else {
+                    try await updateInventory()
+                }
+            }
+        } catch { self.error = "No se pudo consultar el estado." }
     }
 
     func finish() {
@@ -272,7 +299,7 @@ struct SigningPanel: View {
                         footer: { Text("Usa Wi-Fi y una VPN local para emparejar. Mantén el panel abierto. Si iOS pausa la ventana flotante, puedes importar un archivo de emparejamiento remoto.") }
                         if model.active != nil && !model.restart {
                             BariIdentities(model: model).disabled(model.output != nil)
-                                .task { await model.run("inventory") }
+
                         }
                         Section("Versiones autorizadas") {
                             ForEach(model.versions.filter { $0 != model.active }, id: \.self) { version in

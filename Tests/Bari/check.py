@@ -78,6 +78,11 @@ def sign_and_install(root, external):
     install.save_installed([sample])
     saved = call("inventory")["registered"]
     assert saved[0]["id"] == sample.bundle_id and "secret" not in str(saved) and "hidden" not in str(saved)
+    assert call("refreshOne", id="unknown").get("error")
+    with patch.object(app.App, "refresh_app", return_value="Done.") as renewal:
+        assert call("refreshOne", id=sample.bundle_id)["working"]
+        assert result().get("message")
+        renewal.assert_called_once_with(sample.bundle_id)
     install.save_installed(old)
     print("PASS synthetic identity, signed IPA and simulated device install")
 
@@ -93,17 +98,32 @@ def test_questions(app):
             raise app.Cancelled()
         return "Done."
 
-    def wait_question():
+    def wait_question(progress=True):
         end = time.monotonic() + 10
         while time.monotonic() < end:
             response = call("poll")
             assert response.get("working")
             if response.get("question"):
-                assert response["percent"] == 47
+                if progress:
+                    assert response["percent"] == 47
                 return response["question"]
             time.sleep(.05)
         raise AssertionError("No question")
 
+    with patch.object(app.App, "login", return_value="Done.") as login:
+        assert call("login")["working"]
+        for kind, value in [("text", "test@example.invalid"), ("password", "synthetic-password")]:
+            prompt = wait_question(False)
+            assert prompt["kind"] == kind
+            assert call("answer", id=prompt["id"], value=value)["working"]
+        login_result = result()
+        assert login_result.get("message") and "synthetic-password" not in str(login_result)
+        login.assert_called_once_with("test@example.invalid", "synthetic-password")
+        assert call("login")["working"]
+        wait_question(False)
+        call("cancel")
+        assert not result().get("fallback")
+        login.assert_called_once()
     with patch.object(app.App, "refresh_all", ask):
         assert call("refresh")["working"]
         first = wait_question()

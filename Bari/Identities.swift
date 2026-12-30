@@ -12,6 +12,18 @@ struct BariIdentities: View {
     @State private var pickCertificate = false
 
     var body: some View {
+        Section("Cuenta de Apple") {
+            if model.signedIn {
+                Label("Sesión iniciada", systemImage: "checkmark.seal")
+                Button("Volver a autenticar") { Task { await model.run("reauth") } }
+            }
+            Button(model.signedIn ? "Agregar otro Apple ID" : "Iniciar sesión con Apple ID") {
+                Task { await model.run("login") }
+            }
+            Button("Cuentas y equipos") { Task { await model.openPage("account") } }
+            Button("Administrar certificados") { Task { await model.openPage("certs") } }
+            Button("Emparejar este iPhone") { Task { await model.openPage("pairing") } }
+        }
         Section("Certificados") {
             Text("Se reutiliza la identidad disponible para esta cuenta. Si tienes el P12 de SideStore, puedes seleccionarlo después de iniciar sesión. No revoques el certificado que usas para abrir BloomBox.")
                 .font(.footnote)
@@ -30,6 +42,9 @@ struct BariIdentities: View {
                         Text(Date(timeIntervalSince1970: item.expires), style: .date)
                             .font(.footnote)
                     }
+                    Button("Renovar con BariStore") {
+                        Task { await model.run("refreshOne", ["id": item.id]) }
+                    }.buttonStyle(.borderless)
                     if item.memory { Label("Perfil con memoria ampliada", systemImage: "memorychip") }
                 }
             }

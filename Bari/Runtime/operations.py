@@ -92,7 +92,7 @@ class Operation:
             store.answer(q["id"], value)
         return {"working": True}
 
-    def follow(self, store, failing):
+    def follow(self, store, failing, cli=False):
         from baristore import main
         self.store = store
         while store.busy():
@@ -103,6 +103,8 @@ class Operation:
             task = dict(store.i.get("task") or {})
         if not task.get("done"):
             raise Failure("BariStore no confirmó el resultado.")
+        if not cli:
+            return 1 if task.get("error") else 0
         return 0 if main.ended(task, failing) else 1
 
 
@@ -113,12 +115,15 @@ def refresh(operation):
     say, follow = main.say, main.follow_here
     try:
         main.say = lambda text="": lines.append(str(text))
-        main.follow_here = operation.follow
+        main.follow_here = lambda store, title: operation.follow(store, title, cli=True)
         code = main.main(["refresh"])
     finally:
         main.say, main.follow_here = say, follow
     text = lines[-1] if lines else "BariStore no devolvió un resultado."
-    return {"message" if code == 0 and lines else "error": text}
+    if code == 0 and lines:
+        return {"message": text}
+    return {"error": text, "fallback": not operation.cancelled.is_set()}
+
 
 def interactive(operation, title, job):
     """No retry payload: credentials must never enter persisted task metadata."""
@@ -139,8 +144,26 @@ def reuse_certificate(operation, encoded):
             raise Failure("Primero inicia sesión en BariStore con la misma cuenta.")
         password = store.ask("password", "Contraseña del P12",
                              "Se verificará con Apple antes de usarlo en BariStore.")
+        if password is None:
+            from baristore import app
+            raise app.Cancelled()
         return store.import_certificate(encoded, password)
     return interactive(operation, "Importing a certificate", adopt)
+
+
+def login(operation):
+    from baristore import app
+
+    def authenticate(store):
+        email = store.ask("text", "Apple ID", "Escribe el correo de tu cuenta de Apple.")
+        if not email or not email.strip():
+            raise app.Cancelled()
+        password = store.ask("password", "Contraseña de Apple", "La recibe BariStore dentro del panel protegido.")
+        if not password:
+            raise app.Cancelled()
+        sign_in = store.add_account if store.signed_in() else store.login
+        return sign_in(email.strip(), password)
+    return interactive(operation, "Signing in", authenticate)
 
 
 def inventory():
