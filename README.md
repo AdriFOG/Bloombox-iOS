@@ -1,4 +1,8 @@
-# BloomBox Standalone
+# BloomBox · Firmas con BariStore
+
+Esta rama experimental agrega un [panel privado de firma, instalación y renovación](Bari/README.md) sobre la variante Standalone. Las funciones y límites de la base se describen abajo. Para esta rama usa el flujo de GitHub Actions **BloomBox · BariStore** y conserva la extensión de firmas.
+
+## Base Standalone
 
 Esta rama parte de v5.2.1. Requiere instalación, firma y renovación externas. No incluye inicio de sesión de Apple, SideStore ni BloomSign. Consulta [la guía de esta edición](STANDALONE.md) antes de preparar una instalación. Los enlaces de descarga, las instrucciones de instalación y los flujos de CI de la edición original no corresponden a esta variante.
 

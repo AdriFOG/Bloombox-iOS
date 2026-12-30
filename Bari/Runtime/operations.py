@@ -1,6 +1,7 @@
 """Serial, in-memory task state shared only by the adapter and its Swift view."""
 import threading
 import time
+import uuid
 
 from versions import Failure
 
@@ -11,6 +12,8 @@ class Operation:
         self.thread = None
         self.result = None
         self.cancelled = threading.Event()
+        self.token = uuid.uuid4().hex
+        self.answered = set()
 
     def start(self, operation):
         if self.thread is not None:
@@ -33,7 +36,29 @@ class Operation:
 
     def poll(self):
         if self.thread.is_alive():
-            return {"working": True}
+            from baristore import texts
+            result = {"working": True}
+            store = self.store
+            if not store or self.cancelled.is_set():
+                return result
+            # Only the fields the native UI needs. Never serialize the whole
+            # store snapshot, an answer, the task's retry payload, or its log.
+            with store.lock:
+                task = dict(store.i.get("task") or {})
+                question = store.i.get("question")
+                if question and question["id"] not in self.answered:
+                    code = question["kind"] == "code"
+                    labels = [raw.split("\t", 1)[-1] if code else raw for raw in question["options"]]
+                    result["question"] = dict(id=self.token + "-" + str(question["id"]),
+                                              title=texts.tr(question["title"]),
+                                              message=texts.tr(question["message"]),
+                                              kind=question["kind"],
+                                              options=[texts.tr(label) for label in labels])
+            if not task.get("done") and task:
+                result.update(message=texts.tr(task.get("step") or task["title"]),
+                              percent=task.get("progress"), waiting=bool(task.get("wait")),
+                              note=texts.tr(task.get("note")))
+            return result
         return dict(self.result, working=False)
 
     def cancel(self):
@@ -42,24 +67,43 @@ class Operation:
             self.store.cancel_task()
         return {"message": "Cancelando al terminar el paso actual…"}
 
+    def answer(self, request):
+        store = self.store
+        if not store:
+            raise Failure("La pregunta ya terminó.")
+        with store.lock:
+            q = store.i.get("question")
+            if (not q or request.get("id") != self.token + "-" + str(q["id"])
+                    or q["id"] in self.answered or self.cancelled.is_set()):
+                raise Failure("La pregunta ya terminó.")
+            choice = request.get("choice")
+            if type(choice) is int and 0 <= choice < len(q["options"]):
+                value = q["options"][choice]
+                if q["kind"] == "code":
+                    value = value.partition("\t")[0]
+            else:
+                value = request.get("value")
+                if (q["kind"] not in {"text", "code", "password"} or not isinstance(value, str)
+                        or not 0 < len(value) <= 2048):
+                    raise Failure("Respuesta inválida.")
+                if q["kind"] == "code" and not (len(value) == 6 and value.isascii() and value.isdigit()):
+                    raise Failure("Escribe los seis dígitos.")
+            self.answered.add(q["id"])
+            store.answer(q["id"], value)
+        return {"working": True}
+
     def follow(self, store, failing):
         from baristore import main
         self.store = store
-        asked = None
         while store.busy():
             if self.cancelled.is_set():
                 store.cancel_task()
-            with store.lock:
-                question = store.i.get("question")
-                if question:
-                    asked = question["title"]
-                    store.answer(question["id"], None)
             time.sleep(0.15)
         with store.lock:
             task = dict(store.i.get("task") or {})
         if not task.get("done"):
             raise Failure("BariStore no confirmó el resultado.")
-        return 0 if main.ended(task, failing, asked) else 1
+        return 0 if main.ended(task, failing) else 1
 
 
 def refresh(operation):

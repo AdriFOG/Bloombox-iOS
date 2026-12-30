@@ -56,6 +56,18 @@ static struct PyModuleDef module = { PyModuleDef_HEAD_INIT, "_bloom_ios", NULL, 
 static PyObject *newModule(void) { return PyModule_Create(&module); }
 static PyObject *handler;
 
+#ifdef BARI_TEST
+// On iOS PyErr_Print can write to the device log instead of the test's stderr.
+static void probeError(const char *stage) {
+    PyObject *exc = PyErr_GetRaisedException();
+    PyObject *description = exc ? PyObject_Str(exc) : NULL;
+    fprintf(stderr, "%s: %s: %s\n", stage, exc ? Py_TYPE(exc)->tp_name : "unknown",
+            description ? PyUnicode_AsUTF8(description) : "no Python exception");
+    Py_XDECREF(description);
+    Py_XDECREF(exc);
+}
+#endif
+
 static int start(const char *executable, const char *root) {
     if (Py_IsInitialized() || PyImport_AppendInittab("_bloom_ios", newModule) < 0) return 0;
     PyConfig config;
@@ -73,12 +85,21 @@ static int start(const char *executable, const char *root) {
         ok = wide && !PyStatus_Exception(PyWideStringList_Append(&config.module_search_paths, wide));
         PyMem_RawFree(wide);
     }
-    ok = ok && !PyStatus_Exception(Py_InitializeFromConfig(&config));
+    if (ok) {
+        PyStatus status = Py_InitializeFromConfig(&config);
+        ok = !PyStatus_Exception(status);
+#ifdef BARI_TEST
+        if (!ok) fprintf(stderr, "Interpreter startup: %s\n", status.err_msg ? status.err_msg : "unknown");
+#endif
+    }
     PyConfig_Clear(&config);
     if (!ok) return 0;
     PyObject *adapter = PyImport_ImportModule("bloom_bari");
     if (adapter) handler = PyObject_GetAttrString(adapter, "dispatch");
     Py_XDECREF(adapter);
+#ifdef BARI_TEST
+    if (!handler) probeError("Adapter import");
+#endif
     PyErr_Clear();
     PyEval_SaveThread();
     return handler != NULL;
@@ -90,6 +111,9 @@ char *BariCall(const char *executable, const char *root, const char *request) {
     PyGILState_STATE guard = PyGILState_Ensure();
     PyObject *reply = PyObject_CallFunction(handler, "s", request);
     const char *s = reply ? PyUnicode_AsUTF8(reply) : NULL;
+#ifdef BARI_TEST
+    if (!s) probeError("Probe call");
+#endif
     char *result = s ? strdup(s) : NULL;
     Py_XDECREF(reply);
     PyErr_Clear();

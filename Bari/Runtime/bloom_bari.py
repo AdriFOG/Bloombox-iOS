@@ -198,6 +198,11 @@ def command(r):
         (root / "Data").mkdir(mode=0o700, exist_ok=True)
         return status()
     if operation:
+        if op == "answer":
+            return operation.answer(r)
+        if op == "check" and operation.store:
+            operation.store.wait_check()
+            return {"working": True}
         if op == "cancel":
             return operation.cancel()
         if op == "poll":

@@ -72,6 +72,49 @@ def sign_and_install(root, external):
     print("PASS synthetic identity, signed IPA and simulated device install")
 
 
+def test_questions(app):
+    def ask(store):
+        store.progress("Signing", 47)
+        if store.ask("choice", "Certificate", "Which?", ["A", "B"]) != "B":
+            raise app.Cancelled()
+        if store.ask("code", "Verification code", "Test", ["sms\tSMS"]) != "sms":
+            raise app.Cancelled()
+        if store.ask("code", "Verification code", "Test") != "123456":
+            raise app.Cancelled()
+        return "Done."
+
+    def wait_question():
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            response = call("poll")
+            assert response.get("working")
+            if response.get("question"):
+                assert response["percent"] == 47
+                return response["question"]
+            time.sleep(.05)
+        raise AssertionError("No question")
+
+    with patch.object(app.App, "refresh_all", ask):
+        assert call("refresh")["working"]
+        first = wait_question()
+        assert call("answer", id="stale", choice=1)["error"]
+        assert call("answer", id=first["id"], choice=1)["working"]
+        code = wait_question()
+        assert code["options"] == ["SMS"]
+        assert call("answer", id=first["id"], choice=1)["error"]
+        assert call("answer", id=code["id"], choice=0)["working"]
+        again = wait_question()
+        assert call("answer", id=again["id"], value="abc")["error"]
+        assert call("answer", id=again["id"], value="123456")["working"]
+        response = result()
+        assert "message" in response and "123456" not in str(response)
+        assert call("refresh")["working"]
+        wait_question()
+        call("cancel")
+        assert result()["error"]
+    print("PASS progress, certificate choice, second factor, stale answer and cancellation")
+
+
 def check(root, archive, version):
     assert version in call("initialize", root=str(root), ios="27.0", languages=["es"])["versions"]
     assert call("refresh").get("error")
@@ -100,6 +143,7 @@ def check(root, archive, version):
     with patch.object(app.App, "refresh_all", side_effect=app.TaskError("Test failure")):
         assert call("refresh")["working"]
         assert "Test failure" in result()["error"]
+    test_questions(app)
     if len(sys.argv) > 3:
         sign_and_install(root, Path(sys.argv[3]).resolve())
     folder = root / versions.PINS[version][0] / "baristore"

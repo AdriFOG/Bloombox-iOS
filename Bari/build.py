@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import platform
 import plistlib
 import shutil
 import subprocess
@@ -27,7 +28,27 @@ LOCK = {
 }
 
 
-def stage(host, work, cache):
+SIM_LOCK = {
+    "simcrypto.whl": ("3d9650d49dfd995971d79201800e5dc46a1c0bf35391c4e7af8266efb6bf8262",
+        "https://pypi.anaconda.org/beeware/simple/cryptography/47.0.0/cryptography-47.0.0-cp313-abi3-ios_13_0_arm64_iphonesimulator.whl"),
+    "simcffi.whl": ("31348097ff5bbe827ccc41795d4dd099d9f0625e7def00ee653c137a490c2a6c",
+        "https://files.pythonhosted.org/packages/76/af/2aeb4dbb5fc41a04161ae9ff1518de7cec08e164f44a8ce6a4cf7fd2cd1d/cffi-2.1.1-cp313-cp313-ios_13_0_arm64_iphonesimulator.whl"),
+    "simpillow.whl": ("34fb3db1149c879343861831728c243c432d4a5afc8f1878ca7612ef8de2a033",
+        "https://files.pythonhosted.org/packages/cb/be/436dac0996876f65ef1916ffb711c5ef4af2ebc57414b6f16642e07f6b47/pillow-13.0.0-cp313-cp313-ios_13_0_arm64_iphonesimulator.whl")
+}
+
+
+SIM_INTEL_LOCK = {
+    "intelcrypto.whl": ("753502bd2f3591eade673ff72ff8965d38007276a6a4b76a7953ed3c38c9a7e1",
+        "https://pypi.anaconda.org/beeware/simple/cryptography/47.0.0/cryptography-47.0.0-cp313-abi3-ios_13_0_x86_64_iphonesimulator.whl"),
+    "intelcffi.whl": ("09b8a5c07b985e455b6f61121b055e492c20a29009e0ef7fc5aba416d22a3ec5",
+        "https://pypi.anaconda.org/beeware/simple/cffi/2.0.0/cffi-2.0.0-cp313-cp313-ios_13_0_x86_64_iphonesimulator.whl"),
+    "intelpillow.whl": ("2d50500a4a3bc6469adcdb319cf05d688b08ca3bf0f22a05339f3b25b433a599",
+        "https://files.pythonhosted.org/packages/60/16/7c1007162e4169ea0d5bec47e2e0b2174f56c50cf5b8c02a1dc23e41037e/pillow-13.0.0-cp313-cp313-ios_13_0_x86_64_iphonesimulator.whl")
+}
+
+
+def stage(host, work, cache, simulator=False):
     ext = host / "PlugIns/BloomBari.appex"
     ext.mkdir(parents=True)
     info = plistlib.loads((host / "Info.plist").read_bytes())
@@ -36,7 +57,8 @@ def stage(host, work, cache):
                 CFBundleName="BloomBari", CFBundleDisplayName="BloomBox • Firmas",
                 CFBundlePackageType="XPC!", CFBundleExecutable="BloomBari",
                 CFBundleInfoDictionaryVersion="6.0", CFBundleDevelopmentRegion="es",
-                CFBundleSupportedPlatforms=["iPhoneOS"], UIDeviceFamily=[1, 2], MinimumOSVersion="17.4",
+                CFBundleSupportedPlatforms=["iPhoneSimulator" if simulator else "iPhoneOS"],
+                UIDeviceFamily=[1, 2], MinimumOSVersion="17.4",
                 NSFaceIDUsageDescription="Desbloquea la firma y el emparejamiento de BloomBox.",
                 NSLocalNetworkUsageDescription=info["NSLocalNetworkUsageDescription"],
                 NSBonjourServices=["_remotepairing._tcp", "_remotepairing-pairable-host._tcp"],
@@ -48,7 +70,13 @@ def stage(host, work, cache):
     (ext / "Info.plist").write_bytes(plistlib.dumps(spec))
     cache.mkdir(parents=True, exist_ok=True)
     site = ext / "packages"
-    for name, (expected, url) in LOCK.items():
+    pins = dict(LOCK)
+    arch = platform.machine() if simulator else "arm64"
+    if simulator:
+        for name in ("crypto.whl", "cffi.whl", "pillow.whl"):
+            del pins[name]
+        pins.update(SIM_INTEL_LOCK if arch == "x86_64" else SIM_LOCK)
+    for name, (expected, url) in pins.items():
         archive = cache / name
         if not archive.exists():
             subprocess.run(["curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
@@ -62,15 +90,23 @@ def stage(host, work, cache):
             with tarfile.open(archive) as source:
                 source.extractall(work, filter="data")
     python = work / "Python.xcframework"
-    ios = python / "ios-arm64"
+    ios = python / ("ios-arm64_x86_64-simulator" if simulator else "ios-arm64")
     frameworks = host / "Frameworks"
     shutil.copytree(ios / "Python.framework", frameworks / "Python.framework",
                     ignore=shutil.ignore_patterns("Headers", "_CodeSignature"))
+    python_info = frameworks / "Python.framework/Info.plist"
+    metadata = plistlib.loads(python_info.read_bytes())
+    # BeeWare b20 has the build interpreter patch version in its plist.
+    if b"3.13.18" not in (frameworks / "Python.framework/Python").read_bytes():
+        raise ValueError("Unexpected runtime version")
+    for key in ("CFBundleShortVersionString", "CFBundleLongVersionString", "CFBundleVersion"):
+        metadata[key] = metadata[key].replace("3.13.17", "3.13.18")
+    python_info.write_bytes(plistlib.dumps(metadata))
     std = ext / "lib/python3.13"
     shutil.copytree(python / "lib/python3.13", std,
                     ignore=shutil.ignore_patterns("test", "tests", "idlelib", "ensurepip", "tkinter",
                                                  "__pycache__", "*.pyc"))
-    shutil.copytree(ios / "lib-arm64/python3.13", std, dirs_exist_ok=True)
+    shutil.copytree(ios / ("lib-" + arch) / "python3.13", std, dirs_exist_ok=True)
     # AppleFrameworkLoader resolves each marker relative to sys.executable (the extension).
     for root in [std / "lib-dynload", site]:
         for so in sorted(root.rglob("*.so")):
@@ -88,7 +124,7 @@ def stage(host, work, cache):
                         CFBundleName=name, CFBundleExecutable=name, CFBundleVersion="1",
                         CFBundleShortVersionString="1.0", CFBundlePackageType="FMWK",
                         CFBundleInfoDictionaryVersion="6.0", MinimumOSVersion="13.0",
-                        CFBundleSupportedPlatforms=["iPhoneOS"])
+                        CFBundleSupportedPlatforms=["iPhoneSimulator" if simulator else "iPhoneOS"])
             (target / "Info.plist").write_bytes(plistlib.dumps(meta))
     for file in (HERE / "Runtime").glob("*.py"):
         shutil.copyfile(file, ext / file.name)
@@ -120,5 +156,28 @@ def build(host):
         subprocess.run(["plutil", "-lint", ext / "Info.plist"], check=True)
 
 
+def embed(compiled, host):
+    # Xcode resolves team and build variables. Use the final host's values.
+    app = plistlib.loads((host / "Info.plist").read_bytes())
+    path = compiled / "PlugIns/BloomBari.appex/Info.plist"
+    ext = plistlib.loads(path.read_bytes())
+    ext["CFBundleIdentifier"] = app["CFBundleIdentifier"] + ".BloomBari"
+    for key in ("CFBundleVersion", "CFBundleShortVersionString"):
+        ext[key] = app[key]
+    path.write_bytes(plistlib.dumps(ext))
+    for container in ("PlugIns", "Frameworks"):
+        for item in (compiled / container).iterdir():
+            dest = host / container / item.name
+            if dest.exists():
+                raise ValueError("Conflicting bundle " + item.name)
+            shutil.move(item, dest)
+
+
 if __name__ == "__main__":
-    build(Path(sys.argv[1]).resolve())
+    stage_dir = Path(sys.argv[1]).resolve()
+    if len(sys.argv) == 2:
+        stage_dir.mkdir()
+        shutil.copyfile(HERE.parent / "LiveContainer/Info.plist", stage_dir / "Info.plist")
+        build(stage_dir)
+    else:
+        embed(stage_dir, Path(sys.argv[2]).resolve())

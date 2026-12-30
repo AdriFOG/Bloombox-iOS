@@ -44,6 +44,10 @@ struct Response: Decodable {
     var reload: Bool?
     var closed: Bool?
     var working: Bool?
+    var waiting: Bool?
+    var question: Prompt?
+    var percent: Int?
+    var note: String?
     var error: String?
     var message: String?
 }
@@ -75,6 +79,10 @@ final class SigningModel: ObservableObject {
     @Published var unlocked = false
     @Published var busy = false
     @Published var working = false
+    @Published var percent: Int?
+    @Published var question: Prompt?
+    @Published var waiting = false
+    @Published var note = ""
     @Published var versions: [String] = []
     @Published var active: String?
     @Published var previous: String?
@@ -161,7 +169,13 @@ final class SigningModel: ObservableObject {
                 if !ok { Task { @MainActor in self?.error = "iOS no permitió abrir el enlace desde la extensión." } }
             }
         }
-        if let working = response.working { self.working = working }
+        if let working = response.working {
+            self.working = working
+            percent = response.percent
+            question = response.question
+            note = response.note ?? ""
+            waiting = response.waiting ?? false
+        }
         if let message = response.message { self.message = message }
         if let error = response.error { message = ""; self.error = error }
     }
@@ -202,14 +216,22 @@ struct SigningPanel: View {
                 if let url = model.page {
                     LocalPage(url: url, model: model).id(model.generation)
                 } else if model.working {
-                    VStack(spacing: 20) {
-                        ProgressView()
-                        Text(model.message)
-                        Button("Cancelar", role: .cancel) { Task { await model.run("cancel") } }
-                    }
-                    .padding()
+                    SigningProgress(model: model)
                 } else if model.unlocked {
                     Form {
+                        Section {
+                            HStack(spacing: 14) {
+                                Image(systemName: "signature")
+                                    .font(.title).foregroundStyle(.white)
+                                    .frame(width: 54, height: 54)
+                                    .background(.indigo.gradient, in: RoundedRectangle(cornerRadius: 16))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("BloomBox").font(.title2.bold())
+                                    Label("Panel protegido", systemImage: "lock.fill")
+                                        .foregroundStyle(.secondary).font(.footnote)
+                                }
+                            }
+                        }
                         Section {
                             if let version = model.active {
                                 Label("BariStore \(version)", systemImage: "checkmark.shield.fill")
@@ -237,7 +259,7 @@ struct SigningPanel: View {
                                 Button("Volver a \(previous)") { pending = "rollback" }
                             }
                             Text("Cada cambio requiere tu aprobación. Se conservan los datos de la cuenta.").font(.footnote)
-                        }
+                        }.disabled(model.output != nil)
                     }
                 } else {
                     ContentUnavailableView {
@@ -249,6 +271,7 @@ struct SigningPanel: View {
                     }
                 }
             }
+            .tint(.indigo)
             .navigationTitle(model.page == nil ? "Firmas" : "BariStore")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
