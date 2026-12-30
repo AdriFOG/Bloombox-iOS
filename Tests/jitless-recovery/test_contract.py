@@ -34,11 +34,21 @@ for alert_path in ("LiveContainerSwiftUI/Views/AppList/LCAppListView.swift",
     assert "bloomBoxJITLessRepairResult(success)" in alert
 assert "UserDefaults.sideStoreExist() || store == .AltStore || store == .SideStore" in settings
 assert "guard let confirmed = await certificateImportFromBuiltInSideStoreAlert.open(), confirmed else { return }" in settings
-assert "if !isPreview, #available(iOS 26.0, *)" in account
 adapter = read("LiveContainerSwiftUI/Views/BloomBoxAdapters/BloomBoxAppleAccountAdapter.swift")
 wizard = read("LiveContainerSwiftUI/Views/BloomBox/BloomBoxProfileScreens.swift")
-assert "GuestJITLessSetup.recoverIfMissing()" in account
-assert "GuestJITLessSetup.recoverIfMissing()" in wizard and "guard !isPreview" in wizard
+# The wizard restores UI choices only. Recovery stays in the guarded host
+# paths checked above, never on Continue or on a return from the provider.
+assert "BBWizardAccountView(signer: signer, isPreview: isPreview" in wizard
+assert "guard !isPreview else { return }" in wizard
+assert "BBWizardProgress.restore(" in wizard
+assert 'Button("Continuar", action: onNext)' in account.split("struct BBWizardAccountView:")[1]
+assert 'SideStoreLink("Iniciar sesión en SideStore", "person.badge.key", .signin)' in account
+assert 'BBPanelLink("Abrir cuenta de BariStore", "person.badge.key", "account")' in account
+assert account.count(".disabled(isPreview)") >= 2
+for source in (account, wizard):
+    assert "GuestJITLessSetup.recoverIfMissing(" not in source
+    assert "bloomBoxImportBundledJITLessCertificate(" not in source
+    assert "BloomBoxAppleAccount.state(" not in source
 assert "LCUtils.bloomBoxImportBundledJITLessCertificate()" in adapter
 assert "replaceExisting: true" not in adapter
 assert boot.count("JITLess needs a signing certificate on iOS 26 and later") == 2
