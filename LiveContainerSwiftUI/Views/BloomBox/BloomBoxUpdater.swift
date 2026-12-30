@@ -209,7 +209,7 @@ import BackgroundTasks
         await syncSigningAlerts()
         guard BBSigner.current == .side, autoInstallStable, autoDownload, !busy, !installRequested,
               UIApplication.shared.applicationState == .active,
-              UserDefaults.sideStoreExist(), (!wifiOnly || onWiFi),
+              UserDefaults.sideStoreExist(), SideStoreGuestInstall.hasTunnel, (!wifiOnly || onWiFi),
               let release = announcements.first(where: { $0.channel == .stable }),
               isReady(release) else { return }
         let key = "BloomBoxAutoInstallAttempt." + release.id
@@ -435,7 +435,7 @@ import BackgroundTasks
     }
     func install(_ release: BloomBoxUpdateRelease) async {
         guard BBSigner.current == .side else {
-            status = "Comparte la IPA verificada con un instalador externo. Una extensión de BloomBox no puede garantizar su propia sustitución."
+            status = "Abre la versión descargada y pulsa Actualizar con BariStore."
             return
         }
         guard !installRequested else { return }
@@ -456,6 +456,7 @@ import BackgroundTasks
             let verified = try await prepare(release)
             guard let asset = release.officialAsset else { throw failure("asset") }
             trace("install.verified", "activeExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(verified, size: asset.size)))
+            guard BBSigner.current == .side else { throw CocoaError(.userCancelled) }
             if UserDefaults.sideStoreExist() {
                 trace("handoff.stage")
                 status = tr("Preparando IPA para SideStore…", "Preparing IPA for SideStore…")

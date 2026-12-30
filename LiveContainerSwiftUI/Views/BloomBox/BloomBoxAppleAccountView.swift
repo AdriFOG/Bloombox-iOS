@@ -14,7 +14,12 @@ struct SideStoreWizardStep: View {
                 .multilineTextAlignment(.center)
             SideStoreLink("Iniciar sesión en SideStore", "person.badge.key", .signin)
                 .buttonStyle(.borderedProminent).disabled(isPreview)
-            Button("Continuar", action: onNext).buttonStyle(.bordered)
+            Button("Continuar") {
+                if !isPreview, #available(iOS 26.0, *) {
+                    GuestJITLessSetup.recoverIfMissing()
+                }
+                onNext()
+            }.buttonStyle(.bordered)
             Button("Cambiar firmador", action: onBack)
         }.padding(24)
     }

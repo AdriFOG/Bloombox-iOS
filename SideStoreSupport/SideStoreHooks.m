@@ -435,7 +435,7 @@ static void BBSettingsScroll(UITableViewController *settings, NSString *mode, NS
     if ([mode isEqualToString:@"renewal"]) { section = 4; }
     else if ([mode isEqualToString:@"diagnostics"]) { section = 6; }
     else {
-        // Exact section and row layout of the pinned 044bd72a settings controller.
+        // Section and row layout of the pinned SideStore settings controller (41ced8c).
         NSDictionary<NSString *, NSNumber *> *rows = @{
             @"jit": @2, @"pairing": @3, @"anisette": @4, @"connection": @5,
             @"discovery": @6, @"devices": @7, @"profiles": @8,

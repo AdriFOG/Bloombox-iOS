@@ -61,6 +61,14 @@ enum BloomBoxAppleAccount {
     }
 }
 
+/// Optional setup for LiveContainer guests only. Never access the BariStore vault.
+@MainActor
+enum GuestJITLessSetup {
+    static func recoverIfMissing() {
+        _ = LCUtils.bloomBoxImportBundledJITLessCertificate()
+    }
+}
+
 enum SideStoreWidgetDates {
     static func readPublishedApps() -> SideStoreWidgetApps? {
         guard let groupID = LCSharedUtils.appGroupID(),
@@ -80,8 +88,27 @@ enum SideStoreWidgetDates {
 /// The caller owns the staged file until the signer has consumed it.
 @MainActor
 enum SideStoreGuestInstall {
+    // Automatic host updates should not launch the guest with the VPN off.
+    // SideStore still checks pairing and connectivity before it installs.
+    static var hasTunnel: Bool {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return false }
+        defer { freeifaddrs(first) }
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let entry = cursor {
+            let item = entry.pointee
+            cursor = item.ifa_next
+            if let name = item.ifa_name, String(cString: name).hasPrefix("utun"),
+               item.ifa_flags & UInt32(IFF_UP) != 0,
+               let address = item.ifa_addr, address.pointee.sa_family == UInt8(AF_INET) {
+                return true
+            }
+        }
+        return false
+    }
+
     static func submit(_ file: URL, delegate: LCAppModelDelegate? = nil) async throws {
-        guard UserDefaults.sideStoreExist() else {
+        guard BBSigner.current == .side, UserDefaults.sideStoreExist() else {
             throw CocoaError(.featureUnsupported)
         }
         let root = FileManager.default.temporaryDirectory

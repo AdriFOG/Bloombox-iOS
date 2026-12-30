@@ -85,8 +85,12 @@ struct IPAControls: View {
                 Button("Descartar copia firmada", role: .destructive) { model.discardOutput() }
             } else {
                 if model.ramOnly {
-                    Text("Usa la IPA completa de BloomBox y el mismo equipo de Apple. Se revisarán los perfiles de BloomBox y LiveProcess antes de exportar. La instalación actual queda intacta.")
+                    Text("Usa la IPA completa de BloomBox y el mismo equipo de Apple. Se revisarán los perfiles de BloomBox y LiveProcess. Actualizar requiere confirmar después de firmar. Puedes elegir solo guardar la copia.")
                         .font(.footnote)
+                    Button {
+                        model.installing = true
+                        importing = true
+                    } label: { Label("Actualizar BloomBox con RAM+", systemImage: "arrow.down.app") }
                 } else {
                     Toggle("Solicitar RAM+ (Increased Memory Limit)", isOn: $model.memory)
                     Text("Si BariStore ya lo solicita en sus ajustes, también se comprobará. Un perfil sin el permiso detiene la operación.")
@@ -99,7 +103,7 @@ struct IPAControls: View {
                 Button {
                     model.installing = false
                     importing = true
-                } label: { Label(model.ramOnly ? "Elegir y firmar BloomBox con RAM+" : "Firmar", systemImage: "signature") }
+                } label: { Label(model.ramOnly ? "Solo firmar BloomBox con RAM+" : "Firmar", systemImage: "signature") }
                 Text("Instalar agrega la app a iOS. Firmar crea una copia para guardar en Archivos.")
                     .font(.footnote).foregroundStyle(.secondary)
             }

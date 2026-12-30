@@ -35,6 +35,12 @@ for alert_path in ("LiveContainerSwiftUI/Views/AppList/LCAppListView.swift",
 assert "UserDefaults.sideStoreExist() || store == .AltStore || store == .SideStore" in settings
 assert "guard let confirmed = await certificateImportFromBuiltInSideStoreAlert.open(), confirmed else { return }" in settings
 assert "if !isPreview, #available(iOS 26.0, *)" in account
+adapter = read("LiveContainerSwiftUI/Views/BloomBoxAdapters/BloomBoxAppleAccountAdapter.swift")
+wizard = read("LiveContainerSwiftUI/Views/BloomBox/BloomBoxProfileScreens.swift")
+assert "GuestJITLessSetup.recoverIfMissing()" in account
+assert "GuestJITLessSetup.recoverIfMissing()" in wizard and "guard !isPreview" in wizard
+assert "LCUtils.bloomBoxImportBundledJITLessCertificate()" in adapter
+assert "replaceExisting: true" not in adapter
 assert boot.count("JITLess needs a signing certificate on iOS 26 and later") == 2
 assert boot.count("if (!LCSharedUtils.certificatePassword && !isSideStore)") >= 2
 for key in ("lc.common.error", "lc.common.ok", "lc.common.copy"):

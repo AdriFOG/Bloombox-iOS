@@ -232,6 +232,10 @@ struct BloomBoxWizardFlowView: View {
             automaticUpdates = false
         }
         page = signerConfirmed && signer == .side ? BloomBoxAccountPolicy.initialAccountPage(BloomBoxAppleAccount.state()) : 2
+        // Returning from guest login can skip the Continue button.
+        if page == 3, #available(iOS 26.0, *) {
+            GuestJITLessSetup.recoverIfMissing()
+        }
     }
 
     private func forward(to newPage: Int) {

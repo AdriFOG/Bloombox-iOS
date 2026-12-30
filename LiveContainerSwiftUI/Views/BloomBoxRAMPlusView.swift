@@ -364,8 +364,8 @@ struct BloomBoxRAMPlusView: View {
             }
             Section("Increased Memory Limit · BariStore") {
                 Text("1. Respalda tus datos. Elige la IPA completa de esta edición y usa el mismo equipo de Apple. BariStore pedirá RAM+ al firmar. Los perfiles individuales pueden ocupar App IDs.")
-                BBPanelLink("Preparar una copia con RAM+", "signature", "ram")
-                Text("2. Guarda la copia en Archivos y termina la operación. Actualiza desde otro instalador que respete la firma, los identificadores y las extensiones. No desinstales BloomBox. Si pide borrar la app o cambiar su identidad, cancela.")
+                BBPanelLink("Actualizar o firmar con RAM+", "signature", "ram")
+                Text("2. Elige Actualizar para confirmar la instalación después de firmar. iOS puede cerrar BloomBox. También puedes guardar la copia con Solo firmar. No desinstales BloomBox.")
                 Text("3. Abre BloomBox de nuevo y comprueba aquí que iOS aplicó el permiso. Una IPA firmada todavía no lo activa.")
             }
             Section("Otras apps de iOS") {

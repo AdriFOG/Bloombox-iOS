@@ -37,6 +37,10 @@ jobs:
           python3 Tests/branding-tests/test_versions.py
           python3 Tests/ipa-file-routing/test_routing.py
           python3 Tests/signing-routes/test_routes.py
+          python3 Tests/jitless-recovery/test_contract.py
+          python3 Tests/upstream-boundaries-tests/test_boundaries.py
+          swiftc LiveContainerSwiftUI/Utilities/BloomBoxAccountPolicy.swift Tests/account-onboarding/main.swift -o "$RUNNER_TEMP/accounts"
+          "$RUNNER_TEMP/accounts"
           swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxIntegrationContracts.swift Tests/integration-contracts/main.swift -o "$RUNNER_TEMP/contracts"
           "$RUNNER_TEMP/contracts"
           swiftc LiveContainerSwiftUI/Utilities/BloomBoxRAMValidation.swift Tests/ram-validation/main.swift -o "$RUNNER_TEMP/ram-validation"
