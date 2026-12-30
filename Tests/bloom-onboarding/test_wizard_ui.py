@@ -23,6 +23,8 @@ assert "usesInterfaceType(.wifi)" in account and "monitor?.cancel()" in account
 assert account.count(".disabled(isPreview)") == 2
 for call in ["BloomBoxAppleAccount.state(", "recoverIfMissing(", "runApp(", "URLSession", "SecItem"]:
     assert call not in flow + account
+assert "BBWizardPreferences(progress: $progress" in flow
+assert "bloombox.wizard.preference.next" in read("BBWizardPreferences")
 assert "case .wifi, .alerts, .experimental:" in flow and "go(.alerts)" not in flow
 assert "go(.experimental)" not in flow and "go(.stores)" in flow
 assert "BloomBoxWizardAmbientSymbols(isDark: wizardScheme" in flow

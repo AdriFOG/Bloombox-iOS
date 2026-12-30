@@ -12,7 +12,7 @@ card = (views / "BloomBox/BBSigner.swift").read_text().split("struct BBSignerSet
 for child in ("BBSignerChoices(", "BBSigningAccess()", "SideStoreLink(", "BBSignerTools()"):
     assert child in card
 assert "BloomSettingsForm { minimalAppearanceRows }" in settings
-assert ".listRowBackground(Color.primary.opacity(" in settings
+assert ".listRowBackground(Color.primary.opacity(" in (views / "Settings/BloomSettingsForm.swift").read_text()
 apps = settings.split("case .applications:")[-1].split("case .updates:")[0]
 assert "SideStoreLink(" in apps and "BBSigningAccess()" in apps
 assert ".frame(maxWidth: .infinity, alignment: .leading)" in apps and ".modifier(BloomBoxSettingsBackground())" in apps

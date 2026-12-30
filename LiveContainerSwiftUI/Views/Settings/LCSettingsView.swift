@@ -532,6 +532,7 @@ struct LCSettingsView: View {
                 .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
             if guests.isEmpty {
                 Text(BloomBoxL10n.pick("No hay apps instaladas", "No apps installed", useEnglish: BloomBoxL10n.isEnglish)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(16)
             }
             ForEach(guests, id: \.self) { app in
                 if app != guests.first { Divider() }
@@ -922,7 +923,7 @@ struct LCSettingsView: View {
                         NavigationLink("Gestionar apps y firmas") { BBSignerTools() }
                     }
                     glassCard {
-                        BloomHostRenewalCard(bari: usesBari, canOpen: accountAvailable)
+                        BloomHostRenewalCard(bari: usesBari, canOpen: accountAvailable).padding(16)
                     }
                     installedBloomBoxApps
                 }.frame(maxWidth: .infinity, alignment: .leading).padding()
@@ -1328,23 +1329,3 @@ private struct BloomHostRenewalCard: View {
     }
 }
 
-struct BloomSettingsForm<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    var body: some View {
-        Form {
-            content().listRowBackground(Color.primary.opacity(0.065))
-        }.modifier(BloomBoxSettingsBackground())
-    }
-}
-
-struct BloomBoxSettingsBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.0, *) {
-            content.frame(maxWidth: .infinity, maxHeight: .infinity).scrollContentBackground(.hidden)
-                .background(BloomBoxUpdateBackdrop().ignoresSafeArea())
-                .toolbarBackground(.hidden, for: .navigationBar)
-        } else {
-            content.frame(maxWidth: .infinity, maxHeight: .infinity).background(BloomBoxUpdateBackdrop().ignoresSafeArea())
-        }
-    }
-}

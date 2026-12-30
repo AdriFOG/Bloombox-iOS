@@ -47,6 +47,7 @@ struct BloomStorageCleanupView: View {
                 }
                 Section("Papelera") {
                     group(.trash, title: "Vaciar papelera")
+                        .accessibilityIdentifier("bloombox.storage.trash.all")
                     ForEach(items.filter { $0.kind == .trash }) { item in
                         Toggle(isOn: binding([item])) {
                             Text(item.name)

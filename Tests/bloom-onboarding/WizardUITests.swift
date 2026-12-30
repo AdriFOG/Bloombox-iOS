@@ -19,6 +19,12 @@ final class WizardUITests: XCTestCase {
         tap("bloombox.wizard.profile.continue")
         tap("bloombox.signer." + signer)
         tap("bloombox.wizard.provider.next")
+        if signer == "bari" {
+            // No device authentication or provider download in the UI test.
+            let close = app.buttons["Cerrar"]
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            close.tap()
+        }
         tap("bloombox.wizard.network.next")
         XCTAssertTrue(app.buttons[panel].waitForExistence(timeout: 5))
         app.terminate()
@@ -29,6 +35,10 @@ final class WizardUITests: XCTestCase {
         tap("bloombox.wizard.validation.finish")
         XCTAssertTrue(app.staticTexts["JIT"].waitForExistence(timeout: 5))
         tap("bloombox.wizard.validation.finish")
+        tap("bloombox.wizard.theme.finish")
+        XCTAssertTrue(app.switches["bloombox.wizard.preference.wifi"].waitForExistence(timeout: 5))
+        tap("bloombox.wizard.preference.next")
+        XCTAssertTrue(app.staticTexts["08 / 09"].waitForExistence(timeout: 5))
     }
 
     func testBari() { enter("bari", panel: "bloombox.wizard.account.bari") }
