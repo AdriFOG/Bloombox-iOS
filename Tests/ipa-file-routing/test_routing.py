@@ -80,7 +80,7 @@ assert "LCUtils.openSideStore(delegate: self)" in app_list
 assert '"Instalar dentro de BloomBox" = "Install in BloomBox";' in en
 assert '"Instalar con SideStore" = "Install with SideStore";' in en
 assert "guard !submitted, bariDestination == nil" in app_list
-files = (ROOT / "Bari/Files.swift").read_text()
+files = (ROOT / "Bari/LocalFiles.swift").read_text()
 assert 'NSFileCoordinator().coordinate(readingItemAt: source' in files
 assert 'try input.read(upToCount:' in files and 'count == expected' in files
 assert 'com.bloombox.ipa-bytes' in panel and 'com.bloombox.ipa-bytes' in bridge
