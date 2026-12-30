@@ -55,8 +55,6 @@ def run(operation, root, token, action, signer, memory=False, host_only=False):
     if signer not in [item["id"] for item in details["signers"]]:
         raise Failure("La firma elegida ya no está disponible.")
     updating = details["host"]
-    if updating and action != "sign":
-        raise Failure("Para conservar BloomBox usa Firmar y actualiza desde fuera de la app.")
     if host_only and not updating:
         raise Failure("Selecciona la IPA de BloomBox con su extensión BloomBari.")
     incoming = input_file(root, token)
@@ -75,7 +73,7 @@ def run(operation, root, token, action, signer, memory=False, host_only=False):
     use_main = profile == "on" or (not profile and instance.i["setup"]["free"] is True)
     options = install.Options(main_profile=use_main and not updating, keep_id=updating or settings["keep_id"],
                               remove_extensions=settings["remove_extensions"] and not updating,
-                              increased_memory=memory or updating or settings["increased_memory"])
+                              increased_memory=memory or host_only or settings["increased_memory"])
     reuse = install.Reuse()
 
     def perform(store):
@@ -96,16 +94,16 @@ def run(operation, root, token, action, signer, memory=False, host_only=False):
             memory_guard.stamp(entry, job.team.id, path)
         ready = store._prepare(job, str(path), options, reuse, entry, True)
         store.check_cancel()
-        if options.increased_memory:
+        if options.increased_memory or updating:
             store.step("Comprobando RAM+ en la firma y el perfil")
-            memory_guard.validate(ready.prepared, updating)
+            memory_guard.validate(ready.prepared, updating, options.increased_memory)
             store.check_cancel()
         output = Path(ready.prepared.path)
         if output != Path(install.signed_path()) or not output.is_file() or output.stat().st_size == 0:
             raise app.TaskError("BariStore no generó la IPA firmada.")
         target.parent.mkdir(mode=0o700, exist_ok=True)
         os.replace(output, target)
-        if updating:
+        if updating and options.increased_memory:
             return "Copia firmada con RAM+ para BloomBox y LiveProcess. Guarda y actualiza desde fuera sin borrar BloomBox."
         return "IPA firmada. Elige dónde guardarla."
 

@@ -108,12 +108,12 @@ struct IPAControls: View {
             guard case let .success(url) = choice else { return }
             Task { await model.inspect(url) }
         }
-        .confirmationDialog(model.installing && model.package?.host != true ? "Instalar en el iPhone" : "Firmar sin instalar",
+        .confirmationDialog(model.installing ? "Instalar en el iPhone" : "Firmar sin instalar",
             isPresented: Binding(get: { model.package != nil },
                                  set: { if !$0 { model.package = nil } }),
             titleVisibility: .visible, presenting: model.package) { item in
                 ForEach(item.signers) { signer in
-                    let install = model.installing && !item.host
+                    let install = model.installing
                     Button((install ? "Instalar con " : "Firmar con ") + signer.name) {
                         Task {
                             model.message = install ? "Instalando…" : "Firmando…"
@@ -130,7 +130,7 @@ struct IPAControls: View {
                 }
             } message: { item in
                 Text("\(item.title) \(item.version)\n\(item.identifier)" + (item.host
-                    ? "\nSolo se creará una copia de BloomBox con RAM+. Se necesitan perfiles propios para las extensiones. Actualiza desde fuera para evitar interrumpir la firma."
+                    ? "\nBloomBox conservará su identidad. Instalar requiere otra confirmación. Firmar solo exporta una copia."
                     : model.memory ? "\nSe solicitará RAM+." : ""))
             }
     }

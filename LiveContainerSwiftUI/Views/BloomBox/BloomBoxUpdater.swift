@@ -549,6 +549,7 @@ struct BloomBoxUpdateView: View {
     @ObservedObject private var updater = BloomBoxUpdater.shared
     @State private var selected: BloomBoxUpdateRelease?
     @State private var sharedIPA: URL?
+    @State private var updateIPA: URL?
     @AppStorage(BBSigner.key) private var signer = ""
     private var bari: Bool { signer == BBSigner.bari.rawValue }
     let focusedTag: String?
@@ -622,7 +623,7 @@ struct BloomBoxUpdateView: View {
                 Text(tr("Historial de versiones", "Release history")).font(.headline)
                 ForEach(updater.available.filter { $0.id != highlightedRelease?.id }) { release in releaseRow(release) }
                 if bari {
-                    Text("Guarda la IPA desde Compartir. Comprueba que incluya BloomBari y actualiza desde fuera de BloomBox con la misma identidad. Respalda tus datos antes y conserva las extensiones.")
+                    Text("Respalda tus datos. Usa una versión que conserve BloomBari y las demás extensiones. Confirma la actualización en Firmas.")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     Text(tr("Instala encima de BloomBox con la misma cuenta y conserva las extensiones. Haz un respaldo antes de cambiar de versión. SideStore puede pedir confirmación. Si es externo, puede descargar de nuevo la IPA.", "Install over BloomBox using the same account and preserve extensions. Back up before changing versions. SideStore may require confirmation. An external SideStore may download the IPA again.")).font(.footnote).foregroundStyle(.secondary)
@@ -634,6 +635,9 @@ struct BloomBoxUpdateView: View {
         }
         .sheet(isPresented: Binding(get: { sharedIPA != nil }, set: { if !$0 { sharedIPA = nil } })) {
             if let sharedIPA { BloomBoxUpdateShare(url: sharedIPA) }
+        }
+        .fullScreenCover(isPresented: Binding(get: { updateIPA != nil }, set: { if !$0 { updateIPA = nil } })) {
+            BBSigningPanel(route: "installIPA", package: updateIPA).ignoresSafeArea()
         }
         .navigationTitle(tr("Actualizaciones", "Updates"))
         .task { await updater.requestNotifications(); await updater.check() }
@@ -680,6 +684,10 @@ struct BloomBoxUpdateView: View {
                 }.buttonStyle(.bordered).disabled(updater.busy || release.id == updater.installedTag)
             }
             if updater.isReady(release), let local = updater.localIPA(release) {
+                if bari {
+                    Button("Actualizar con BariStore") { updateIPA = local }
+                        .buttonStyle(.borderedProminent).disabled(updater.busy)
+                }
                 if #available(iOS 16.0, *) {
                     ShareLink(item: local) { Label(tr("Compartir IPA", "Share IPA"), systemImage: "square.and.arrow.up") }
                 } else {

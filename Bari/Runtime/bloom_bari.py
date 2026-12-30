@@ -219,7 +219,7 @@ def command(r):
         os_version, languages = r["ios"], r["languages"]
         os.environ["BARISTORE_HOME"] = str(root / "Data")
         (root / "Data").mkdir(mode=0o700, exist_ok=True)
-        return status()
+        return {**status(), **memory_guard.report(root)}
     if operation:
         if op == "answer":
             return operation.answer(r)

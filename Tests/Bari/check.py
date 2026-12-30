@@ -108,7 +108,12 @@ def test_ram(root, fixtures):
     def build():
         token = str(uuid.uuid4())
         path = root / "Inbox" / (token + ".ipa")
-        shutil.copy(fixtures.app_ipa(ident, "TestHost"), path)
+        with zipfile.ZipFile(fixtures.app_ipa(ident, "TestHost")) as src, zipfile.ZipFile(path, "w") as dest:
+            for file in src.infolist():
+                data = src.read(file)
+                if file.filename.endswith("Info.plist"):
+                    data = plistlib.dumps(dict(plistlib.loads(data), CFBundleVersion="53002", BloomBoxBuildCommit="test"))
+                dest.writestr(file, data)
         with zipfile.ZipFile(path, "a") as archive:
             for name, value in plug_ids.items():
                 base = "Payload/TestHost.app/PlugIns/" + name + "/"
@@ -119,8 +124,21 @@ def test_ram(root, fixtures):
         assert call("inspect", token=token)["package"]["host"]
         return token
     with patch.dict(memory_guard.host, installed), patch.object(app.App, "install_ready") as install_ready:
-        assert call("install", token=build(), signer=certificate.serial)["working"]
-        assert result().get("error")
+        memory_guard.report(root)
+        job = app.App().enterprise_job(None, enterprise.load(certificate.serial))
+        with (patch.object(app.App, "job", return_value=job), patch.object(app.App, "load_device_apps"),
+              patch.object(app.App.__base__, "_put", return_value="Installed") as send,
+              patch.object(app.App, "install_ready", app.App.__base__.install_ready),
+              patch.object(app.App, "ask", side_effect=["Cancelar", "Actualizar BloomBox"]) as prompt):
+            for approved in (False, True):
+                assert call("install", token=build(), signer=certificate.serial)["working"]
+                answer = result()
+                assert bool(answer.get("message")) == approved, answer
+                assert send.call_count == int(approved)
+            assert prompt.call_count == 2
+            assert "sin confirmar" in memory_guard.report(root)["message"]
+            with patch.dict(memory_guard.host, revision="test", build="53002"):
+                assert "confirmada" in memory_guard.report(root)["message"]
         original = build()
         assert call("sign", token=original, signer=certificate.serial, hostOnly=True)["working"]
         ready = result()
