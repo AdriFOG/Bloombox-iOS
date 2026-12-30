@@ -308,7 +308,6 @@ struct LCSettingsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 accountCard
-                glassCard { BBSignerSettings() }
                 NavigationLink(isActive: $showAccounts) {
                     Form {
                         NavigationLink { BloomBoxProfileManagementView() } label: {
@@ -361,7 +360,8 @@ struct LCSettingsView: View {
                         settingsDivider
                         categoryRow(.security, "checkmark.shield", "Seguridad y privacidad", "Security and privacy")
                         settingsDivider
-                        categoryRow(.advanced, "cpu", "JIT, contenedores y almacenamiento", "JIT, containers and storage")
+                        categoryRow(.advanced, "cpu", "Firmador, JIT, contenedores y almacenamiento", "Signer, JIT, containers and storage")
+                            .accessibilityIdentifier("bloombox.settings.advanced")
                         settingsDivider
                         categoryRow(.diagnostics, "wrench.and.screwdriver", "BloomBox Inspector y registros", "BloomBox Inspector and logs")
                         settingsDivider
@@ -678,6 +678,11 @@ struct LCSettingsView: View {
                 }
     }
     @ViewBuilder private var advancedSettings: some View {
+                Section {
+                    BBSignerSettings()
+                        .buttonStyle(.borderless)
+                        .listRowInsets(EdgeInsets())
+                }
                 if usesBari && accountAvailable {
                     Section("BariStore") {
                         BBPanelLink("Emparejamiento", "network", "pairing")
