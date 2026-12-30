@@ -15,6 +15,9 @@ struct BariIdentities: View {
         Section("Cuenta de Apple") {
             if model.signedIn {
                 Label("Sesión iniciada", systemImage: "checkmark.seal")
+                if model.canLink {
+                    Button("Configurar JITLess con BariStore") { model.offerJITLess = true }
+                }
                 Button("Volver a autenticar") { Task { await model.run("reauth") } }
             }
             Button(model.signedIn ? "Agregar otro Apple ID" : "Iniciar sesión con Apple ID") {

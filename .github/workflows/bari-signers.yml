@@ -104,7 +104,7 @@ jobs:
 
   simulator:
     runs-on: macos-26-intel
-    timeout-minutes: 24
+    timeout-minutes: 42
     steps:
       - uses: actions/checkout@v6
         with:

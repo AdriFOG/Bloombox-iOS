@@ -14,12 +14,16 @@ extension LCUtils {
     // A present certificate is not proof of expiry/revocation status; the
     // existing JITLess diagnostic remains the authoritative signing test.
     static var bloomBoxJITLessCertificatePresent: Bool {
+        if LCSharedUtils.hasBariJITLess() { return true }
         guard let data = LCUtils.certificateData(), !data.isEmpty else { return false }
         return LCSharedUtils.certificatePassword() != nil
     }
 
     static var bloomBoxJITLessSetupMessage: String {
-        BloomBoxL10n.isEnglish
+        if BBSigner.current == .bari {
+            return "En Ajustes → Seguridad → Configurar JITLess con BariStore inicia sesión y selecciona Configurar JITLess. También puedes importar tu P12."
+        }
+        return BloomBoxL10n.isEnglish
             ? "JITLess needs a signing certificate on iOS 26 and later, even with JIT enabled. Open BloomBox Settings > Security, then import the SideStore certificate or your own P12. If no certificate exists, set up your Apple account in BloomBox first. Pairing alone does not provide a certificate."
             : "JITLess necesita un certificado de firma en iOS 26 y posteriores, incluso con JIT activado. Abre Ajustes de BloomBox > Seguridad e importa el certificado de SideStore o tu P12. Si aún no tienes certificado, configura tu cuenta Apple en BloomBox. El pairing por sí solo no proporciona un certificado."
     }
@@ -52,7 +56,8 @@ extension LCUtils {
     }
 
     static func bloomBoxIsJITLessCertificateError(_ message: String) -> Bool {
-        message == bloomBoxJITLessSetupMessage ||
+        guard BBSigner.current != .bari else { return false }
+        return message == bloomBoxJITLessSetupMessage ||
         message.hasPrefix("JITLess needs a signing certificate on iOS 26 and later") ||
         message.hasPrefix("JITLess mode is required")
     }
@@ -62,7 +67,7 @@ extension LCUtils {
     // creates/revokes Apple certificates, exports secrets or contacts a server.
     @MainActor static func bloomBoxImportBundledJITLessCertificate(replaceExisting: Bool = false) -> Bool {
         if !replaceExisting && bloomBoxJITLessCertificatePresent { return true }
-        guard UserDefaults.sideStoreExist() else { return false }
+        guard BBSigner.current != .bari, !LCSharedUtils.hasBariJITLess(), UserDefaults.sideStoreExist() else { return false }
 
         func read(_ account: String) -> (OSStatus, Data?) {
             let query: [String: Any] = [
@@ -113,7 +118,7 @@ extension LCUtils {
     }
 
     public static func signTweaks(tweakFolderUrl: URL, force : Bool = false, progressHandler : ((Progress) -> Void)? = nil) async throws {
-        guard LCSharedUtils.certificatePassword() != nil else {
+        guard LCSharedUtils.hasBariJITLess() || LCSharedUtils.certificatePassword() != nil else {
             return
         }
         let fm = FileManager.default

@@ -305,6 +305,10 @@ class LCAppModel: ObservableObject, Hashable {
                 LCUtils.bloomBoxImportBundledJITLessCertificate()
             }
             if !ready {
+                if BBSigner.current == .bari {
+                    let message = await MainActor.run { LCUtils.bloomBoxJITLessSetupMessage }
+                    throw message
+                }
                 guard let confirmed = await delegate?.showJITLessRepairAlert() else {
                     let message = await MainActor.run { LCUtils.bloomBoxJITLessSetupMessage }
                     throw message

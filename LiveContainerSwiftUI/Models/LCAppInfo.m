@@ -376,7 +376,7 @@
         [self save];
     }
 
-    if (!LCSharedUtils.certificatePassword || self.is32bit || self.dontSign) {
+    if ((!LCSharedUtils.certificatePassword && !LCSharedUtils.hasBariJITLess) || self.is32bit || self.dontSign) {
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
         completetionHandler(YES, nil);
         return;
@@ -394,7 +394,7 @@
         }
     }
     
-    if (!LCUtils.certificateData) {
+    if (!LCUtils.certificateData && !LCSharedUtils.hasBariJITLess) {
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
         completetionHandler(NO, @"lc.signer.noCertificateFoundErr");
         return;

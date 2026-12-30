@@ -64,6 +64,67 @@
 
 #pragma mark Certificate & password
 
+// Never put this identity into the shared legacy certificate preferences.
+// The keychain requires user presence for each retrieval by the signer.
++ (NSMutableDictionary *)bariQuery {
+    return [@{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
+              (__bridge id)kSecAttrService:@"org.bloombox.jitless.v1",
+              (__bridge id)kSecAttrAccount:[NSBundle.mainBundle.bundleIdentifier stringByAppendingString:
+                [NSUserDefaults.standardUserDefaults stringForKey:@"BBJITLessSlot"] ?: @""]} mutableCopy];
+}
+
++ (BOOL)saveBariIdentity:(NSData *)data password:(NSString *)password {
+    if (NSUserDefaults.lcGuestAppId || NSUserDefaults.isLiveProcess || NSUserDefaults.isSideStore ||
+        !data.length || !password.length || LCSharedUtils.hasBariJITLess || self.certificateData ||
+        ![[self getCertTeamIdWithKeyData:data password:password] isEqual:LCSharedUtils.teamIdentifier]) return NO;
+    NSData *payload = [NSPropertyListSerialization dataWithPropertyList:@{@"p12":data,@"secret":password}
+                                 format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    if (!payload) return NO;
+    SecAccessControlRef access = SecAccessControlCreateWithFlags(NULL,
+        kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, kSecAccessControlUserPresence, NULL);
+    if (!access) return NO;
+    // A fresh installation must not silently pick up a previous installation's key.
+    [NSUserDefaults.standardUserDefaults setObject:NSUUID.UUID.UUIDString forKey:@"BBJITLessSlot"];
+    NSMutableDictionary *item = self.bariQuery;
+    item[(__bridge id)kSecAttrAccessControl] = CFBridgingRelease(access);
+    item[(__bridge id)kSecValueData] = payload;
+    OSStatus status = SecItemAdd((__bridge CFDictionaryRef)item, NULL);
+    if (status != errSecSuccess) return NO;
+    NSUserDefaults *defaults = NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults;
+    [defaults setBool:YES forKey:@"BBJITLessKeychainV1"];
+    [defaults setObject:NSDate.date forKey:@"LCCertificateUpdateDate"];
+    return YES;
+}
+
++ (BOOL)removeBariIdentity {
+    if (NSUserDefaults.lcGuestAppId || NSUserDefaults.isLiveProcess || NSUserDefaults.isSideStore) return NO;
+    OSStatus status = SecItemDelete((__bridge CFDictionaryRef)self.bariQuery);
+    if (status != errSecSuccess && status != errSecItemNotFound) return NO;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"BBJITLessSlot"];
+    [(NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults) removeObjectForKey:@"BBJITLessKeychainV1"];
+    return YES;
+}
+
++ (NSDictionary *)localSigningIdentity {
+    if (!LCSharedUtils.hasBariJITLess) {
+        NSData *data = self.certificateData;
+        NSString *password = LCSharedUtils.certificatePassword;
+        return data && password ? @{@"p12":data, @"secret":password} : nil;
+    }
+    if (NSUserDefaults.lcGuestAppId || NSUserDefaults.isLiveProcess || NSUserDefaults.isSideStore) return nil;
+    NSMutableDictionary *query = self.bariQuery;
+    query[(__bridge id)kSecReturnData] = @YES;
+    query[(__bridge id)kSecUseOperationPrompt] = @"Autoriza a BloomBox a firmar con JITLess.";
+    CFTypeRef raw = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &raw) != errSecSuccess) return nil;
+    NSDictionary *result = [NSPropertyListSerialization propertyListWithData:CFBridgingRelease(raw)
+                                      options:NSPropertyListImmutable format:NULL error:nil];
+    if (![result isKindOfClass:NSDictionary.class] || ![result[@"p12"] isKindOfClass:NSData.class] ||
+        ![result[@"secret"] isKindOfClass:NSString.class]) return nil;
+    return result;
+}
+
+
 + (NSData *)certificateData {
     NSUserDefaults* nud = [[NSUserDefaults alloc] initWithSuiteName:[LCSharedUtils appGroupID]];
     if(!nud) {
@@ -189,7 +250,13 @@
 
     NSLog(@"[LC] starting signing...");
     
-    NSProgress* ans = [NSClassFromString(@"ZSigner") signWithAppPath:[path path] bundleId:NSBundle.mainBundle.bundleIdentifier cert:self.certificateData pass:LCSharedUtils.certificatePassword completionHandler:completionHandler];
+    NSDictionary *identity = self.localSigningIdentity;
+    if (!identity) {
+        completionHandler(NO, [NSError errorWithDomain:@"BloomBox" code:13 userInfo:@{
+            NSLocalizedDescriptionKey:@"No se pudo desbloquear JITLess. Revisa Ajustes → Seguridad."}]);
+        return nil;
+    }
+    NSProgress* ans = [NSClassFromString(@"ZSigner") signWithAppPath:[path path] bundleId:NSBundle.mainBundle.bundleIdentifier cert:identity[@"p12"] pass:identity[@"secret"] completionHandler:completionHandler];
     
     return ans;
 }
@@ -206,8 +273,14 @@
         [paths addObject:url.path];
     }
     
-    return [NSClassFromString(@"ZSigner") signMachOPathArr:paths bundleId:NSBundle.mainBundle.bundleIdentifier cert:self.certificateData
-                                                      pass:LCSharedUtils.certificatePassword completionHandler:completionHandler];
+    NSDictionary *identity = self.localSigningIdentity;
+    if (!identity) {
+        completionHandler(NO, [NSError errorWithDomain:@"BloomBox" code:13 userInfo:@{
+            NSLocalizedDescriptionKey:@"No se pudo desbloquear JITLess. Revisa Ajustes → Seguridad."}]);
+        return nil;
+    }
+    return [NSClassFromString(@"ZSigner") signMachOPathArr:paths bundleId:NSBundle.mainBundle.bundleIdentifier cert:identity[@"p12"]
+                                                      pass:identity[@"secret"] completionHandler:completionHandler];
 }
 
 + (NSString*)getCertTeamIdWithKeyData:(NSData*)keyData password:(NSString*)password {
@@ -222,12 +295,12 @@
 
 + (int)validateCertificateWithCompletionHandler:(void(^)(int status, NSDate *expirationDate, NSString *organizationalUnitName, NSString *error))completionHandler {
     NSError *error;
-    NSData *certData = [LCUtils certificateData];
-    if (error) {
+    NSDictionary *identity = self.localSigningIdentity;
+    if (!identity) {
         return -6;
     }
     [self loadStoreFrameworksWithError2:&error];
-    int ans = [NSClassFromString(@"ZSigner") checkCert:certData pass:[LCSharedUtils certificatePassword] completionHandler:completionHandler];
+    int ans = [NSClassFromString(@"ZSigner") checkCert:identity[@"p12"] pass:identity[@"secret"] completionHandler:completionHandler];
     return ans;
 }
 

@@ -37,6 +37,9 @@ struct Response: Decodable {
     var previous: String?
     var registered: [RegisteredApp]?
     var signedIn: Bool?
+    var groups: [String]?
+    var identity: Data?
+    var passphrase: String?
     var versions: [String]?
     var package: Package?
     var output: String?
@@ -135,6 +138,8 @@ final class SigningModel: ObservableObject {
     @Published var message = ""
     @Published var error: String?
     private var polling = false
+    private var hostGroups: [String] = []
+    private var suggestAfterLogin = false
 
     func unlock() async {
         guard !busy else { return }
@@ -155,6 +160,7 @@ final class SigningModel: ObservableObject {
                 "host":Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().path,
                 "languages":Locale.preferredLanguages, "ios":UIDevice.current.systemVersion])
             receive(result)
+            hostGroups = result.groups ?? []
             unlocked = result.error == nil
         } catch is LAError {
             self.error = "Desbloquea con Face ID o con el código del iPhone para continuar."
@@ -241,8 +247,10 @@ final class SigningModel: ObservableObject {
         busy = true
         defer { busy = false }
         do {
+            if op == "login" || op == "adopt" { suggestAfterLogin = true }
             let reply = try await Engine.request(args.merging(["op": op]) { _, new in new })
             receive(reply)
+            if reply.working != true { suggestAfterLogin = false }
             if reply.fallback == true, op != "page" {
                 receive(try await Engine.request(["op":"page"]))
             } else if reply.closed == true {
@@ -264,6 +272,14 @@ final class SigningModel: ObservableObject {
         do {
             let reply = try await Engine.request(["op":"poll"])
             receive(reply)
+            if let data = reply.identity, let password = reply.passphrase {
+                receiveIdentity(data, password: password)
+                return
+            }
+            if reply.working == false && suggestAfterLogin {
+                suggestAfterLogin = false
+                if reply.error == nil && canLink { offerJITLess = true }
+            }
             if reply.fallback == true || reply.closed == true || reply.working == false {
                 busy = true
                 defer { busy = false }
@@ -276,7 +292,47 @@ final class SigningModel: ObservableObject {
         } catch { self.error = "No se pudo consultar el estado." }
     }
 
+    @Published var offerJITLess = false
+    @Published var manualPassword: String?
+    private var pendingIdentity: Data?
+    var canLink: Bool {
+        guard let item = context?.inputItems.first as? NSExtensionItem,
+              let id = item.userInfo?["BBRequest"] as? String else { return false }
+        return UUID(uuidString: id) != nil
+    }
+
+    // An App Group proves membership without putting any secrets in it.
+    private func receiveIdentity(_ data: Data, password: String) {
+        guard canLink, let item = context?.inputItems.first as? NSExtensionItem,
+              let id = item.userInfo?["BBRequest"] as? String else { return }
+        pendingIdentity = data
+        if let group = item.userInfo?["BBGroup"] as? String, group.hasPrefix("group."), hostGroups.contains(group),
+           let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
+           let proof = try? Data(contentsOf: base.appendingPathComponent(".bb-" + id)),
+           proof == Data(id.utf8) {
+            deliver(password: password)
+        } else {
+            // A share extension cannot assume its caller is the containing app.
+            // Without shared membership the password never leaves this view.
+            manualPassword = password
+        }
+    }
+
+    func deliver(password: String? = nil) {
+        guard let data = pendingIdentity, let input = context?.inputItems.first as? NSExtensionItem,
+              let request = input.userInfo?["BBRequest"] as? String else { return }
+        let reply = NSExtensionItem()
+        var values: [String: Any] = ["BBRequest":request, "BBIdentity":data]
+        if let password { values["BBPassword"] = password }
+        reply.userInfo = values
+        pendingIdentity = nil
+        manualPassword = nil
+        context?.completeRequest(returningItems: [reply], completionHandler: nil)
+    }
+
     func finish() {
+        pendingIdentity = nil
+        manualPassword = nil
         discardOutput()
         context?.completeRequest(returningItems: nil, completionHandler: nil)
     }
@@ -291,7 +347,14 @@ struct SigningPanel: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let url = model.page {
+                if let password = model.manualPassword {
+                    VStack(spacing: 18) {
+                        Text("Vincular JITLess").font(.title2.bold())
+                        Text("Esta instalación no comparte grupo con BloomBox. Anota esta contraseña temporal. Escríbela solo al volver a BloomBox.")
+                        Text(password).font(.system(.body, design: .monospaced)).privacySensitive()
+                        Button("Continuar en BloomBox") { model.deliver() }.buttonStyle(.borderedProminent)
+                    }.padding()
+                } else if let url = model.page {
                     LocalPage(url: url, model: model).id(model.generation)
                 } else if model.working {
                     SigningProgress(model: model)
@@ -379,6 +442,12 @@ struct SigningPanel: View {
         }
         .onReceive(tick) { _ in Task { await model.poll() } }
         .onChange(of: phase) { _, value in BariActive(value == .active) }
+        .confirmationDialog("¿Usar el certificado de BariStore para JITLess?", isPresented: $model.offerJITLess, titleVisibility: .visible) {
+            Button("Configurar JITLess") { Task { await model.run("jitless") } }
+            Button("Ahora no", role: .cancel) {}
+        } message: {
+            Text("BloomBox guardará una copia en el llavero de este iPhone para firmar invitadas. Si falta un certificado se pedirá permiso antes de solicitarlo.")
+        }
         .confirmationDialog("¿Aplicar el cambio de BariStore?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { value in
                 Button(value == "rollback" ? "Restaurar versión anterior" : "Aprobar \(value)") {

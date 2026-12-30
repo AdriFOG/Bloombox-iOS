@@ -609,7 +609,13 @@ struct LCSettingsView: View {
                                 Text("lc.settings.removeCertificate".loc)
                             }
                         }
-                        if UserDefaults.sideStoreExist() || store == .AltStore || store == .SideStore {
+                        if usesBari {
+                            if LCSharedUtils.hasBariJITLess() {
+                                Label("JITLess · BariStore vinculado", systemImage: "lock.shield")
+                            } else if !certificateDataFound {
+                                BBPanelLink("Configurar JITLess con BariStore", "key", "panel")
+                            }
+                        } else if UserDefaults.sideStoreExist() || store == .AltStore || store == .SideStore {
                             Button {
                                 Task{ await importCertificateFromSideStore() }
                             } label: {
@@ -1024,6 +1030,9 @@ struct LCSettingsView: View {
         NavigationView {
             pageWithImporters
         }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("BBJITLessLinked"))) { _ in
+            certificateDataFound = LCUtils.bloomBoxJITLessCertificatePresent
+        }
         .navigationViewStyle(StackNavigationViewStyle())
         .sheet(isPresented: $showBloomBoxLab) {
             BloomBoxLabView(signingTools: accountAvailable ? AnyView(BBSignerTools()) : nil)
@@ -1210,6 +1219,11 @@ struct LCSettingsView: View {
             return
         }
 
+        if LCSharedUtils.hasBariJITLess() && !LCUtils.removeBariIdentity() {
+            errorInfo = "No se pudo quitar la identidad de JITLess."
+            errorShow = true
+            return
+        }
         LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificateData")
         LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificatePassword")
         LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificateUpdateDate")

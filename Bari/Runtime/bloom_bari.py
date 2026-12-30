@@ -219,7 +219,7 @@ def command(r):
         os_version, languages = r["ios"], r["languages"]
         os.environ["BARISTORE_HOME"] = str(root / "Data")
         (root / "Data").mkdir(mode=0o700, exist_ok=True)
-        return {**status(), **memory_guard.report(root)}
+        return {**status(), **memory_guard.report(root), "groups": sorted(memory_guard.host.get("groups", []))}
     if operation:
         if op == "answer":
             return operation.answer(r)
@@ -259,6 +259,10 @@ def command(r):
         if op == "reauth":
             return operation.start(lambda t: operations.interactive(t, "Signing in", lambda a: a.reauthenticate()))
         return operation.start(lambda t: operations.interactive(t, "Refreshing", lambda a: a.refresh_app(ident)))
+    if op == "jitless":
+        connect()
+        operation = operations.Operation()
+        return operation.start(operations.jitless)
     if op == "adopt":
         connect()
         payload = r.get("payload")
@@ -294,7 +298,7 @@ def dispatch(json_request):
     try:
         request = json.loads(json_request)
         fallback = request.get("op") in {"inspect", "install", "sign", "adopt", "refresh", "login",
-                                         "reauth", "refreshOne", "inventory"} and not server and not operation
+                                         "reauth", "refreshOne", "inventory", "jitless"} and not server and not operation
         return json.dumps(command(request))
     except Failure as exc:
         return json.dumps(dict(error=str(exc), fallback=fallback))

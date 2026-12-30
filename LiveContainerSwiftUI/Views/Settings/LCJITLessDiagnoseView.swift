@@ -375,8 +375,8 @@ struct LCJITLessDiagnoseView : View {
         
         store = LCUtils.store()
         appGroupAccessible = LCSharedUtils.appGroupPath() != nil
-        certificateDataFound = LCUtils.certificateData() != nil
-        certificatePasswordFound = LCSharedUtils.certificatePassword() != nil
+        certificateDataFound = LCSharedUtils.hasBariJITLess() || LCUtils.certificateData() != nil
+        certificatePasswordFound = LCSharedUtils.hasBariJITLess() || LCSharedUtils.certificatePassword() != nil
         if let lastUpdateDate = LCUtils.appGroupUserDefault.object(forKey: "LCCertificateUpdateDate") as? Date {
             let formatter1 = DateFormatter()
             formatter1.dateStyle = .short

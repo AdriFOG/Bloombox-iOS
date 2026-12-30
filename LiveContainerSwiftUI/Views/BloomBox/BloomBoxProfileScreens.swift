@@ -53,7 +53,7 @@ struct BloomBoxWizardFlowView: View {
                         VStack(spacing: 22) {
                             Image(systemName: "lock.shield.fill").font(.largeTitle)
                             Text("Configura BariStore").font(.title.bold())
-                            Text("En el panel protegido puedes emparejar el iPhone, iniciar sesión con Apple ID, verificar el código o importar un certificado. Puedes hacerlo después en Ajustes → Firmador.")
+                            Text("Inicia sesión con Apple ID y acepta Configurar JITLess para firmar las apps invitadas. También puedes hacerlo después en Ajustes → Seguridad.")
                             BBSigningAccess().disabled(isPreview)
                             Button("Continuar") { forward(to: 3) }.buttonStyle(.borderedProminent)
                             Button("Cambiar firmador") { signerConfirmed = false }

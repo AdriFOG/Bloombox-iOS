@@ -42,7 +42,15 @@ assert "GuestJITLessSetup.recoverIfMissing()" in wizard and "guard !isPreview" i
 assert "LCUtils.bloomBoxImportBundledJITLessCertificate()" in adapter
 assert "replaceExisting: true" not in adapter
 assert boot.count("JITLess needs a signing certificate on iOS 26 and later") == 2
-assert boot.count("if (!LCSharedUtils.certificatePassword && !isSideStore)") >= 2
+assert boot.count("if (!LCSharedUtils.certificatePassword && !isSideStore && !LCSharedUtils.hasBariJITLess)") >= 2
+vault = read("LiveContainerSwiftUI/Utilities/LCUtils.m").split("+ (NSMutableDictionary *)bariQuery")[1].split("+ (NSData *)certificateData")[0]
+assert "kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly" in vault
+assert "kSecAccessControlUserPresence" in vault
+assert "LCCertificatePassword" not in vault and "LCCertificateData" not in vault
+assert "NSUserDefaults.lcGuestAppId" in vault and "NSUserDefaults.isLiveProcess" in vault
+assert "isEqual:LCSharedUtils.teamIdentifier" in vault
+assert "LCSharedUtils.hasBariJITLess" in util
+assert "Configurar JITLess con BariStore" in settings
 for key in ("lc.common.error", "lc.common.ok", "lc.common.copy"):
     assert f'case "{key}":' in localization
 print("JITLess recovery source contracts passed")

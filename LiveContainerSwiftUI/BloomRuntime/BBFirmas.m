@@ -1,4 +1,6 @@
 #import "BBFirmas.h"
+#import "../Utilities/LCUtils.h"
+#import "../../LiveContainer/LCSharedUtils.h"
 #import "../../LiveContainer/FoundationPrivate.h"
 
 // LiveContainer already uses NSExtension. Request a remote view, never a
@@ -14,6 +16,8 @@
 @property(nonatomic, strong) NSItemProvider *ticket;
 @property(nonatomic, copy) NSString *route;
 @property(nonatomic, copy) NSURL *package;
+@property(nonatomic, copy) NSString *request;
+@property(nonatomic, strong) NSURL *proof;
 @property(nonatomic) BOOL started;
 @property(nonatomic) BOOL resolved;
 @end
@@ -28,7 +32,73 @@
                                        typeIdentifier:@"com.adrifog.bloombox.firmas"];
 }
 
+- (void)clearProof {
+    if (self.proof) [NSFileManager.defaultManager removeItemAtURL:self.proof error:nil];
+    self.proof = nil;
+}
+
+- (void)dealloc {
+    if (_proof) [NSFileManager.defaultManager removeItemAtURL:_proof error:nil];
+}
+
+- (void)receiveItems:(NSArray *)items {
+    [self clearProof];
+    NSExtensionItem *item = items.firstObject;
+    if (!self.request || ![item isKindOfClass:NSExtensionItem.class] ||
+        ![self.request isEqual:item.userInfo[@"BBRequest"]]) {
+        [self finishPanel];
+        return;
+    }
+    self.request = nil;
+    NSData *data = item.userInfo[@"BBIdentity"];
+    if (![data isKindOfClass:NSData.class] || !data.length || data.length > 1000000) {
+        [self finishPanel];
+        return;
+    }
+    NSString *password = item.userInfo[@"BBPassword"];
+    if ([password isKindOfClass:NSString.class]) {
+        [self importData:data password:password];
+        return;
+    }
+    [self requestPasswordForData:data];
+}
+
+- (void)requestPasswordForData:(NSData *)data {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Vincular JITLess"
+        message:@"Escribe la contraseña temporal que mostró BariStore." preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.secureTextEntry = YES;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    __weak UIAlertController *prompt = alert;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        [self finishPanel];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Vincular" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *secret = prompt.textFields.firstObject.text;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            [self importData:data password:secret];
+        });
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)importData:(NSData *)data password:(NSString *)password {
+    BOOL saved = [LCUtils saveBariIdentity:data password:password];
+    if (saved) [NSNotificationCenter.defaultCenter postNotificationName:@"BBJITLessLinked" object:nil];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:saved ? @"JITLess vinculado" : @"No se pudo vincular"
+        message:saved ? @"Abre una app invitada para probar la firma. El llavero puede pedir Face ID o tu código."
+                      : @"Revisa la contraseña, el equipo de Apple y si ya hay un certificado en Ajustes → Seguridad. No se sustituyó ningún certificado."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Aceptar" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [self finishPanel];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)finishPanel {
+    [self clearProof];
     self.resolved = YES;
     [self.navigationController dismissViewControllerAnimated:YES completion:nil];
 }
@@ -82,10 +152,27 @@
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf finishPanel]; });
     }];
     [self.service setRequestCompletionBlock:^(NSUUID *uuid, NSArray *items) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf finishPanel]; });
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf receiveItems:items]; });
     }];
     NSExtensionItem *item = [NSExtensionItem new];
-    item.userInfo = @{@"BloomDestination": self.route ?: @"panel"};
+    NSMutableDictionary *input = [@{@"BloomDestination": self.route ?: @"panel"} mutableCopy];
+    if ([[NSUserDefaults.standardUserDefaults stringForKey:@"BloomBox.Signing.Provider.v1"] isEqual:@"bari"] &&
+        !LCSharedUtils.hasBariJITLess && !LCUtils.certificateData && !NSUserDefaults.lcGuestAppId &&
+        !NSUserDefaults.isLiveProcess && !NSUserDefaults.isSideStore) {
+        self.request = NSUUID.UUID.UUIDString;
+        input[@"BBRequest"] = self.request;
+        NSString *group = LCSharedUtils.appGroupID;
+        if ([group hasPrefix:@"group."]) {
+            NSURL *base = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
+            NSURL *proof = [base URLByAppendingPathComponent:[@".bb-" stringByAppendingString:self.request]];
+            if (proof && [[self.request dataUsingEncoding:NSUTF8StringEncoding] writeToURL:proof
+                options:NSDataWritingWithoutOverwriting|NSDataWritingFileProtectionComplete error:nil]) {
+                self.proof = proof;
+                input[@"BBGroup"] = group;
+            }
+        }
+    }
+    item.userInfo = input;
     item.attachments = @[self.ticket];
     // Send the selected copy only to our own extension. The system share
     // fallback receives just the inert ticket, never a file or capability.

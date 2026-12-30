@@ -148,7 +148,7 @@ struct LCTweakFolderView : View {
         .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if !isTweakSigning && LCSharedUtils.certificatePassword() != nil {
+                if !isTweakSigning && (LCSharedUtils.hasBariJITLess() || LCSharedUtils.certificatePassword() != nil) {
                     Button {
                         Task { await signAllTweaks() }
                     } label: {

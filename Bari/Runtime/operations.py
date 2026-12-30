@@ -175,3 +175,69 @@ def inventory():
                                 expires=e.expires, memory=e.increased_memory)
                            for e in install.installed()],
             "signedIn": bool(setup["signed_in"])}
+
+
+def jitless(operation):
+    """Only the native, unlocked view can start this one-shot handoff."""
+    import base64
+    import secrets
+    from datetime import datetime, timezone
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    from baristore import app, crypto
+    from baristore.apple import portal
+    from baristore.sign import p12
+    import memory_guard
+
+    result = {}
+
+    def prepare(store):
+        if not store.signed_in():
+            raise app.TaskError("Inicia sesión con tu Apple ID en BariStore.")
+        team = store.team().id
+        if not team or team != memory_guard.host.get("team"):
+            raise app.TaskError("Elige el equipo de Apple con el que instalaste BloomBox.")
+        client = portal.Portal(*store.apple()[:2])
+        key = portal.load_key()
+        der = None
+        if key:
+            public = crypto.rsa_public_pkcs1(key)
+            for entry in client.certificates(team):
+                data = entry.get("certContent")
+                if not isinstance(data, bytes):
+                    continue
+                certificate = x509.load_der_x509_certificate(data)
+                if certificate.public_key().public_bytes(serialization.Encoding.DER,
+                                                          serialization.PublicFormat.PKCS1) == public:
+                    der = data
+                    break
+        if der is None:
+            choice = "Solicitar certificado"
+            answer = store.ask("choice", "Falta un certificado de BariStore",
+                "Puedes volver e importar un P12 existente. Si continúas se solicitará uno nuevo a Apple. "
+                "No se revocará ningún certificado.", ["Cancelar", choice])
+            if answer != choice:
+                raise app.Cancelled()
+            store.check_cancel()
+            # Direct portal API never revokes, including at Apple's certificate limit.
+            try:
+                created = client.certificate(team)
+            except portal.PortalError as exc:
+                if exc.code == portal.CERTS_FULL:
+                    raise app.TaskError("Alcanzaste el límite de certificados. Importa tu P12 en BariStore.")
+                raise
+            der, key = created.der, created.key
+        cert = x509.load_der_x509_certificate(der)
+        now = datetime.now(timezone.utc)
+        if not cert.not_valid_before_utc <= now < cert.not_valid_after_utc:
+            raise app.TaskError("El certificado no está vigente.")
+        store.check_cancel()
+        password = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(20))
+        data = p12.pkcs12(der, key, password, "BloomBox JITLess")
+        result.update(identity=base64.b64encode(data).decode(), passphrase=password)
+        return "Identidad preparada para JITLess."
+
+    response = interactive(operation, "JITLess", prepare)
+    if not operation.cancelled.is_set() and not response.get("error"):
+        response.update(result)
+    return response

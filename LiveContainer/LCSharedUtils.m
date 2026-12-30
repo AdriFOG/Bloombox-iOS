@@ -118,6 +118,13 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     return appGroupPath;
 }
 
+// Bootstrap checks availability only. Neither the certificate nor its
+// password is exposed to the guest through shared defaults.
++ (BOOL)hasBariJITLess {
+    return [(NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults)
+        boolForKey:@"BBJITLessKeychainV1"];
+}
+
 + (NSString *)certificatePassword {
     NSUserDefaults* nud = NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults;
     return [nud objectForKey:@"LCCertificatePassword"];
@@ -134,7 +141,7 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
         raise(SIGKILL);
     };
     
-    if (!self.certificatePassword) {
+    if (!self.certificatePassword && !self.hasBariJITLess) {
         NSString *urlScheme = nil;
         NSString *tsPath = [NSString stringWithFormat:@"%@/../_TrollStore", NSBundle.mainBundle.bundlePath];
         if (!access(tsPath.UTF8String, F_OK)) {

@@ -44,6 +44,29 @@ def sign_and_install(root, external):
     fixtures.Enterprise.setUpClass()
     signer = enterprise.save(fixtures.Enterprise.p12, "secret",
                              fixtures.profile(fixtures.Enterprise.cert), fixtures.UDID)
+    import base64, memory_guard
+    from baristore.apple import portal
+    from baristore.sign import p12
+    with (patch.dict(memory_guard.host, team="TEST"),
+          patch.object(app.App, "team", return_value=types.SimpleNamespace(id="TEST")),
+          patch.object(app.App, "signed_in", return_value=True),
+          patch.object(app.App, "apple", return_value=(None, None)),
+          patch.object(portal, "load_key", return_value=fixtures.Enterprise.key),
+          patch.object(portal, "Portal") as client):
+        client.return_value.certificates.return_value = [{"certContent": fixtures.Enterprise.cert}]
+        assert call("jitless")["working"]
+        response = result()
+        assert response.get("identity"), response.get("error")
+        raw = base64.b64decode(response["identity"])
+        assert fixtures.Enterprise.cert in p12.open_p12(raw, response["passphrase"])
+        assert "identity" not in call("poll")
+        client.return_value.certificate.assert_not_called()
+        client.return_value.revoke.assert_not_called()
+        with patch.dict(memory_guard.host, team="DIFFERENT"):
+            assert call("jitless")["working"]
+            response = result()
+            assert response.get("error") and "identity" not in response
+        print("PASS JITLess same-team P12, no creation, revocation or replay")
     inbox = root / "Inbox"
     inbox.mkdir()
     source = fixtures.app_ipa("org.bloom.sample", "BloomTest")
