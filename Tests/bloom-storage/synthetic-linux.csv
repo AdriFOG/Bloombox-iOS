@@ -1,0 +1,12 @@
+category,allocated_bytes,logical_bytes,allocated_delta_bytes,logical_delta_bytes,partial_scan,partial_baseline
+host,8192,8192,0,0,0,0
+packages,8192,8192,0,0,0,0
+documents,0,0,0,0,0,0
+downloads,0,0,0,0,0,0
+games,30003200,30000000,30003200,30000000,0,0
+tweaks,0,0,0,0,0,0
+library,0,0,0,0,0,0
+support,8192,8192,0,0,0,0
+caches,8192,8192,0,0,0,0
+temporary,8192,8192,0,0,0,0
+group,8192,8192,0,0,0,0

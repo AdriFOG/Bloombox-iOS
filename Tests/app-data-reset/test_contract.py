@@ -68,25 +68,11 @@ assert 'LCContainerInfo.plist' in container
 assert 'shared App Groups' in ui or 'App Groups compartidos' in ui
 print("PASS: per-app data reset has confirmation, ownership checks and isolated keychain cleanup.")
 
-# Regression: Storage > Installed apps > App details uses the same safe
-# guest-data reset as per-app Settings, never a raw directory deletion.
+# The separate BloomStorage report is read-only. Reset remains in app settings.
 storage_section = (ROOT / "LiveContainerSwiftUI/Views/Settings/DataManagement/LCStorageManagementSections.swift").read_text()
 storage_dashboard = (ROOT / "LiveContainerSwiftUI/Views/Settings/DataManagement/LCStorageManagementView.swift").read_text()
-for fragment in (
-    'Label(BloomBoxL10n.isEnglish ? "Erase app data and cache" : "Borrar datos y caché"',
-    'isPresented: $resetConfirmation',
-    'role: .destructive',
-    'appItem.appModel.appInfo is BuiltInSideStoreAppInfo',
-    '!appItem.appModel.isDataBackupInProgress',
-    'for: appItem.appModel,',
-    'installedApps: sharedModel.apps + sharedModel.hiddenApps',
-    'appItem.appModel.isDataBackupInProgress = true',
-    'try await Task.detached(priority: .utility)',
-    'try BloomBoxAppDataReset.perform(plan)',
-    'if needsRefresh { onResetCompleted() }',
-):
-    assert fragment in storage_section, fragment
-assert "try fm.removeItem" not in storage_section
-assert "LCInstalledAppsSection(breakdown: model.breakdown, onResetCompleted:" in storage_dashboard
+for forbidden in ("BloomBoxAppDataReset", "role: .destructive", "removeItem(", "LCDataManagementView("):
+    assert forbidden not in storage_section + storage_dashboard, forbidden
+assert "LCInstalledAppsSection(breakdown: model.breakdown)" in storage_dashboard
 assert "Task { await refresh() }" in storage_dashboard
-print("PASS: storage per-app reset is confirmed, isolated and refreshes when returning.")
+print("PASS read-only storage report, independent of the per-app reset action")

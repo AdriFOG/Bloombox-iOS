@@ -1,56 +1,39 @@
 import SwiftUI
 
-fileprivate enum LCStorageSummaryCategory {
-    case hostBundle
-    case appBundle
-    case containers
-    case appGroup
-    case tweaks
-    case temporaryFiles
-    case other
-}
-
-fileprivate struct LCStorageSummaryDisplayItem: Identifiable {
-    let category: LCStorageSummaryCategory
+struct LCStorageSummaryDisplayItem: Identifiable {
+    let category: BloomStorageTotals.Bucket
     let size: Int64
-
-    var id: LCStorageSummaryCategory { category }
+    var id: BloomStorageTotals.Bucket { category }
 
     var title: String {
         switch category {
-        case .hostBundle:
-            return "BloomBox (aplicación)"
-        case .appBundle:
-            return "lc.storage.appBundle".loc
-        case .containers:
-            return "lc.storage.containers".loc
-        case .appGroup:
-            return "lc.storage.appGroupData".loc
-        case .tweaks:
-            return "lc.storage.tweaks".loc
-        case .temporaryFiles:
-            return "lc.storage.temporaryFiles".loc
-        case .other:
-            return "lc.storage.other".loc
+        case .host: return "BloomBox (aplicación)"
+        case .packages: return "lc.storage.appBundle".loc
+        case .documents: return "Documentos"
+        case .downloads: return "Descargas e importaciones"
+        case .games: return "Juegos y ROM"
+        case .tweaks: return "lc.storage.tweaks".loc
+        case .library: return "Biblioteca"
+        case .support: return "Soporte de la aplicación"
+        case .caches: return "Cachés"
+        case .temporary: return "lc.storage.temporaryFiles".loc
+        case .group: return "Grupo propio"
         }
     }
 
     var color: Color {
         switch category {
-        case .hostBundle:
-            return .cyan
-        case .appBundle:
-            return .blue
-        case .containers:
-            return .green
-        case .appGroup:
-            return .purple
-        case .tweaks:
-            return .pink
-        case .temporaryFiles:
-            return .orange
-        case .other:
-            return .gray
+        case .host: return .cyan
+        case .packages: return .blue
+        case .documents: return .green
+        case .downloads: return .mint
+        case .games: return .indigo
+        case .tweaks: return .pink
+        case .library: return .gray
+        case .support: return .teal
+        case .caches: return .yellow
+        case .temporary: return .orange
+        case .group: return .purple
         }
     }
 }
@@ -128,7 +111,7 @@ struct LCStorageSummarySection: View {
                     }
 
                     // Keep the larger category set flattened into one settings-style summary so total-first scanning still works.
-                    Text("Incluye BloomBox, SideStore, las apps invitadas y los datos accesibles. No mide apps externas ni archivos del sistema iOS.")
+                    Text("Espacio asignado a BloomBox y sus paquetes. Se excluyen los datos privados de otras apps, los contenedores invitados y las ubicaciones externas.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     VStack(spacing: 0) {
@@ -149,68 +132,10 @@ struct LCStorageSummarySection: View {
     fileprivate static func displayItems(for breakdown: LCStorageBreakdown?) -> [LCStorageSummaryDisplayItem] {
         guard let breakdown else { return [] }
 
-        var items: [LCStorageSummaryDisplayItem] = []
-
-        if breakdown.hostBundleSize > 0 {
-            items.append(LCStorageSummaryDisplayItem(category: .hostBundle, size: breakdown.hostBundleSize))
-        }
-
-        if breakdown.appBundleSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .appBundle,
-                    size: breakdown.appBundleSize
-                )
-            )
-        }
-
-        if breakdown.containersSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .containers,
-                    size: breakdown.containersSize
-                )
-            )
-        }
-
-        if breakdown.temporaryFilesSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .temporaryFiles,
-                    size: breakdown.temporaryFilesSize
-                )
-            )
-        }
-
-        if breakdown.appGroupSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .appGroup,
-                    size: breakdown.appGroupSize
-                )
-            )
-        }
-
-        if breakdown.tweaksSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .tweaks,
-                    size: breakdown.tweaksSize
-                )
-            )
-        }
-
-        // Treat Other as the residual bucket now that more explicit categories are broken out above.
-        if breakdown.otherSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .other,
-                    size: breakdown.otherSize
-                )
-            )
-        }
-
-        return items
+        return BloomStorageTotals.Bucket.allCases.compactMap { category in
+            let size = breakdown.totals[category]
+            return size > 0 ? LCStorageSummaryDisplayItem(category: category, size: size) : nil
+        }.sorted { $0.size > $1.size }
     }
 
     @ViewBuilder
@@ -237,9 +162,7 @@ struct LCStorageSummarySection: View {
 }
 
 struct LCInstalledAppsSection: View {
-    @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) var darkModeIcon = false
     let breakdown: LCStorageBreakdown?
-    let onResetCompleted: () -> Void
 
     var body: some View {
         Section("lc.storage.installedApps".loc) {
@@ -250,7 +173,7 @@ struct LCInstalledAppsSection: View {
                         .frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("BloomBox").fontWeight(.semibold)
-                        Text("Total en este contenedor · incluye las apps de abajo")
+                        Text("Total medido · incluye los paquetes de abajo")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -280,261 +203,13 @@ struct LCInstalledAppsSection: View {
     }
 
     private func appRow(_ appItem: LCAppStorageItem) -> some View {
-        NavigationLink {
-            LCAppStorageDetailView(appItem: appItem, onResetCompleted: onResetCompleted)
-        } label: {
-            HStack(spacing: 12) {
-                IconImageView(icon: appItem.appModel.appInfo.iconIsDarkIcon(darkModeIcon))
-                    .frame(width: 28, height: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(appItem.appModel.displayName)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    if let lastUsedAt = appItem.appModel.appInfo.lastLaunched {
-                        Text("lc.appList.sort.lastLaunched".loc + ": \(formatStorageDate(lastUsedAt))")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-
-                Spacer()
-
-                Text(formatStorageSize(appItem.totalSize))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 12) {
+            Image(systemName: "app").foregroundStyle(.secondary)
+            Text(appItem.appModel.displayName).lineLimit(1)
+            Spacer()
+            Text(formatStorageSize(appItem.bundleSize)).foregroundStyle(.secondary)
         }
     }
-}
-
-private struct LCAppStorageSummaryHeaderView: View {
-    let appItem: LCAppStorageItem
-
-    @ScaledMetric(relativeTo: .title) private var iconSize: CGFloat = 58
-    @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) var darkModeIcon = false
-    
-    var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            IconImageView(icon: appItem.appModel.appInfo.iconIsDarkIcon(darkModeIcon))
-                .frame(width: iconSize, height: iconSize)
-
-            VStack(alignment: .leading) {
-                Text(appItem.appModel.displayName)
-                    .font(.headline)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(appItem.appModel.version)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
-                if let bundleIdentifier = appItem.appModel.appInfo.bundleIdentifier() {
-                    Text(bundleIdentifier)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
-            .padding([.leading], 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 2)
-    }
-}
-
-private struct LCAppStorageDetailView: View {
-    let appItem: LCAppStorageItem
-    let onResetCompleted: () -> Void
-
-    @EnvironmentObject private var sharedModel: SharedModel
-    @State private var resetConfirmation = false
-    @State private var resetInProgress = false
-    @State private var resetResult: String?
-    @State private var resetSucceeded = false
-    @State private var needsRefresh = false
-
-    private var canReset: Bool {
-        !(appItem.appModel.appInfo is BuiltInSideStoreAppInfo) &&
-        !resetInProgress &&
-        !appItem.appModel.isAppRunning &&
-        !appItem.appModel.isSigningInProgress &&
-        !appItem.appModel.isDataBackupInProgress &&
-        !appItem.appModel.uiContainers.isEmpty
-    }
-
-    var body: some View {
-        Form {
-            Section {
-                LCAppStorageSummaryHeaderView(appItem: appItem)
-
-                if let bundleSize = appItem.bundleSize {
-                    HStack(spacing: 12) {
-                        Text("lc.storage.appBundle".loc)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-
-                        Spacer(minLength: 12)
-
-                        Text(formatStorageSize(bundleSize))
-                            .strikethrough(appItem.appModel.appInfo is BuiltInSideStoreAppInfo)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                HStack(spacing: 12) {
-                    Text("lc.storage.containers".loc)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    Spacer(minLength: 12)
-
-                    Text(formatStorageSize(appItem.containersSize))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-            }
-
-            if !appItem.containerDetails.isEmpty {
-                Section("lc.storage.containers".loc) {
-                    ForEach(appItem.containerDetails, id: \.id) { container in
-                        appContainerRow(container)
-                    }
-                }
-            }
-
-            if appItem.appModel.appInfo is BuiltInSideStoreAppInfo {
-                Section {
-                    Text(BloomBoxL10n.isEnglish
-                         ? "Built-in SideStore data cannot be reset here because it includes signing and host information."
-                         : "Los datos de SideStore integrado no se pueden restablecer aquí porque incluyen información de firma y del sistema.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Section {
-                    Button(role: .destructive) {
-                        resetConfirmation = true
-                    } label: {
-                        Label(BloomBoxL10n.isEnglish ? "Erase app data and cache" : "Borrar datos y caché",
-                              systemImage: "trash")
-                    }
-                    .disabled(!canReset)
-                    .accessibilityIdentifier("bloombox.storage.app.reset-data")
-                    if resetInProgress {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text(BloomBoxL10n.isEnglish ? "Erasing app data…" : "Borrando datos…")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    if resetSucceeded {
-                        Text(BloomBoxL10n.isEnglish
-                             ? "Sizes shown are from before the reset. They will be updated when you go back."
-                             : "Estos tamaños son anteriores al borrado. Se actualizarán al regresar.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text(BloomBoxL10n.isEnglish ? "App data" : "Datos de la app")
-                } footer: {
-                    Text(BloomBoxL10n.isEnglish
-                         ? "Erases files, caches, saved games and accessible sessions for all of this guest app's profiles. Keeps the IPA, host settings, external storage, shared App Groups and cloud data."
-                         : "Borra archivos, caché, partidas y sesiones accesibles de todos los perfiles de esta app invitada. Conserva la IPA, los ajustes de BloomBox, archivos externos, App Groups compartidos y datos de la nube.")
-                }
-            }
-        }
-        .navigationTitle(appItem.appModel.displayName)
-        .navigationBarTitleDisplayMode(.inline)
-        .alert(BloomBoxL10n.isEnglish ? "Erase data for this app?" : "¿Borrar los datos de esta app?",
-               isPresented: $resetConfirmation) {
-            Button(BloomBoxL10n.isEnglish ? "Erase data" : "Borrar datos", role: .destructive) {
-                Task { await resetAppData() }
-            }
-            Button(BloomBoxL10n.isEnglish ? "Cancel" : "Cancelar", role: .cancel) {}
-        } message: {
-            Text(BloomBoxL10n.isEnglish
-                 ? "All LiveContainer profiles for \(appItem.appModel.displayName) will lose their files, caches, local saves and accessible sessions. This cannot be undone. Back up anything important first."
-                 : "Todos los perfiles de \(appItem.appModel.displayName) perderán sus archivos, caché, partidas locales y sesiones accesibles. No se puede deshacer. Haz una copia de lo importante.")
-        }
-        .alert(BloomBoxL10n.isEnglish ? "App data" : "Datos de la app",
-               isPresented: Binding(get: { resetResult != nil },
-                                    set: { if !$0 { resetResult = nil } })) {
-            Button(BloomBoxL10n.isEnglish ? "OK" : "Aceptar", role: .cancel) {
-                resetResult = nil
-            }
-        } message: {
-            Text(resetResult ?? "")
-        }
-        .onDisappear {
-            // Refresh only after the detail screen is dismissed, so a scan
-            // doesn't remove its NavigationLink while the result is visible.
-            if needsRefresh { onResetCompleted() }
-        }
-    }
-
-    @MainActor
-    private func resetAppData() async {
-        guard !resetInProgress else { return }
-        do {
-            // Reuse the same ownership, active-process, external-storage and
-            // shared-container checks as the app's own Settings screen.
-            let plan = try BloomBoxAppDataReset.plan(
-                for: appItem.appModel,
-                installedApps: sharedModel.apps + sharedModel.hiddenApps
-            )
-            resetInProgress = true
-            appItem.appModel.isDataBackupInProgress = true
-            defer {
-                appItem.appModel.isDataBackupInProgress = false
-                resetInProgress = false
-            }
-            try await Task.detached(priority: .utility) {
-                try BloomBoxAppDataReset.perform(plan)
-            }.value
-            resetSucceeded = true
-            needsRefresh = true
-            resetResult = BloomBoxL10n.isEnglish
-                ? "Local data and accessible credentials removed from \(plan.targets.count) profile(s). The app remains installed; shared and cloud data may remain."
-                : "Se borraron datos y credenciales accesibles de \(plan.targets.count) perfil(es). La app sigue instalada; los datos compartidos y de la nube pueden permanecer."
-        } catch {
-            needsRefresh = true
-            resetResult = error.localizedDescription
-        }
-    }
-}
-
-private func appContainerRow(_ container: LCAppStorageContainerItem) -> some View {
-    HStack(spacing: 12) {
-        Text(container.name)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.tail)
-
-        Spacer(minLength: 12)
-
-        Text(formatStorageSize(container.size))
-            .strikethrough(container.isExternalContainer)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-    }
-    .padding(.vertical, 2)
-}
-
-private func formatStorageDate(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.dateStyle = .short
-    formatter.timeStyle = .none
-    return formatter.string(from: date)
 }
 
 private func formatStorageSize(_ size: Int64) -> String {
