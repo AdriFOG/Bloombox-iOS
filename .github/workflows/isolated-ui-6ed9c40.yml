@@ -1,0 +1,90 @@
+name: BloomBox isolated UI and storage
+on:
+  push:
+    branches: [check/bloombox-ui-6ed9c40]
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LiveContainerSwiftUI/Views/BloomBox/BBWizardProgress.swift
+            /LiveContainerSwiftUI/Views/BloomBox/BloomBoxAppleAccountView.swift
+            /LiveContainerSwiftUI/Views/BloomBox/BloomBoxWizardHighlights.swift
+            /LiveContainerSwiftUI/Views/Settings/DataManagement/LCStorageManagementView.swift
+            /LiveContainerSwiftUI/Models/BloomStorageScan.swift
+            /LiveContainerSwiftUI/Models/LCStorageManagementModel.swift
+            /Tests/bloom-onboarding/ProgressTests.swift
+            /Tests/bloom-storage/StorageFixtures.swift
+      - name: Compile and run portable tests with Darwin
+        run: |
+          set -eu
+          xcodebuild -version
+          xcrun swiftc -swift-version 5 -O LiveContainerSwiftUI/Views/BloomBox/BBWizardProgress.swift Tests/bloom-onboarding/ProgressTests.swift -o "$RUNNER_TEMP/progress"
+          "$RUNNER_TEMP/progress"
+          xcrun swiftc -swift-version 5 -O LiveContainerSwiftUI/Models/BloomStorageScan.swift Tests/bloom-storage/StorageFixtures.swift -o "$RUNNER_TEMP/storage"
+          "$RUNNER_TEMP/storage"
+      - name: Compile iOS 16 SwiftUI views with inert fixture dependencies
+        if: always()
+        run: |
+          set -eu
+          cat > "$RUNNER_TEMP/Fixtures.swift" <<'SWIFT'
+          import SwiftUI
+          enum BBSigner { case bari, side }
+          extension UserDefaults { static func sideStoreExist() -> Bool { false } }
+          enum Destination { case signin }
+          func BBPanelLink(_ label: String, _ icon: String, _ route: String) -> Text { Text(label) }
+          func SideStoreLink(_ label: String, _ icon: String, _ route: Destination) -> Text { Text(label) }
+          enum LiveContainerPreferencesAdapter { static let defaults = UserDefaults.standard }
+          enum BloomBoxWizardPalette { static func color(_ hex: String) -> Color { .blue } }
+          func BloomBoxWizardAmbientSymbols(isDark: Bool, accentHex: String) -> Color { .clear }
+          enum BloomBoxL10n {
+              static let isBrazilianPortuguese = false
+              static func pick(_ es: String, _ en: String, useEnglish: Bool) -> String { useEnglish ? en : es }
+          }
+          final class BloomBoxRAMPlus: ObservableObject {
+              static let shared = BloomBoxRAMPlus()
+              struct Validation { let confirmed = false }
+              let validation = Validation()
+              let status = ""
+              func refresh() {}
+          }
+          enum JITEnablerType: Int { case BuiltIn }
+          func BloomBoxRAMPlusView(_ action: () -> Void) -> EmptyView { EmptyView() }
+          enum BloomBoxAppleAccount { static func openGuest() {} }
+          func BloomBoxJITSetup() -> EmptyView { EmptyView() }
+          struct BloomBoxJITPairingStorage { let hasRecord = false }
+          extension String { var loc: String { self } }
+          class FixtureInfo { var relativeBundlePath: String? }
+          class BuiltInSideStoreAppInfo: FixtureInfo {}
+          struct LCAppModel { let uiIsShared = false; let appInfo = FixtureInfo() }
+          enum LCPath {
+              static let docPath = URL(fileURLWithPath: "/fixture")
+              static let lcGroupDocPath = docPath
+          }
+          final class SharedModel: ObservableObject {
+              let apps: [LCAppModel] = []
+              let hiddenApps: [LCAppModel] = []
+              let isHiddenAppUnlocked = false
+          }
+          struct DataManager { static let shared = DataManager(); let model = SharedModel() }
+          func LCStorageSummarySection(breakdown: LCStorageBreakdown?, isCalculating: Bool, errorInfo: String?) -> EmptyView { EmptyView() }
+          func LCInstalledAppsSection(breakdown: LCStorageBreakdown?) -> EmptyView { EmptyView() }
+          struct LCStorageSummaryDisplayItem {
+              let category: BloomStorageTotals.Bucket
+              let size: Int64
+              var title: String { category.rawValue }
+          }
+          SWIFT
+          xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            -target x86_64-apple-ios16.0-simulator -swift-version 5 -parse-as-library \
+            -module-name BloomUIFixture -whole-module-optimization -emit-object -o "$RUNNER_TEMP/BloomUIFixture.o" \
+            "$RUNNER_TEMP/Fixtures.swift" LiveContainerSwiftUI/Models/*.swift \
+            LiveContainerSwiftUI/Views/BloomBox/*.swift LiveContainerSwiftUI/Views/Settings/DataManagement/LCStorageManagementView.swift
+          test -s "$RUNNER_TEMP/BloomUIFixture.o"
