@@ -27,6 +27,15 @@ struct LCStorageManagementView: View {
                 isCalculating: model.isCalculating,
                 errorInfo: model.errorInfo
             )
+            Section {
+                NavigationLink {
+                    BloomStorageCleanupView(clearIcons: {
+                        for app in sharedModel.apps { app.appInfo.clearIconCache() }
+                    }, didChange: { await refresh() })
+                } label: {
+                    Label("Liberar espacio", systemImage: "trash")
+                }.accessibilityIdentifier("bloombox.storage.cleanup")
+            }
             if let snapshot = model.breakdown {
                 comparison(snapshot)
             }

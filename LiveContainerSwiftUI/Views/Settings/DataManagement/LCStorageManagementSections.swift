@@ -12,6 +12,8 @@ struct LCStorageSummaryDisplayItem: Identifiable {
         case .documents: return "Documentos"
         case .downloads: return "Descargas e importaciones"
         case .games: return "Juegos y ROM"
+        case .trash: return "Papelera"
+        case .installers: return "Copias temporales de instalación"
         case .tweaks: return "lc.storage.tweaks".loc
         case .library: return "Biblioteca"
         case .support: return "Soporte de la aplicación"
@@ -28,6 +30,8 @@ struct LCStorageSummaryDisplayItem: Identifiable {
         case .documents: return .green
         case .downloads: return .mint
         case .games: return .indigo
+        case .trash: return .red
+        case .installers: return .brown
         case .tweaks: return .pink
         case .library: return .gray
         case .support: return .teal

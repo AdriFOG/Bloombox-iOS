@@ -1701,7 +1701,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             Button(retroArchText("Cancelar", "Cancel"), role: .cancel) {}
         } message: { game in
             Text(game.title + "\n" + retroArchText(
-                "Puedes recuperarlo en Archivos → ROMs → Papelera. Si es un proyecto RPG Maker, se mueve toda su carpeta.",
+                "Puedes recuperarlo en Archivos → ROMs → Papelera. Para liberar espacio, vacía la papelera en Almacenamiento. Un proyecto RPG Maker se mueve completo.",
                 "You can recover it in Files → ROMs → Trash. For RPG Maker, the whole project folder moves."))
         }
     }

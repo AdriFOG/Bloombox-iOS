@@ -23,4 +23,9 @@ assert "BloomStorageScan.measure(home:" in model
 assert "AT_SYMLINK_NOFOLLOW" in scan and scan.count("O_NOFOLLOW") >= 2
 for term in ["containerURL", "securityScoped", "startAccessing", "removeItem", "unlink", "contentsOfDirectory", "resolvingSymlinks", "Data(contentsOf:"]:
     assert term not in model + scan, term
+cleanup = (views / "Settings/DataManagement/BloomStorageCleanupView.swift").read_text()
+assert "BloomStorageCleanupView(clearIcons:" in storage
+assert "BloomStorageCleanupView(trashRoot:" in (views / "BloomBox/BloomBoxFilesView.swift").read_text()
+assert ".confirmationDialog(" in cleanup and "let targets = chosen" in cleanup
+assert "await didChange()" in cleanup and "BloomStorageCleanup.remove(" in cleanup
 print("PASS storage entry, measurement, baseline, delta and export")

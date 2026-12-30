@@ -8,7 +8,7 @@ import Glibc
 /// An aggregate is the only part of a scan that can be persisted or shared.
 struct BloomStorageTotals: Codable, Equatable {
     enum Bucket: String, CaseIterable {
-        case host, packages, documents, downloads, games, tweaks, library, support, caches, temporary, group
+        case host, packages, documents, downloads, games, tweaks, library, support, caches, temporary, group, trash, installers
     }
 
     private var allocated: [String: Int64] = [:]
@@ -115,6 +115,13 @@ struct BloomStorageScan {
                     if name == "application support" { bucket = .support }
                 }
             }
+            if depth == 1, name == ".trash", kind == .games || kind == .documents {
+                bucket = .trash
+            }
+            if kind == .temporary, depth == 0,
+               name == "bloomboxsidestorehandoff" || name.hasPrefix("bloomboxinstall-") {
+                bucket = .installers
+            }
             if kind != .host && ["sidestore", "baristore", "com.sidestore.sidestore"].contains(name) { continue }
             var info = stat()
             guard fstatat(fd, leaf, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
@@ -132,6 +139,9 @@ struct BloomStorageScan {
                 if info.st_nlink > 1 && !seen.insert(Identity(info)).inserted { continue }
                 if bucket == .documents && (name.hasSuffix(".ipa") || name.hasSuffix(".tipa") || name.hasSuffix(".part")) {
                     bucket = .downloads
+                }
+                if bucket == .temporary && (name.hasSuffix(".ipa") || name.hasSuffix(".tipa")) {
+                    bucket = .installers
                 }
                 let disk = Int64(info.st_blocks) * 512
                 totals.add(bucket, bytes: Int64(info.st_size), disk: disk)

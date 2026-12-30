@@ -82,6 +82,8 @@ struct BloomBoxFilesView: View {
     @State private var transferring: BloomBoxFileTransfer?
     @State private var search = ""
     @State private var showingAndroidFiles = false
+    @State private var reviewTrash = false
+    @State private var trashSelection: String?
 
     var body: some View {
         NavigationView {
@@ -137,12 +139,26 @@ struct BloomBoxFilesView: View {
                         Button {
                             model.run { store in model.open(try store.trashFolder()) }
                         } label: { Label("Papelera", systemImage: "trash") }.disabled(model.busy)
-                    } else { Text("Los archivos se restauran en la carpeta principal.").font(.caption) }
+                    } else {
+                        Button("Vaciar papelera", role: .destructive) {
+                            trashSelection = nil
+                            reviewTrash = true
+                        }.disabled(model.busy || model.entries.isEmpty)
+                    }
                 }
             }
         }
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(model.busy)
+        .sheet(isPresented: $reviewTrash) {
+            NavigationStack {
+                if let root = model.store?.root.lastPathComponent {
+                    BloomStorageCleanupView(trashRoot: root, initialName: trashSelection,
+                                            didChange: { model.reload() })
+                        .toolbar { Button("Listo") { reviewTrash = false } }
+                }
+            }
+        }
         .sheet(isPresented: $showingAndroidFiles) { BloomBoxAndroidFilesView() }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             switch result {
@@ -189,6 +205,10 @@ struct BloomBoxFilesView: View {
         }
         .contextMenu {
             if model.isTrash {
+                Button("Eliminar definitivamente", systemImage: "trash", role: .destructive) {
+                    trashSelection = url.lastPathComponent
+                    reviewTrash = true
+                }
                 Button("Restaurar", systemImage: "arrow.uturn.backward") { model.run { try $0.restore(url) } }
             } else {
                 if !directory {
