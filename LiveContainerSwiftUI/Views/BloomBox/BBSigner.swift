@@ -58,6 +58,7 @@ struct BBSignerChoices: View {
 
 struct BBSignerSettings: View {
     @AppStorage(BBSigner.key) private var choice = ""
+    @State private var explainReuse = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Firmador", systemImage: "signature").font(.headline)
@@ -67,10 +68,32 @@ struct BBSignerSettings: View {
             }
             BBSignerChoices(selection: Binding(
                 get: { BBSigner(rawValue: choice) ?? .side },
-                set: { choice = $0.rawValue }))
+                set: { next in
+                    guard choice != next.rawValue else { return }
+                    choice = next.rawValue
+                    explainReuse = true
+                }))
+            if explainReuse {
+                Text(choice == BBSigner.bari.rawValue
+                    ? "BariStore usará su certificado si sigue vigente. Si usabas SideStore, puedes exportar su P12 protegido y abrir Reutilizar un certificado P12 en Firmas con la misma cuenta de Apple."
+                    : "SideStore mantiene su certificado local. Si ya tienes un P12 de la misma cuenta, puedes importarlo antes de firmar. La identidad sin JIT sigue aparte.")
+                    .font(.callout)
+                Button("Entendido") { explainReuse = false }.font(.footnote)
+            }
+            NavigationLink {
+                BloomSignSigningAssetsView(transferOnly: true)
+            } label: {
+                Label("Importar o exportar P12 de SideStore", systemImage: "key")
+            }
             if choice == BBSigner.bari.rawValue {
                 Divider()
                 BBSigningAccess()
+                NavigationLink("Apps y certificados anteriores · SideStore") {
+                    Form {
+                        NavigationLink("Apps de SideStore") { BloomSignNativeAppsView(showAdvancedActions: true) }
+                        NavigationLink("Certificados de SideStore") { BloomSignManagementView(certificates: true) }
+                    }.navigationTitle("SideStore")
+                }
             }
         }.padding(16)
     }

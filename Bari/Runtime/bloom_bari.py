@@ -231,6 +231,16 @@ def command(r):
         return page()
     if server:
         raise Failure("Cierra la página para continuar.")
+    if op == "inventory":
+        connect()
+        return operations.inventory()
+    if op == "adopt":
+        connect()
+        payload = r.get("payload")
+        if not isinstance(payload, str) or not 0 < len(payload) <= 1400000:
+            raise Failure("Archivo de certificado inválido.")
+        operation = operations.Operation()
+        return operation.start(lambda task: operations.reuse_certificate(task, payload))
     if op in {"inspect", "install", "sign"}:
         connect()
         token = r["token"]

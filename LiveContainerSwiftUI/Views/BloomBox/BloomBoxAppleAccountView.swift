@@ -604,7 +604,7 @@ struct BloomSignNativeAppsView: View {
                     }
                 } header: {
                     HStack {
-                        Text(dashboard ? (english ? "On iOS" : "En iOS") : (english ? "Active" : "Activas"))
+                        Text(english ? "SideStore · Active" : "SideStore · Activas")
                         Spacer()
                         Text(teamType == "free" ? String(data.count) + " / 3" : String(data.count) + (english ? " active" : " activas"))
                     }.font(.subheadline.weight(.semibold))
@@ -616,7 +616,7 @@ struct BloomSignNativeAppsView: View {
                             if dashboard && app.id != inactive.first?.id { Divider() }
                             appRow(app)
                         }
-                    } header: { Text(english ? "Inactive" : "Inactivas") }
+                    } header: { Text(english ? "SideStore · Inactive" : "SideStore · Inactivas") }
                 }
             }
             if dashboard && snapshot?.publishedApps == nil {
@@ -1619,6 +1619,7 @@ private struct BloomSignEncryptedCertificateDocument: FileDocument {
 }
 
 struct BloomSignSigningAssetsView: View {
+    var transferOnly = false
     @State private var inventory: BloomSignManagementReply?
     @State private var apps: [BloomSignPublishedApp] = []
     @State private var busy = false
@@ -1639,9 +1640,13 @@ struct BloomSignSigningAssetsView: View {
         List {
             Section {
                 Button(tr("Actualizar inventario local", "Reload local inventory")) { perform("list") }
-                Button(tr("Consultar certificados de Apple", "Fetch Apple certificates")) { perform("certificate-list-remote") }
+                if !transferOnly {
+                    Button(tr("Consultar certificados de Apple", "Fetch Apple certificates")) { perform("certificate-list-remote") }
+                }
                 Button(tr("Importar certificado P12", "Import P12 certificate")) { importCertificate = true; importing = true }
-                Button(tr("Importar perfil de firma", "Import provisioning profile")) { importCertificate = false; importing = true }
+                if !transferOnly {
+                    Button(tr("Importar perfil de firma", "Import provisioning profile")) { importCertificate = false; importing = true }
+                }
                 if busy { ProgressView() }
                 if operationFailed { Text(tr("Operación no confirmada. Revisa el estado antes de reintentar.", "Operation not confirmed. Check status before retrying.")).foregroundStyle(.orange) }
                 if done { Text(tr("Operación confirmada por el motor.", "Operation confirmed by engine.")).foregroundStyle(.green) }
@@ -1653,46 +1658,48 @@ struct BloomSignSigningAssetsView: View {
                             Text(row.name)
                             if row.active { Label(tr("Activo", "Active"), systemImage: "checkmark.circle").foregroundStyle(.green) }
                             Button(tr("Exportar P12 protegido", "Export protected P12")) { ask("export", row.id, row.name) }.disabled(busy)
-                            if !row.active {
+                            if !transferOnly && !row.active {
                                 Button(tr("Eliminar copia local", "Delete local copy"), role: .destructive) { ask("certificate-delete", row.id, row.name) }.disabled(busy)
                             }
                         }
                     }
                 }
-                Section(tr("Certificados de Apple", "Apple certificates")) {
-                    ForEach(inventory.remoteCertificates ?? []) { row in
-                        VStack(alignment: .leading) {
-                            Text(row.name)
-                            if !row.active {
-                                Button(tr("Revocar en Apple", "Revoke at Apple"), role: .destructive) { ask("certificate-revoke", row.id, row.name) }.disabled(busy)
+                if !transferOnly {
+                    Section(tr("Certificados de Apple", "Apple certificates")) {
+                        ForEach(inventory.remoteCertificates ?? []) { row in
+                            VStack(alignment: .leading) {
+                                Text(row.name)
+                                if !row.active {
+                                    Button(tr("Revocar en Apple", "Revoke at Apple"), role: .destructive) { ask("certificate-revoke", row.id, row.name) }.disabled(busy)
+                                }
                             }
                         }
                     }
-                }
-                Section(tr("Perfiles locales y asignación", "Local profiles and assignment")) {
-                    Picker(tr("Aplicación", "Application"), selection: $selectedApp) {
-                        Text(tr("Seleccionar app", "Select app")).tag("")
-                        ForEach(apps) { app in Text(app.name).tag(app.id) }
-                    }.disabled(busy)
-                    ForEach(inventory.profiles ?? []) { row in
-                        VStack(alignment: .leading) {
-                            Text(row.name)
-                            Text(row.active ? tr("Listo para firmar", "Ready to sign") : tr("Sin certificado compatible o no válido", "No matching certificate or invalid")).font(.caption).foregroundStyle(.secondary)
-                            if row.active {
-                                Button(tr("Asignar a la app seleccionada", "Assign to selected app")) {
-                                    ask("profile-assign", selectedApp + "|" + row.id, row.name)
-                                }.disabled(busy || selectedApp.isEmpty)
+                    Section(tr("Perfiles locales y asignación", "Local profiles and assignment")) {
+                        Picker(tr("Aplicación", "Application"), selection: $selectedApp) {
+                            Text(tr("Seleccionar app", "Select app")).tag("")
+                            ForEach(apps) { app in Text(app.name).tag(app.id) }
+                        }.disabled(busy)
+                        ForEach(inventory.profiles ?? []) { row in
+                            VStack(alignment: .leading) {
+                                Text(row.name)
+                                Text(row.active ? tr("Listo para firmar", "Ready to sign") : tr("Sin certificado compatible o no válido", "No matching certificate or invalid")).font(.caption).foregroundStyle(.secondary)
+                                if row.active {
+                                    Button(tr("Asignar a la app seleccionada", "Assign to selected app")) {
+                                        ask("profile-assign", selectedApp + "|" + row.id, row.name)
+                                    }.disabled(busy || selectedApp.isEmpty)
+                                }
+                                Button(tr("Eliminar perfil local", "Delete local profile"), role: .destructive) { ask("profile-delete", row.id, row.name) }.disabled(busy)
                             }
-                            Button(tr("Eliminar perfil local", "Delete local profile"), role: .destructive) { ask("profile-delete", row.id, row.name) }.disabled(busy)
                         }
+                        Button(tr("Usar perfil automático para esta app", "Use automatic profile for this app")) {
+                            ask("profile-unassign", selectedApp, selectedApp)
+                        }.disabled(busy || selectedApp.isEmpty)
                     }
-                    Button(tr("Usar perfil automático para esta app", "Use automatic profile for this app")) {
-                        ask("profile-unassign", selectedApp, selectedApp)
-                    }.disabled(busy || selectedApp.isEmpty)
                 }
             }
         }
-        .navigationTitle(tr("Certificados y perfiles", "Certificates and profiles"))
+        .navigationTitle(transferOnly ? "SideStore · P12" : tr("Certificados y perfiles", "Certificates and profiles"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(busy)
         .onAppear {

@@ -35,6 +35,8 @@ struct Response: Decodable {
     var active: String?
     var running: String?
     var previous: String?
+    var registered: [RegisteredApp]?
+    var signedIn: Bool?
     var versions: [String]?
     var package: Package?
     var output: String?
@@ -83,6 +85,8 @@ final class SigningModel: ObservableObject {
     @Published var question: Prompt?
     @Published var waiting = false
     @Published var note = ""
+    @Published var registered: [RegisteredApp] = []
+    @Published var signedIn = false
     @Published var versions: [String] = []
     @Published var active: String?
     @Published var previous: String?
@@ -145,6 +149,8 @@ final class SigningModel: ObservableObject {
     }
 
     func receive(_ response: Response) {
+        if let registered = response.registered { self.registered = registered }
+        if let signedIn = response.signedIn { self.signedIn = signedIn }
         if let package = response.package { self.package = package }
         if let token = response.output {
             output = try? LocalFiles.location("Output", token: token)
@@ -251,6 +257,10 @@ struct SigningPanel: View {
                             }
                         } header: { Text("En este iPhone") }
                         footer: { Text("Usa Wi-Fi y una VPN local para emparejar. Mantén el panel abierto. Si iOS pausa la ventana flotante, puedes importar un archivo de emparejamiento remoto.") }
+                        if model.active != nil && !model.restart {
+                            BariIdentities(model: model).disabled(model.output != nil)
+                                .task { await model.run("inventory") }
+                        }
                         Section("Versiones autorizadas") {
                             ForEach(model.versions.filter { $0 != model.active }, id: \.self) { version in
                                 Button("Descargar \(version) de barismd") { pending = version }

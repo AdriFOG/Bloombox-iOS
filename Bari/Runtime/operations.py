@@ -119,3 +119,36 @@ def refresh(operation):
         main.say, main.follow_here = say, follow
     text = lines[-1] if lines else "BariStore no devolvió un resultado."
     return {"message" if code == 0 and lines else "error": text}
+
+def interactive(operation, title, job):
+    """No retry payload: credentials must never enter persisted task metadata."""
+    from baristore import app, texts
+    instance = app.App()
+    if not instance.spawn(title, None, job, renew=False):
+        raise Failure("BariStore está ocupado.")
+    operation.follow(instance, title)
+    task = instance.i["task"]
+    if task.get("error"):
+        return {"error": texts.tr(task["error"]), "fallback": not operation.cancelled.is_set()}
+    return {"message": texts.tr(task.get("step") or "Done.")}
+
+
+def reuse_certificate(operation, encoded):
+    def adopt(store):
+        if not store.signed_in():
+            raise Failure("Primero inicia sesión en BariStore con la misma cuenta.")
+        password = store.ask("password", "Contraseña del P12",
+                             "Se verificará con Apple antes de usarlo en BariStore.")
+        return store.import_certificate(encoded, password)
+    return interactive(operation, "Importing a certificate", adopt)
+
+
+def inventory():
+    # Both engines already persist their own records. Do not infer ownership
+    # from the global choice, copy private keys or enumerate other containers.
+    from baristore import install, app
+    setup = app.App(reading=True).i["setup"]
+    return {"registered": [dict(id=e.bundle_id, title=e.name or e.bundle_id,
+                                expires=e.expires, memory=e.increased_memory)
+                           for e in install.installed()],
+            "signedIn": bool(setup["signed_in"])}

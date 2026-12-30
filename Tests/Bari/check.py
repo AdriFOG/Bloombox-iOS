@@ -72,6 +72,13 @@ def sign_and_install(root, external):
         assert call("install", token=choose(), signer=signer.serial)["working"]
         assert result()["message"] == "Instalada"
         put.assert_called_once()
+    from baristore import install
+    old = install.installed()
+    sample = install.Installed(bundle_id="org.bloom.test", name="Test", ipa_path="/private/hidden", cert_serial="secret")
+    install.save_installed([sample])
+    saved = call("inventory")["registered"]
+    assert saved[0]["id"] == sample.bundle_id and "secret" not in str(saved) and "hidden" not in str(saved)
+    install.save_installed(old)
     print("PASS synthetic identity, signed IPA and simulated device install")
 
 
