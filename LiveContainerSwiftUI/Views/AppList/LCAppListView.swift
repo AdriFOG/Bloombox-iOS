@@ -474,7 +474,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     var launcherApps: [LCAppModel] {
         // Home keeps its own icon order. Use the live source of truth rather
         // than the native list's sorted snapshot, which can lag after installs.
-        sharedModel.apps + (builtInSideStore.map { [$0] } ?? [])
+        if appListUsesBari { return LiveContainerHomeAdapter.eligibleGuests(sharedModel.apps) }
+        return sharedModel.apps + (builtInSideStore.map { [$0] } ?? [])
     }
 
     var filteredLauncherApps: [LCAppModel] {
@@ -518,7 +519,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
 
     var filteredApps: [LCAppModel] {
-        let apps = sortedApps
+        let apps = appListUsesBari ? LiveContainerHomeAdapter.eligibleGuests(sortedApps) : sortedApps
         if searchContext.debouncedQuery.isEmpty {
             return apps
         } else {

@@ -377,7 +377,8 @@ struct BloomBoxHomeScreen: View {
     // Read the live registry directly: the immutable parent snapshot may remain
     // unchanged while an installer or embedded SideStore returns to Home.
     private var currentGuests: [LCAppModel] {
-        sharedModel.apps + apps.filter { LiveContainerHomeAdapter.isEmbeddedSigner($0) }
+        if usesBari { return LiveContainerHomeAdapter.eligibleGuests(sharedModel.apps) }
+        return sharedModel.apps + apps.filter { LiveContainerHomeAdapter.isEmbeddedSigner($0) }
     }
     private var appKeys: [String] {
         LiveContainerHomeAdapter.visibleKeys(currentGuests) + huskGames.map(\.key)
