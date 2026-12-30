@@ -60,7 +60,7 @@ struct BloomStorageCleanupView: View {
         .navigationTitle("Liberar espacio")
         .navigationBarTitleDisplayMode(.inline)
         .task { await reload(first: true) }
-        .confirmationDialog("¿Eliminar la selección? · \(size)", isPresented: $confirming, titleVisibility: .visible) {
+        .alert("¿Eliminar la selección? · \(size)", isPresented: $confirming) {
             Button("Eliminar definitivamente", role: .destructive) {
                 working = true
                 Task { await clean() }
