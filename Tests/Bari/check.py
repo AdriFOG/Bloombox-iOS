@@ -119,9 +119,11 @@ def test_questions(app):
 
 
 def check(root, archive, version):
-    assert version in call("initialize", root=str(root), ios="27.0", languages=["es"])["versions"]
+    assert call("initialize", root=str(root), ios="27.0", languages=["es"])["versions"] == ["1.7.5"]
     assert call("refresh").get("error")
     versions.activate(root, version, archive)
+    assert adapter.status()["versions"] == ([] if version == "1.7.5" else ["1.7.5"])
+    assert call("approve", version="1.7.4").get("error")
     adapter.connect()
     from baristore import app, main, install
     from baristore.pairing import netinfo

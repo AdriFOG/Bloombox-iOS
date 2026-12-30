@@ -185,7 +185,17 @@ def close_page():
 
 
 def status():
-    return dict(selected(root), versions=list(PINS), running=loaded)
+    state = selected(root)
+    active = state.get("active")
+    # Only offer the latest verified release or a newer version. The
+    # previously active tree has its own explicit, offline action.
+    candidates = [max(PINS, key=version_key)] if not active else [
+        v for v in PINS if version_key(v) > version_key(active) and v != state.get("previous")]
+    return dict(state, versions=candidates, running=loaded)
+
+
+def version_key(version):
+    return tuple(map(int, version.split(".")))
 
 
 def command(r):
@@ -232,7 +242,7 @@ def command(r):
         connect()
         operation = operations.Operation()
         return operation.start(operations.refresh)
-    if op == "approve" and r.get("version") in PINS:
+    if op == "approve" and r.get("version") in status()["versions"]:
         download(root, r["version"])
         return status()
     if op == "rollback":

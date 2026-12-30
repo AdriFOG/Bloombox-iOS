@@ -258,6 +258,9 @@ struct SigningPanel: View {
                             if let previous = model.previous {
                                 Button("Volver a \(previous)") { pending = "rollback" }
                             }
+                            if model.versions.isEmpty && model.previous == nil {
+                                Text("Tienes la versión más reciente verificada por BloomBox.")
+                            }
                             Text("Cada cambio requiere tu aprobación. Se conservan los datos de la cuenta.").font(.footnote)
                         }.disabled(model.output != nil)
                     }
