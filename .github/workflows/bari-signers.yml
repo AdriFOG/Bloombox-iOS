@@ -1,0 +1,96 @@
+name: BloomBox dual signer
+on:
+  push:
+    branches: [feature/bari-signers]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bloom-dual-signers
+  cancel-in-progress: true
+
+jobs:
+  archive:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    env:
+      scheme: LiveContainer
+      archive_path: archive
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Compile protected signing panel and verify legacy engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 Tests/branding-tests/test_versions.py
+          python3.13 -IB Bari/build.py "$RUNNER_TEMP/Bari"
+          gh release download v5.2.1 --repo "$GITHUB_REPOSITORY" --pattern BloomBox-SideStore-unsigned.ipa --dir "$RUNNER_TEMP"
+          echo "8a29f257d011374c86f5e87f51f5e79ab3b44ed19341471e3a3f6319e8b5a600  $RUNNER_TEMP/BloomBox-SideStore-unsigned.ipa" | shasum -a 256 -c -
+      - name: Build native dependencies
+        run: |
+          set -euo pipefail
+          python3 Scripts/fetch-bundled-dependencies.py --only Vendor/StikJIT/idevice/libidevice_ffi.a Resources/BundledRuntime/LiveExec32.ipa
+          bash Scripts/build-ondevice-pairing.sh
+          swift Scripts/generate-bloombox-icon.swift
+      - name: Compile BloomBox
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/archive.log"
+          if ! xcodebuild archive -project LiveContainer.xcodeproj -scheme "$scheme" -archivePath "$archive_path" -sdk iphoneos -arch arm64 -configuration Release > "$log" 2>&1; then
+            grep -E 'error:|Undefined symbols|fatal error|signal 9' "$log" | head -80 || true
+            tail -30 "$log"
+            exit 1
+          fi
+          tail -5 "$log"
+      - name: Assemble and verify both signers
+        env:
+          BLOOMBOX_PREBUILT_IPA: ${{ runner.temp }}/BloomBox-SideStore-unsigned.ipa
+        run: |
+          set -euo pipefail
+          python3.13 -IB Bari/build.py "$RUNNER_TEMP/Bari" archive.xcarchive/Products/Applications/LiveContainer.app
+          bash Scripts/package-reused-signer.sh
+          ipa=BloomBox-Signers.ipa
+          mv LiveContainer+SideStore.ipa "$ipa"
+          python3 Scripts/brand-bloombox-final-ipa.py "$ipa"
+          python3 Scripts/verify-bloombox-ipa.py "$ipa"
+          python3 Scripts/verify-ramplus-ipa.py "$ipa"
+          unzip -q "$ipa" -d "$RUNNER_TEMP/audit"
+          host="$RUNNER_TEMP/audit/Payload/LiveContainer.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :BloomBoxBuildCommit' "$host/Info.plist")" = "$GITHUB_SHA"
+          python3.13 -IB Tests/Bari/check_bundle.py "$host"
+          shasum -a 256 "$ipa" | tee "$ipa.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BloomBox-Signers
+          path: |
+            BloomBox-Signers.ipa
+            BloomBox-Signers.ipa.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  simulator:
+    runs-on: macos-26-intel
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python3.13 -IB Tests/Bari/simulator.py

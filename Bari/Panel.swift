@@ -1,0 +1,349 @@
+import SwiftUI
+import Combine
+import UIKit
+import WebKit
+import LocalAuthentication
+import AVFoundation
+
+@objc(BloomBariController)
+final class BloomBariController: UIViewController {
+    private let panel = SigningModel()
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        panel.context = extensionContext
+        let host = UIHostingController(rootView: SigningPanel(model: panel))
+        addChild(host)
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        panel.context = extensionContext
+        BariActive(true)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        BariActive(false)
+    }
+}
+
+struct Response: Decodable {
+    var active: String?
+    var running: String?
+    var previous: String?
+    var versions: [String]?
+    var package: Package?
+    var output: String?
+    var fallback: Bool?
+    var page: URL?
+    var external: URL?
+    var reload: Bool?
+    var closed: Bool?
+    var working: Bool?
+    var waiting: Bool?
+    var question: Prompt?
+    var percent: Int?
+    var note: String?
+    var error: String?
+    var message: String?
+}
+
+enum Engine {
+    private static let queue = DispatchQueue(label: "org.bloom.firmas.engine")
+    static func request(_ body: [String: Any]) async throws -> Response {
+        let json = try JSONSerialization.data(withJSONObject: body)
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    let bundle = Bundle.main
+                    guard let exe = bundle.executablePath, bundle.bundleURL.pathExtension == "appex",
+                          let pointer = BariCall(exe, bundle.bundlePath, String(decoding: json, as: UTF8.self)) else {
+                        throw CocoaError(.executableLoad)
+                    }
+                    defer { free(pointer) }
+                    let reply = try JSONDecoder().decode(Response.self, from: Data(String(cString: pointer).utf8))
+                    continuation.resume(returning: reply)
+                } catch { continuation.resume(throwing: error) }
+            }
+        }
+    }
+}
+
+@MainActor
+final class SigningModel: ObservableObject {
+    weak var context: NSExtensionContext?
+    @Published var unlocked = false
+    @Published var busy = false
+    @Published var working = false
+    @Published var percent: Int?
+    @Published var question: Prompt?
+    @Published var waiting = false
+    @Published var note = ""
+    @Published var versions: [String] = []
+    @Published var active: String?
+    @Published var previous: String?
+    @Published var restart = false
+    @Published var page: URL?
+    @Published var package: Package?
+    @Published var output: URL?
+    @Published var generation = UUID()
+    @Published var message = ""
+    @Published var error: String?
+    private var polling = false
+
+    func unlock() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let auth = LAContext()
+            guard try await auth.evaluatePolicy(.deviceOwnerAuthentication,
+                localizedReason: "Acceder a tus firmas y al emparejamiento de BloomBox") else { return }
+            var directory = try FileManager.default.url(for: .applicationSupportDirectory,
+                in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Firmas", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                attributes: [.protectionKey: FileProtectionType.complete])
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try directory.setResourceValues(attributes)
+            let result = try await Engine.request(["op":"initialize", "root":directory.path,
+                "languages":Locale.preferredLanguages, "ios":UIDevice.current.systemVersion])
+            receive(result)
+            unlocked = result.error == nil
+        } catch is LAError {
+            self.error = "Desbloquea con Face ID o con el código del iPhone para continuar."
+        } catch {
+            self.error = "No se pudo iniciar Python 3.13. Revisa la firma de la extensión y sus componentes."
+        }
+    }
+
+    func discardOutput() {
+        if let output { try? FileManager.default.removeItem(at: output) }
+        output = nil
+    }
+
+    func inspect(_ source: URL) async {
+        guard !busy, !working else { return }
+        busy = true
+        message = ""
+        let token = UUID().uuidString
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try LocalFiles.stage(source, token: token)
+            }.value
+            let reply = try await Engine.request(["op":"inspect", "token":token])
+            if reply.package == nil, let url = try? LocalFiles.location("Inbox", token: token) {
+                try? FileManager.default.removeItem(at: url)
+            }
+            receive(reply)
+        } catch { self.error = "No se pudo leer la IPA. Elige un archivo .ipa o .tipa." }
+        busy = false
+    }
+
+    func receive(_ response: Response) {
+        if let package = response.package { self.package = package }
+        if let token = response.output {
+            output = try? LocalFiles.location("Output", token: token)
+        }
+        if response.fallback == true, page == nil {
+            Task { await run("page") }
+        }
+        if let list = response.versions {
+            versions = list
+            active = response.active
+            previous = response.previous
+            restart = response.running != nil && response.running != active
+        }
+        if let url = response.page, url.scheme == "http", url.host == "127.0.0.1", url.port != nil {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+            page = url
+        }
+        if response.closed == true { page = nil }
+        if response.reload == true { generation = UUID() }
+        if let url = response.external, ["clashmi", "shortcuts", "https"].contains(url.scheme ?? "") {
+            context?.open(url) { [weak self] ok in
+                if !ok { Task { @MainActor in self?.error = "iOS no permitió abrir el enlace desde la extensión." } }
+            }
+        }
+        if let working = response.working {
+            self.working = working
+            percent = response.percent
+            question = response.question
+            note = response.note ?? ""
+            waiting = response.waiting ?? false
+        }
+        if let message = response.message { self.message = message }
+        if let error = response.error { message = ""; self.error = error }
+    }
+
+    func run(_ op: String, _ args: [String: Any] = [:]) async {
+        guard unlocked, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let reply = try await Engine.request(args.merging(["op": op]) { _, new in new })
+            receive(reply)
+        } catch { self.error = "Se perdió la respuesta de BariStore." }
+    }
+
+    func poll() async {
+        guard page != nil || working, !polling, !busy else { return }
+        polling = true
+        defer { polling = false }
+        do { receive(try await Engine.request(["op":"poll"])) }
+        catch { self.error = "No se pudo consultar el estado." }
+    }
+
+    func finish() {
+        discardOutput()
+        context?.completeRequest(returningItems: nil, completionHandler: nil)
+    }
+}
+
+struct SigningPanel: View {
+    @ObservedObject var model: SigningModel
+    @Environment(\.scenePhase) private var phase
+    @State private var pending: String?
+    private let tick = Timer.publish(every: 0.55, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let url = model.page {
+                    LocalPage(url: url, model: model).id(model.generation)
+                } else if model.working {
+                    SigningProgress(model: model)
+                } else if model.unlocked {
+                    Form {
+                        Section {
+                            HStack(spacing: 14) {
+                                Image(systemName: "signature")
+                                    .font(.title).foregroundStyle(.white)
+                                    .frame(width: 54, height: 54)
+                                    .background(.indigo.gradient, in: RoundedRectangle(cornerRadius: 16))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("BloomBox").font(.title2.bold())
+                                    Label("Panel protegido", systemImage: "lock.fill")
+                                        .foregroundStyle(.secondary).font(.footnote)
+                                }
+                            }
+                        }
+                        Section {
+                            if let version = model.active {
+                                Label("BariStore \(version)", systemImage: "checkmark.shield.fill")
+                                if model.restart {
+                                    Text("Cierra y vuelve a abrir Firmas para usar la versión seleccionada.")
+                                } else {
+                                    IPAControls(model: model)
+                                    Button {
+                                        model.message = "Renovando las apps de BariStore…"
+                                        Task { await model.run("refresh") }
+                                    } label: { Label("Renovar", systemImage: "arrow.clockwise") }
+                                    if !model.message.isEmpty { Text(model.message).font(.callout) }
+                                    Button("Configurar BariStore") { Task { await model.run("page") } }
+                                }
+                            } else {
+                                Text("Elige una versión oficial para empezar.")
+                            }
+                        } header: { Text("En este iPhone") }
+                        footer: { Text("Usa Wi-Fi y una VPN local para emparejar. Mantén el panel abierto. Si iOS pausa la ventana flotante, puedes importar un archivo de emparejamiento remoto.") }
+                        Section("Versiones autorizadas") {
+                            ForEach(model.versions.filter { $0 != model.active }, id: \.self) { version in
+                                Button("Descargar \(version) de barismd") { pending = version }
+                            }
+                            if let previous = model.previous {
+                                Button("Volver a \(previous)") { pending = "rollback" }
+                            }
+                            Text("Cada cambio requiere tu aprobación. Se conservan los datos de la cuenta.").font(.footnote)
+                        }.disabled(model.output != nil)
+                    }
+                } else {
+                    ContentUnavailableView {
+                        Label("Firmas de BloomBox", systemImage: "lock.shield")
+                    } description: {
+                        Text("Accede con Face ID o con tu código. Los datos de BariStore se guardan en esta extensión.")
+                    } actions: {
+                        Button("Desbloquear") { Task { await model.unlock() } }.buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            .tint(.indigo)
+            .navigationTitle(model.page == nil ? "Firmas" : "BariStore")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(model.page == nil ? "Cerrar" : "Volver") {
+                        if model.page == nil { model.finish() }
+                        else { Task { await model.run("close") } }
+                    }
+                    .disabled(model.busy || model.working || model.output != nil)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if model.busy { ProgressView() }
+                }
+            }
+            .disabled(model.busy)
+        }
+        .interactiveDismissDisabled()
+        .onReceive(tick) { _ in Task { await model.poll() } }
+        .onChange(of: phase) { _, value in BariActive(value == .active) }
+        .confirmationDialog("¿Aplicar el cambio de BariStore?", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { value in
+                Button(value == "rollback" ? "Restaurar versión anterior" : "Aprobar \(value)") {
+                    Task { await model.run(value == "rollback" ? value : "approve", ["version":value]) }
+                }
+                Button("Cancelar", role: .cancel) {}
+        }
+        .alert("BloomBox", isPresented: Binding(get: { model.error != nil },
+            set: { if !$0 { model.error = nil } })) {
+            Button("Aceptar") { model.error = nil }
+        } message: { Text(model.error ?? "") }
+    }
+}
+
+struct LocalPage: UIViewRepresentable {
+    let url: URL
+    let model: SigningModel
+
+    final class Delegate: NSObject, WKNavigationDelegate {
+        let parent: LocalPage
+        init(_ parent: LocalPage) { self.parent = parent }
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let candidate = action.request.url, candidate.scheme == "http",
+                  candidate.host == "127.0.0.1", candidate.port == parent.url.port,
+                  candidate.path == parent.url.path, action.targetFrame?.isMainFrame == true else {
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            webView.load(URLRequest(url: parent.url))
+        }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            parent.model.error = "No se pudo abrir la página local. Vuelve e intenta de nuevo."
+        }
+    }
+
+    func makeCoordinator() -> Delegate { Delegate(self) }
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.allowsInlineMediaPlayback = true
+        config.allowsPictureInPictureMediaPlayback = true
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        view.load(URLRequest(url: url))
+        return view
+    }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+    static func dismantleUIView(_ view: WKWebView, coordinator: Delegate) {
+        view.stopLoading()
+        view.navigationDelegate = nil
+    }
+}

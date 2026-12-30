@@ -10,6 +10,7 @@
 #include "../LiveContainer/LCSharedUtils.h"
 #include "Utilities/LCUtils.h"
 #include "Utilities/unarchive.h"
+#include "BloomRuntime/BBFirmas.h"
 #include "Utilities/BloomBoxArchive.h"
 #include "Utilities/BloomBoxDownloadArchive.h"
 #include "../MultitaskSupport/AppSceneViewController.h"

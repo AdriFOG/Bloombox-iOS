@@ -110,7 +110,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>5.2.0</string>
+	<string>5.3.0</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleURLTypes</key>
@@ -133,7 +133,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>52000</string>
+	<string>53001</string>
 	<key>GCSupportedGameControllers</key>
 	<array>
 		<dict>
@@ -242,7 +242,7 @@
 	<key>NSContactsUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>The guest app is requesting for this permission.</string>
+	<string>BloomBox usa Face ID para proteger las firmas y las apps bloqueadas. Las apps invitadas también pueden solicitarlo.</string>
 	<key>NSFallDetectionUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSGKFriendListUsageDescription</key>
@@ -258,7 +258,7 @@
 	<key>NSIdentityUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>BloomBox utiliza la red local para emparejar este iPhone y habilitar JIT en aplicaciones ejecutadas dentro de BloomBox.</string>
+	<string>BloomBox usa la red local para el emparejamiento, la instalación y la renovación con BariStore y para JIT.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSLocationDefaultAccuracyReduced</key>

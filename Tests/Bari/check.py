@@ -1,0 +1,165 @@
+"""Run with python3.13 -IB Tests/Bari/check.py /path/to/official/commit.zip 1.7.5."""
+import json
+import os
+import shutil
+import uuid
+import zipfile
+from pathlib import Path
+import sys
+import tempfile
+import time
+import types
+from unittest.mock import patch
+import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Bari/Runtime"))
+sys.modules["_bloom_ios"] = types.SimpleNamespace(foreground=lambda: True, interfaces=lambda: [
+    ("en2", 0, "192.0.2.6", "255.255.255.0", ""), ("en2", 1, "fe80::3", "", "")])
+import bloom_bari as adapter
+import versions
+
+
+def call(op, **args):
+    return json.loads(adapter.dispatch(json.dumps(dict(op=op, **args))))
+
+
+def result():
+    end = time.monotonic() + 10
+    while time.monotonic() < end:
+        reply = call("poll")
+        if not reply.get("working"):
+            return reply
+        time.sleep(.05)
+    raise AssertionError("Task timed out")
+
+
+def sign_and_install(root, external):
+    # Fixtures are created by the publisher's test helpers in a separate checkout.
+    # No account, real signing identity, device service or live installation.
+    sys.path.insert(0, str(external / "tests"))
+    with patch.dict(os.environ):
+        import test_enterprise as fixtures
+    from baristore import app, enterprise
+    fixtures.Enterprise.setUpClass()
+    signer = enterprise.save(fixtures.Enterprise.p12, "secret",
+                             fixtures.profile(fixtures.Enterprise.cert), fixtures.UDID)
+    inbox = root / "Inbox"
+    inbox.mkdir()
+    source = fixtures.app_ipa("org.bloom.sample", "BloomTest")
+
+    def choose():
+        token = str(uuid.uuid4())
+        shutil.copy(source, inbox / (token + ".ipa"))
+        old = time.time() - 86400
+        os.utime(inbox / (token + ".ipa"), (old, old))
+        info = call("inspect", token=token)["package"]
+        assert info["identifier"] == "org.bloom.sample" and info["signers"][0]["id"] == signer.serial
+        return token
+
+    assert call("inspect", token="../Data")["fallback"]
+    with patch.object(app.App, "install_ready", side_effect=AssertionError("unexpected install")) as put:
+        token = choose()
+        assert call("sign", token=token, signer=signer.serial)["working"]
+        signed = result()
+        assert signed.get("output") == token, signed
+        put.assert_not_called()
+        with zipfile.ZipFile(root / "Output" / (token + ".ipa")) as archive:
+            assert "Payload/BloomTest.app/_CodeSignature/CodeResources" in archive.namelist()
+            assert not any(k.endswith((".p12", "pairing.plist")) for k in archive.namelist())
+    with patch.object(app.App, "job", return_value=app.App().enterprise_job(None, signer)), \
+         patch.object(app.App, "load_device_apps"), \
+         patch.object(app.App, "install_ready", return_value="Installed") as put:
+        assert call("install", token=choose(), signer=signer.serial)["working"]
+        assert result()["message"] == "Instalada"
+        put.assert_called_once()
+    print("PASS synthetic identity, signed IPA and simulated device install")
+
+
+def test_questions(app):
+    def ask(store):
+        store.progress("Signing", 47)
+        if store.ask("choice", "Certificate", "Which?", ["A", "B"]) != "B":
+            raise app.Cancelled()
+        if store.ask("code", "Verification code", "Test", ["sms\tSMS"]) != "sms":
+            raise app.Cancelled()
+        if store.ask("code", "Verification code", "Test") != "123456":
+            raise app.Cancelled()
+        return "Done."
+
+    def wait_question():
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            response = call("poll")
+            assert response.get("working")
+            if response.get("question"):
+                assert response["percent"] == 47
+                return response["question"]
+            time.sleep(.05)
+        raise AssertionError("No question")
+
+    with patch.object(app.App, "refresh_all", ask):
+        assert call("refresh")["working"]
+        first = wait_question()
+        assert call("answer", id="stale", choice=1)["error"]
+        assert call("answer", id=first["id"], choice=1)["working"]
+        code = wait_question()
+        assert code["options"] == ["SMS"]
+        assert call("answer", id=first["id"], choice=1)["error"]
+        assert call("answer", id=code["id"], choice=0)["working"]
+        again = wait_question()
+        assert call("answer", id=again["id"], value="abc")["error"]
+        assert call("answer", id=again["id"], value="123456")["working"]
+        response = result()
+        assert "message" in response and "123456" not in str(response)
+        assert call("refresh")["working"]
+        wait_question()
+        call("cancel")
+        assert result()["error"]
+    print("PASS progress, certificate choice, second factor, stale answer and cancellation")
+
+
+def check(root, archive, version):
+    assert version in call("initialize", root=str(root), ios="27.0", languages=["es"])["versions"]
+    assert call("refresh").get("error")
+    versions.activate(root, version, archive)
+    adapter.connect()
+    from baristore import app, main, install
+    from baristore.pairing import netinfo
+    assert netinfo.parse_ifconfig(adapter.interfaces()[0])[0]["inet6"] == ["fe80::3"]
+    assert not install.alt_certificate() and not install.reads_pairing_file("sidestore")
+    with patch.object(main, "local_network_first"), patch.object(app.App, "refresh_catalog"):
+        url = call("page")["page"]
+        assert url.startswith("http://127.0.0.1:")
+        assert urllib.request.urlopen(url).status == 200
+        assert json.load(urllib.request.urlopen(url + "api/state"))["version"] == version
+        for action in ("update", "place_pairing", "export_pairing", "export_certificate", "lc_certificate"):
+            body = json.dumps({"action":action}).encode()
+            assert not json.load(urllib.request.urlopen(url + "api/action", body))["ok"]
+        assert call("refresh").get("error")
+        assert call("close")["closed"]
+    with patch.object(main, "main", wraps=main.main) as cli:
+        assert call("refresh")["working"]
+        assert call("refresh").get("error")
+        assert result()["message"] == "No hay apps para renovar."
+        cli.assert_called_once_with(["refresh"])
+        assert adapter.server is None
+    with patch.object(app.App, "refresh_all", side_effect=app.TaskError("Test failure")):
+        assert call("refresh")["working"]
+        assert "Test failure" in result()["error"]
+    test_questions(app)
+    if len(sys.argv) > 3:
+        sign_and_install(root, Path(sys.argv[3]).resolve())
+    folder = root / versions.PINS[version][0] / "baristore"
+    (folder / "untrusted.py").write_text("raise AssertionError()")
+    try:
+        versions.verify(folder, version)
+    except versions.Failure:
+        pass
+    else:
+        raise AssertionError("Unexpected file accepted")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        check(Path(temp), Path(sys.argv[1]), sys.argv[2])
+        print("PASS", sys.argv[2], "verified download, private page, headless CLI and failure paths")
