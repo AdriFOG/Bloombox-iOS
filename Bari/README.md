@@ -1,6 +1,6 @@
 # Firmas en BloomBox
 
-Esta edición integra la extensión de feature/bari-native en la rama de BloomMetal (139c37f), con el motor SideStore verificado de v5.2.1. Elige **Ajustes → Firmador → BariStore (Recomendado)** y abre **BariStore · Firma y renovación**. El asistente de primer inicio propone BariStore en iOS 17.4 o posterior. Si ya usabas SideStore, el flujo anterior sigue en uso hasta que elijas otro. La instalación inicial sigue necesitando una firma externa.
+Esta edición integra la extensión de feature/bari-native en la rama de BloomMetal (139c37f), con el invitado original de LiveContainer/SideStore verificado por SHA-256. Elige **Ajustes → Firmador → BariStore (Recomendado)** y abre **BariStore · Firma y renovación**. El asistente de primer inicio propone BariStore en iOS 17.4 o posterior. Si ya usabas SideStore, el flujo anterior sigue en uso hasta que elijas otro. La instalación inicial sigue necesitando una firma externa.
 
 ## Instalación de prueba
 

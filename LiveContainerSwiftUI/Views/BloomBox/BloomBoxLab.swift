@@ -179,13 +179,13 @@ struct BloomBoxLabView: View {
                     }
                 }
                 if let signingTools {
-                    Section("BloomSign") {
+                    Section("Firmador") {
                         NavigationLink {
                             signingTools
                         } label: {
                             Label(en ? "Advanced signing options" : "Opciones avanzadas de firma", systemImage: "shield.lefthalf.filled")
                         }
-                        .accessibilityIdentifier("bloombox.lab.bloomsign")
+                        .accessibilityIdentifier("bloombox.lab.signer")
                     }
                 }
                 if let scope = BloomBoxLabReset.Scope(rawValue: pending) {

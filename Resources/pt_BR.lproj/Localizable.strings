@@ -197,7 +197,6 @@
 "BloomBox Alive al iniciar" = "BloomBox Alive ao iniciar";
 "BloomBox Inspector y registros" = "BloomBox Inspector e registros";
 "BloomBox, SideStore y apps" = "BloomBox, SideStore e apps";
-"BloomSign usa la autenticación original de Apple. Las credenciales y el código se envían al motor en memoria; no se escriben en archivos de intercambio. El login original permanece como recuperación." = "O BloomSign usa a autenticação original da Apple. As credenciais e o código são enviados ao mecanismo na memória, sem gravação em arquivos de troca. O login original continua disponível para recuperação.";
 "Bloqueado" = "Bloqueado";
 "Bloquear Internet (experimental)" = "Bloquear internet (experimental)";
 "Bloquear app" = "Bloquear app";
@@ -309,7 +308,6 @@
 "Confirmar / volver" = "Confirmar / voltar";
 "Consola de proceso RAM+" = "Console do RAM+";
 "Consulta las herramientas y opciones avanzadas que ya están disponibles en BloomBox." = "Veja as ferramentas e opções avançadas disponíveis no BloomBox.";
-"Consultando BloomSign…" = "Consultando o BloomSign…";
 "Contador de caducidad (8 horas)" = "Contagem regressiva de vencimento (8 horas)";
 "Contenedores originales" = "Contêineres originais";
 "Contenedores separados" = "Contêineres separados";

@@ -53,7 +53,7 @@ import BackgroundTasks
             case "download.retained", "verify.start": explanation = tr("Falló la verificación de tamaño, firma de integridad o compatibilidad", "Size, integrity or compatibility check failed")
             case "publish.start": explanation = tr("No se pudo guardar la IPA verificada", "Could not save the verified IPA")
             case "handoff.stage", "handoff.retry": explanation = tr("No se pudo preparar el archivo para SideStore", "Could not prepare the file for SideStore")
-            case "handoff.request", "handoff.claim", "handoff.external": explanation = tr("No se pudo abrir SideStore para instalar", "Could not open SideStore for installation")
+            case "handoff.request", "handoff.claim": explanation = tr("No se pudo abrir SideStore para instalar", "Could not open SideStore for installation")
             case "catalog.start": explanation = tr("No se pudieron consultar las versiones", "Could not check releases")
             case "network.wifi": explanation = tr("Conéctate a Wi-Fi para descargar la actualización", "Connect to Wi-Fi to download the update")
             default: explanation = tr("No se pudo completar la actualización", "Could not complete the update")
@@ -209,8 +209,7 @@ import BackgroundTasks
         await syncSigningAlerts()
         guard BBSigner.current == .side, autoInstallStable, autoDownload, !busy, !installRequested,
               UIApplication.shared.applicationState == .active,
-              BloomSignSourceAdapter.available, UserDefaults.sideStoreExist(), !BloomSignSourceAdapter.operationInProgress,
-              BloomBoxAutoRenewal.tunnelPresent, (!wifiOnly || onWiFi),
+              UserDefaults.sideStoreExist(), (!wifiOnly || onWiFi),
               let release = announcements.first(where: { $0.channel == .stable }),
               isReady(release) else { return }
         let key = "BloomBoxAutoInstallAttempt." + release.id
@@ -230,7 +229,7 @@ import BackgroundTasks
         }
         let permission = await center.notificationSettings()
         guard permission.authorizationStatus == .authorized || permission.authorizationStatus == .provisional,
-              let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps() else { return }
+              let snapshot = SideStoreWidgetDates.readPublishedApps() else { return }
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
         guard let earliest = snapshot.apps.filter({ $0.isActive && $0.expiration > Date() }).min(by: { $0.expiration < $1.expiration }) else { return }
         for (index, offset) in [86400.0, 3600.0].enumerated() {
@@ -457,9 +456,6 @@ import BackgroundTasks
             let verified = try await prepare(release)
             guard let asset = release.officialAsset else { throw failure("asset") }
             trace("install.verified", "activeExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(verified, size: asset.size)))
-            var link = URLComponents()
-            link.scheme = "sidestore"
-            link.host = "install"
             if UserDefaults.sideStoreExist() {
                 trace("handoff.stage")
                 status = tr("Preparando IPA para SideStore…", "Preparing IPA for SideStore…")
@@ -484,20 +480,14 @@ import BackgroundTasks
                 }
                 trace("handoff.copy", "activeExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(source, size: asset.size)) + " stagedExists=" + String(BloomBoxUpdateStorage.hasExpectedFile(staged, size: asset.size)))
                 guard BloomBoxUpdateStorage.hasExpectedFile(staged, size: asset.size) else { throw CocoaError(.fileReadNoSuchFile) }
-                guard let url = BloomSignNativeInstallRequest.link(for: staged) else { throw failure("SideStore") }
+                guard let url = SideStoreInstallLink.link(for: staged) else { throw failure("SideStore") }
                 status = tr("Enviando la IPA verificada a SideStore…", "Handing the verified IPA to SideStore…")
                 trace("handoff.request", "fileReady=" + String(BloomBoxUpdateStorage.hasExpectedFile(staged, size: asset.size)))
                 try await requestHandoff(url)
                 trace("handoff.returned")
                 status = tr("Solicitud enviada a SideStore. Confirma la instalación allí.", "Request sent to SideStore. Confirm installation there.")
             } else {
-                link.queryItems = [URLQueryItem(name: "url", value: asset.browser_download_url.absoluteString)]
-                guard let url = link.url else { throw failure("SideStore") }
-                status = tr("Abriendo SideStore externo; puede descargar de nuevo.", "Opening external SideStore; it may download again.")
-                trace("handoff.external")
-                let opened = await UIApplication.shared.open(url)
-                if !opened { throw failure(tr("SideStore no está disponible. Comparte la IPA verificada.", "SideStore unavailable. Share the verified IPA.")) }
-                trace("handoff.returned", "external=true")
+                throw failure(tr("Falta el SideStore incluido en BloomBox.", "Bundled SideStore is unavailable."))
             }
         } catch { report(error) }
     }
@@ -626,7 +616,7 @@ struct BloomBoxUpdateView: View {
                     Text("Respalda tus datos. Usa una versión que conserve BloomBari y las demás extensiones. Confirma la actualización en Firmas.")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
-                    Text(tr("Instala encima de BloomBox con la misma cuenta y conserva las extensiones. Haz un respaldo antes de cambiar de versión. SideStore puede pedir confirmación. Si es externo, puede descargar de nuevo la IPA.", "Install over BloomBox using the same account and preserve extensions. Back up before changing versions. SideStore may require confirmation. An external SideStore may download the IPA again.")).font(.footnote).foregroundStyle(.secondary)
+                    Text(tr("Instala encima de BloomBox con la misma cuenta y conserva las extensiones. Haz un respaldo antes de cambiar de versión. SideStore puede pedir confirmación.", "Install over BloomBox using the same account and preserve extensions. Back up before changing versions. SideStore may require confirmation.")).font(.footnote).foregroundStyle(.secondary)
                 }
             }.padding(16)
         }

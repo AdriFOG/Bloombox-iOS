@@ -23,6 +23,9 @@ for required in (
     "case missing, locked, available",
     "BloomBoxAndroidFilesView()",
     "if signingToolsAvailable",
+    'SideStoreLink("Certificados y firma", "checkmark.seal", .certificates)',
+    'SideStoreLink("Emparejamiento", "link", .pairing)',
+    'if BBSigner.current == .bari',
     "if huskStatus == .available",
     ".disabled(huskStatus == .locked)",
     "NavigationLink(destination: huskSettings())",
@@ -40,8 +43,6 @@ for required in (
     "return husk.uiIsLocked ? .locked : .available",
     "UserDefaults.sideStoreExist() && sharedModel.multiLCStatus != 2",
     "LCAppSettingsView(model: husk)",
-    "BloomSignNativePreferencesView(",
-    "BloomSignManagementView(certificates: true)",
     "LCJITLessDiagnoseView()",
     "onSelect(.sidestore)",
 ):

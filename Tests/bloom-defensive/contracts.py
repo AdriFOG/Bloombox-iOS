@@ -7,9 +7,5 @@ assert set(re.findall(r'performIntentRefresh\(identifier: "([^"]+)", mangledType
     ("RefreshAllAppsWidgetIntent", "9SideStore26RefreshAllAppsWidgetIntentV"),
     ("RefreshAllIntent", "9SideStore20RefreshAllAppsIntentV"),
 }
-views = Path("LiveContainerSwiftUI/Views")
-for path in ["AppList/LCAppListView.swift", "BloomBox/BloomBoxAppleAccountView.swift"]:
-    source = (views / path).read_text()
-    assert "promptWindow?.observe(" in source and "promptWindow = nil" in source
-    assert source.index("promptWindow?.allows(") < source.index("BloomSignSourceAdapter.answer(")
-print("Intent inventory and prompt routes passed")
+assert "requestBloomSignAuthentication" not in Path("SideStoreSupport/XPCServer.h").read_text()
+print("Intent inventory and removal of host authentication bridge passed")

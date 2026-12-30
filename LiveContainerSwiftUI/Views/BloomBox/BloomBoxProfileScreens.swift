@@ -19,7 +19,6 @@ struct BloomBoxWizardFlowView: View {
     @State private var selectedLauncher = "minimal"
     @State private var autoGameBox = false
     @State private var restoredCheckpoint = false
-    @State private var renewal = true
     @State private var automaticUpdates = true
     @State private var wifi = true
     @State private var importantAlerts = true
@@ -61,7 +60,7 @@ struct BloomBoxWizardFlowView: View {
                         }.padding(24)
                     }
                 } else {
-                    BloomBoxAppleAccountView(accentHex: accentHex, isPreview: isPreview,
+                    SideStoreWizardStep(isPreview: isPreview,
                         onBack: { signerConfirmed = false }, onNext: { forward(to: 3) })
                 }
             case 3:
@@ -112,7 +111,6 @@ struct BloomBoxWizardFlowView: View {
                             BBExternalStoreConsent.finishWizard(bloom: showBloomCatalog, accretion: showAccretionCatalog,
                                                                 acknowledged: externalAcknowledged, preview: isPreview)
                             let standard = UserDefaults.standard
-                            standard.set(signer == .side && renewal, forKey: BloomBoxAutomaticPolicy.renewalKey)
                             standard.set(signer == .side && automaticUpdates, forKey: BloomBoxAutomaticPolicy.installKey)
                             standard.set(importantAlerts, forKey: BloomBoxAutomaticPolicy.alertsKey)
                             standard.set(safeCleanup, forKey: BloomBoxAutomaticPolicy.cleanupKey)
@@ -147,7 +145,6 @@ struct BloomBoxWizardFlowView: View {
                     if !isPreview {
                         BBSigner.choose(signer)
                         if signer == .bari {
-                            renewal = false
                             automaticUpdates = false
                         }
                     }
@@ -178,7 +175,7 @@ struct BloomBoxWizardFlowView: View {
                         if signer == .bari {
                             Label("Renueva tus apps desde Firmas → Renovar. Mantén abierto el panel hasta que termine.", systemImage: "arrow.clockwise")
                         } else {
-                        automationToggle(BloomBoxL10n.pick("Renovación automática", "Automatic renewal", useEnglish: en), BloomBoxL10n.pick("Renueva BloomBox con la VPN de firma activa.", "Refresh BloomBox when its signature needs renewal.", useEnglish: en), "arrow.clockwise", $renewal)
+                        Label("Puedes renovar tus apps y configurar la renovación en SideStore.", systemImage: "arrow.clockwise")
                         Divider()
                         automationToggle(BloomBoxL10n.pick("Actualizaciones automáticas", "Automatic updates", useEnglish: en), BloomBoxL10n.pick("Descarga versiones estables y solicita su instalación.", "Download stable updates and request installation.", useEnglish: en), "arrow.down.circle", $automaticUpdates)
                         Divider()
@@ -232,7 +229,6 @@ struct BloomBoxWizardFlowView: View {
         photo = BloomBoxProfileStore.photo(for: profile)
         signerConfirmed = BBSigner.saved != nil
         if signerConfirmed && signer == .bari {
-            renewal = false
             automaticUpdates = false
         }
         page = signerConfirmed && signer == .side ? BloomBoxAccountPolicy.initialAccountPage(BloomBoxAppleAccount.state()) : 2

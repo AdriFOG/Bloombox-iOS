@@ -28,11 +28,7 @@ assert "bloomBox.experiments.renewalReminder.demo".lower() in experiments.lower(
 assert "UNUserNotificationCenter.current().delegate = self" in delegate
 assert "connectionOptions.notificationResponse" in delegate and "UNNotificationDefaultActionIdentifier" in delegate
 assert "willPresent notification" in delegate and "[.banner, .list, .sound]" in delegate
-assert "hostRenewalOnly: true" in launcher and "openRequested && canPresentHostRenewal" in launcher
-assert "await hostRenewalReminder.synchronize()\n        await autoRenewal.check()" in launcher
+assert "BBSignerTools()" in launcher and "openRequested && canPresentHostRenewal" in launcher
+assert "await hostRenewalReminder.synchronize()" in launcher
 assert "await BloomBoxHostRenewalReminder.shared.synchronize()" in updater
-host_header = account.split("private var hostRenewalHeader:",1)[1].split("private var appSections:",1)[0]
-assert "confirmAction = true" in host_header and "executeAction()" not in host_header
-assert "hostRenewalOnly" in account and "host.expiration == app.expiration" in account
-assert "BloomSignVPNRecovery.renewApp(" in account
-print("Host renewal reminder: local scheduling, isolated demo, host-only confirmed renewal and cold/warm tap wiring OK")
+print("Host reminder schedules locally and opens the selected signer")

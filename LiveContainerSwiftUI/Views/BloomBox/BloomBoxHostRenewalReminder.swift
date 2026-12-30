@@ -84,7 +84,7 @@ final class BloomBoxHostRenewalReminder: ObservableObject {
         // Keep previous alerts if evidence is temporarily unavailable. Never
         // substitute the earliest companion app's expiration.
         let profile = installedProfile()
-        let expiry = profile?.expiry ?? BloomSignEmbeddedStatusAdapter.readPublishedApps()
+        let expiry = profile?.expiry ?? SideStoreWidgetDates.readPublishedApps()
             .flatMap { BloomBoxHostRenewalReminderPolicy.host(in: $0, currentBundle: Bundle.main.bundleIdentifier) }?.expiration
         guard let expiry else { return }
         let now = Date()

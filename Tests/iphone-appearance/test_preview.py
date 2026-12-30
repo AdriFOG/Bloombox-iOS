@@ -7,7 +7,7 @@ settings_dir = root / "LiveContainerSwiftUI/Views/Settings"
 settings = (settings_dir / "LCSettingsView.swift").read_text()
 preview = (settings_dir / "BloomBoxIPhoneAppearanceView.swift").read_text()
 main = settings.split("private var mainSettings", 1)[1].split("private var appearanceSettings", 1)[0]
-personalization = settings.split("private var appearanceSettings", 1)[1].split("private func bloomSignRoute", 1)[0]
+personalization = settings.split("private var appearanceSettings", 1)[1].split("private var installedBloomBoxApps", 1)[0]
 
 assert "Apariencia del iPhone" in settings or "Apariencia del iPhone" in preview
 shortcut = settings.split("private func launcherAppearanceShortcut", 1)[1].split("private var minimalAppearanceRows", 1)[0]

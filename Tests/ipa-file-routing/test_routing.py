@@ -41,7 +41,7 @@ assert "BloomBoxIPAOpenSheet(" in app_list
 # staged IPA. A ShareLink opens the system share sheet instead of installing.
 contracts = (ROOT / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxIntegrationContracts.swift").read_text()
 adapter = (ROOT / "LiveContainerSwiftUI/Views/BloomBoxAdapters/BloomBoxAppleAccountAdapter.swift").read_text()
-assert '"Instalar en iOS · SideStore"' in app_list and 'confirmNative = true' in app_list
+assert '"Instalar en iOS · SideStore"' in app_list and 'guard !submitted, let staged = sideStoreIPA' in app_list
 assert '"Instalar en iOS · BariStore"' in app_list and 'bariDestination = .installIPA' in app_list
 assert 'bariDestination = .signIPA' in app_list and 'package: sideStoreIPA' in app_list
 assert 'LiveContainer · Dentro de BloomBox' in app_list
@@ -54,8 +54,8 @@ assert 'link.scheme = "sidestore"' in contracts
 assert 'link.host = "install"' in contracts
 assert 'URLQueryItem(name: "url", value: localIPA.absoluteString)' in contracts
 assert 'installWithSideStore(staged)' in app_list
-assert 'BloomSignNativeInstallAdapter.submit(staged, delegate: self)' in app_list
-assert 'signer.runApp(bundleIdOverride: "builtinSideStore", urlStr: link.absoluteString)' in adapter
+assert 'SideStoreGuestInstall.submit(staged, delegate: self)' in app_list
+assert 'signer.runApp(multitask: false, bundleIdOverride: "builtinSideStore", urlStr: link.absoluteString)' in adapter
 assert 'receivedIPA = BloomBoxReceivedIPA(url: file, prepared: prepared)' in app_list
 assert 'file.deletingLastPathComponent().standardizedFileURL.path' in adapter
 assert 'attributes.isSymbolicLink == false' in adapter
@@ -79,22 +79,5 @@ assert 'try? FileManager.default.removeItem(at: preparedURL)' in app_list
 assert "LCUtils.openSideStore(delegate: self)" in app_list
 assert '"Instalar dentro de BloomBox" = "Install in BloomBox";' in en
 assert '"Instalar con SideStore" = "Install with SideStore";' in en
-assert "espacios libres sin verificar" in app_list
+assert "guard !submitted, bariDestination == nil" in app_list
 print("PASS: Files IPA routing, direct SideStore IPA deep link without Share sheet, and English labels")
-
-# Native installer must use the source engine, not a disguised guest route.
-assert 'if nativeAvailable { beginNative(staged) }' in app_list
-assert 'BloomSignSourceAdapter.install(staged, id: id)' in app_list
-assert 'BloomSignSourceAdapter.answer(prompt, choice: choice)' in app_list
-assert '.interactiveDismissDisabled(nativeBusy)' in app_list
-source_handler = (ROOT / "Vendor/BloomSign/BloomSignInstallHandler.swift").read_text()
-assert 'return .keepAll(useMainProfile:' in source_handler
-assert 'allowed: ["approve"]' in source_handler
-assert '.removeAll' not in source_handler and '.removeSelected' not in source_handler
-assert 'Self-install requires the original updater.' not in source_handler
-assert 'try await handler.confirmHostReplacement(bundle: bundle, name: name)' in source_handler
-assert 'allowed: ["replace-host"]' in source_handler
-assert 'prompt.kind == "host-replace"' in app_list
-assert 'choice == "replace-host"' in app_list
-assert 'throw OperationError.cancelled' in source_handler
-print("PASS: native installer requires explicit permission and extension review; recovery remains separate.")

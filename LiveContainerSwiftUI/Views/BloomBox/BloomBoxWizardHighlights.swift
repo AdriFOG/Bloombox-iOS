@@ -323,9 +323,7 @@ struct BloomBoxWizardValidationView: View {
         .sheet(isPresented: $showRAM, onDismiss: refresh) {
             NavigationView {
                 BloomBoxRAMPlusView {
-                    if let url = URL(string: "sidestore://") {
-                        UIApplication.shared.open(url)
-                    }
+                    BloomBoxAppleAccount.openGuest()
                 }
                 .navigationTitle("RAM+")
                 .toolbar {

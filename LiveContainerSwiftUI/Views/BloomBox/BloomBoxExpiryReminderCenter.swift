@@ -78,7 +78,7 @@ final class BloomBoxExpiryReminderCenter: ObservableObject {
             return
         }
 
-        guard let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps() else {
+        guard let snapshot = SideStoreWidgetDates.readPublishedApps() else {
             status = "SideStore aún no ha publicado widget_data.json en el App Group compartido. Abre SideStore, actualiza su información y vuelve a BloomBox."
             // Preserve existing reminders when the snapshot is temporarily unavailable.
             return

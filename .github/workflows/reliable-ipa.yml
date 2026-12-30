@@ -45,10 +45,6 @@ jobs:
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
           test "$sha" = "$GITHUB_SHA"
-          stable=f113d6d27bc909cbcf8c713d4692fb98ad2ceae0
-          git fetch --no-tags origin "$stable"
-          # Reuse the released v4.2.5 signer only if all signer inputs match its published source.
-          git diff --exit-code "$stable" HEAD -- Vendor/BloomSign SideStoreSupport .github/sidelc Scripts/build-intel-dylibify.sh .github/workflows/build.yml
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Building source $sha" >> "$GITHUB_STEP_SUMMARY"
 
@@ -302,13 +298,6 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
-      - name: Checkout this workflow's packaging script
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          path: ci
-          persist-credentials: false
-
       - name: Download fresh native archive
         uses: actions/download-artifact@v4
         with:
@@ -321,15 +310,21 @@ jobs:
           tar -xf archive.xcarchive.tar
           test -s archive.xcarchive/Products/Applications/LiveContainer.app/LiveContainer
 
-      - name: Download pinned prebuilt signer from existing verified release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
+      - name: Check out pinned dylibify source for Intel packaging
+        if: runner.arch == 'X64'
+        uses: actions/checkout@v6
+        with:
+          repository: LiveContainer/dylibify
+          ref: 5daf713df9fb07724510490c88aa8e00061be14a
+          path: dylibify-source
+          persist-credentials: false
+      - name: Build Intel-native dylibify
+        if: runner.arch == 'X64'
         run: |
           set -euo pipefail
-          gh release download v4.2.5 --repo "$GITHUB_REPOSITORY" --pattern BloomBox-SideStore-unsigned.ipa --dir "$RUNNER_TEMP" --clobber
-          printf '%s  %s\n' 'f43a0774475337f18fa5dd06ae11c950b7b0ec2bbb0d4b084bd9826cf598e63e' "$RUNNER_TEMP/BloomBox-SideStore-unsigned.ipa" | shasum -a 256 -c -
-          echo 'Reused exactly verified SideStore from v4.2.5 (SHA256 pinned)' >> "$GITHUB_STEP_SUMMARY"
+          test "$(git -C dylibify-source rev-parse HEAD)" = 5daf713df9fb07724510490c88aa8e00061be14a
+          bash Scripts/build-intel-dylibify.sh dylibify-source "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/dylibify-intel" dylibify
       - name: Verify reuse of exact branded PNGs from native archive
         run: |
           set -euo pipefail
@@ -338,15 +333,15 @@ jobs:
           test -s Resources/Branding/BloomBox1024.png
           echo 'Reusing generated icons; no second Swift icon compiler' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Package new app with pinned unchanged signer
+      - name: Package new app with pinned SideStore guest
         env:
-          BLOOMBOX_PREBUILT_IPA: ${{ runner.temp }}/BloomBox-SideStore-unsigned.ipa
           SOURCE_SHA: ${{ needs.source.outputs.sha }}
         shell: bash
         run: |
           set -euo pipefail
           export GITHUB_SHA="$SOURCE_SHA"
-          bash ci/Scripts/package-reused-signer.sh
+          python3 Scripts/fetch-bundled-dependencies.py --only tmp/SideStore.ipa
+          bash -e .github/build_github.sh
           test -s Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
           test -s LiveContainer+SideStore.ipa
           python3 Scripts/brand-bloombox-final-ipa.py LiveContainer+SideStore.ipa
@@ -364,8 +359,7 @@ jobs:
               assert info['BloomBoxBuildCommit']==os.environ['SOURCE_SHA']
               signer=base+'Frameworks/SideStoreApp.framework/'
               si=plistlib.loads(z.read(signer+'Info.plist'))
-              assert si.get('BloomSignSourceAPIVersion')==1
-              assert b'BloomSignEngineV1' in z.read(signer+'SideStore')
+              assert z.read(signer+"SideStore")
               assert base+'PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension' in z.namelist()
               assert z.read(base+'BloomBoxCrashMascot.png')[:8].hex() == '89504e470d0a1a0a'
           PY

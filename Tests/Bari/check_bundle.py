@@ -28,6 +28,11 @@ def check(host):
     assert spec["NSExtension"]["NSExtensionPrincipalClass"] == "BloomBariController"
     assert "audio" in info["UIBackgroundModes"] and info["NSLocalNetworkUsageDescription"]
     assert not any(ext.rglob("baristore")) and not any(ext.rglob("*.so"))
+    for path in host.rglob("*"):
+        assert "bloomsign" not in path.name.lower(), path
+        if path.is_file():
+            raw = path.read_bytes().lower()
+            assert b"bloomsign" not in raw and "bloomsign".encode("utf-16le") not in raw, path
     found = set(binaries(host))
     assert ext / "BloomBari" in found and libs / "Python.framework/Python" in found
     markers = list(ext.rglob("*.fwork"))

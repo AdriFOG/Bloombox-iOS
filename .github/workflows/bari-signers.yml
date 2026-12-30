@@ -31,22 +31,36 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
-      - name: Compile protected signing panel and verify legacy engine
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Compile protected signing panel and check guest routing
         run: |
           set -euo pipefail
           python3 Tests/branding-tests/test_versions.py
           python3 Tests/ipa-file-routing/test_routing.py
+          python3 Tests/signing-routes/test_routes.py
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BloomBoxIntegrationContracts.swift Tests/integration-contracts/main.swift -o "$RUNNER_TEMP/contracts"
+          "$RUNNER_TEMP/contracts"
           swiftc LiveContainerSwiftUI/Utilities/BloomBoxRAMValidation.swift Tests/ram-validation/main.swift -o "$RUNNER_TEMP/ram-validation"
           "$RUNNER_TEMP/ram-validation"
           python3.13 -IB Bari/build.py "$RUNNER_TEMP/Bari"
-          gh release download v5.2.1 --repo "$GITHUB_REPOSITORY" --pattern BloomBox-SideStore-unsigned.ipa --dir "$RUNNER_TEMP"
-          echo "8a29f257d011374c86f5e87f51f5e79ab3b44ed19341471e3a3f6319e8b5a600  $RUNNER_TEMP/BloomBox-SideStore-unsigned.ipa" | shasum -a 256 -c -
+      - name: Check out pinned dylibify source for Intel packaging
+        if: runner.arch == 'X64'
+        uses: actions/checkout@v6
+        with:
+          repository: LiveContainer/dylibify
+          ref: 5daf713df9fb07724510490c88aa8e00061be14a
+          path: dylibify-source
+          persist-credentials: false
+      - name: Build Intel-native dylibify
+        if: runner.arch == 'X64'
+        run: |
+          set -euo pipefail
+          test "$(git -C dylibify-source rev-parse HEAD)" = 5daf713df9fb07724510490c88aa8e00061be14a
+          bash Scripts/build-intel-dylibify.sh dylibify-source "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/dylibify-intel" dylibify
       - name: Build native dependencies
         run: |
           set -euo pipefail
-          python3 Scripts/fetch-bundled-dependencies.py --only Vendor/StikJIT/idevice/libidevice_ffi.a Resources/BundledRuntime/LiveExec32.ipa
+          python3 Scripts/fetch-bundled-dependencies.py --only Vendor/StikJIT/idevice/libidevice_ffi.a Resources/BundledRuntime/LiveExec32.ipa tmp/SideStore.ipa
           bash Scripts/build-ondevice-pairing.sh
           swift Scripts/generate-bloombox-icon.swift
       - name: Compile BloomBox
@@ -60,12 +74,10 @@ jobs:
           fi
           tail -5 "$log"
       - name: Assemble and verify both signers
-        env:
-          BLOOMBOX_PREBUILT_IPA: ${{ runner.temp }}/BloomBox-SideStore-unsigned.ipa
         run: |
           set -euo pipefail
           python3.13 -IB Bari/build.py "$RUNNER_TEMP/Bari" archive.xcarchive/Products/Applications/LiveContainer.app
-          bash Scripts/package-reused-signer.sh
+          bash -e .github/build_github.sh > "$RUNNER_TEMP/package.log" || { tail -25 "$RUNNER_TEMP/package.log"; exit 1; }
           ipa=BloomBox-Signers.ipa
           mv LiveContainer+SideStore.ipa "$ipa"
           python3 Scripts/brand-bloombox-final-ipa.py "$ipa"

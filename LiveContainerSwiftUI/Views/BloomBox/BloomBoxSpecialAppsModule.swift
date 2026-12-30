@@ -26,8 +26,6 @@ struct BloomBoxSpecialAppsModule: View {
     let signingToolsAvailable: Bool
     let huskStatus: HuskStatus
     let openSideStore: () -> Void
-    let sideStoreConnection: () -> AnyView
-    let sideStoreCertificates: () -> AnyView
     let jitlessDiagnostics: () -> AnyView
     let huskSettings: () -> AnyView
     let retroArchStatus: RetroArchStatus
@@ -72,17 +70,11 @@ struct BloomBoxSpecialAppsModule: View {
                         }
                         if signingToolsAvailable {
                             separator
-                            NavigationLink(destination: sideStoreConnection()) {
-                                specialRow("Conexión y pairing",
-                                           subtitle: "VPN local, Clash Mi y emparejamiento",
-                                           symbol: "network")
-                            }
+                            SideStoreLink("Conexión de SideStore", "network", .connection)
                             separator
-                            NavigationLink(destination: sideStoreCertificates()) {
-                                specialRow("Certificados y firma",
-                                           subtitle: "Certificados administrados por BloomBox",
-                                           symbol: "checkmark.seal")
-                            }
+                            SideStoreLink("Emparejamiento", "link", .pairing)
+                            separator
+                            SideStoreLink("Certificados y firma", "checkmark.seal", .certificates)
                         } else {
                             Text("La configuración de firma no está disponible en esta instalación.")
                                 .font(.footnote)

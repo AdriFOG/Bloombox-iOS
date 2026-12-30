@@ -23,12 +23,6 @@
 @end
 
 @implementation LCUtils
-+ (void)runBloomSignOperation:(NSString *)operation progress:(void (^)(double))progress completion:(void (^)(NSString *))completion {
-    Class bridge = NSClassFromString(@"BloomSignNativeHost");
-    SEL selector = NSSelectorFromString(@"run:progress:completion:");
-    if (!bridge || ![bridge respondsToSelector:selector]) { completion(@"source-api-unavailable"); return; }
-    ((void (*)(id, SEL, NSString *, void (^)(double), void (^)(NSString *)))objc_msgSend)(bridge, selector, operation, progress, completion);
-}
 + (NSNumber *)bloomBoxMemoryEntitlement {
     void *task = SecTaskCreateFromSelf(NULL);
     if (!task) return nil;

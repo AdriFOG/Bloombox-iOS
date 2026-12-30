@@ -396,16 +396,6 @@ struct BloomBoxModulesPanel: View {
                 signingToolsAvailable: UserDefaults.sideStoreExist() && sharedModel.multiLCStatus != 2,
                 huskStatus: specialHuskStatus,
                 openSideStore: { onSelect(.sidestore) },
-                sideStoreConnection: {
-                    AnyView(BloomSignNativePreferencesView(
-                        keys: [.localVPN],
-                        heading: "Conexión de SideStore",
-                        showPairing: true
-                    ))
-                },
-                sideStoreCertificates: {
-                    AnyView(BloomSignManagementView(certificates: true))
-                },
                 jitlessDiagnostics: {
                     AnyView(LCJITLessDiagnoseView())
                 },
@@ -656,7 +646,11 @@ struct BloomBoxModulesPanel: View {
             if module == .experimental {
                 VStack(alignment: .leading, spacing: 12) {
                     BloomClassicExperimentsHeading()
-                    if #available(iOS 17.4, *) { BBSigningAccess()
+                    if BBSigner.current == .bari {
+                        BBSigningAccess()
+                        Divider()
+                    } else if UserDefaults.sideStoreExist() && sharedModel.multiLCStatus != 2 {
+                        SideStoreLink("Abrir SideStore", "app", .apps)
                         Divider()
                     }
                     Picker("Idioma de BloomBox", selection: $preferredLanguage) {

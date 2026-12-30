@@ -74,27 +74,17 @@ struct BBSignerSettings: View {
                     explainReuse = true
                 }))
             if explainReuse {
-                Text(choice == BBSigner.bari.rawValue
-                    ? "BariStore usará su certificado si sigue vigente. Si usabas SideStore, puedes exportar su P12 protegido y abrir Reutilizar un certificado P12 en Firmas con la misma cuenta de Apple."
-                    : "SideStore mantiene su certificado local. Si ya tienes un P12 de la misma cuenta, puedes importarlo antes de firmar. La identidad sin JIT sigue aparte.")
+                Text("Cada firmador conserva su certificado. Cambiar esta opción no revoca certificados ni cambia la firma sin JIT.")
                     .font(.callout)
                 Button("Entendido") { explainReuse = false }.font(.footnote)
             }
-            NavigationLink {
-                BloomSignSigningAssetsView(transferOnly: true)
-            } label: {
-                Label("Importar o exportar P12 de SideStore", systemImage: "key")
-            }
+            Divider()
             if choice == BBSigner.bari.rawValue {
-                Divider()
                 BBSigningAccess()
-                NavigationLink("Apps y certificados anteriores · SideStore") {
-                    Form {
-                        NavigationLink("Apps de SideStore") { BloomSignNativeAppsView(showAdvancedActions: true) }
-                        NavigationLink("Certificados de SideStore") { BloomSignManagementView(certificates: true) }
-                    }.navigationTitle("SideStore")
-                }
+            } else {
+                SideStoreLink("Abrir SideStore", "app", .apps)
             }
+            NavigationLink("Gestionar apps y firmas") { BBSignerTools() }
         }.padding(16)
     }
 }
@@ -134,13 +124,75 @@ struct BBBariTools: View {
                 BBPanelLink("VPN local", "link", "loopback")
                 BBPanelLink("Anisette", "server.rack", "anisette")
             }
-            Section("SideStore (Legacy)") {
-                NavigationLink("Renovar apps registradas por SideStore") {
-                    BloomSignNativeAppsView(showAdvancedActions: true)
-                }
-                Text("Solo se renuevan desde su firmador. Revisa el identificador si tienes la misma app en ambos registros.")
-                    .font(.footnote)
-            }
         }.navigationTitle("BariStore")
+    }
+}
+
+struct SideStoreLink: View {
+    let title, icon: String
+    let destination: BloomBoxAccountPolicy.Destination
+    @State private var opening = false
+    @State private var errorText = ""
+    @State private var showError = false
+
+    init(_ title: String, _ icon: String, _ destination: BloomBoxAccountPolicy.Destination) {
+        self.title = title
+        self.icon = icon
+        self.destination = destination
+    }
+
+    var body: some View {
+        Button {
+            guard !opening else { return }
+            opening = true
+            Task { @MainActor in
+                defer { opening = false }
+                do {
+                    try await BloomBoxAppleAccount.open(mode: destination.rawValue)
+                } catch {
+                    errorText = error.localizedDescription
+                    showError = true
+                }
+            }
+        } label: {
+            Label(title, systemImage: icon)
+        }
+        .disabled(opening)
+        .accessibilityIdentifier("bloombox.sidestore." + destination.rawValue)
+        .alert("SideStore", isPresented: $showError) {} message: { Text(errorText) }
+    }
+}
+
+struct BBSignerTools: View {
+    @AppStorage(BBSigner.key) private var choice = ""
+    var body: some View {
+        if choice == BBSigner.bari.rawValue {
+            BBBariTools()
+        } else {
+            Form {
+                Section("Apps y firma") {
+                    SideStoreLink("Mis apps y renovación", "arrow.clockwise", .apps)
+                    SideStoreLink("Repositorios", "shippingbox", .sources)
+                    SideStoreLink("Personalizar instalación y firma", "slider.horizontal.3", .customizations)
+                    SideStoreLink("Preferencias de renovación", "clock", .renewal)
+                    SideStoreLink("Respaldos", "externaldrive", .backups)
+                }
+                Section("Cuenta y dispositivos") {
+                    SideStoreLink("Iniciar sesión", "person.crop.circle", .signin)
+                    SideStoreLink("Cuenta y ajustes", "gearshape", .manage)
+                    SideStoreLink("Certificados", "key", .certificates)
+                    SideStoreLink("Perfiles", "doc", .profiles)
+                    SideStoreLink("Dispositivos y App IDs", "iphone", .devices)
+                }
+                Section("Conexión") {
+                    SideStoreLink("Emparejamiento", "link", .pairing)
+                    SideStoreLink("Anisette", "server.rack", .anisette)
+                    SideStoreLink("VPN local", "network", .connection)
+                    SideStoreLink("Descubrimiento de red", "wifi", .discovery)
+                    SideStoreLink("Servidor JIT", "bolt", .jit)
+                    SideStoreLink("Diagnóstico", "stethoscope", .diagnostics)
+                }
+            }.navigationTitle("SideStore")
+        }
     }
 }

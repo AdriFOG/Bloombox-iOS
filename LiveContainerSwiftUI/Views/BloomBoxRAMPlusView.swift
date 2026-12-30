@@ -259,26 +259,30 @@ final class BloomBoxRAMPlus: ObservableObject {
             saved["releaseTag"] = asset.tag
             defaults.set(saved, forKey: reinstallKey)
             saveReinstall("preparing", "BloomBox \(asset.tag) validada. Preparando la actualización con SideStore…", path: local)
-            // SideStore's documented remote URL scheme will fetch the official asset
-            // again. Its final signed entitlement is always checked after install.
-            var link = URLComponents()
-            link.scheme = "sidestore"
-            link.host = "install"
-            link.queryItems = [URLQueryItem(name: "url", value: asset.url.absoluteString)]
-            guard let deeplink = link.url else {
-                throw NSError(domain: "BloomBoxRAM", code: 7, userInfo: [NSLocalizedDescriptionKey: "No se pudo preparar el enlace de SideStore."])
-            }
-            saveReinstall("installing", "SideStore instalará BloomBox \(asset.tag) encima de esta app. Conserva extensiones y datos. RAM+ se comprobará después de firmar.")
-            UIApplication.shared.open(deeplink, options: [:]) { opened in
-                if !opened {
-                    Task { @MainActor in
-                        self.saveReinstall("failed", "SideStore no pudo abrir la instalación. Comparte la IPA validada o reintenta.")
-                    }
-                }
-            }
+            try await deliverToGuest(local)
         } catch {
             saveReinstall("failed", error.localizedDescription + " No se reemplazó BloomBox.")
         }
+    }
+
+    private func deliverToGuest(_ file: URL) async throws {
+        guard BBSigner.current == .side else { throw CocoaError(.userCancelled) }
+        let staged = try await BloomBoxSideStoreHandoff.prepareFile(file)
+        saveReinstall("installing", "Confirma la instalación en SideStore y conserva todas las extensiones. Comprueba RAM+ al volver a abrir BloomBox.")
+        do {
+            try await SideStoreGuestInstall.submit(staged)
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+            throw error
+        }
+    }
+
+    func sendPreparedIPA() async {
+        guard let file = preparedIPA, !reinstallBusy else { return }
+        reinstallBusy = true
+        defer { reinstallBusy = false }
+        do { try await deliverToGuest(file) }
+        catch { saveReinstall("failed", error.localizedDescription) }
     }
 
     func importIPA(_ source: URL) async {
@@ -294,7 +298,7 @@ final class BloomBoxRAMPlus: ObservableObject {
             }
             saveReinstall("checking", "Comprobando la IPA seleccionada…")
             let checked = try await prepareIPA(source, digest: nil)
-            saveReinstall("manualReady", "IPA compatible. El origen del archivo no está autenticado: compártelo con SideStore, instala encima sin borrar la app y conserva las extensiones.", path: checked)
+            saveReinstall("manualReady", "IPA compatible. Comprueba el origen antes de enviarla a SideStore y conserva las extensiones.", path: checked)
         } catch { saveReinstall("chooseIPA", error.localizedDescription) }
     }
 
@@ -491,13 +495,11 @@ struct BloomBoxRAMPlusView: View {
                                 }.buttonStyle(.borderedProminent)
                             }
                             Button("Elegir IPA manualmente") { chooseOriginalIPA = true }
-                            if #available(iOS 16.0, *), let file = ram.preparedIPA {
-                                ShareLink(item: file) {
-                                    Label("Compartir IPA con SideStore", systemImage: "square.and.arrow.up")
-                                }
+                            if ram.preparedIPA != nil {
+                                Button("Instalar en iOS con SideStore") {
+                                    Task { await ram.sendPreparedIPA() }
+                                }.disabled(ram.reinstallBusy)
                             }
-                            Text("Si SideStore no acepta la entrega automática, guarda la IPA en Archivos, abre SideStore y selecciónala con +. Instálala encima de BloomBox, con todas sus extensiones.")
-                                .font(.footnote).foregroundStyle(.secondary)
                             Button("Abrir SideStore", action: openSideStore)
                         }
                         if ram.reinstallStage == "review" && !ram.reinstallBusy {
@@ -528,10 +530,10 @@ struct BloomBoxRAMPlusView: View {
                                 chooseOriginalIPA = true
                             }
                             .disabled(ram.reinstallBusy)
-                            if #available(iOS 16.0, *), let file = ram.preparedIPA {
-                                ShareLink(item: file) {
-                                    Label("Compartir IPA con SideStore", systemImage: "square.and.arrow.up")
-                                }
+                            if ram.preparedIPA != nil {
+                                Button("Instalar en iOS con SideStore") {
+                                    Task { await ram.sendPreparedIPA() }
+                                }.disabled(ram.reinstallBusy)
                             }
                             Button("Abrir SideStore", action: openSideStore)
                         }

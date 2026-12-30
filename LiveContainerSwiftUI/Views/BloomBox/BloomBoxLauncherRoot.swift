@@ -13,7 +13,6 @@ struct BloomBoxLauncherRootView: View {
     @EnvironmentObject private var sharedModel: SharedModel
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var updater = BloomBoxUpdater.shared
-    @ObservedObject private var autoRenewal = BloomBoxAutoRenewal.shared
     @ObservedObject private var hostRenewalReminder = BloomBoxHostRenewalReminder.shared
     @State private var showHostRenewal = false
     @State private var automationRunning = false
@@ -204,14 +203,7 @@ struct BloomBoxLauncherRootView: View {
             }
         }
         .overlay(alignment: .top) {
-            if wizardCompleted && !showFirstRunWizard, let message = autoRenewal.message {
-                HStack(spacing: 8) {
-                    if autoRenewal.running { ProgressView() }
-                    else { Image(systemName: "info.circle") }
-                    Text(message).font(.caption.weight(.semibold))
-                }.padding(12).background(.regularMaterial, in: Capsule()).padding(.top, 8)
-                    .allowsHitTesting(false)
-            } else if wizardCompleted && updater.bannerVisible && !tourVisible && !showFirstRunWizard && !showDestination {
+            if wizardCompleted && updater.bannerVisible && !tourVisible && !showFirstRunWizard && !showDestination {
                 BloomBoxUpdateBanner().padding(12)
             }
         }
@@ -225,8 +217,7 @@ struct BloomBoxLauncherRootView: View {
         }
         .sheet(isPresented: $showHostRenewal) {
             NavigationView {
-                if BBSigner.current == .bari { BBBariTools() }
-                else { BloomSignNativeAppsView(dashboard: true, hostRenewalOnly: true) }
+                BBSignerTools()
             }.navigationViewStyle(.stack)
         }
         .task(id: hostRenewalReminder.openRequested && canPresentHostRenewal) {
@@ -436,7 +427,6 @@ struct BloomBoxLauncherRootView: View {
         automationRunning = true
         defer { automationRunning = false }
         await hostRenewalReminder.synchronize()
-        await autoRenewal.check()
         guard scenePhase == .active else { return }
         await updater.foregroundAutomation()
     }

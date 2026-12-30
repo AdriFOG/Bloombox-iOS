@@ -66,10 +66,10 @@ struct BloomBoxExpiryReminderSettings: View {
                 Button("Actualizar fechas y recordatorios") {
                     Task { await center.synchronize() }
                 }
-                NavigationLink {
-                    BloomSignRenewalView()
-                } label: {
-                    Label(BloomBoxL10n.isEnglish ? "Renew signatures" : "Renovar firmas", systemImage: "arrow.clockwise")
+                if BBSigner.current == .bari {
+                    BBPanelLink("Renovar firmas", "arrow.clockwise", "apps")
+                } else {
+                    SideStoreLink("Renovar firmas", "arrow.clockwise", .apps)
                 }
             }
 

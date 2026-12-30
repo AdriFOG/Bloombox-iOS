@@ -11,7 +11,7 @@
   },
   "tmp/SideStore.ipa": {
     "url": "https://github.com/LiveContainer/SideStore/releases/download/nightly/SideStore.ipa",
-    "sha256": "f65f5a5e1adca962e663563bc8ade90f64da98dd7f1d1b51f2d5b33002ced00e",
+    "sha256": "4eb1b59380f4dab151e76378bef5739c52e5b930b67b64f5ea0ce423d1f29eb4",
     "max_bytes": 50000000
   },
   "dylibify": {

@@ -159,45 +159,6 @@ struct BloomBoxJITPairingStorage {
         return ad.isEqual(bd)
     }
 
-    /// Stage signing assets exclusively in the private guest Documents.
-    func bloomSignAssetURL(id: UUID, ext: String) throws -> URL {
-        guard ["json", "p12", "mobileprovision"].contains(ext) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
-        let file = sideStoreRemoteURL.deletingLastPathComponent().appendingPathComponent("BloomSign-asset-" + id.uuidString + "." + ext)
-        guard isLocal(file) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
-        return file
-    }
-
-    func stageBloomSignAsset(_ data: Data, id: UUID, ext: String) throws {
-        guard !data.isEmpty, data.count <= 4_194_304 else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
-        let file = try bloomSignAssetURL(id: id, ext: ext)
-        guard !exists(file) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: file, options: [.withoutOverwriting, .completeFileProtection])
-    }
-
-    /// One-time pairing staging within the signer's private data container.
-    func stageBloomSignPairing(_ data: Data, id: UUID) throws -> URL {
-        let file = sideStoreRemoteURL.deletingLastPathComponent()
-            .appendingPathComponent("BloomSign-pairing-" + id.uuidString + ".plist")
-        guard isLocal(file), !exists(file) else { throw BloomBoxRemotePairingRecord.PairingError.invalid }
-        let bytes = try Self.remoteXML(data)
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try bytes.write(to: file, options: [.withoutOverwriting, .completeFileProtection])
-        return file
-    }
-
-    // Expose only the allowlisted boolean values, never the guest preference dictionary.
-    func bloomSignBoolean(_ key: String) -> Bool? {
-        guard ["isBackgroundRefreshEnabled", "isCellularRefreshEnabled", "isIdleTimeoutDisableEnabled",
-               "isAutoLaunchAppAfterInstallEnabled", "useLocalVPN", "useOnDeviceAnisette",
-               "disableAnisetteRotation", "customizeAppId", "customizeProvisioningProfile", "customizeInfoPlist", "customizeEntitlements", "customizeAppIcon"].contains(key) else { return nil }
-        guard isLocal(sideStorePreferencesURL),
-              let values = try? preferences(),
-              let value = values[key] as? NSNumber,
-              CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
-        return value.boolValue
-    }
-
     private func preferences() throws -> [String: Any] {
         guard exists(sideStorePreferencesURL) else { return [:] }
         guard let dict = try PropertyListSerialization.propertyList(from: readLocal(sideStorePreferencesURL), format: nil) as? [String: Any] else {

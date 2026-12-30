@@ -27,118 +27,6 @@ concurrency:
 
 
 jobs:
-  bloomsign_source:
-    name: Compile pinned BloomSign engine from source
-    runs-on: macos-26-intel
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '26.6'
-      - name: Fingerprint engine toolchain
-        id: engine_toolchain
-        run: |
-          set -euo pipefail
-          fingerprint=$( { xcodebuild -version; xcrun --sdk iphoneos --show-sdk-build-version; sw_vers -buildVersion; } | shasum -a 256 | cut -d ' ' -f1)
-          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
-      - name: Restore verified BloomSign build
-        id: engine_cache
-        if: inputs.clean != true
-        uses: actions/cache/restore@v4
-        with:
-          path: bloomsign-cache
-          key: bloom-fast-engine-v1-044bd72ad4eb270c3900bd04dc6f508d0ac474db-${{ runner.arch }}-${{ steps.engine_toolchain.outputs.fingerprint }}-${{ hashFiles('Vendor/BloomSign/**') }}
-      - uses: actions/checkout@v6
-        if: steps.engine_cache.outputs.cache-hit != 'true'
-        with:
-          repository: LiveContainer/SideStore
-          ref: 044bd72ad4eb270c3900bd04dc6f508d0ac474db
-          path: bloomsign-source
-          submodules: recursive
-          persist-credentials: false
-      - name: Verify source and add BloomSign engine API
-        if: steps.engine_cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
-          python3 Vendor/BloomSign/Login/integrate.py bloomsign-source
-          cat Vendor/BloomSign/BloomSignEngineV1.swift Vendor/BloomSign/BloomSignAuthHandler.swift >> "bloomsign-source/AltStore/Intents/App Intents/RefreshAllAppsIntent.swift"
-          cat Vendor/BloomSign/BloomSignInstallHandler.swift >> "bloomsign-source/AltStore/Managing Apps/AppManager.swift"
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("bloomsign-source/SideStore/Core/Operations/PipelineOperations/RemoveAppExtensionsOperation.swift")
-          s = p.read_text()
-          old = "if let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {"
-          assert s.count(old) == 1
-          p.write_text(s.replace(old, "if !(handler is BloomSignInstallHandler), let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {"))
-          PY
-      - name: Cache pinned Swift package downloads
-        if: steps.engine_cache.outputs.cache-hit != 'true' && inputs.clean != true
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: bloomsign-spm-${{ runner.os }}-${{ runner.arch }}-xcode26.6-044bd72a-${{ hashFiles('bloomsign-source/**/Package.resolved') }}
-      - name: Build source engine and package IPA
-        if: steps.engine_cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          brew install ldid
-          cd bloomsign-source
-          for attempt in 1 2 3; do
-            if make build 2>&1 | tee "$RUNNER_TEMP/bloomsign-build.log"; then
-              break
-            fi
-            if [ "$attempt" = 3 ] || ! grep -Eq 'Could not resolve package dependencies|badResponseStatusCode\(618\)' "$RUNNER_TEMP/bloomsign-build.log"; then
-              exit 1
-            fi
-            sleep "$((attempt * 15))"
-          done
-          app=SideStore.xcarchive/Products/Applications/SideStore.app
-          test -s "$app/SideStore"
-          /usr/libexec/PlistBuddy -c 'Add :BloomSignSourceAPIVersion integer 1' "$app/Info.plist"
-          make fakesign
-          make ipa
-          test -s SideStore.ipa
-          shasum -a 256 SideStore.ipa > SideStore.ipa.sha256
-      - name: Collect freshly compiled engine
-        if: steps.engine_cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p bloomsign-cache
-          cp bloomsign-source/SideStore.ipa bloomsign-source/SideStore.ipa.sha256 bloomsign-cache/
-      - name: Verify BloomSign bytes and embedded API
-        run: |
-          set -euo pipefail
-          (cd bloomsign-cache && shasum -a 256 -c SideStore.ipa.sha256)
-          python3 - <<'PY'
-          import plistlib, zipfile
-          with zipfile.ZipFile("bloomsign-cache/SideStore.ipa") as z:
-              assert z.testzip() is None
-              root = "Payload/SideStore.app/"
-              info = plistlib.loads(z.read(root + "Info.plist"))
-              assert info.get("BloomSignSourceAPIVersion") == 1
-              assert b"BloomSignEngineV1" in z.read(root + "SideStore")
-          PY
-      - name: Save verified BloomSign build
-        if: inputs.clean != true && steps.engine_cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: bloomsign-cache
-          key: ${{ steps.engine_cache.outputs.cache-primary-key }}
-      - name: Upload verified engine for this run
-        uses: actions/upload-artifact@v4
-        with:
-          name: BloomSign-source-engine
-          path: |
-            bloomsign-cache/SideStore.ipa
-            bloomsign-cache/SideStore.ipa.sha256
-          if-no-files-found: error
-          retention-days: 2
-          compression-level: 0
-
   archive:
     name: Compile and test current BloomBox code
     runs-on: macos-26-intel
@@ -288,7 +176,7 @@ jobs:
 
   package:
     name: Package verified current IPA
-    needs: [archive, bloomsign_source]
+    needs: [archive]
     runs-on: macos-26-intel
     timeout-minutes: 30
     env:
@@ -317,26 +205,6 @@ jobs:
           tar -xf archive.xcarchive.tar
           test -s archive.xcarchive/Products/Applications/LiveContainer.app/LiveContainer
 
-      - name: Download pinned source-built BloomSign
-        uses: actions/download-artifact@v4
-        with:
-          name: BloomSign-source-engine
-          path: source-engine
-
-      - name: Verify BloomSign source marker and checksum
-        run: |
-          set -euo pipefail
-          (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
-          python3 - <<'PY'
-          import plistlib, zipfile
-          with zipfile.ZipFile("source-engine/SideStore.ipa") as z:
-              assert z.testzip() is None
-              root = "Payload/SideStore.app/"
-              info = plistlib.loads(z.read(root + "Info.plist"))
-              assert info.get("BloomSignSourceAPIVersion") == 1
-              assert b"BloomSignEngineV1" in z.read(root + "SideStore")
-          PY
-
       - name: Checkout pinned Intel dylibify
         uses: actions/checkout@v6
         with:
@@ -363,7 +231,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p tmp
-          cp source-engine/SideStore.ipa tmp/SideStore.ipa
+          python3 Scripts/fetch-bundled-dependencies.py --only tmp/SideStore.ipa
           export GITHUB_SHA="$(git rev-parse HEAD)"
           sh .github/build_github.sh
           test -s Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
@@ -379,8 +247,7 @@ jobs:
           with zipfile.ZipFile("LiveContainer+SideStore.ipa") as z:
               base = "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/"
               info = plistlib.loads(z.read(base + "Info.plist"))
-              assert info.get("BloomSignSourceAPIVersion") == 1
-              assert b"BloomSignEngineV1" in z.read(base + "SideStore")
+              assert z.read(base + "SideStore")
           PY
           shasum -a 256 LiveContainer+SideStore.ipa LiveContainer.ipa > fast-ipa.sha256
           echo "Fresh test IPA from $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
