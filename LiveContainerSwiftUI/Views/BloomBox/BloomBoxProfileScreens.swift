@@ -10,6 +10,8 @@ struct BloomBoxWizardFlowView: View {
 
     @Environment(\.colorScheme) private var scheme
     @State private var page = 0
+    @State private var signer = BBSigner.saved ?? (BBSigner.supported ? BBSigner.bari : .side)
+    @State private var signerConfirmed = false
     @State private var name = ""
     @State private var accentHex = BloomBoxProfileStore.active.accentHex
     @State private var photo: UIImage?
@@ -45,8 +47,23 @@ struct BloomBoxWizardFlowView: View {
                     onContinue: { completeProfile() }
                 )
             case 2:
-                BloomBoxAppleAccountView(accentHex: accentHex, isPreview: isPreview,
-                    onBack: { forward(to: 1) }, onNext: { forward(to: 3) })
+                if !signerConfirmed {
+                    signerPage
+                } else if signer == .bari {
+                    ScrollView {
+                        VStack(spacing: 22) {
+                            Image(systemName: "lock.shield.fill").font(.largeTitle)
+                            Text("Configura BariStore").font(.title.bold())
+                            Text("En el panel protegido puedes emparejar el iPhone, iniciar sesión con Apple ID, verificar el código o importar un certificado. Puedes hacerlo después en Ajustes → Firmador.")
+                            BBSigningAccess().disabled(isPreview)
+                            Button("Continuar") { forward(to: 3) }.buttonStyle(.borderedProminent)
+                            Button("Cambiar firmador") { signerConfirmed = false }
+                        }.padding(24)
+                    }
+                } else {
+                    BloomBoxAppleAccountView(accentHex: accentHex, isPreview: isPreview,
+                        onBack: { signerConfirmed = false }, onNext: { forward(to: 3) })
+                }
             case 3:
                 BloomBoxWizardHighlightsView(
                     accentHex: accentHex,
@@ -95,12 +112,12 @@ struct BloomBoxWizardFlowView: View {
                             BBExternalStoreConsent.finishWizard(bloom: showBloomCatalog, accretion: showAccretionCatalog,
                                                                 acknowledged: externalAcknowledged, preview: isPreview)
                             let standard = UserDefaults.standard
-                            standard.set(renewal, forKey: BloomBoxAutomaticPolicy.renewalKey)
-                            standard.set(automaticUpdates, forKey: BloomBoxAutomaticPolicy.installKey)
+                            standard.set(signer == .side && renewal, forKey: BloomBoxAutomaticPolicy.renewalKey)
+                            standard.set(signer == .side && automaticUpdates, forKey: BloomBoxAutomaticPolicy.installKey)
                             standard.set(importantAlerts, forKey: BloomBoxAutomaticPolicy.alertsKey)
                             standard.set(safeCleanup, forKey: BloomBoxAutomaticPolicy.cleanupKey)
                             let updater = BloomBoxUpdater.shared
-                            updater.autoInstallStable = automaticUpdates
+                            updater.autoInstallStable = signer == .side && automaticUpdates
                             updater.autoDownload = automaticUpdates
                             updater.wifiOnly = wifi
                             updater.notifyBeta = experimental
@@ -119,6 +136,30 @@ struct BloomBoxWizardFlowView: View {
         .onAppear { restoreAccountCheckpoint() }
     }
 
+    private var signerPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Image(systemName: "signature").font(.largeTitle)
+                Text("¿Con qué quieres firmar tus apps?").font(.title.bold())
+                Text("BariStore usa un panel protegido. SideStore conserva el flujo anterior.")
+                BBSignerChoices(selection: $signer)
+                Button {
+                    if !isPreview {
+                        BBSigner.choose(signer)
+                        if signer == .bari {
+                            renewal = false
+                            automaticUpdates = false
+                        }
+                    }
+                    signerConfirmed = true
+                } label: {
+                    Text("Continuar").frame(maxWidth: .infinity, minHeight: 40)
+                }.buttonStyle(.borderedProminent)
+                Button("Atrás") { forward(to: 1) }
+            }.padding(24)
+        }
+    }
+
     private var automationPage: some View {
         let en = BloomBoxL10n.isEnglish
         let tint = BloomBoxWizardPalette.color(accentHex)
@@ -134,10 +175,14 @@ struct BloomBoxWizardFlowView: View {
                     Text(BloomBoxL10n.pick("Configúralo una vez y disfruta de tus aplicaciones.", "Set it up once and enjoy your apps.", useEnglish: en))
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     VStack(spacing: 16) {
+                        if signer == .bari {
+                            Label("Renueva tus apps desde Firmas → Renovar. Mantén abierto el panel hasta que termine.", systemImage: "arrow.clockwise")
+                        } else {
                         automationToggle(BloomBoxL10n.pick("Renovación automática", "Automatic renewal", useEnglish: en), BloomBoxL10n.pick("Renueva BloomBox con la VPN de firma activa.", "Refresh BloomBox when its signature needs renewal.", useEnglish: en), "arrow.clockwise", $renewal)
                         Divider()
                         automationToggle(BloomBoxL10n.pick("Actualizaciones automáticas", "Automatic updates", useEnglish: en), BloomBoxL10n.pick("Descarga versiones estables y solicita su instalación.", "Download stable updates and request installation.", useEnglish: en), "arrow.down.circle", $automaticUpdates)
                         Divider()
+                        }
                         automationToggle(BloomBoxL10n.pick("Solo mediante Wi-Fi", "Wi-Fi only", useEnglish: en), BloomBoxL10n.pick("Evita usar datos móviles para actualizar.", "Avoid using mobile data for updates.", useEnglish: en), "wifi", $wifi)
                         Divider()
                         automationToggle(BloomBoxL10n.pick("Notificaciones importantes", "Important notifications", useEnglish: en), BloomBoxL10n.pick("Avisos de firma y actualizaciones, con permiso de iOS.", "Signing and update alerts, with iOS permission.", useEnglish: en), "bell", $importantAlerts)
@@ -174,7 +219,7 @@ struct BloomBoxWizardFlowView: View {
         let defaults = LiveContainerPreferencesAdapter.defaults
         defaults.set(true, forKey: BloomBoxAccountPolicy.resumeKey)
         defaults.synchronize()
-        forward(to: BloomBoxAccountPolicy.initialAccountPage(BloomBoxAppleAccount.state()))
+        forward(to: 2)
     }
 
     @MainActor private func restoreAccountCheckpoint() {
@@ -185,7 +230,12 @@ struct BloomBoxWizardFlowView: View {
         name = profile.name
         accentHex = profile.accentHex
         photo = BloomBoxProfileStore.photo(for: profile)
-        page = BloomBoxAccountPolicy.initialAccountPage(BloomBoxAppleAccount.state())
+        signerConfirmed = BBSigner.saved != nil
+        if signerConfirmed && signer == .bari {
+            renewal = false
+            automaticUpdates = false
+        }
+        page = signerConfirmed && signer == .side ? BloomBoxAccountPolicy.initialAccountPage(BloomBoxAppleAccount.state()) : 2
     }
 
     private func forward(to newPage: Int) {
