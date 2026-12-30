@@ -225,7 +225,8 @@ struct BloomBoxLauncherRootView: View {
         }
         .sheet(isPresented: $showHostRenewal) {
             NavigationView {
-                BloomSignNativeAppsView(dashboard: true, hostRenewalOnly: true)
+                if BBSigner.current == .bari { BBBariTools() }
+                else { BloomSignNativeAppsView(dashboard: true, hostRenewalOnly: true) }
             }.navigationViewStyle(.stack)
         }
         .task(id: hostRenewalReminder.openRequested && canPresentHostRenewal) {

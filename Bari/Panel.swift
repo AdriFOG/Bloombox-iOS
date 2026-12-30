@@ -92,6 +92,19 @@ final class SigningModel: ObservableObject {
     @Published var previous: String?
     @Published var restart = false
     @Published var page: URL?
+    var bookmark: String?
+    var initialRequestHandled = false
+
+    func routeAfterUnlock() async {
+        guard !initialRequestHandled, unlocked, active != nil, !restart else { return }
+        initialRequestHandled = true
+        let item = context?.inputItems.first as? NSExtensionItem
+        guard let route = item?.userInfo?["BloomDestination"] as? String,
+              ["account", "certs", "pairing", "install", "apps", "loopback", "sources",
+               "storage", "enterprises", "anisette", "help", "appids"].contains(route) else { return }
+        bookmark = route
+        await run("page")
+    }
     @Published var package: Package?
     @Published var output: URL?
     @Published var generation = UUID()
@@ -168,7 +181,7 @@ final class SigningModel: ObservableObject {
             try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
             page = url
         }
-        if response.closed == true { page = nil }
+        if response.closed == true { page = nil; bookmark = nil }
         if response.reload == true { generation = UUID() }
         if let url = response.external, ["clashmi", "shortcuts", "https"].contains(url.scheme ?? "") {
             context?.open(url) { [weak self] ok in
@@ -302,6 +315,9 @@ struct SigningPanel: View {
             .disabled(model.busy)
         }
         .interactiveDismissDisabled()
+        .task(id: model.unlocked ? model.active : nil) {
+            await model.routeAfterUnlock()
+        }
         .onReceive(tick) { _ in Task { await model.poll() } }
         .onChange(of: phase) { _, value in BariActive(value == .active) }
         .confirmationDialog("¿Aplicar el cambio de BariStore?", isPresented: Binding(
@@ -349,6 +365,20 @@ struct LocalPage: UIViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
         config.allowsPictureInPictureMediaPlayback = true
+        // Use only the public page's ephemeral navigation state. No script
+        // reads cookies, inputs, secrets or changes the downloaded package.
+        if let bookmark = model.bookmark {
+            let tab = bookmark == "apps" ? "apps" : "options"
+            var pages = [["kind":"home"]]
+            if bookmark != "apps" { pages.append(["kind":bookmark]) }
+            let state: [String: Any] = ["tab":tab, "stacks":[tab:pages]]
+            if let data = try? JSONSerialization.data(withJSONObject: state),
+               let json = String(data: data, encoding: .utf8) {
+                let source = "if (!sessionStorage.getItem('nav')) sessionStorage.setItem('nav',JSON.stringify(\(json)));"
+                config.userContentController.addUserScript(WKUserScript(source: source,
+                    injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
+        }
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.load(URLRequest(url: url))

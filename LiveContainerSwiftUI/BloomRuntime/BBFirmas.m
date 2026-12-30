@@ -12,6 +12,7 @@
 @interface BBFirmasPanel : UIViewController
 @property(nonatomic, strong) NSExtension *service;
 @property(nonatomic, strong) NSItemProvider *ticket;
+@property(nonatomic, copy) NSString *route;
 @property(nonatomic) BOOL started;
 @property(nonatomic) BOOL resolved;
 @end
@@ -80,6 +81,7 @@
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf finishPanel]; });
     }];
     NSExtensionItem *item = [NSExtensionItem new];
+    item.userInfo = @{@"BloomDestination": self.route ?: @"panel"};
     item.attachments = @[self.ticket];
     [self.service instantiateViewControllerWithInputItems:@[item] connectionHandler:^(NSUUID *uuid, UIViewController *remote, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -100,7 +102,9 @@
 @end
 
 @implementation BBFirmas
-+ (UIViewController *)panel {
-    return [[UINavigationController alloc] initWithRootViewController:[BBFirmasPanel new]];
++ (UIViewController *)panelForRoute:(NSString *)route {
+    BBFirmasPanel *panel = [BBFirmasPanel new];
+    panel.route = route;
+    return [[UINavigationController alloc] initWithRootViewController:panel];
 }
 @end

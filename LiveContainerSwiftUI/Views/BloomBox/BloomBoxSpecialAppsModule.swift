@@ -54,6 +54,12 @@ struct BloomBoxSpecialAppsModule: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
+                    if BBSigner.current == .bari {
+                        appHeading("BariStore", symbol: "signature", tint: .indigo, status: "Firmador elegido")
+                        BBSigningAccess()
+                        NavigationLink("Herramientas de firma") { BBBariTools() }
+                        NavigationLink("Diagnóstico JIT-less", destination: jitlessDiagnostics())
+                    } else {
                     appHeading("SideStore", symbol: "arrow.down.app.fill", tint: .orange,
                                status: sideStoreAvailable ? "Disponible" : "No disponible")
                     if sideStoreAvailable {
@@ -94,6 +100,7 @@ struct BloomBoxSpecialAppsModule: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 8)
+                    }
                     }
                 }
 

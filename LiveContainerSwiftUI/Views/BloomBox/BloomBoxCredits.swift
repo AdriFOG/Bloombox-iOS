@@ -32,6 +32,7 @@ struct BloomBoxCreditsView: View {
         ]),
         GroupData(es: "Componentes principales", en: "Core components", items: [
             Credit("LiveContainer", "Duy Tran (khanhduytran0), hugeBlack y colaboradores", "Base de ejecución de apps invitadas; AGPL-3.0.", "Guest application runtime foundation; AGPL-3.0.", "https://github.com/LiveContainer/LiveContainer"),
+            Credit("BariStore", "barismd", "Firmador opcional, descargado desde su proyecto original (MIT).", "Optional signing engine downloaded from its original project (MIT).", "https://github.com/barismd/BariStore"),
             Credit("SideStore", "SideStore team", "Firma, autenticación e instalación; licencia upstream.", "Signing, authentication and installation; upstream license.", "https://github.com/SideStore/SideStore"),
             Credit("StikJIT", "StikDebug team", "Integración JIT adaptada; MPL-2.0.", "Adapted JIT integration; MPL-2.0.", "https://github.com/StikDebug/StikJIT"),
             Credit("Husk", "Leviidev y colaboradores", "Emparejamiento adaptado (GPL-2.0-or-later); compatibilidad Android mediante la app externa.", "Adapted pairing (GPL-2.0-or-later); Android compatibility through the external app.", "https://github.com/Leviidev/Husk"),

@@ -682,7 +682,7 @@ final class BloomBoxAutoRenewal: ObservableObject {
     }
 
     private func canStart() -> Bool {
-        UIApplication.shared.applicationState == .active &&
+        BBSigner.current == .side && UIApplication.shared.applicationState == .active &&
         BloomSignSourceAdapter.available && !BloomSignSourceAdapter.operationInProgress &&
         Self.tunnelPresent && BloomSignPreferencesAdapter.pairingStatus().signer &&
         BloomSignPreferencesAdapter.status(.localVPN).value

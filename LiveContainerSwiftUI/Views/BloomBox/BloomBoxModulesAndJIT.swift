@@ -125,7 +125,7 @@ struct BloomBoxModulesPanel: View {
             case .jit: return "Setup y proveedores"
             case .desktop: return "Personalización"
             case .connectivity: return "Internet y red"
-            case .specialApps: return BloomBoxL10n.pick("SideStore, Husk y RetroArch", "SideStore, Husk and RetroArch", useEnglish: BloomBoxL10n.isEnglish)
+            case .specialApps: return BBSigner.current == .bari ? "BariStore, Husk y RetroArch" : BloomBoxL10n.pick("SideStore, Husk y RetroArch", "SideStore, Husk and RetroArch", useEnglish: BloomBoxL10n.isEnglish)
             case .privacy: return "Aislamiento y permisos"
             case .experimental: return "Funciones avanzadas"
             }
@@ -829,7 +829,7 @@ struct BloomBoxModulesPanel: View {
         case .jit: return "Accede a los proveedores JIT y a su configuración existente."
         case .desktop: return "Abre los controles de escritorio: apariencia, widgets, páginas y personalización."
         case .connectivity: return "El acceso a internet se configura por aplicación desde su administración. No se cambia la conectividad de todo el iPhone."
-        case .specialApps: return BloomBoxL10n.pick("Abre las herramientas de SideStore, Husk y RetroArch.", "Open tools for SideStore, Husk and RetroArch.", useEnglish: BloomBoxL10n.isEnglish)
+        case .specialApps: return BBSigner.current == .bari ? "Firma, Husk y RetroArch" : BloomBoxL10n.pick("Abre las herramientas de SideStore, Husk y RetroArch.", "Open tools for SideStore, Husk and RetroArch.", useEnglish: BloomBoxL10n.isEnglish)
         case .privacy: return "Revisa las opciones de aislamiento disponibles en cada aplicación instalada. Estas funciones no modifican permisos de iOS."
         case .experimental: return "Consulta las herramientas y opciones avanzadas que ya están disponibles en BloomBox."
         case .ram, .bloomMetal: return ""
@@ -1483,6 +1483,7 @@ struct BBSigningAccess: View {
 }
 
 struct BBSigningPanel: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> UIViewController { BBFirmas.panel() }
+    var route = "panel"
+    func makeUIViewController(context: Context) -> UIViewController { BBFirmas.panel(route: route) }
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }

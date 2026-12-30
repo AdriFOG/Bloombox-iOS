@@ -207,7 +207,7 @@ import BackgroundTasks
     func foregroundAutomation() async {
         await check()
         await syncSigningAlerts()
-        guard autoInstallStable, autoDownload, !busy, !installRequested,
+        guard BBSigner.current == .side, autoInstallStable, autoDownload, !busy, !installRequested,
               UIApplication.shared.applicationState == .active,
               BloomSignSourceAdapter.available, UserDefaults.sideStoreExist(), !BloomSignSourceAdapter.operationInProgress,
               BloomBoxAutoRenewal.tunnelPresent, (!wifiOnly || onWiFi),
@@ -435,6 +435,10 @@ import BackgroundTasks
             } catch { report(error) }
     }
     func install(_ release: BloomBoxUpdateRelease) async {
+        guard BBSigner.current == .side else {
+            status = "Comparte la IPA verificada con un instalador externo. Una extensión de BloomBox no puede garantizar su propia sustitución."
+            return
+        }
         guard !installRequested else { return }
         installRequested = true
         defer { installRequested = false }
@@ -545,6 +549,8 @@ struct BloomBoxUpdateView: View {
     @ObservedObject private var updater = BloomBoxUpdater.shared
     @State private var selected: BloomBoxUpdateRelease?
     @State private var sharedIPA: URL?
+    @AppStorage(BBSigner.key) private var signer = ""
+    private var bari: Bool { signer == BBSigner.bari.rawValue }
     let focusedTag: String?
     let ownsBackdrop: Bool
     init(focusedTag: String? = nil, ownsBackdrop: Bool = true) {
@@ -567,8 +573,10 @@ struct BloomBoxUpdateView: View {
                     }.pickerStyle(.segmented).disabled(updater.busy)
                     Text(updater.channel == .stable ? tr("Versiones finales", "Final releases") : updater.channel == .beta ? tr("Versiones de prueba", "Preview releases") : tr("Compilaciones experimentales", "Experimental builds")).font(.footnote).foregroundStyle(.secondary)
                     Toggle(tr("Descarga automática", "Automatic downloads"), isOn: $updater.autoDownload)
-                    Toggle(tr("Instalación automática de estables", "Automatic stable installation"), isOn: $updater.autoInstallStable)
-                        .disabled(!updater.autoDownload)
+                    if !bari {
+                        Toggle(tr("Instalación automática de estables", "Automatic stable installation"), isOn: $updater.autoInstallStable)
+                            .disabled(!updater.autoDownload)
+                    }
                     Toggle(tr("Solo Wi-Fi", "Wi-Fi only"), isOn: $updater.wifiOnly)
                 }.padding(16).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
                 VStack(alignment: .leading, spacing: 12) {
@@ -613,7 +621,12 @@ struct BloomBoxUpdateView: View {
                 }
                 Text(tr("Historial de versiones", "Release history")).font(.headline)
                 ForEach(updater.available.filter { $0.id != highlightedRelease?.id }) { release in releaseRow(release) }
-                Text(tr("Instala encima de BloomBox con la misma cuenta y conserva las extensiones. Haz un respaldo antes de cambiar de versión. SideStore puede pedir confirmación. Si es externo, puede descargar de nuevo la IPA.", "Install over BloomBox using the same account and preserve extensions. Back up before changing versions. SideStore may require confirmation. An external SideStore may download the IPA again.")).font(.footnote).foregroundStyle(.secondary)
+                if bari {
+                    Text("Guarda la IPA desde Compartir. Comprueba que incluya BloomBari y actualiza desde fuera de BloomBox con la misma identidad. Respalda tus datos antes y conserva las extensiones.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Text(tr("Instala encima de BloomBox con la misma cuenta y conserva las extensiones. Haz un respaldo antes de cambiar de versión. SideStore puede pedir confirmación. Si es externo, puede descargar de nuevo la IPA.", "Install over BloomBox using the same account and preserve extensions. Back up before changing versions. SideStore may require confirmation. An external SideStore may download the IPA again.")).font(.footnote).foregroundStyle(.secondary)
+                }
             }.padding(16)
         }
         .background {
@@ -655,9 +668,17 @@ struct BloomBoxUpdateView: View {
             Text(release.id).font(.headline)
             if let asset = release.officialAsset { Text(ByteCountFormatter.string(fromByteCount: asset.size, countStyle: .file)).font(.caption).foregroundStyle(.secondary) }
             if let body = release.body, !body.isEmpty { Text(body).font(.footnote).lineLimit(5) }
-            Button { selected = release } label: {
-                Label(updater.isReady(release) ? tr("Instalar IPA lista", "Install ready IPA") : tr("Descargar e instalar", "Download and install"), systemImage: "arrow.down.circle")
-            }.buttonStyle(.bordered).disabled(updater.busy || release.id == updater.installedTag)
+            if bari {
+                if !updater.isReady(release) {
+                    Button { Task { await updater.download(release) } } label: {
+                        Label(tr("Descargar IPA", "Download IPA"), systemImage: "arrow.down.circle")
+                    }.buttonStyle(.bordered).disabled(updater.busy || release.id == updater.installedTag)
+                }
+            } else {
+                Button { selected = release } label: {
+                    Label(updater.isReady(release) ? tr("Instalar IPA lista", "Install ready IPA") : tr("Descargar e instalar", "Download and install"), systemImage: "arrow.down.circle")
+                }.buttonStyle(.bordered).disabled(updater.busy || release.id == updater.installedTag)
+            }
             if updater.isReady(release), let local = updater.localIPA(release) {
                 if #available(iOS 16.0, *) {
                     ShareLink(item: local) { Label(tr("Compartir IPA", "Share IPA"), systemImage: "square.and.arrow.up") }
@@ -693,6 +714,7 @@ struct BloomBoxUpdateBanner: View {
 
 /// A persistent, compact card between Profiles and quick-access applications.
 struct BloomBoxUpdateNewsCard: View {
+    @AppStorage(BBSigner.key) private var signer = ""
     @ObservedObject private var updater = BloomBoxUpdater.shared
     @State private var accentHex = BloomBoxProfileStore.active.accentHex
     @State private var selected: BloomBoxUpdateRelease?
@@ -733,10 +755,11 @@ struct BloomBoxUpdateNewsCard: View {
                 }
                 HStack(spacing: 10) {
                     Button {
-                        if ready { selected = release }
+                        if ready && signer == BBSigner.bari.rawValue { updater.openDetails(release) }
+                        else if ready { selected = release }
                         else { Task { await updater.download(release) } }
                     } label: {
-                        Label(ready ? tr("Actualizar", "Update") : tr("Descargar", "Download"), systemImage: ready ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
+                        Label(ready ? (signer == BBSigner.bari.rawValue ? tr("Ver IPA", "View IPA") : tr("Actualizar", "Update")) : tr("Descargar", "Download"), systemImage: ready ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
                             .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                     }.buttonStyle(.borderedProminent).tint(accent).disabled(updater.busy)
                     Button { updater.openDetails(release) } label: {

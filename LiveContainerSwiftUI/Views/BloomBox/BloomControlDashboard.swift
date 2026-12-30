@@ -244,7 +244,7 @@ struct BloomControlDashboard: View {
                     .frame(width: 62, height: 60)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(tr("Apps especiales", "Special apps")).font(.headline)
-                    Text("SideStore, Husk, RetroArch").font(.footnote).foregroundStyle(secondary)
+                    Text(BBSigner.current == .bari ? "BariStore, Husk, RetroArch" : "SideStore, Husk, RetroArch").font(.footnote).foregroundStyle(secondary)
                 }
                 Spacer(minLength: 2)
                 arrow

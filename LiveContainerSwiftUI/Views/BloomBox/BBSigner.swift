@@ -98,3 +98,49 @@ struct BBSignerSettings: View {
         }.padding(16)
     }
 }
+
+struct BBPanelLink: View {
+    let title, icon, route: String
+    @State private var presented = false
+    init(_ title: String, _ icon: String, _ route: String) {
+        self.title = title
+        self.icon = icon
+        self.route = route
+    }
+    var body: some View {
+        Button { presented = true } label: {
+            Label(title, systemImage: icon)
+        }
+        .fullScreenCover(isPresented: $presented) { BBSigningPanel(route: route).ignoresSafeArea() }
+    }
+}
+
+struct BBBariTools: View {
+    var body: some View {
+        Form {
+            Section("Firmas") {
+                BBSigningAccess()
+                BBPanelLink("Mis apps y actualizaciones", "square.grid.2x2", "apps")
+                BBPanelLink("Opciones de instalación", "slider.horizontal.3", "install")
+                BBPanelLink("Repositorios", "shippingbox", "sources")
+                BBPanelLink("Almacenamiento de BariStore", "externaldrive", "storage")
+            }
+            Section("Cuenta y dispositivos") {
+                BBPanelLink("Apple ID y equipos", "person.crop.circle", "account")
+                BBPanelLink("Certificados de Apple", "key", "certs")
+                BBPanelLink("Certificados y perfiles propios", "doc.badge.gearshape", "enterprises")
+                BBPanelLink("Identificadores de apps", "list.number", "appids")
+                BBPanelLink("Emparejamiento", "network", "pairing")
+                BBPanelLink("VPN local", "link", "loopback")
+                BBPanelLink("Anisette", "server.rack", "anisette")
+            }
+            Section("SideStore (Legacy)") {
+                NavigationLink("Renovar apps registradas por SideStore") {
+                    BloomSignNativeAppsView(showAdvancedActions: true)
+                }
+                Text("Solo se renuevan desde su firmador. Revisa el identificador si tienes la misma app en ambos registros.")
+                    .font(.footnote)
+            }
+        }.navigationTitle("BariStore")
+    }
+}

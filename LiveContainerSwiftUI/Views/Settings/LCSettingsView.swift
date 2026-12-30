@@ -127,8 +127,10 @@ struct LCSettingsView: View {
             ?? .initial
     }
 
+    @AppStorage(BBSigner.key) private var selectedSigner = ""
+    private var usesBari: Bool { selectedSigner == BBSigner.bari.rawValue }
     private var accountAvailable: Bool {
-        UserDefaults.sideStoreExist() && sharedModel.multiLCStatus != 2
+        (usesBari || UserDefaults.sideStoreExist()) && sharedModel.multiLCStatus != 2
     }
 
     private func glassCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -605,7 +607,13 @@ struct LCSettingsView: View {
     }
 
     @ViewBuilder private var securitySettings: some View {
-                if accountAvailable {
+                if usesBari && accountAvailable {
+                    Section("BariStore") {
+                        BBPanelLink("Cuenta Apple", "person.crop.circle", "account")
+                        BBPanelLink("Certificados de Apple", "key", "certs")
+                        BBPanelLink("Certificados y perfiles propios", "doc.badge.gearshape", "enterprises")
+                    }
+                } else if accountAvailable {
                     Section("BloomSign") {
                         NavigationLink {
                             BloomBoxAppleAccountView(accentHex: settingsProfile.accentHex, isPreview: false, onBack: nil, onNext: nil, profile: settingsProfile)
@@ -697,7 +705,13 @@ struct LCSettingsView: View {
                 }
     }
     @ViewBuilder private var advancedSettings: some View {
-                if accountAvailable {
+                if usesBari && accountAvailable {
+                    Section("BariStore") {
+                        BBPanelLink("Emparejamiento", "network", "pairing")
+                        BBPanelLink("VPN local", "link", "loopback")
+                        BBPanelLink("Anisette", "server.rack", "anisette")
+                    }
+                } else if accountAvailable {
                     Section(BloomBoxL10n.pick("Conexión de firma", "Signing connection", useEnglish: BloomBoxL10n.isEnglish)) {
                         NavigationLink {
                             BloomSignNativePreferencesView(keys: [.localVPN], heading: BloomBoxL10n.pick("Conexión de firma", "Signing connection", useEnglish: BloomBoxL10n.isEnglish), showPairing: true)
@@ -891,7 +905,11 @@ struct LCSettingsView: View {
     }
 
     @ViewBuilder private var diagnosticSettings: some View {
-                if accountAvailable {
+                if usesBari && accountAvailable {
+                    Section("BariStore") {
+                        BBPanelLink("Diagnóstico de BariStore", "stethoscope", "help")
+                    }
+                } else if accountAvailable {
                     Section("BloomSign") {
                         Label(BloomSignSourceAdapter.available ? (BloomBoxL10n.pick("Motor de firma disponible", "Signing engine available", useEnglish: BloomBoxL10n.isEnglish)) : (BloomBoxL10n.pick("Motor de firma no disponible", "Signing engine unavailable", useEnglish: BloomBoxL10n.isEnglish)), systemImage: "shield.lefthalf.filled")
                         Text(BloomBoxL10n.isEnglish ? "Local engine status only. Account and device connection must be checked separately." : "Estado local del motor. La cuenta y la conexión del dispositivo se comprueban por separado.")
@@ -1002,7 +1020,17 @@ struct LCSettingsView: View {
     private var categoryForm: AnyView {
         switch settingsCategory {
         case .appearance: return AnyView(Form { appearanceSettings })
-        case .applications: return AnyView(BloomSignNativeAppsView(dashboard: true, guestContent: AnyView(installedBloomBoxApps), accentHex: settingsProfile.accentHex))
+        case .applications:
+            if usesBari {
+                return AnyView(ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        BBSigningAccess()
+                        NavigationLink("Gestionar apps y firmas") { BBBariTools() }
+                        installedBloomBoxApps
+                    }.padding()
+                })
+            }
+            return AnyView(BloomSignNativeAppsView(dashboard: true, guestContent: AnyView(installedBloomBoxApps), accentHex: settingsProfile.accentHex))
         case .updates: return AnyView(BloomBoxUpdateView(ownsBackdrop: false))
         case .security: return AnyView(Form { securitySettings })
         case .advanced: return AnyView(Form { advancedSettings })
@@ -1116,7 +1144,7 @@ struct LCSettingsView: View {
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .sheet(isPresented: $showBloomBoxLab) {
-            BloomBoxLabView(signingTools: accountAvailable ? AnyView(bloomSignLabSettings) : nil)
+            BloomBoxLabView(signingTools: accountAvailable ? (usesBari ? AnyView(BBBariTools()) : AnyView(bloomSignLabSettings)) : nil)
         }
         .sheet(isPresented: $showExperimentalSettings) {
             BloomBoxModulesPanel(

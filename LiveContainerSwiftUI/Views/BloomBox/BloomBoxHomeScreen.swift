@@ -78,6 +78,12 @@ struct BloomBoxHomeScreen: View {
     @State private var portStorePresented = false
     @State private var androidFilesPresented = false
     @State private var queuedPortAPK: URL?
+    @AppStorage(BBSigner.key) private var signingProvider = ""
+    @State private var showBariPanel = false
+    private var usesBari: Bool { signingProvider == BBSigner.bari.rawValue }
+    private func openSigner() {
+        if usesBari { showBariPanel = true } else { openSideStore() }
+    }
     @State private var modulesPresented = false
     @State private var themesPresented = false
     @State private var newsFilesPresented = false
@@ -455,7 +461,7 @@ struct BloomBoxHomeScreen: View {
                                          case .myTweaks: myTweaksPresented = true
                                          case .themes: themesPresented = true
                                          case .modules: modulesPresented = true
-                                         case .sideStore: openSideStore()
+                                         case .sideStore: openSigner()
                                          case .files: newsFilesPresented = true
                                          case .ramPlus: newsRAMPresented = true
                                          case .settings: openTab(.settings)
@@ -1520,6 +1526,7 @@ struct BloomBoxHomeScreen: View {
                 portStorePresented = false
             })
         }
+        .fullScreenCover(isPresented: $showBariPanel) { BBSigningPanel().ignoresSafeArea() }
         .sheet(isPresented: $newsFilesPresented) {
             BloomBoxFilesHubView()
         }
@@ -2361,7 +2368,7 @@ struct BloomBoxHomeScreen: View {
     private func launchLibraryKey(_ key: String) {
         if let rom = romTiles.games.first(where: { BloomBoxROMTiles.key($0) == key }) {
             romTiles.open(rom)
-        } else if key == Self.sideStoreKey { openSideStore() }
+        } else if key == Self.sideStoreKey { openSigner() }
         else if key == Self.installKey { openInstall() }
         else if key == Self.tweakStoreKey { storeFocusedApp = nil; tweakStorePresented = true }
         else if key == Self.appStoreKey { appStorePresented = true }
@@ -2531,7 +2538,10 @@ struct BloomBoxHomeScreen: View {
                 }
                 .frame(width: size, height: size)
         } else if key == Self.sideStoreKey {
-            if let icon = LiveContainerHomeAdapter.builtInSignerIcon(dark: darkIcons) {
+            if usesBari {
+                Image(systemName: "signature").font(.title).frame(width: size, height: size)
+                    .foregroundStyle(.white).background(Color.indigo)
+            } else if let icon = LiveContainerHomeAdapter.builtInSignerIcon(dark: darkIcons) {
                 Image(uiImage: icon).resizable().scaledToFill()
                     .frame(width: size, height: size)
                     .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
@@ -3292,7 +3302,7 @@ struct BloomBoxHomeScreen: View {
                 } label: { Label("Tweak Store", systemImage: "puzzlepiece.extension.fill") }
                 Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.sideStoreKey }
-                } label: { Label("SideStore", systemImage: "square.stack.3d.up.fill") }
+                } label: { Label(usesBari ? "BariStore" : "SideStore", systemImage: usesBari ? "signature" : "square.stack.3d.up.fill") }
                 Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.installKey }
                 } label: { Label("Instalar app", systemImage: "square.and.arrow.down.fill") }
@@ -3593,7 +3603,7 @@ struct BloomBoxHomeScreen: View {
         let isThemes = key == Self.themesKey
         return Button {
             guard !editing else { return }
-            if isSideStore { openSideStore() }
+            if isSideStore { openSigner() }
             else if isTweakStore { tweakStorePresented = true }
             else if isAppStore { appStorePresented = true }
             else if isPortStore { portStorePresented = true }
@@ -3617,7 +3627,9 @@ struct BloomBoxHomeScreen: View {
                                                : isAppStore ? Color(red: 0.20, green: 0.55, blue: 0.77)
                                                : isPortStore ? Color(red: 0.42, green: 0.30, blue: 0.78)
                                                : Color(red: 0.12, green: 0.58, blue: 0.76))
-                        if isSideStore, let icon = LiveContainerHomeAdapter.builtInSignerIcon(dark: darkIcons) {
+                        if isSideStore && usesBari {
+                            Image(systemName: "signature").font(.title).foregroundStyle(.white)
+                        } else if isSideStore, let icon = LiveContainerHomeAdapter.builtInSignerIcon(dark: darkIcons) {
                             Image(uiImage: icon).resizable().scaledToFill()
                                 .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
                         } else {
@@ -4423,7 +4435,7 @@ struct BloomBoxHomeScreen: View {
         case .wallpaper: customizing = true
         case .apps: openManagement()
         case .settings: openTab(.settings)
-        case .sidestore: openSideStore()
+        case .sidestore: openSigner()
         case .tweaks: storeFocusedApp = nil; tweakStorePresented = true
         }
     }
@@ -4554,7 +4566,7 @@ struct BloomBoxHomeScreen: View {
     }
     private func title(_ key: String, appsByKey: [String: LCAppModel]? = nil) -> String {
         if let rom = romTiles.games.first(where: { BloomBoxROMTiles.key($0) == key }) { return rom.title }
-        if key == Self.sideStoreKey { return "SideStore" }
+        if key == Self.sideStoreKey { return usesBari ? "BariStore" : "SideStore" }
         if let game = huskGames.first(where: { $0.key == key }) { return game.title }
         if key == Self.installKey { return BloomBoxL10n.t("Instalar app") }
         if key == Self.tweakStoreKey { return "Tweak Store" }

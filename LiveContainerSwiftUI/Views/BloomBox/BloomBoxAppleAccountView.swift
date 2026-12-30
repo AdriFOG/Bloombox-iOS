@@ -41,7 +41,15 @@ struct BloomBoxAppleAccountView: View {
         }
     }
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if onNext == nil && BBSigner.current == .bari {
+            BBBariTools()
+        } else {
+            legacyAccount
+        }
+    }
+
+    private var legacyAccount: some View {
         ZStack {
             (scheme == .dark ? Color(red: 0.042, green: 0.045, blue: 0.063) : Color(red: 0.977, green: 0.973, blue: 0.985)).ignoresSafeArea()
             RadialGradient(colors: [tint.opacity(0.17), .clear], center: .topLeading, startRadius: 0, endRadius: 470)
