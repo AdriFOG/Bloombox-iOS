@@ -1,0 +1,220 @@
+"""In-process adapter, private to the BloomBari extension. No shell or command strings."""
+import json
+import os
+from pathlib import Path
+import queue
+import sys
+import threading
+from urllib.parse import urlsplit
+
+import _bloom_ios as ios
+from versions import Failure, PINS, activate, download, selected, verify
+
+root = None
+loaded = None
+server = None
+events = queue.Queue()
+closing = threading.Event()
+
+
+def interfaces():
+    groups = {}
+    for name, ipv6, address, mask, peer in ios.interfaces():
+        row = groups.setdefault(name, [name + ": flags=1<UP>"])
+        if ipv6:
+            row.append("\tinet6 " + address)
+        else:
+            row.append("\tinet " + address + (" --> " + peer if peer else "") +
+                       (" netmask " + mask if mask else ""))
+    return "\n".join(line for group in groups.values() for line in group), "getifaddrs"
+
+
+class Window:
+    on = True
+    own = None
+
+    def start(self, url):
+        self.on = True
+
+    def state(self):
+        return dict(on=self.on, own=True, edges=True)
+
+    def shown(self):
+        return ios.foreground() and self.on
+
+    def reload(self):
+        events.put({"reload": True})
+
+    def look(self, theme):
+        pass
+
+    def hide_nav(self):
+        return True
+
+    def clear_history(self):
+        return False
+
+    def stop(self, **kwargs):
+        self.on = False
+
+    def end_page(self):
+        return False
+
+
+def open_url(url, hidden_at=None):
+    if urlsplit(url).scheme not in {"https", "clashmi", "shortcuts"} or len(url) > 2048:
+        return False
+    import time
+    events.put({"external": url})
+    for _ in range(32):
+        if not ios.foreground():
+            return True
+        time.sleep(0.125)
+    return False
+
+
+def show_page(url=None):
+    if server is None or (url and url != server.url()):
+        return False
+    events.put(dict(page=server.url()))
+    return True
+
+
+def blocked(*args, **kwargs):
+    raise Failure("Acción no disponible en BloomBox.")
+
+
+def connect():
+    global loaded
+    version = selected(root).get("active")
+    if version not in PINS:
+        raise Failure("Primero descarga BariStore.")
+    if loaded == version:
+        return
+    if loaded or "baristore" in sys.modules:
+        raise Failure("Cierra el panel de firmas y ábrelo de nuevo para cargar la versión seleccionada.")
+    base = root / PINS[version][0]
+    verify(base / "baristore", version)
+    # Import only the verified package, never other names from writable storage.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("baristore", base / "baristore/__init__.py")
+    package = importlib.util.module_from_spec(spec)
+    sys.modules["baristore"] = package
+    spec.loader.exec_module(package)
+    if package.VERSION != version:
+        raise Failure("La versión instalada no coincide.")
+    from baristore import ashell, awake, main, modules, update, validate
+    from baristore.pairing import netinfo
+    from baristore import app, install, web
+    from PIL import Image
+    import cryptography.hazmat.bindings._rust
+    validate.check(str(base / "baristore"))
+    netinfo.run_ifconfig = interfaces
+    ashell.app_name = lambda: "BloomBox"
+    ashell.languages = lambda: languages
+    ashell.ios_version = lambda: os_version
+    ashell.show_page = ashell.show_browser = show_page
+    ashell.open_url = open_url
+    ashell.is_foreground = ios.foreground
+    ashell.progress = lambda done, total, text="": events.put(dict(message=text)) is None
+    # Never copy upstream diagnostics or account data to the system clipboard.
+    ashell.copy = lambda text: False
+    ashell._run = blocked
+    main.read_line = lambda: ""
+    main.say = lambda *args, **kw: None
+    # No silent audio loop. The pairing page starts PiP from the user's tap.
+    awake.hold = lambda: (lambda: None)
+    modules.safe_mode()
+    update.newer_available = lambda: None
+    update.download_and_replace = blocked
+    app.App.give_certificate = lambda *args: False
+    install.reads_pairing_file = lambda kind: False
+    install.place_pairing_file = blocked
+    original = web.action
+
+    def constrained(instance, request, window):
+        action = request.get("action")
+        if (action in {"update", "export_pairing", "save_export", "lc_certificate",
+                       "place_pairing", "export_certificate", "link", "window_shows",
+                       "add_home", "sidestore", "jit", "lc_install", "lc_install_local",
+                       "script_add", "report", "copy"}
+                or action == "modules" and request.get("op") != "model"):
+            return {"ok": False, "message": "Esta acción está bloqueada en BloomBox."}
+        return original(instance, request, window)
+
+    web.action = constrained
+    loaded = version
+
+
+def page():
+    global server
+    connect()
+    from baristore import app, held, main, web
+    if server is None:
+        main.local_network_first()
+        held.start()
+        instance = app.App()
+        window = web.Web(instance, main.free_port(None), os.urandom(32).hex(), closing.set, Window())
+        window.start()
+        server = window
+        threading.Thread(target=window.watch, daemon=True).start()
+        instance.refresh_catalog()
+    return {"page": server.url()}
+
+
+def close_page():
+    global server
+    if server:
+        if server.app.busy():
+            raise Failure("Espera a que termine la operación o cancélala en la página.")
+        server.stop()
+        server.app._drop_session(wait=False)
+        server = None
+    closing.clear()
+    while not events.empty():
+        events.get_nowait()
+    return {"closed": True}
+
+
+def status():
+    return dict(selected(root), versions=list(PINS), running=loaded)
+
+
+def command(r):
+    global root, languages, os_version
+    op = r["op"]
+    if op == "initialize":
+        root = Path(r["root"])
+        os_version, languages = r["ios"], r["languages"]
+        os.environ["BARISTORE_HOME"] = str(root / "Data")
+        (root / "Data").mkdir(mode=0o700, exist_ok=True)
+        return status()
+    if op == "poll":
+        if closing.is_set():
+            return close_page()
+        return events.get_nowait() if not events.empty() else {}
+    if op == "close":
+        return close_page()
+    if op == "page":
+        return page()
+    if server:
+        raise Failure("Cierra la página para continuar.")
+    if op == "approve" and r.get("version") in PINS:
+        download(root, r["version"])
+        return status()
+    if op == "rollback":
+        activate(root, selected(root).get("previous"))
+        return status()
+    raise Failure("Acción desconocida.")
+
+
+def dispatch(json_request):
+    try:
+        return json.dumps(command(json.loads(json_request)))
+    except Failure as exc:
+        return json.dumps(dict(error=str(exc)))
+    except ImportError as exc:
+        return json.dumps(dict(error="Falta un componente de iOS: " + (exc.name or "Python")))
+    except Exception as exc:
+        # Never return arbitrary exceptions, file names, local tokens or tracebacks.
+        return json.dumps(dict(error="BariStore no pudo completar la operación (" + type(exc).__name__ + ")."))

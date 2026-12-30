@@ -633,6 +633,10 @@ struct BloomBoxModulesPanel: View {
             if module == .experimental {
                 VStack(alignment: .leading, spacing: 12) {
                     BloomClassicExperimentsHeading()
+                    if #available(iOS 17.4, *) {
+                        BBSigningAccess()
+                        Divider()
+                    }
                     NavigationLink {
                         BloomRuntimeView()
                     } label: {
@@ -1408,3 +1412,22 @@ private struct BloomBoxConnectivityRow: View {
     }
 }
 
+
+private struct BBSigningAccess: View {
+    @State private var presenting = false
+    var body: some View {
+        Button { presenting = true } label: {
+            Label("BariStore · Firma y renovación", systemImage: "signature")
+                .font(.headline)
+        }
+        .accessibilityIdentifier("bloombox.bari.open")
+        .fullScreenCover(isPresented: $presenting) { BBSigningPanel().ignoresSafeArea() }
+        Text("Abre el panel protegido de BloomBox. Para emparejar necesitas Wi-Fi y la VPN local.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+private struct BBSigningPanel: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController { BBFirmas.panel() }
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+}

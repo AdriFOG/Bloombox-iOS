@@ -238,7 +238,7 @@
 	<key>NSContactsUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>The guest app is requesting for this permission.</string>
+	<string>BloomBox usa Face ID para proteger las firmas y las apps bloqueadas. Las apps invitadas también pueden solicitarlo.</string>
 	<key>NSFallDetectionUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSGKFriendListUsageDescription</key>
@@ -254,7 +254,7 @@
 	<key>NSIdentityUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>BloomBox utiliza la red local para emparejar este iPhone y habilitar JIT en aplicaciones ejecutadas dentro de BloomBox.</string>
+	<string>BloomBox usa la red local para el emparejamiento, la instalación y la renovación con BariStore y para JIT.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSLocationDefaultAccuracyReduced</key>

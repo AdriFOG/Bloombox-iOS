@@ -12,5 +12,8 @@ export archive_path="$work/BloomBox.xcarchive"
 xcodebuild archive -archivePath "$archive_path" -scheme LiveContainer \
     -project LiveContainer.xcodeproj -sdk iphoneos -arch arm64 -configuration Release \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+if [ "${BLOOM_BARI:-0}" = 1 ]; then
+    python3.13 -IB Bari/build.py "$archive_path/Products/Applications/LiveContainer.app"
+fi
 sh .github/build_github.sh
 echo "Local archive retained at $archive_path"

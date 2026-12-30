@@ -11,6 +11,7 @@
 #include "Utilities/LCUtils.h"
 #include "Utilities/unarchive.h"
 #include "BloomRuntime/BRPython.h"
+#include "BloomRuntime/BBFirmas.h"
 #include "Utilities/BloomBoxArchive.h"
 #include "Utilities/BloomBoxDownloadArchive.h"
 #include "../MultitaskSupport/AppSceneViewController.h"
