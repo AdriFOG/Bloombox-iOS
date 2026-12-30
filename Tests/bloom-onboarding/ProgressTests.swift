@@ -17,6 +17,7 @@ struct ProgressTests {
                 var state = BBWizardProgress(step: step, provider: provider)
                 state.selectedTheme = "YellowBowser"
                 state.importantAlerts = true
+                state.automaticDownloads = step == .wifi ? true : nil
                 state.save(in: defaults, preview: false)
                 BBWizardProgress().save(in: defaults, preview: true)
                 precondition(restore(provider) == state)

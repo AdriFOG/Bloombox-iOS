@@ -31,6 +31,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
+      - name: Check onboarding, settings and storage with synthetic files
+        run: |
+          set -euo pipefail
+          python3 Tests/bloom-onboarding/test_signer_ui.py
+          python3 Tests/bloom-onboarding/test_wizard_ui.py
+          python3 Tests/bloom-onboarding/test_settings_ui.py
+          python3 Tests/bloom-storage/test_storage_ui.py
+          swiftc LiveContainerSwiftUI/Views/BloomBox/BBWizardProgress.swift Tests/bloom-onboarding/ProgressTests.swift -o "$RUNNER_TEMP/wizard"
+          "$RUNNER_TEMP/wizard"
+          swiftc LiveContainerSwiftUI/Models/BloomStorage{Scan,Cleanup}.swift Tests/bloom-storage/StorageFixtures.swift -o "$RUNNER_TEMP/storage"
+          "$RUNNER_TEMP/storage"
       - name: Compile protected signing panel and check guest routing
         run: |
           set -euo pipefail
