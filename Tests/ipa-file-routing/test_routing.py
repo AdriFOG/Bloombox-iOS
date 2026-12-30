@@ -80,4 +80,10 @@ assert "LCUtils.openSideStore(delegate: self)" in app_list
 assert '"Instalar dentro de BloomBox" = "Install in BloomBox";' in en
 assert '"Instalar con SideStore" = "Install with SideStore";' in en
 assert "guard !submitted, bariDestination == nil" in app_list
+files = (ROOT / "Bari/Files.swift").read_text()
+assert 'NSFileCoordinator().coordinate(readingItemAt: source' in files
+assert 'try input.read(upToCount:' in files and 'count == expected' in files
+assert 'com.bloombox.ipa-bytes' in panel and 'com.bloombox.ipa-bytes' in bridge
+assert 'if let copy = unclaimedIPA' in app_list.split('.sheet(item: $receivedIPA, onDismiss: {')[1].split('}) { request')[0]
+assert app_list.count("unclaimedCopy = nil") == 2
 print("PASS: Files IPA routing, direct SideStore IPA deep link without Share sheet, and English labels")

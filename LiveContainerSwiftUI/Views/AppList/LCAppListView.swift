@@ -62,6 +62,8 @@ enum BloomBoxSideStoreHandoff {
             let dir = fm.temporaryDirectory.appendingPathComponent("BloomBoxSideStoreHandoff", isDirectory: true)
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let destination = dir.appendingPathComponent(UUID().uuidString + ".ipa")
+            var handedOff = false
+            defer { if !handedOff { try? fm.removeItem(at: destination) } }
             var coordinationError: NSError?
             var copyError: Error?
             NSFileCoordinator().coordinate(readingItemAt: original, options: [], error: &coordinationError) { source in
@@ -79,6 +81,7 @@ enum BloomBoxSideStoreHandoff {
             guard size > 0 else { throw CocoaError(.fileReadCorruptFile) }
             // Do not remove this file when the sheet closes: SideStore's document
             // import can complete only after BloomBox has gone to background.
+            handedOff = true
             return destination
         }.value
     }
@@ -94,6 +97,7 @@ private struct BloomBoxIPAOpenSheet: View {
     var isAPK = false
     var hasHusk = false
     var nativeOnly = false
+    @Binding var unclaimedCopy: URL?
     @State private var sideStoreIPA: URL?
     @State private var sideStoreHandoffError: String?
     private enum BariDestination: String, Identifiable {
@@ -146,6 +150,7 @@ private struct BloomBoxIPAOpenSheet: View {
                         .font(.headline)
                     Button {
                         if let stagedIPA = sideStoreIPA {
+                            unclaimedCopy = nil
                             submitted = true
                             installInBloomBox(stagedIPA)
                         }
@@ -175,6 +180,7 @@ private struct BloomBoxIPAOpenSheet: View {
                     } else if sideStoreIPA != nil {
                         Button {
                             guard !submitted, let staged = sideStoreIPA else { return }
+                            unclaimedCopy = nil
                             submitted = true
                             installWithSideStore(staged)
                         } label: {
@@ -236,15 +242,15 @@ private struct BloomBoxIPAOpenSheet: View {
         .fullScreenCover(item: $bariDestination) { destination in
             BBSigningPanel(route: destination.rawValue, package: sideStoreIPA).ignoresSafeArea()
         }
-        .onDisappear {
-            guard !submitted, bariDestination == nil, let copy = sideStoreIPA,
-                  copy.deletingLastPathComponent().lastPathComponent == "BloomBoxSideStoreHandoff" else { return }
-            try? FileManager.default.removeItem(at: copy)
-        }
         .task(id: fileURL) {
+            guard !submitted, bariDestination == nil else { return }
             if !isAPK {
                 if let preparedIPA { sideStoreIPA = preparedIPA }
                 else { await prepareSideStoreShare() }
+                if let copy = sideStoreIPA, !submitted,
+                   copy.deletingLastPathComponent().lastPathComponent == "BloomBoxSideStoreHandoff" {
+                    unclaimedCopy = copy
+                }
             }
         }
     }
@@ -252,7 +258,12 @@ private struct BloomBoxIPAOpenSheet: View {
     @MainActor private func prepareSideStoreShare() async {
         guard !isAPK, sideStoreIPA == nil else { return }
         do {
-            sideStoreIPA = try await BloomBoxSideStoreHandoff.prepareFile(fileURL)
+            let copy = try await BloomBoxSideStoreHandoff.prepareFile(fileURL)
+            guard !Task.isCancelled else {
+                try? FileManager.default.removeItem(at: copy)
+                return
+            }
+            sideStoreIPA = copy
         } catch {
             sideStoreHandoffError = error.localizedDescription
         }
@@ -394,6 +405,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var showSigningPanel = false
     @AppStorage(BBSigner.key) private var appListSigner = ""
     private var appListUsesBari: Bool { appListSigner == BBSigner.bari.rawValue }
+    @State private var unclaimedIPA: URL?
     @State private var receivedIPA: BloomBoxReceivedIPA?
     @State private var mediaBloomStagedFolder: URL?
     @State var errorShow = false
@@ -1465,6 +1477,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         })
         .fullScreenCover(isPresented: $showSigningPanel) { BBSigningPanel().ignoresSafeArea() }
         .sheet(item: $receivedIPA, onDismiss: {
+            // A full-screen Firmas panel may make the chooser disappear temporarily.
+            // Release its private copy only once the chooser actually closes.
+            if let copy = unclaimedIPA {
+                unclaimedIPA = nil
+                try? FileManager.default.removeItem(at: copy)
+            }
             if let folder = mediaBloomStagedFolder {
                 try? FileManager.default.removeItem(at: folder)
                 mediaBloomStagedFolder = nil
@@ -1505,7 +1523,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 },
                 dismiss: { receivedIPA = nil },
                 preparedIPA: request.prepared,
-                isAPK: isAPK, hasHusk: husk != nil, nativeOnly: request.nativeOnly
+                isAPK: isAPK, hasHusk: husk != nil, nativeOnly: request.nativeOnly,
+                unclaimedCopy: $unclaimedIPA
             )
         }
     }

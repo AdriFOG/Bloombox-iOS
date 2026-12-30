@@ -198,17 +198,34 @@ final class SigningModel: ObservableObject {
         busy = true
         message = ""
         let token = UUID().uuidString
+        var phase = provider == nil ? "Abrir el archivo de Archivos o iCloud" : "Recibir la copia de BloomBox"
         do {
             if let provider {
-                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, failure in
-                        // The temporary URL is valid only inside this callback.
-                        do {
-                            if let failure { throw failure }
-                            guard let url else { throw CocoaError(.fileReadUnknown) }
-                            try LocalFiles.stage(url, token: token, representation: true)
-                            continuation.resume()
-                        } catch { continuation.resume(throwing: error) }
+                do {
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, failure in
+                            do {
+                                if let failure { throw failure }
+                                guard let url else { throw CocoaError(.fileReadUnknown) }
+                                try LocalFiles.stage(url, token: token, representation: true)
+                                continuation.resume()
+                            } catch { continuation.resume(throwing: error) }
+                        }
+                    }
+                } catch {
+                    let bytes = "com.bloombox.ipa-bytes"
+                    guard provider.hasItemConformingToTypeIdentifier(bytes) else { throw error }
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        _ = provider.loadDataRepresentation(forTypeIdentifier: bytes) { data, failure in
+                            do {
+                                if let failure { throw failure }
+                                guard let data, !data.isEmpty, data.count <= 24 * 1024 * 1024 else {
+                                    throw CocoaError(.fileReadCorruptFile)
+                                }
+                                try LocalFiles.write(token: token) { try $0.write(contentsOf: data) }
+                                continuation.resume()
+                            } catch { continuation.resume(throwing: error) }
+                        }
                     }
                 }
             } else if let source {
@@ -216,13 +233,20 @@ final class SigningModel: ObservableObject {
                     try LocalFiles.stage(source, token: token)
                 }.value
             } else { throw CocoaError(.fileNoSuchFile) }
+            phase = "Revisar el contenido de la IPA"
             let reply = try await Engine.request(["op":"inspect", "token":token])
             if reply.package == nil, let url = try? LocalFiles.location("Inbox", token: token) {
                 try? FileManager.default.removeItem(at: url)
             }
             receive(reply)
             if reply.fallback == true { receive(try await Engine.request(["op":"page"])) }
-        } catch { self.error = "No se pudo leer la IPA. Elige un archivo .ipa o .tipa." }
+        } catch {
+            if let staged = try? LocalFiles.location("Inbox", token: token) {
+                try? FileManager.default.removeItem(at: staged)
+            }
+            let failure = error as NSError
+            self.error = "\(phase) falló (\(failure.domain) \(failure.code)). Comprueba la descarga en Archivos y el espacio libre. Puedes volver a elegir la IPA en Firmas."
+        }
         busy = false
     }
 

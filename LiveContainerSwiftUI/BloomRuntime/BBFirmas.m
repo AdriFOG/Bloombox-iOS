@@ -179,6 +179,7 @@
     NSURL *file = self.package;
     if (file.isFileURL && [file.pathExtension.lowercaseString isEqualToString:@"ipa"]) {
         NSItemProvider *archive = [NSItemProvider new];
+        archive.suggestedName = @"BloomBox.ipa";
         [archive registerFileRepresentationForTypeIdentifier:@"com.bloombox.ipa-archive"
                                                   fileOptions:0
                                                    visibility:NSItemProviderRepresentationVisibilityAll
@@ -186,6 +187,20 @@
             complete(file, NO, nil);
             return nil;
         }];
+        // Some providers cannot vend a temporary URL across the extension boundary.
+        // Keep larger archives on the streaming path to limit extension memory.
+        NSNumber *length = nil;
+        [file getResourceValue:&length forKey:NSURLFileSizeKey error:nil];
+        if (length.longLongValue > 0 && length.longLongValue <= 24 * 1024 * 1024) {
+            [archive registerDataRepresentationForTypeIdentifier:@"com.bloombox.ipa-bytes"
+                visibility:NSItemProviderRepresentationVisibilityAll
+                loadHandler:^NSProgress *(void (^complete)(NSData *, NSError *)) {
+                    NSError *error = nil;
+                    NSData *data = [NSData dataWithContentsOfURL:file options:NSDataReadingMappedIfSafe error:&error];
+                    complete(data, error);
+                    return nil;
+                }];
+        }
         item.attachments = @[self.ticket, archive];
     }
     [self.service instantiateViewControllerWithInputItems:@[item] connectionHandler:^(NSUUID *uuid, UIViewController *remote, NSError *error) {
