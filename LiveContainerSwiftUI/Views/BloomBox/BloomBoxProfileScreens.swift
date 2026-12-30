@@ -16,6 +16,8 @@ struct BloomBoxWizardFlowView: View {
     @State private var photo: UIImage?
     @State private var restoredCheckpoint = false
     @State private var finishing = false
+    @State private var prepareBari = false
+    @Environment(\.colorScheme) private var wizardScheme
 
     var body: some View {
         Group {
@@ -58,20 +60,13 @@ struct BloomBoxWizardFlowView: View {
                     onBack: { go(.jit) },
                     onFinish: { go(.wifi) }
                 )
-            case .wifi:
-                preference("Solo mediante Wi-Fi", "Limita el uso de datos móviles si activas las descargas en Ajustes.",
-                           $progress.wifi, back: .theme, next: .alerts)
-            case .alerts:
-                preference("Avisos importantes", "Si activas los avisos, iOS te pedirá permiso al terminar.",
-                           $progress.importantAlerts, back: .wifi, next: .experimental)
-            case .experimental:
-                preference("Avisos de versiones de prueba", "Incluye versiones Beta y Nightly en los avisos de actualización.",
-                           $progress.experimental, back: .alerts, next: .stores)
+            case .wifi, .alerts, .experimental:
+                preferences
             case .stores:
                 BBWizardStoreChoice(bloom: $progress.showBloomCatalog, accretion: $progress.showAccretionCatalog,
                                     acknowledged: $progress.externalAcknowledged, isPreview: isPreview,
                                     tint: BloomBoxWizardPalette.color(accentHex),
-                                    onBack: { go(.experimental) }, onNext: { go(.launcher) })
+                                    onBack: { go(.wifi) }, onNext: { go(.launcher) })
             case .launcher:
                 BloomBoxWizardLauncherChoiceView(
                     selection: $progress.selectedLauncher, autoGameBox: $progress.autoGameBox, accentHex: accentHex,
@@ -100,7 +95,7 @@ struct BloomBoxWizardFlowView: View {
                             }
                             let updater = BloomBoxUpdater.shared
                             updater.autoInstallStable = false
-                            updater.autoDownload = false
+                            updater.autoDownload = progress.automaticDownloads ?? false
                             updater.wifiOnly = progress.wifi
                             updater.notifyBeta = progress.experimental
                             updater.notifyNightly = progress.experimental
@@ -116,7 +111,24 @@ struct BloomBoxWizardFlowView: View {
                 )
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            switch progress.step {
+            case .provider, .network, .account, .wifi, .alerts, .experimental, .stores:
+                ZStack {
+                    wizardScheme == .dark ? Color(red: 0.042, green: 0.045, blue: 0.063) :
+                        Color(red: 0.977, green: 0.973, blue: 0.985)
+                    RadialGradient(colors: [BloomBoxWizardPalette.color(accentHex).opacity(0.16), .clear],
+                                   center: .topLeading, startRadius: 12, endRadius: 620)
+                    BloomBoxWizardAmbientSymbols(isDark: wizardScheme == .dark, accentHex: accentHex)
+                }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            default: EmptyView()
+            }
+        }
         .id(progress.step)
+        .fullScreenCover(isPresented: $prepareBari) {
+            BBSigningPanel(route: "setup").ignoresSafeArea()
+        }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: progress.step)
         .onChange(of: progress) { value in
             if restoredCheckpoint && !finishing { value.save(in: .standard, preview: isPreview) }
@@ -131,10 +143,14 @@ struct BloomBoxWizardFlowView: View {
                 Text("¿Con qué quieres firmar tus apps?").font(.title.bold())
                 Text("BariStore usa un panel protegido. SideStore conserva el flujo anterior.")
                 BBSignerChoices(selection: $signer)
+                if signer == .bari && !isPreview {
+                    Text("Al continuar, desbloquea Firmas. BloomBox descargará la última versión verificada de BariStore desde GitHub (barismd) si hace falta.").font(.callout)
+                }
                 Button {
                     if !isPreview { BBSigner.choose(signer) }
                     progress.provider = signer.rawValue
                     go(.network)
+                    prepareBari = signer == .bari && !isPreview
                 } label: {
                     Text("Continuar").frame(maxWidth: .infinity, minHeight: 40)
                 }.buttonStyle(.borderedProminent)
@@ -145,18 +161,31 @@ struct BloomBoxWizardFlowView: View {
         }
     }
 
-    private func preference(_ title: String, _ detail: String, _ value: Binding<Bool>,
-                            back: BBWizardProgress.Step, next: BBWizardProgress.Step) -> some View {
+    private var preferences: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 22) {
                 Text("07 / 09").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                Toggle(title, isOn: value).font(.headline)
-                Text(detail).foregroundStyle(.secondary)
-                Button("Continuar") { go(next) }.buttonStyle(.borderedProminent)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                Text("Actualizaciones y avisos").font(.largeTitle.bold())
+                VStack(alignment: .leading, spacing: 16) {
+                    Toggle("Descargar actualizaciones de BloomBox", isOn: Binding(
+                        get: { progress.automaticDownloads ?? false },
+                        set: { progress.automaticDownloads = $0 }))
+                    Toggle("Solo mediante Wi-Fi", isOn: $progress.wifi)
+                    Text("Se aplica a las descargas de BloomBox. Tú decides cuándo instalar.").font(.footnote).foregroundStyle(.secondary)
+                    Divider()
+                    Toggle("Avisos importantes", isOn: $progress.importantAlerts)
+                    Toggle("Avisos de versiones de prueba", isOn: $progress.experimental)
+                    Text("Incluye las versiones Beta y Nightly en los avisos de actualización.").font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(18).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+                Button { go(.stores) } label: {
+                    Text("Continuar").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                     .accessibilityIdentifier("bloombox.wizard.preference.next")
-                Button("Atrás") { go(back) }
-            }.padding(24)
-        }
+                Button("Atrás") { go(.theme) }.frame(maxWidth: .infinity)
+            }.padding(22)
+        }.tint(BloomBoxWizardPalette.color(accentHex))
     }
 
     @MainActor private func completeProfile() {

@@ -17,7 +17,7 @@ struct BBWizardNetworkView: View {
                     .accessibilityIdentifier("bloombox.wizard.network.status")
                 Text("Si falta la conexión, elige una red en Ajustes de iOS → Wi-Fi y vuelve aquí.")
                 Text(signer == .bari
-                     ? "Para revisar la VPN, abre BariStore → VPN local. Sigue las indicaciones del panel."
+                     ? "Para renovar, activa la VPN local. Puedes usar Wi-Fi o elegir datos móviles. Si BariStore pide modo avión, actívalo y pulsa Check. Vuelve a desactivarlo al terminar."
                      : "Antes de renovar con SideStore, revisa la VPN local en sus ajustes de conexión.")
                 Label("VPN sin verificar. Comprueba en iOS que esté conectada cuando el firmador la necesite.", systemImage: "info.circle")
                     .font(.callout).foregroundStyle(.secondary)
@@ -67,7 +67,7 @@ struct BBWizardAccountView: View {
                 }
                 Text("Puedes hacerlo después en Ajustes → Configuración avanzada → Firmador.")
                     .font(.footnote).foregroundStyle(.secondary)
-                Button("Continuar", action: onNext).buttonStyle(.bordered)
+                Button("Continuar", action: onNext).buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("bloombox.wizard.account.next")
                 Button("Atrás", action: onBack).buttonStyle(.plain)
             }.buttonStyle(.borderedProminent).padding(24)

@@ -13,6 +13,7 @@ struct BBWizardProgress: Codable, Equatable {
     var selectedLauncher = "minimal"
     var autoGameBox = false
     var wifi = true
+    var automaticDownloads: Bool?
     var importantAlerts = false
     var experimental = false
     var showBloomCatalog = true

@@ -23,4 +23,9 @@ assert "usesInterfaceType(.wifi)" in account and "monitor?.cancel()" in account
 assert account.count(".disabled(isPreview)") == 2
 for call in ["BloomBoxAppleAccount.state(", "recoverIfMissing(", "runApp(", "URLSession", "SecItem"]:
     assert call not in flow + account
+assert "case .wifi, .alerts, .experimental:" in flow and "go(.alerts)" not in flow
+assert "go(.experimental)" not in flow and "go(.stores)" in flow
+assert "BloomBoxWizardAmbientSymbols(isDark: wizardScheme" in flow
+assert "prepareBari = signer == .bari && !isPreview" in flow
+assert 'BBSigningPanel(route: "setup")' in flow
 print("PASS first launch, welcome, profile, provider, network, manual account, RAM and JIT entry")

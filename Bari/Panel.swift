@@ -98,8 +98,27 @@ final class SigningModel: ObservableObject {
     var bookmark: String?
     var initialRequestHandled = false
 
+    var preparing: Bool {
+        let item = context?.inputItems.first as? NSExtensionItem
+        return item?.userInfo?["BloomDestination"] as? String == "setup"
+    }
+
+    func prepareLatest() async {
+        guard unlocked, preparing, !restart, !working, !busy,
+              let latest = versions.max(by: { $0.compare($1, options: .numeric) == .orderedAscending }),
+              (active?.compare(latest, options: .numeric) ?? .orderedAscending) == .orderedAscending
+        else { return }
+        await run("approve", ["version": latest])
+    }
+
     func routeAfterUnlock() async {
-        guard !initialRequestHandled, unlocked, active != nil, !restart else { return }
+        guard !initialRequestHandled, unlocked, !restart else { return }
+        if preparing {
+            initialRequestHandled = true
+            await prepareLatest()
+            return
+        }
+        guard active != nil else { return }
         initialRequestHandled = true
         let item = context?.inputItems.first as? NSExtensionItem
         let route = item?.userInfo?["BloomDestination"] as? String ?? "panel"
@@ -358,6 +377,20 @@ struct SigningPanel: View {
                     LocalPage(url: url, model: model).id(model.generation)
                 } else if model.working {
                     SigningProgress(model: model)
+                } else if model.unlocked && model.preparing {
+                    VStack(spacing: 18) {
+                        if model.busy {
+                            ProgressView("Descargando y verificando BariStore…")
+                        } else if let version = model.active, model.versions.isEmpty || model.restart {
+                            Label("BariStore \(version) listo", systemImage: "checkmark.shield")
+                                .font(.title2.bold())
+                            Text("Continúa para revisar la conexión e iniciar sesión.")
+                            Button("Continuar") { model.finish() }.buttonStyle(.borderedProminent)
+                        } else {
+                            Text("Comprueba la conexión para descargar BariStore desde GitHub · barismd.")
+                            Button("Reintentar") { Task { await model.prepareLatest() } }
+                        }
+                    }.padding(24)
                 } else if model.unlocked {
                     Form {
                         Section {
@@ -437,7 +470,7 @@ struct SigningPanel: View {
             .disabled(model.busy)
         }
         .interactiveDismissDisabled()
-        .task(id: model.unlocked ? model.active : nil) {
+        .task(id: model.unlocked ? (model.active ?? "setup") : nil) {
             await model.routeAfterUnlock()
         }
         .onReceive(tick) { _ in Task { await model.poll() } }
