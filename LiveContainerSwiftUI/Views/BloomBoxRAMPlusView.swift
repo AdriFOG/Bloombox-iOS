@@ -345,35 +345,109 @@ struct BloomBoxRAMPlusView: View {
     }
 
     private var bariRAM: some View {
-        Form {
-            Section("Instalación actual") {
-                if ram.validation.confirmed {
-                    Label("RAM+ activa en BloomBox", systemImage: "checkmark.seal.fill")
-                        .foregroundStyle(.green)
-                } else {
-                    Label("RAM+ sin confirmar", systemImage: "questionmark.circle")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Memoria ampliada", systemImage: "cpu")
+                        .font(.system(size: 27, weight: .bold, design: .rounded))
+                    Text("Comprueba el permiso de memoria ampliada de esta instalación. RAM+ no añade memoria física.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
-                check("Permiso del proceso BloomBox", ram.validation.runtimeGranted)
-                check("Permiso incluido en el perfil", ram.validation.profileGranted)
-                check("Perfil vigente", ram.validation.profileCurrent)
-                check("Perfil corresponde a esta app", ram.validation.profileMatches)
-                check("Firma de LiveProcess", ram.extensionSigned)
-                Text("LiveProcess se comprueba por separado. Esta vista puede verificar su firma, pero no el consumo de memoria en otra ventana.")
+                .padding(.top, 10)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("RAM+ · BariStore", systemImage: "bolt.fill")
+                        .font(.system(size: 23, weight: .heavy, design: .rounded))
+                    Text("Gestiona RAM+ desde Firmas.")
+                        .font(.subheadline)
+                    BBPanelLink("Actualizar o firmar con RAM+", "signature", "ram")
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    LinearGradient(colors: [Color(red: 0.02, green: 0.36, blue: 0.16),
+                                            Color(red: 0.10, green: 0.80, blue: 0.31),
+                                            Color(red: 0.02, green: 0.36, blue: 0.16)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 25, style: .continuous)
+                )
+                .foregroundStyle(Color.white)
+
+                ramActionTile(
+                    title: "Comprobar RAM+",
+                    subtitle: "Volver a comprobar esta instalación",
+                    symbol: "checkmark.shield.fill",
+                    tint: Color(red: 0.22, green: 0.52, blue: 0.96),
+                    secondary: Color(red: 0.08, green: 0.19, blue: 0.48)
+                ) { ram.refresh() }
+                .accessibilityIdentifier("bloombox.ram.bariRefresh")
+
+                ramConsole
+                ramCurrentStatus
+
+                DisclosureGroup("Validaciones de esta instalación") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        check("Permiso del proceso BloomBox", ram.validation.runtimeGranted)
+                        check("Permiso incluido en el perfil", ram.validation.profileGranted)
+                        check("Perfil vigente", ram.validation.profileCurrent)
+                        check("Perfil corresponde a esta app", ram.validation.profileMatches)
+                        check("Firma de LiveProcess", ram.extensionSigned)
+                        Text("LiveProcess se comprueba por separado. Esta vista puede verificar su firma, pero no el consumo de memoria en otra ventana.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 12)
+                }
+                .font(.subheadline)
+                .padding(16)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                .accessibilityIdentifier("bloombox.ram.validations")
+
+                GroupBox("Increased Memory Limit · BariStore") {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("1. Respalda tus datos. Elige la IPA completa de esta edición y usa el mismo equipo de Apple. BariStore pedirá RAM+ al firmar. Los perfiles individuales pueden ocupar App IDs.")
+                        Text("2. Elige Actualizar para confirmar la instalación después de firmar. iOS puede cerrar BloomBox. También puedes guardar la copia con Solo firmar. No desinstales BloomBox.")
+                        Text("3. Abre BloomBox de nuevo y comprueba aquí que iOS aplicó el permiso. Una IPA firmada todavía no lo activa.")
+                    }
                     .font(.footnote)
-                Button("Volver a comprobar") { ram.refresh() }
+                }
+
+                GroupBox("Otras apps de iOS") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("En Firmas activa Solicitar RAM+ antes de instalar. Revisa el perfil en Registradas por BariStore.")
+                            .font(.footnote)
+                        BBSigningAccess()
+                    }
+                }
+                if let date = ram.checkedAt {
+                    Text(BloomBoxL10n.t("Última comprobación") + ": \(date.formatted(date: .omitted, time: .standard))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
-            Section("Increased Memory Limit · BariStore") {
-                Text("1. Respalda tus datos. Elige la IPA completa de esta edición y usa el mismo equipo de Apple. BariStore pedirá RAM+ al firmar. Los perfiles individuales pueden ocupar App IDs.")
-                BBPanelLink("Actualizar o firmar con RAM+", "signature", "ram")
-                Text("2. Elige Actualizar para confirmar la instalación después de firmar. iOS puede cerrar BloomBox. También puedes guardar la copia con Solo firmar. No desinstales BloomBox.")
-                Text("3. Abre BloomBox de nuevo y comprueba aquí que iOS aplicó el permiso. Una IPA firmada todavía no lo activa.")
+            .padding(20)
+        }
+        .background {
+            ZStack {
+                Color(red: 0.055, green: 0.058, blue: 0.078)
+                RadialGradient(
+                    colors: [BloomBoxWizardPalette.color(BloomBoxProfileStore.active.accentHex).opacity(0.20), .clear],
+                    center: .topTrailing, startRadius: 8, endRadius: 470
+                )
+                BloomBoxWizardAmbientSymbols(
+                    isDark: true, accentHex: BloomBoxProfileStore.active.accentHex
+                )
             }
-            Section("Otras apps de iOS") {
-                Text("En Firmas activa Solicitar RAM+ antes de instalar. Revisa el perfil en Registradas por BariStore.")
-                BBSigningAccess()
-            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .navigationTitle("RAM+")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { ram.refresh() }
         .onChange(of: scenePhase) { state in if state == .active { ram.refresh() } }
     }
@@ -630,7 +704,7 @@ struct BloomBoxRAMPlusView: View {
 
     private var ramCurrentStatus: some View {
         let active = ram.validation.confirmed
-        let processing = ram.activationPending || ram.reinstallBusy
+        let processing = signer != BBSigner.bari.rawValue && (ram.activationPending || ram.reinstallBusy)
         return HStack(spacing: 14) {
             Image(systemName: active ? "checkmark.circle.fill" :
                   (processing ? "hourglass.circle.fill" : "circle.dotted.circle.fill"))
@@ -668,19 +742,21 @@ struct BloomBoxRAMPlusView: View {
         lines.append(validationLine("Perfil vigente", ram.validation.profileCurrent))
         lines.append(validationLine("Identidad de la app", ram.validation.profileMatches))
         lines.append(validationLine("Firma de LiveProcess", ram.extensionSigned))
-        if !ram.activationStatus.isEmpty {
-            lines.append("[INFO] " + BloomBoxL10n.t("Solicitud Apple") + ": \(ram.activationStatus)")
-        }
-        if !ram.activationMessage.isEmpty {
-            lines.append("[INFO] " + BloomBoxL10n.t(ram.activationMessage))
-        }
-        if !ram.reinstallStage.isEmpty {
-            lines.append("[INFO] " + BloomBoxL10n.t("Reinstalación") + ": \(ram.reinstallStage)")
-            if !ram.reinstallMessage.isEmpty {
-                lines.append("[INFO] " + BloomBoxL10n.t(ram.reinstallMessage))
+        if signer != BBSigner.bari.rawValue {
+            if !ram.activationStatus.isEmpty {
+                lines.append("[INFO] " + BloomBoxL10n.t("Solicitud Apple") + ": \(ram.activationStatus)")
             }
+            if !ram.activationMessage.isEmpty {
+                lines.append("[INFO] " + BloomBoxL10n.t(ram.activationMessage))
+            }
+            if !ram.reinstallStage.isEmpty {
+                lines.append("[INFO] " + BloomBoxL10n.t("Reinstalación") + ": \(ram.reinstallStage)")
+                if !ram.reinstallMessage.isEmpty {
+                    lines.append("[INFO] " + BloomBoxL10n.t(ram.reinstallMessage))
+                }
+            }
+            lines.append(contentsOf: externalInstallLogs)
         }
-        lines.append(contentsOf: externalInstallLogs)
         lines.append(BloomBoxL10n.t(ram.validation.confirmed
             ? "[OK] RAM+ verificada en esta instalación"
             : "[INFO] RAM+ aún no confirmada en esta instalación"))
