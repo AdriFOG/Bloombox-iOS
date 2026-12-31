@@ -217,7 +217,15 @@ struct BloomBoxLauncherRootView: View {
         }
         .sheet(isPresented: $showHostRenewal) {
             NavigationView {
-                BBSignerTools()
+                if BBSigner.current == .bari && BBSigner.supported {
+                    BloomSettingsForm {
+                        Section("Renovación") {
+                            BloomProviderButton(.renewal, "Mis aplicaciones", "arrow.clockwise")
+                            Text("En My Apps, pulsa Refresh junto a la app. Si BloomBox no aparece, elige su IPA completa y el mismo equipo de Apple.")
+                            BloomProviderButton(.host, "Renovar BloomBox con una IPA", "arrow.down.app")
+                        }
+                    }
+                } else { BBSignerTools() }
             }.navigationViewStyle(.stack)
         }
         .task(id: hostRenewalReminder.openRequested && canPresentHostRenewal) {

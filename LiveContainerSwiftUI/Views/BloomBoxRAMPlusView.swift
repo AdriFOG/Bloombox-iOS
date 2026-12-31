@@ -359,9 +359,9 @@ struct BloomBoxRAMPlusView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("RAM+ · BariStore", systemImage: "bolt.fill")
                         .font(.system(size: 23, weight: .heavy, design: .rounded))
-                    Text("Gestiona RAM+ desde Firmas.")
+                    Text("Elige la IPA completa en Firmas. Revisa la solicitud de RAM+ y confirma solo si quieres continuar. Al volver, pulsa Comprobar RAM+.")
                         .font(.subheadline)
-                    BBPanelLink("Actualizar o firmar con RAM+", "signature", "ram")
+                    BloomProviderButton(.memory, "Actualizar o firmar con RAM+", "signature")
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))

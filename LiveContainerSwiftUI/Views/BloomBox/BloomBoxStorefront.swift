@@ -1543,6 +1543,12 @@ struct BBExternalDetails: View {
                 }.accessibilityIdentifier("store.external.origin")
                 if allowed, let host = item.origin?.host { BBAppDetailDomain(host: host) }
                 BBAppDetailWarning(message: warning)
+                if allowed, BBSigner.current == .bari, BBSigner.supported,
+                   builtInGate.allows(.bloomBox), let listing = approved,
+                   let id = listing.bundleID, id == item.bundle,
+                   let page = BloomProviderPage.catalog(id) {
+                    BloomCatalogPageLink(url: page)
+                }
                 if allowed { externalReviewActions }
                 if allowed && !item.screenshots.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {

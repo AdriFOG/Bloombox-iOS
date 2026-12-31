@@ -84,6 +84,7 @@ struct LCSettingsView: View {
     private let openPersonalization: ((String) -> Void)?
     private let canOpenThemes: Bool
     private let onClose: (() -> Void)?
+    @State private var openBariAccount = false
     @State private var showAccounts: Bool
     init(openPersonalization: ((String) -> Void)? = nil, canOpenThemes: Bool = false, onClose: (() -> Void)? = nil, startInAdvanced: Bool = false, startInAccounts: Bool = false) {
         _showAccounts = State(initialValue: startInAccounts)
@@ -212,7 +213,13 @@ struct LCSettingsView: View {
             let rainbow = AngularGradient(colors: [.pink, .purple, .blue, .cyan, .green, .yellow, .pink],
                                           center: .center, angle: .degrees(angle))
             glassCard {
-                if accountAvailable {
+                if accountAvailable && usesBari {
+                    Button { openBariAccount = true } label: { profileRow }
+                        .buttonStyle(.plain)
+                        .fullScreenCover(isPresented: $openBariAccount) {
+                            BBSigningPanel(route: BloomProviderPage.account.route).ignoresSafeArea()
+                        }
+                } else if accountAvailable {
                     NavigationLink {
                         BBSignerTools()
                     } label: { profileRow }
@@ -313,7 +320,9 @@ struct LCSettingsView: View {
                         NavigationLink { BloomBoxProfileManagementView().modifier(BloomBoxSettingsBackground()) } label: {
                             Label(BloomBoxL10n.pick("Administrar perfiles", "Manage profiles", useEnglish: BloomBoxL10n.isEnglish), systemImage: "person.2")
                         }
-                        if accountAvailable {
+                        if accountAvailable && usesBari {
+                            BloomProviderButton(.account, "Cuenta Apple", "person.crop.circle")
+                        } else if accountAvailable {
                             NavigationLink {
                                 BBSignerTools()
                             } label: {
@@ -918,9 +927,14 @@ struct LCSettingsView: View {
             return AnyView(ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if accountAvailable {
-                        if usesBari { BBSigningAccess() }
-                        else { SideStoreLink("Mis apps y renovación", "arrow.clockwise", .apps) }
-                        NavigationLink("Gestionar apps y firmas") { BBSignerTools() }
+                        if usesBari {
+                            glassCard { BloomApplicationActions().padding(16) }
+                        } else {
+                            SideStoreLink("Mis apps y renovación", "arrow.clockwise", .apps)
+                            NavigationLink("Gestionar apps y firmas") { BBSignerTools() }
+                        }
+                    } else if usesBari {
+                        Text(BloomProviderStatus.unconfigured.rawValue + " · Revisa el firmador en Configuración avanzada.")
                     }
                     glassCard {
                         BloomHostRenewalCard(bari: usesBari, canOpen: accountAvailable).padding(16)
@@ -1287,45 +1301,54 @@ struct LCSettingsView: View {
 private struct BloomHostRenewalCard: View {
     let bari: Bool
     let canOpen: Bool
-    @AppStorage("BloomBox.Bari.refreshOnApplications") private var automatic = false
-    @AppStorage("BloomBox.Bari.refreshOffered") private var offered = 0.0
-    @State private var refreshing = false
     @State private var expiry: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("BloomBox en este iPhone", systemImage: "iphone").font(.headline)
             if let expiry {
-                Text("Vence el \(expiry.formatted(date: .abbreviated, time: .shortened))")
+                Text((expiry < Date() ? "Caducó el " : "Vence el ") + expiry.formatted(date: .abbreviated, time: .shortened))
                 Text(expiry, style: .relative).font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("No se pudo confirmar la caducidad en este iPhone.").font(.footnote)
+                Text(BloomProviderStatus.unknown.rawValue).font(.footnote)
             }
             if bari && canOpen {
                 Text("Si BloomBox no figura en Mis apps, elige su IPA completa y usa el mismo equipo de Apple. Confirma la actualización en Firmas.").font(.footnote)
-                BBPanelLink("Renovar BloomBox con una IPA", "arrow.down.app", "renewHost")
-                Divider()
-                Toggle("Renovar apps al abrir Aplicaciones", isOn: $automatic)
-                    .accessibilityIdentifier("bloombox.apps.refresh.automatic")
-                Text("Una vez al día, desbloquea Firmas para renovar las apps registradas en BariStore. Mantén la VPN local activa. Con datos móviles, activa el modo avión solo si te lo pide y pulsa Check.").font(.footnote).foregroundStyle(.secondary)
-                Button("Renovar apps ahora") { presentRefresh() }
-                    .accessibilityIdentifier("bloombox.apps.refresh.now")
+                BloomProviderButton(.host, "Renovar BloomBox con una IPA", "arrow.down.app")
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear {
-            expiry = BloomBoxHostRenewalReminder.shared.installedExpiry
-            if bari && canOpen && automatic && Date().timeIntervalSince1970 - offered >= 86400 {
-                presentRefresh()
-            }
-        }
-        .fullScreenCover(isPresented: $refreshing) {
-            BBSigningPanel(route: "refreshRegistered").ignoresSafeArea()
-        }
-    }
-
-    private func presentRefresh() {
-        offered = Date().timeIntervalSince1970
-        refreshing = true
+        .onAppear { expiry = BloomBoxHostRenewalReminder.shared.installedExpiry }
     }
 }
 
+private struct BloomApplicationActions: View {
+    @State private var legacyTools = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Panel de BariStore · " + (BBSigner.supported ? BloomProviderStatus.available.rawValue : BloomProviderStatus.unconfigured.rawValue))
+                .font(.headline)
+            Text("Desbloquea Firmas para continuar. Si no se abre Cuenta, inicia sesión en BariStore → Options → Apple ID.")
+                .font(.footnote).foregroundStyle(.secondary)
+            BloomProviderButton(.account, "Cuenta Apple", "person.crop.circle")
+            BloomProviderButton(.localIPA, "Instalar IPA", "arrow.down.app")
+            Text("En Firmas pulsa Instalar y elige la IPA en Archivos. Si falla, abre BariStore y selecciónala allí. Confirma el firmador y la instalación.")
+                .font(.footnote).foregroundStyle(.secondary)
+            Divider()
+            BloomProviderButton(.apps, "Mis aplicaciones", "square.grid.2x2")
+            BloomProviderButton(.expiry, "Consultar vigencia", "calendar")
+            BloomProviderButton(.renewal, "Renovar aplicaciones", "arrow.clockwise")
+            Text("En My Apps consulta los días restantes. Pulsa Refresh para una app o Refresh all para todas. Si falta una app, consulta su firmador original.")
+                .font(.footnote).foregroundStyle(.secondary)
+            Divider()
+            NavigationLink {
+                BloomBoxRAMPlusView { legacyTools = true }
+            } label: { Label("RAM+", systemImage: "cpu") }
+            .accessibilityIdentifier("bloombox.provider.ram")
+            .sheet(isPresented: $legacyTools) { NavigationView { BBSignerTools() } }
+            NavigationLink { BloomConnectionHelp() } label: {
+                Label("Diagnóstico de conexión", systemImage: "network")
+            }.accessibilityIdentifier("bloombox.provider.connection")
+            NavigationLink("Más opciones de firma") { BBSignerTools() }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

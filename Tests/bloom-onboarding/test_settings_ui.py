@@ -14,10 +14,31 @@ for child in ("BBSignerChoices(", "BBSigningAccess()", "SideStoreLink(", "BBSign
 assert "BloomSettingsForm { minimalAppearanceRows }" in settings
 assert ".listRowBackground(Color.primary.opacity(" in (views / "Settings/BloomSettingsForm.swift").read_text()
 apps = settings.split("case .applications:")[-1].split("case .updates:")[0]
-assert "SideStoreLink(" in apps and "BBSigningAccess()" in apps
+assert "SideStoreLink(" in apps and "BloomApplicationActions()" in apps
 assert ".frame(maxWidth: .infinity, alignment: .leading)" in apps and ".modifier(BloomBoxSettingsBackground())" in apps
 assert "BloomHostRenewalCard(bari: usesBari" in apps
-assert "bari && canOpen && automatic" in settings and "offered >= 86400" in settings
+assert "refreshRegistered" not in settings and "presentRefresh()" not in settings
+assert "BloomProviderPage.account.route" in settings and "if accountAvailable && usesBari" in settings
+assert "BloomBoxRAMPlusView {" in settings and "BloomConnectionHelp()" in settings
+nav = (views / "Settings/BloomProviderNavigation.swift").read_text()
+ram = (views / "BloomBoxRAMPlusView.swift").read_text()
+catalog = (views / "BloomBox/BloomBoxStorefront.swift").read_text()
+launcher = (views / "BloomBox/BloomBoxLauncherRoot.swift").read_text()
+import re
+routes = dict(re.findall(r'case \.(\w+): return "(\w+)"', nav))
+expected = dict(account="account", localIPA="panel", apps="apps", expiry="apps",
+                renewal="apps", host="renewHost", memory="ram", network="loopback", help="help")
+assert routes == expected
+assert "page.present { route in" in nav and "BBSigningPanel(route: target.id)" in nav
+for source, actions in [(settings, ["account","localIPA","apps","expiry","renewal","host"]),
+                        (ram, ["memory"]), (launcher, ["renewal","host"]), (nav, ["network","help"])]:
+    for action in actions:
+        assert "BloomProviderButton(." + action + "," in source
+assert "let listing = approved" in catalog and "id == item.bundle" in catalog
+assert "BloomProviderPage.catalog(id)" in catalog
+assert "ashell://baristore%20open%20app." in nav and "installIPA" not in nav
+assert "ram.refresh()" in ram and "ram.validation.profileCurrent" in ram
+assert "BloomProviderStatus" in nav and "status = .unverified" in nav
 panel = (views.parents[1] / "Bari/Panel.swift").read_text()
 assert 'route == "refreshRegistered"' in panel and 'await run("refresh")' in panel
 assert 'route == "renewHost"' in panel and 'requireHost, let package = reply.package, !package.host' in panel
