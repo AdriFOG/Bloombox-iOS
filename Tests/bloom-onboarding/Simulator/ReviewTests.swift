@@ -11,7 +11,10 @@ final class ReviewTests: XCTestCase {
             let control = app.switches[identifier].firstMatch
             XCTAssertTrue(control.waitForExistence(timeout: 15), identifier)
             if !control.isHittable { app.swipeUp() }
-            control.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            XCTAssertTrue(control.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+            // Tap the center of the switch itself, regardless of the row width.
+            let point = control.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            point.withOffset(CGVector(dx: -26, dy: 0)).tap()
         }
 
         XCTAssertTrue(app.staticTexts["07 / 09"].waitForExistence(timeout: 15))
@@ -25,15 +28,15 @@ final class ReviewTests: XCTestCase {
         XCTAssertTrue(remove.waitForExistence(timeout: 12))
         XCTAssertFalse(remove.isEnabled)
         toggle("bloombox.storage.trash.all")
-        XCTAssertTrue(remove.isEnabled)
+        XCTAssertTrue(remove.wait(for: \.isEnabled, toEqual: true, timeout: 12))
         remove.tap()
         let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancelar", "Cancel"])).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
-        XCTAssertTrue(remove.isEnabled)
+        XCTAssertTrue(remove.wait(for: \.isEnabled, toEqual: true, timeout: 12))
         remove.tap()
         app.buttons["Eliminar definitivamente"].tap()
         XCTAssertTrue(app.staticTexts["Limpieza terminada."].waitForExistence(timeout: 12))
-        XCTAssertFalse(remove.isEnabled)
+        XCTAssertTrue(remove.wait(for: \.isEnabled, toEqual: false, timeout: 12))
     }
 }
