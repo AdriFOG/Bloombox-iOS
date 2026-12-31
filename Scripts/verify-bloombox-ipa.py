@@ -40,6 +40,17 @@ with zipfile.ZipFile(ipa) as archive:
     }.items():
         bundled = app + "StarterThemes/" + theme + ".bbtheme"
         preview = app + "StarterThemes/" + theme + ".jpg"
+        if theme == "YellowBowser":
+            import json
+            manifest = app + "StarterThemes/YellowBowser.json"
+            hashes = json.loads(archive.read(manifest))
+            if any(n.endswith("/YellowBowser.bbtheme") for n in entries):
+                raise SystemExit("Optional theme unexpectedly bundled")
+            if len(hashes) != 9 or any(len(h) != 64 for h in hashes):
+                raise SystemExit("Incomplete optional theme manifest")
+            if not archive.read(preview).startswith(bytes.fromhex("ffd8ff")):
+                raise SystemExit("Missing offline preview")
+            continue
         if bundled not in entries or preview not in entries:
             raise SystemExit("Missing packaged BloomBox starter theme or preview: " + theme)
         if hashlib.sha256(archive.read(bundled)).hexdigest() != sha256:

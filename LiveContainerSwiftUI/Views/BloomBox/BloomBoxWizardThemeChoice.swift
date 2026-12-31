@@ -15,6 +15,11 @@ struct BloomBoxWizardThemeChoiceView: View {
     @AppStorage("BloomBoxPreferredLanguage", store: LiveContainerPreferencesAdapter.defaults)
     private var language = "system"
     @State private var appeared = false
+    @State private var ready = false
+    @State private var completedParts = 0
+    @State private var failed = false
+    @State private var attempt = 0
+    private var needsTheme: Bool { !isPreview && selectedID == BloomStarterDownload.id }
 
     private var spanish: Bool {
         language == "es" || (language == "system" &&
@@ -74,11 +79,22 @@ struct BloomBoxWizardThemeChoiceView: View {
                                   tint: Color(red: 0.96, green: 0.51, blue: 0.74),
                                   defaultTheme: true, index: 0)
                         themeCard(id: "YellowBowser", title: "Yellow Bowser",
-                                  subtitle: BloomBoxL10n.pick("Amarillo, intenso y con personalidad", "Bold, yellow and full of personality", useEnglish: !spanish),
+                                  subtitle: BloomBoxL10n.pick("Descarga opcional · 5,5 MB", "Optional download · 5.5 MB", useEnglish: !spanish),
                                   tint: Color(red: 0.97, green: 0.74, blue: 0.19),
                                   defaultTheme: false, index: 1)
                     }
 
+                    if needsTheme && !ready {
+                        if failed {
+                            Text(spanish ? "No se pudo verificar la descarga. Reintenta o elige Pink Kirby para seguir sin conexión." :
+                                 "Could not verify the download. Retry or choose Pink Kirby to continue offline.")
+                            Button(spanish ? "Reintentar" : "Retry") { attempt += 1 }
+                        } else {
+                            ProgressView(value: Double(completedParts), total: 9) {
+                                Text(spanish ? "Preparando Yellow Bowser · 5,5 MB" : "Preparing Yellow Bowser · 5.5 MB")
+                            }.tint(accent)
+                        }
+                    }
                     if isPreview {
                         Label(BloomBoxL10n.pick("Prueba: no cambiaremos tu tema actual.", "Preview: your current theme won't change.", useEnglish: !spanish),
                               systemImage: "eye")
@@ -107,6 +123,8 @@ struct BloomBoxWizardThemeChoiceView: View {
                             .frame(height: 56)
                             .background(accent, in: RoundedRectangle(cornerRadius: 18))
                         }
+                        .disabled(needsTheme && !ready)
+                        .opacity(needsTheme && !ready ? 0.55 : 1)
                         .accessibilityIdentifier("bloombox.wizard.theme.finish")
                     }
                     .buttonStyle(.plain)
@@ -119,6 +137,18 @@ struct BloomBoxWizardThemeChoiceView: View {
             }
         }
         .onAppear { appeared = true }
+        .task(id: selectedID + String(attempt)) {
+            ready = false
+            failed = false
+            completedParts = 0
+            guard needsTheme else { return }
+            do {
+                _ = try await BloomStarterDownload.prepare { completedParts = $0 }
+                if !Task.isCancelled { ready = true }
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        }
     }
 
     private func themeCard(id: String, title: String, subtitle: String,

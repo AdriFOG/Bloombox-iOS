@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,3 +78,8 @@ if __name__ == "__main__":
     prepare_bowser()
     for preset in EXPECTED:
         verify(preset)
+    if len(sys.argv) == 2:
+        chunks = sorted(SOURCE.glob("YellowBowser.part*"))
+        Path(sys.argv[1]).write_text(json.dumps([
+            hashlib.sha256(p.read_bytes()).hexdigest() for p in chunks
+        ]))

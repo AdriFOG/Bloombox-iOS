@@ -1,6 +1,6 @@
 import Foundation
 
-/// Owner-provided, offline themes. The first-run wizard will reuse these choices.
+/// Owner-provided starter themes. The first-run wizard will reuse these choices.
 struct BloomBoxStarterTheme: Identifiable {
     let id: String
     let title: String
@@ -18,6 +18,10 @@ enum BloomBoxBundledThemes {
 
     static func url(for id: String) -> URL? {
         guard presets.contains(where: { $0.id == id }) else { return nil }
+        if id == BloomStarterDownload.id {
+            let url = BloomStarterDownload.file(in: BloomStarterDownload.folder)
+            return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        }
         return Bundle.main.url(forResource: id, withExtension: "bbtheme",
                                subdirectory: "StarterThemes")
     }
@@ -42,6 +46,9 @@ enum BloomBoxBundledThemes {
             throw BloomBoxThemePackage.ThemeError.invalid("Bundled BloomBox theme is unavailable.")
         }
         let original = try Data(contentsOf: url, options: .mappedIfSafe)
+        if id == BloomStarterDownload.id && BloomStarterDownload.hash(original) != BloomStarterDownload.digest {
+            throw BloomBoxThemePackage.ThemeError.invalid("Download the theme again.")
+        }
         _ = try BloomBoxThemePackage.read(original)
         guard var root = try JSONSerialization.jsonObject(with: original) as? [String: Any],
               var settings = root["settings"] as? [String: Any],
@@ -89,7 +96,8 @@ enum BloomBoxBundledThemes {
         }
 
         let selected = defaults.string(forKey: chosenKey) ?? "KirbyPink"
-        let selectedID = presets.contains(where: { $0.id == selected }) ? selected : "KirbyPink"
+        let selectedID = selected == BloomStarterDownload.id && BloomStarterDownload.verified() != nil
+            ? selected : "KirbyPink"
         let package = try data(for: selectedID)
         let layout = try BloomBoxThemePackage.apply(
             package, defaults: defaults, currentLayout: BloomBoxHomeLayout(),

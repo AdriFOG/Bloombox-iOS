@@ -635,6 +635,8 @@ struct BloomBoxThemeStoreView: View {
     @State private var importing = false
     @State private var loading = false
     @State private var downloading: String?
+    @State private var starterParts = 0
+    @State private var starterRequested = false
     @State private var selected: URL?
     @State private var confirming = false
     @State private var message: String?
@@ -707,16 +709,7 @@ struct BloomBoxThemeStoreView: View {
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 5)
-                                Button(t("Apply", "Aplicar")) {
-                                    if let url = BloomBoxBundledThemes.url(for: preset.id) {
-                                        selected = url
-                                        confirming = true
-                                    } else {
-                                        message = t("This included theme is missing from the build.",
-                                                    "Falta este tema en la compilación.")
-                                    }
-                                }
-                                .buttonStyle(.borderedProminent).controlSize(.small)
+                                starterButton(preset)
                             }
                             .padding(12)
                             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 17))
@@ -804,6 +797,20 @@ struct BloomBoxThemeStoreView: View {
         .navigationViewStyle(.stack)
         .tint(favoriteAccent)
         .preferredColorScheme(.dark)
+        .task(id: starterRequested) {
+            guard starterRequested else { return }
+            defer { starterRequested = false }
+            do {
+                let url = try await BloomStarterDownload.prepare { starterParts = $0 }
+                try Task.checkCancellation()
+                selected = url
+                confirming = true
+            } catch {
+                if !Task.isCancelled {
+                    message = t("Check your connection and retry the download.", "Revisa la conexión y reintenta la descarga.")
+                }
+            }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
             switch result {
             case .success(let url):
@@ -946,6 +953,27 @@ struct BloomBoxThemeStoreView: View {
             throw BloomBoxThemePackage.ThemeError.invalid("Theme verification failed (SHA-256).")
         }
         return assembled
+    }
+
+    private func starterButton(_ preset: BloomBoxStarterTheme) -> some View {
+        let optional = preset.id == BloomStarterDownload.id
+        let url = BloomBoxBundledThemes.url(for: preset.id)
+        return Group {
+            if optional && starterRequested {
+                ProgressView(value: Double(starterParts), total: 9).frame(width: 78)
+            } else {
+                Button(optional && url == nil ? t("Get · 5.5 MB", "Descargar · 5,5 MB") : t("Apply", "Aplicar")) {
+                    if optional {
+                        starterParts = 0
+                        starterRequested = true
+                    } else if let url {
+                        selected = url
+                        confirming = true
+                    }
+                }.buttonStyle(.borderedProminent).controlSize(.small)
+                    .disabled(starterRequested || downloading != nil)
+            }
+        }
     }
 
     @MainActor private func download(_ item: BloomBoxOnlineTheme) async {
