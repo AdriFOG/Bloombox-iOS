@@ -26,6 +26,6 @@ for term in ["containerURL", "securityScoped", "startAccessing", "removeItem", "
 cleanup = (views / "Settings/DataManagement/BloomStorageCleanupView.swift").read_text()
 assert "BloomStorageCleanupView(clearIcons:" in storage
 assert "BloomStorageCleanupView(trashRoot:" in (views / "BloomBox/BloomBoxFilesView.swift").read_text()
-assert ".confirmationDialog(" in cleanup and "let targets = chosen" in cleanup
+assert '.alert("¿Eliminar la selección?' in cleanup and 'Button("Cancelar", role: .cancel)' in cleanup and "let targets = chosen" in cleanup
 assert "await didChange()" in cleanup and "BloomStorageCleanup.remove(" in cleanup
 print("PASS storage entry, measurement, baseline, delta and export")

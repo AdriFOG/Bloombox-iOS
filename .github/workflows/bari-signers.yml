@@ -11,6 +11,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  size-baseline:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: BloomBox-Signers
+          run-id: 52845328108
+          github-token: ${{ github.token }}
+          path: baseline
+      - name: Measure reference package while available
+        if: hashFiles('baseline/BloomBox-Signers.ipa') != ''
+        run: |
+          echo '093e7eb3b6b54e643ade4818345a2ea36b5170b9f8fa68348b1607415c45045e  baseline/BloomBox-Signers.ipa' | sha256sum -c -
+          python3 Scripts/bloom-ipa-size.py baseline/BloomBox-Signers.ipa
+
   archive:
     runs-on: macos-26-intel
     timeout-minutes: 60
@@ -96,6 +118,7 @@ jobs:
           ipa=BloomBox-Signers.ipa
           mv LiveContainer+SideStore.ipa "$ipa"
           python3 Scripts/brand-bloombox-final-ipa.py "$ipa"
+          python3 Scripts/bloom-ipa-size.py "$ipa"
           python3 Scripts/verify-bloombox-ipa.py "$ipa"
           python3 Scripts/verify-ramplus-ipa.py "$ipa"
           unzip -q "$ipa" -d "$RUNNER_TEMP/audit"
