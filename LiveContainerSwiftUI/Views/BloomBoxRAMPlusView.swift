@@ -359,8 +359,16 @@ struct BloomBoxRAMPlusView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("RAM+ · BariStore", systemImage: "bolt.fill")
                         .font(.system(size: 23, weight: .heavy, design: .rounded))
-                    Text("Elige la IPA completa en Firmas. Revisa la solicitud de RAM+ y confirma solo si quieres continuar. Al volver, pulsa Comprobar RAM+.")
+                    Text("Consulta la versión oficial de BloomBox compatible con tu edición. Continúa en BariStore y revisa la confirmación antes de instalar. Al volver, pulsa Comprobar RAM+.")
                         .font(.subheadline)
+                    Link(destination: URL(string: "https://github.com/AdriFOG/Bloombox-iOS/releases")!) {
+                        Label("Ver versiones oficiales", systemImage: "arrow.up.right.square")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .accessibilityIdentifier("bloombox.ram.officialReleases")
                     BloomProviderButton(.memory, "Actualizar o firmar con RAM+", "signature")
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
