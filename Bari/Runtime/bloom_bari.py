@@ -113,6 +113,7 @@ def connect():
     from PIL import Image
     import cryptography.hazmat.bindings._rust
     validate.check(str(base / "baristore"))
+    name_sign_in()
     netinfo.run_ifconfig = interfaces
     ashell.app_name = lambda: "BloomBox"
     ashell.languages = lambda: languages
@@ -164,6 +165,24 @@ def connect():
 
     web.action = constrained
     loaded = version
+
+
+def name_sign_in():
+    """-20970 since 2027-01-01: also name the app inside cpd on both password
+    requests. Done in memory, so the verified BariStore files stay untouched."""
+    from baristore.apple import gsa
+    original = getattr(gsa, "request_body", None)
+    app = getattr(gsa, "APP", None)
+    if original is None or not app:
+        return
+
+    def named(request):
+        if request.get("o") in ("init", "complete") and "cpd" in request:
+            request = dict(request, cpd=dict(request["cpd"], capp=app["X-Apple-Client-App-Name"],
+                                             cbid=app["X-Apple-I-Client-Bundle-Id"]))
+        return original(request)
+
+    gsa.request_body = named
 
 
 def page():
