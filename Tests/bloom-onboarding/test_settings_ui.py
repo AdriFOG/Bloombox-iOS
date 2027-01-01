@@ -26,8 +26,8 @@ catalog = (views / "BloomBox/BloomBoxStorefront.swift").read_text()
 launcher = (views / "BloomBox/BloomBoxLauncherRoot.swift").read_text()
 import re
 routes = dict(re.findall(r'case \.(\w+): return "(\w+)"', nav))
-expected = dict(account="account", localIPA="panel", apps="apps", expiry="apps",
-                renewal="apps", host="renewHost", memory="ram", network="loopback", help="help")
+expected = dict(account="account", localIPA="picker", apps="apps", expiry="expiry",
+                renewal="renewal", daily="refreshRegistered", host="renewHost", memory="ram", network="loopback", help="help")
 assert routes == expected
 assert "page.present { route in" in nav and "BBSigningPanel(route: target.id)" in nav
 for source, actions in [(settings, ["account","localIPA","apps","expiry","renewal","host"]),
@@ -38,8 +38,16 @@ assert "let listing = approved" in catalog and "id == item.bundle" in catalog
 assert "BloomProviderPage.catalog(id)" in catalog
 assert "ashell://baristore%20open%20app." in nav and "installIPA" not in nav
 assert "ram.refresh()" in ram and "ram.validation.profileCurrent" in ram
-assert "BloomProviderStatus" in nav and "status = .unverified" in nav
+assert "BloomProviderStatus" in nav and ".unverified : nil" in nav
 panel = (views.parents[1] / "Bari/Panel.swift").read_text()
 assert 'route == "refreshRegistered"' in panel and 'await run("refresh")' in panel
 assert 'route == "renewHost"' in panel and 'requireHost, let package = reply.package, !package.host' in panel
+pages = (views.parents[1] / "Bari/BloomProviderPages.swift").read_text()
+controls = (views.parents[1] / "Bari/Files.swift").read_text()
+assert 'route == "picker"' in panel and "requestLocalIPA = true" in panel
+assert ".task(id: model.requestLocalIPA)" in controls and ".fileImporter(" in controls
+assert 'readOnly: model.destination == "expiry"' in panel
+assert 'if !readOnly' in pages and 'Button("Renovar todas")' in pages
+assert "BloomProviderPage.shouldOffer" in settings and "BloomProviderPage.daily.route" in settings
+assert 'Desbloquear y renovar' in panel and "BloomPackagePage(model:" in panel
 print("PASS Settings > Advanced > Signer and provider links")

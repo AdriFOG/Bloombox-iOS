@@ -4,8 +4,8 @@ import XCTest
 final class ProviderNavigationTests: XCTestCase {
     func testOnlyPresentationDestinations() {
         let expected: [(BloomProviderPage, String)] = [
-            (.account, "account"), (.localIPA, "panel"), (.apps, "apps"),
-            (.expiry, "apps"), (.renewal, "apps"), (.host, "renewHost"),
+            (.account, "account"), (.localIPA, "picker"), (.apps, "apps"),
+            (.expiry, "expiry"), (.renewal, "renewal"), (.daily, "refreshRegistered"), (.host, "renewHost"),
             (.memory, "ram"), (.network, "loopback"), (.help, "help")
         ]
         for (page, name) in expected {
@@ -13,6 +13,14 @@ final class ProviderNavigationTests: XCTestCase {
             page.present { presented.append($0) }
             XCTAssertEqual(presented, [name])
         }
+    }
+
+    func testDailyConsentAndThrottling() {
+        XCTAssertFalse(BloomProviderPage.shouldOffer(enabled: false, available: true, last: 0, now: 500))
+        XCTAssertFalse(BloomProviderPage.shouldOffer(enabled: true, available: false, last: 0, now: 500))
+        XCTAssertTrue(BloomProviderPage.shouldOffer(enabled: true, available: true, last: 0, now: 500))
+        XCTAssertFalse(BloomProviderPage.shouldOffer(enabled: true, available: true, last: 500, now: 86899))
+        XCTAssertTrue(BloomProviderPage.shouldOffer(enabled: true, available: true, last: 500, now: 86900))
     }
 
     func testCatalogIsLimitedToAppPages() {

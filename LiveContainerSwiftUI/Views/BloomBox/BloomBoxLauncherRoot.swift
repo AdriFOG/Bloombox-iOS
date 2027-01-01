@@ -220,8 +220,8 @@ struct BloomBoxLauncherRootView: View {
                 if BBSigner.current == .bari && BBSigner.supported {
                     BloomSettingsForm {
                         Section("Renovación") {
-                            BloomProviderButton(.renewal, "Mis aplicaciones", "arrow.clockwise")
-                            Text("En My Apps, pulsa Refresh junto a la app. Si BloomBox no aparece, elige su IPA completa y el mismo equipo de Apple.")
+                            BloomProviderButton(.renewal, "Renovar aplicaciones", "arrow.clockwise")
+                            Text("Pulsa Renovar esta app junto a la que quieres renovar. Si BloomBox no aparece, elige su IPA completa y el mismo equipo de Apple.")
                             BloomProviderButton(.host, "Renovar BloomBox con una IPA", "arrow.down.app")
                         }
                     }

@@ -98,6 +98,13 @@ final class SigningModel: ObservableObject {
     var bookmark: String?
     var initialRequestHandled = false
     @Published var requestHostIPA = false
+    @Published var requestLocalIPA = false
+    @Published var inventoryLoaded = false
+
+    var destination: String {
+        let item = context?.inputItems.first as? NSExtensionItem
+        return item?.userInfo?["BloomDestination"] as? String ?? "panel"
+    }
 
     var preparing: Bool {
         let item = context?.inputItems.first as? NSExtensionItem
@@ -123,6 +130,15 @@ final class SigningModel: ObservableObject {
         initialRequestHandled = true
         let item = context?.inputItems.first as? NSExtensionItem
         let route = item?.userInfo?["BloomDestination"] as? String ?? "panel"
+        if route == "picker" {
+            installing = true
+            requestLocalIPA = true
+            return
+        }
+        if route == "expiry" || route == "renewal" {
+            await run("inventory")
+            return
+        }
         if route == "renewHost" {
             installing = true
             requestHostIPA = true
@@ -276,7 +292,10 @@ final class SigningModel: ObservableObject {
     }
 
     func receive(_ response: Response) {
-        if let registered = response.registered { self.registered = registered }
+        if let registered = response.registered {
+            self.registered = registered
+            inventoryLoaded = true
+        }
         if let signedIn = response.signedIn { self.signedIn = signedIn }
         if let package = response.package { self.package = package }
         if let token = response.output {
@@ -440,6 +459,12 @@ struct SigningPanel: View {
                             Button("Reintentar") { Task { await model.prepareLatest() } }
                         }
                     }.padding(24)
+                } else if model.unlocked, model.active != nil, !model.restart,
+                          ["expiry", "renewal", "refreshRegistered"].contains(model.destination) {
+                    BloomRegistrationPage(model: model, readOnly: model.destination == "expiry")
+                } else if model.unlocked, model.active != nil, !model.restart,
+                          ["picker", "ram"].contains(model.destination) {
+                    BloomPackagePage(model: model, host: model.destination == "ram")
                 } else if model.unlocked {
                     Form {
                         Section {
@@ -495,9 +520,13 @@ struct SigningPanel: View {
                     ContentUnavailableView {
                         Label("Firmas de BloomBox", systemImage: "lock.shield")
                     } description: {
-                        Text("Accede con Face ID o con tu código. Los datos de BariStore se guardan en esta extensión.")
+                        if model.destination == "refreshRegistered" {
+                            Text("Al desbloquear se iniciará la renovación de las apps registradas por BariStore. Puedes cerrar sin renovar.")
+                        } else {
+                            Text("Accede con Face ID o con tu código. Los datos de BariStore se guardan en esta extensión.")
+                        }
                     } actions: {
-                        Button("Desbloquear") { Task { await model.unlock() } }.buttonStyle(.borderedProminent)
+                        Button(model.destination == "refreshRegistered" ? "Desbloquear y renovar" : "Desbloquear") { Task { await model.unlock() } }.buttonStyle(.borderedProminent)
                     }
                 }
             }

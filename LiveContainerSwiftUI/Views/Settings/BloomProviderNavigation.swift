@@ -1,17 +1,19 @@
 import SwiftUI
 import Network
 
-// Only existing BloomBox presentation destinations. None of these begins a refresh.
+// Explicit app destinations for the protected BloomBox extension.
+// The daily flow asks for approval on the lock screen before renewal.
 enum BloomProviderPage: String, Identifiable {
-    case account, localIPA, apps, expiry, renewal, host, memory, network, help
+    case account, localIPA, apps, expiry, renewal, daily, host, memory, network, help
     var id: String { rawValue }
     var route: String {
         switch self {
         case .account: return "account"
-        case .localIPA: return "panel"
+        case .localIPA: return "picker"
         case .apps: return "apps"
-        case .expiry: return "apps"
-        case .renewal: return "apps"
+        case .expiry: return "expiry"
+        case .renewal: return "renewal"
+        case .daily: return "refreshRegistered"
         case .host: return "renewHost"
         case .memory: return "ram"
         case .network: return "loopback"
@@ -20,6 +22,10 @@ enum BloomProviderPage: String, Identifiable {
     }
 
     func present(_ open: (String) -> Void) { open(route) }
+
+    static func shouldOffer(enabled: Bool, available: Bool, last: Double, now: Double) -> Bool {
+        enabled && available && (last <= 0 || now - last >= 86_400)
+    }
 
     // BariStore's documented app link opens a catalog page in a-Shell.
     // Accept a validated identifier only, never a source URL or a command.
@@ -79,7 +85,7 @@ struct BloomProviderButton: View {
             .buttonStyle(.borderless)
             .accessibilityIdentifier("bloombox.provider." + page.id)
             .fullScreenCover(item: $destination, onDismiss: {
-                status = .unverified
+                status = [BloomProviderPage.localIPA, .renewal, .host, .memory].contains(page) ? .unverified : nil
             }) { target in
                 BBSigningPanel(route: target.id).ignoresSafeArea()
             }

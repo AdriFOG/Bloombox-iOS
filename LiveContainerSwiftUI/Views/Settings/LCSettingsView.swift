@@ -1323,6 +1323,9 @@ private struct BloomHostRenewalCard: View {
 
 private struct BloomApplicationActions: View {
     @State private var legacyTools = false
+    @AppStorage("BloomBox.Bari.dailyPrompt.v1") private var daily = false
+    @AppStorage("BloomBox.Bari.lastPrompt.v1") private var lastPrompt = 0.0
+    @State private var dailyPanel = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Panel de BariStore · " + (BBSigner.supported ? BloomProviderStatus.available.rawValue : BloomProviderStatus.unconfigured.rawValue))
@@ -1331,13 +1334,18 @@ private struct BloomApplicationActions: View {
                 .font(.footnote).foregroundStyle(.secondary)
             BloomProviderButton(.account, "Cuenta Apple", "person.crop.circle")
             BloomProviderButton(.localIPA, "Instalar IPA", "arrow.down.app")
-            Text("En Firmas pulsa Instalar y elige la IPA en Archivos. Si falla, abre BariStore y selecciónala allí. Confirma el firmador y la instalación.")
+            Text("Desbloquea Firmas y elige una IPA en Archivos. Revisa la app y confirma el firmador. Si falla, selecciónala en BariStore.")
                 .font(.footnote).foregroundStyle(.secondary)
             Divider()
             BloomProviderButton(.apps, "Mis aplicaciones", "square.grid.2x2")
             BloomProviderButton(.expiry, "Consultar vigencia", "calendar")
             BloomProviderButton(.renewal, "Renovar aplicaciones", "arrow.clockwise")
-            Text("En My Apps consulta los días restantes. Pulsa Refresh para una app o Refresh all para todas. Si falta una app, consulta su firmador original.")
+            Toggle("Renovación diaria al abrir Aplicaciones", isOn: $daily)
+                .accessibilityIdentifier("bloombox.provider.daily")
+            Text("Una vez cada 24 horas se abrirá Firmas. Pulsa Desbloquear y renovar para renovar todas las apps registradas. Necesitas la VPN local. Si cierras el panel, puedes renovar manualmente.")
+                .font(.footnote).foregroundStyle(.secondary)
+            Link("Automatizar con Atajos en a-Shell", destination: URL(string: "https://github.com/barismd/BariStore/blob/main/docs/shortcut.md#refresh-by-itself")!)
+            Text("Los atajos de a-Shell solo renuevan sus propias apps. Requieren Wi-Fi y la VPN local.")
                 .font(.footnote).foregroundStyle(.secondary)
             Divider()
             NavigationLink {
@@ -1350,5 +1358,17 @@ private struct BloomApplicationActions: View {
             }.accessibilityIdentifier("bloombox.provider.connection")
             NavigationLink("Más opciones de firma") { BBSignerTools() }
         }.frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear {
+            let now = Date().timeIntervalSince1970
+            if BloomProviderPage.shouldOffer(enabled: daily,
+                    available: BBSigner.current == .bari && BBSigner.supported,
+                    last: lastPrompt, now: now) {
+                lastPrompt = now
+                dailyPanel = true
+            }
+        }
+        .fullScreenCover(isPresented: $dailyPanel) {
+            BBSigningPanel(route: BloomProviderPage.daily.route).ignoresSafeArea()
+        }
     }
 }

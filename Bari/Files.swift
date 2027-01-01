@@ -78,6 +78,12 @@ struct IPAControls: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
+        .task(id: model.requestLocalIPA) {
+            guard model.requestLocalIPA else { return }
+            model.requestLocalIPA = false
+            choosingHost = false
+            importing = true
+        }
         .task(id: model.requestHostIPA) {
             if model.requestHostIPA {
                 model.requestHostIPA = false
@@ -88,8 +94,14 @@ struct IPAControls: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { choice in
             let host = choosingHost
             choosingHost = false
-            guard case let .success(url) = choice else { return }
-            Task { await model.inspect(url, requireHost: host) }
+            switch choice {
+            case .success(let url):
+                Task { await model.inspect(url, requireHost: host) }
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError {
+                    model.error = "Archivos no pudo entregar la IPA. Comprueba que esté descargada en iCloud o elige una copia local."
+                }
+            }
         }
         .confirmationDialog(model.installing ? "Instalar en el iPhone" : "Firmar sin instalar",
             isPresented: Binding(get: { model.package != nil },

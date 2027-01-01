@@ -38,7 +38,9 @@ struct Review: App {
     var body: some Scene {
         WindowGroup {
             NavigationStack {
-                if staged != "OK" {
+                if CommandLine.arguments.contains("-providerFixture") {
+                    ProviderFixture()
+                } else if staged != "OK" {
                     Text(staged).task {
                         do {
                             try await Task.detached { try Self.verifyStaging() }.value

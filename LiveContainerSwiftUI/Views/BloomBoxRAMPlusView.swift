@@ -359,20 +359,17 @@ struct BloomBoxRAMPlusView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("RAM+ · BariStore", systemImage: "bolt.fill")
                         .font(.system(size: 23, weight: .heavy, design: .rounded))
-                    Text("Consulta la versión oficial de BloomBox compatible con tu edición. Continúa en BariStore y revisa la confirmación antes de instalar. Al volver, pulsa Comprobar RAM+.")
+                    Text("Abre la ficha de esta instalación en Firmas. Usa la IPA de tu misma edición y revisa la solicitud antes de confirmar.")
                         .font(.subheadline)
-                    Link(destination: URL(string: "https://github.com/AdriFOG/Bloombox-iOS/releases")!) {
-                        Label("Ver versiones oficiales", systemImage: "arrow.up.right.square")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                    }
-                    .accessibilityIdentifier("bloombox.ram.officialReleases")
-                    BloomProviderButton(.memory, "Actualizar o firmar con RAM+", "signature")
+                    BloomProviderButton(.memory, "BloomBox · Abrir ficha con RAM+", "signature")
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    Link(destination: URL(string: "https://github.com/AdriFOG/Bloombox-iOS/releases")!) {
+                        Label("Consultar versiones oficiales", systemImage: "arrow.up.right.square")
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .accessibilityIdentifier("bloombox.ram.officialReleases")
                 }
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)

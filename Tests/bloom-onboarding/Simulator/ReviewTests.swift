@@ -1,6 +1,23 @@
 import XCTest
 
 final class ReviewTests: XCTestCase {
+    @MainActor func testProviderEntryPoints() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-providerFixture"]
+        app.launch()
+        for (action, route) in [("localIPA", "picker"), ("apps", "apps"),
+                                ("expiry", "expiry"), ("renewal", "renewal"), ("memory", "ram")] {
+            let button = app.buttons["bloombox.provider." + action]
+            XCTAssertTrue(button.waitForExistence(timeout: 20))
+            button.tap()
+            let close = app.buttons["mock." + route]
+            XCTAssertTrue(close.waitForExistence(timeout: 15))
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 12))
+        }
+    }
+
     @MainActor func testPreferencesAndReviewedDeletion() {
         continueAfterFailure = false
         let app = XCUIApplication()

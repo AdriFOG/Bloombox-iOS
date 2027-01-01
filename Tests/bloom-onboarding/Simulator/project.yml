@@ -22,6 +22,8 @@ targets:
       - ../../../LiveContainerSwiftUI/Views/BloomBox/BBWizardPreferences.swift
       - ../../../LiveContainerSwiftUI/Views/BloomBox/BBWizardProgress.swift
       - ../../../LiveContainerSwiftUI/Views/Settings/BloomSettingsForm.swift
+      - ../../../LiveContainerSwiftUI/Views/Settings/BloomProviderNavigation.swift
+      - SimulatedPanel.swift
       - ../../../LiveContainerSwiftUI/Views/Settings/DataManagement/BloomStorageCleanupView.swift
       - ../../../LiveContainerSwiftUI/Models/BloomStorageCleanup.swift
   ReviewTests:
