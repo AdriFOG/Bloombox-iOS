@@ -165,7 +165,7 @@ edit(auth, """        let statusCode = httpResponse?.statusCode ?? 0
         try BBLoginAttempt.current?.check(httpResponse, data: data)""",
      """        let statusCode = httpResponse?.statusCode ?? 0
         try BBLoginAttempt.current?.check(httpResponse, data: data)
-        BBAnisetteDiag.logClientInfo(kind: "gsa \\(requestParameters[\\"o\\"] as? String ?? \\"request\\")",
+        BBAnisetteDiag.logClientInfo(kind: "gsa " + (requestParameters["o"] as? String ?? "request"),
                                      clientInfo: request.value(forHTTPHeaderField: "X-MMe-Client-Info"),
                                      status: statusCode)""")
 edit(auth, """        let statusCode = httpResponse?.safeStatusCode ?? 0
