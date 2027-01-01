@@ -52,7 +52,7 @@ struct BloomBoxWizardThemeChoiceView: View {
                         Label("BloomBox", systemImage: "sparkle")
                             .font(.system(size: 14, weight: .bold, design: .rounded))
                         Spacer()
-                        Text("06 / 09")
+                        Text("04 / 05")
                             .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
                     }
                     .foregroundStyle(ink.opacity(0.70))
@@ -114,7 +114,7 @@ struct BloomBoxWizardThemeChoiceView: View {
                         .accessibilityLabel(BloomBoxL10n.pick("Atrás", "Back", useEnglish: !spanish))
                         Button(action: onFinish) {
                             HStack(spacing: 9) {
-                                Text(BloomBoxL10n.pick("Continuar · Elegir experiencia", "Continue · Choose experience", useEnglish: !spanish))
+                                Text(BloomBoxL10n.pick("Aplicar tema", "Apply theme", useEnglish: !spanish))
                                 Image(systemName: "arrow.right")
                             }
                             .font(.system(size: 15, weight: .bold, design: .rounded))

@@ -1,6 +1,50 @@
 import XCTest
 
 final class ReviewTests: XCTestCase {
+    @MainActor func testWelcomePerformanceAndSummary() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-wizardFixture"]
+        app.launch()
+        func tap(_ id: String) {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout: 15), id)
+            if !button.isHittable { app.swipeUp() }
+            button.tap()
+        }
+        tap("bloombox.wizard.continue")
+        let jit = app.staticTexts["bloombox.wizard.jit.status"]
+        XCTAssertTrue(jit.waitForExistence(timeout: 10))
+        XCTAssertTrue(jit.label.contains("Emparejado"))
+        XCTAssertEqual(app.staticTexts["bloombox.wizard.ram.status"].label, "Pendiente")
+        for card in ["jit", "ram"] {
+            tap("bloombox.wizard." + card)
+            tap("mock." + card)
+        }
+        tap("bloombox.wizard.validation.finish")
+        tap("bloombox.wizard.back")
+        tap("bloombox.wizard.validation.finish")
+        tap("bloombox.wizard.guide")
+        tap("mock.tour")
+        tap("bloombox.wizard.finish")
+        XCTAssertTrue(app.buttons["mock.home"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor func testPerformancePreviewIsReadOnly() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-wizardFixture", "-previewFixture"]
+        app.launch()
+        let start = app.buttons["bloombox.wizard.continue"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        start.tap()
+        for card in ["jit", "ram"] {
+            let button = app.buttons["bloombox.wizard." + card]
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            XCTAssertFalse(button.isEnabled)
+        }
+    }
+
     @MainActor func testProviderEntryPoints() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -34,7 +78,7 @@ final class ReviewTests: XCTestCase {
             point.withOffset(CGVector(dx: -26, dy: 0)).tap()
         }
 
-        XCTAssertTrue(app.staticTexts["07 / 09"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["04 / 05"].waitForExistence(timeout: 15))
         XCTAssertGreaterThanOrEqual(app.switches.count, 4)
         toggle("bloombox.wizard.preference.wifi")
         let next = app.buttons["bloombox.wizard.preference.next"]

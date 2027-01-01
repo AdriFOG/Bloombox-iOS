@@ -40,6 +40,8 @@ struct Review: App {
             NavigationStack {
                 if CommandLine.arguments.contains("-providerFixture") {
                     ProviderFixture()
+                } else if CommandLine.arguments.contains("-wizardFixture") {
+                    WizardFixture()
                 } else if staged != "OK" {
                     Text(staged).task {
                         do {
@@ -57,6 +59,42 @@ struct Review: App {
                     })
                 }
             }
+        }
+    }
+}
+
+// The simulator has no host preferences, pairing, signer or game library.
+enum LiveContainerPreferencesAdapter { static let defaults = UserDefaults.standard }
+enum BloomBoxWizardPalette { static func color(_ hex: String) -> Color { .indigo } }
+enum BloomBoxL10n {
+    static let isEnglish = false
+    static let isBrazilianPortuguese = false
+    static func pick(_ es: String, _ en: String, useEnglish: Bool) -> String { useEnglish ? en : es }
+}
+
+private struct WizardFixture: View {
+    @State private var step = BBWizardProgress.Step.welcome
+    @State private var destination: String?
+    private var preview: Bool { CommandLine.arguments.contains("-previewFixture") }
+    var body: some View {
+        if let destination {
+            Button(destination) { self.destination = nil }
+                .accessibilityIdentifier("mock." + destination)
+        } else if step == .welcome {
+            BloomBoxWizardWelcomeView(isPreview: preview, accentHex: "8A6CF4",
+                                      onFinish: { step = .performance }, onClosePreview: {})
+        } else {
+            BBWizardPlayPage(page: step == .performance ? .performance : .summary(launcher: "Minimal", provider: "BariStore", deferred: false),
+                             preview: preview, english: false, accent: .indigo, ink: .white,
+                             paired: true, ramConfirmed: false, ramDetail: "Pendiente",
+                             openJIT: { destination = "jit" }, openRAM: { destination = "ram" },
+                             back: { step = .performance },
+                             next: {
+                                 if step == .performance { step = .ready }
+                                 else { destination = "home" }
+                             },
+                             guide: { destination = "tour" })
+                .id(step)
         }
     }
 }

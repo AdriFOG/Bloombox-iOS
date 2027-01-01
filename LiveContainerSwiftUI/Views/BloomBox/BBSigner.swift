@@ -28,6 +28,7 @@ enum BBSigner: String, CaseIterable, Identifiable {
 
 struct BBSignerChoices: View {
     @Binding var selection: BBSigner
+    var compact = false
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(BBSigner.allCases) { option in
@@ -48,10 +49,12 @@ struct BBSignerChoices: View {
                 .accessibilityAddTraits(selection == option ? .isSelected : [])
                 .accessibilityIdentifier("bloombox.signer." + option.rawValue)
             }
-            Text(BBSigner.supported
-                ? "Se usará para nuevas instalaciones en iOS. Las apps existentes se renuevan con su firmador original. Cambiar esta opción conserva los certificados y la firma sin JIT."
-                : "BariStore requiere iOS 17.4 o posterior.")
-                .font(.footnote).foregroundStyle(.secondary)
+            if !compact || !BBSigner.supported {
+                Text(BBSigner.supported
+                    ? "Se usará para nuevas instalaciones en iOS. Las apps existentes se renuevan con su firmador original. Cambiar esta opción conserva los certificados y la firma sin JIT."
+                    : "BariStore requiere iOS 17.4 o posterior.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }
     }
 }

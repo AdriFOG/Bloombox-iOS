@@ -6,10 +6,24 @@ struct BBWizardProgress: Codable, Equatable {
     enum Step: String, Codable, CaseIterable {
         case welcome, profile, provider, network, account, highlights, ram, jit
         case theme, wifi, alerts, experimental, stores, launcher
+        case performance, ready
+
+        // Older checkpoints used separate screens for these choices.
+        var page: Self {
+            switch self {
+            case .ram, .jit: return .performance
+            case .network: return .account
+            case .alerts, .experimental: return .wifi
+            default: return self
+            }
+        }
     }
+    static let guideKey = "BloomBoxBasicGuideStateV2"
     var step = Step.welcome
     var provider: String?
+    var setupDeferred: Bool?
     var selectedTheme = "KirbyPink"
+    var themeCandidate: String?
     var selectedLauncher = "minimal"
     var autoGameBox = false
     var wifi = true
@@ -32,7 +46,8 @@ struct BBWizardProgress: Codable, Equatable {
               var result = try? JSONDecoder().decode(Self.self, from: data) else {
             return Self(step: legacy ? .provider : .welcome)
         }
-        if ![Step.welcome, .profile, .provider].contains(result.step) {
+        let legacyProfile = result.step == .profile && result.provider == nil
+        if !legacyProfile && ![Step.welcome, .provider].contains(result.step) {
             guard let provider = result.provider, provider == savedProvider,
                   provider == "side" || (provider == "bari" && supportsBari) else {
                 return Self(step: .provider)

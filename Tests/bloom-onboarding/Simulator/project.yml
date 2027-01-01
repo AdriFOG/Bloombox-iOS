@@ -21,6 +21,8 @@ targets:
       - ../../../Bari/LocalFiles.swift
       - ../../../LiveContainerSwiftUI/Views/BloomBox/BBWizardPreferences.swift
       - ../../../LiveContainerSwiftUI/Views/BloomBox/BBWizardProgress.swift
+      - ../../../LiveContainerSwiftUI/Views/BloomBox/BBWizardPlayPage.swift
+      - ../../../LiveContainerSwiftUI/Views/BloomBox/BloomBoxWizardWelcome.swift
       - ../../../LiveContainerSwiftUI/Views/Settings/BloomSettingsForm.swift
       - ../../../LiveContainerSwiftUI/Views/Settings/BloomProviderNavigation.swift
       - SimulatedPanel.swift

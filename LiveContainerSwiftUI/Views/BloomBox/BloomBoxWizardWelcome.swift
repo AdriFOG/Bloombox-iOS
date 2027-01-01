@@ -53,7 +53,7 @@ struct BloomBoxWizardWelcomeView: View {
                             .font(.system(size: 14, weight: .bold, design: .rounded))
                             .foregroundStyle(mainInk.opacity(0.77))
                         Spacer()
-                        Text("01 / 09")
+                        Text("01 / 05")
                             .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
                             .foregroundStyle(mainInk.opacity(0.45))
                     }
@@ -83,7 +83,7 @@ struct BloomBoxWizardWelcomeView: View {
                         .frame(height: 73)
                         .accessibilityIdentifier("bloombox.wizard.greeting")
 
-                        Text(BloomBoxL10n.pick("Un espacio hecho para ti.", "A space made for you.", useEnglish: !isSpanish))
+                        Text(BloomBoxL10n.pick("Elige tu idioma para empezar.", "Choose your language to get started.", useEnglish: !isSpanish))
                             .font(.system(size: 16, weight: .medium, design: .rounded))
                             .foregroundStyle(mainInk.opacity(0.57))
                             .multilineTextAlignment(.center)

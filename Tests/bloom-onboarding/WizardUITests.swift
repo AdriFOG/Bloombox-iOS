@@ -12,11 +12,6 @@ final class WizardUITests: XCTestCase {
             control.tap()
         }
         tap("bloombox.wizard.continue")
-        let name = app.textFields["bloombox.wizard.profile.name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.tap()
-        name.typeText("Fixture\n")
-        tap("bloombox.wizard.profile.continue")
         tap("bloombox.signer." + signer)
         tap("bloombox.wizard.provider.next")
         if signer == "bari" {
@@ -25,20 +20,21 @@ final class WizardUITests: XCTestCase {
             XCTAssertTrue(close.waitForExistence(timeout: 10))
             close.tap()
         }
-        tap("bloombox.wizard.network.next")
         XCTAssertTrue(app.buttons[panel].waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons[panel].waitForExistence(timeout: 10))
         tap("bloombox.wizard.account.next")
-        tap("bloombox.wizard.highlights.next")
+        for card in ["jit", "ram"] {
+            XCTAssertTrue(app.buttons["bloombox.wizard." + card].waitForExistence(timeout: 10))
+        }
         tap("bloombox.wizard.validation.finish")
-        XCTAssertTrue(app.staticTexts["JIT"].waitForExistence(timeout: 5))
-        tap("bloombox.wizard.validation.finish")
-        tap("bloombox.wizard.theme.finish")
-        XCTAssertTrue(app.switches["bloombox.wizard.preference.wifi"].waitForExistence(timeout: 5))
-        tap("bloombox.wizard.preference.next")
-        XCTAssertTrue(app.staticTexts["08 / 09"].waitForExistence(timeout: 5))
+        tap("bloombox.wizard.launcher.next")
+        XCTAssertTrue(app.buttons["bloombox.wizard.guide"].waitForExistence(timeout: 5))
+        tap("bloombox.wizard.back")
+        tap("bloombox.wizard.launcher.next")
+        tap("bloombox.wizard.finish")
+        XCTAssertTrue(app.buttons["bloombox.wizard.finish"].waitForNonExistence(timeout: 10))
     }
 
     func testBari() { enter("bari", panel: "bloombox.wizard.account.bari") }

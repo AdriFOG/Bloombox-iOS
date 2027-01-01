@@ -26,6 +26,22 @@ struct ProgressTests {
         }
         precondition(restore("side").step == .provider)
         precondition(restore("bari", supported: false).step == .provider)
+        for (old, page) in [(BBWizardProgress.Step.jit, BBWizardProgress.Step.performance),
+                            (.ram, .performance), (.network, .account), (.experimental, .wifi), (.alerts, .wifi)] {
+            let legacy = BBWizardProgress(step: old, provider: "bari")
+            legacy.save(in: defaults, preview: false)
+            precondition(restore("bari").step.page == page)
+        }
+        var quick = BBWizardProgress(step: .performance, provider: "side")
+        quick.setupDeferred = true
+        quick.save(in: defaults, preview: false)
+        precondition(restore("side") == quick)
+        precondition(restore("bari").step == .provider)
+        quick.step = .theme
+        quick.themeCandidate = "YellowBowser"
+        quick.save(in: defaults, preview: false)
+        precondition(restore("side").selectedTheme == "KirbyPink")
+        precondition(restore("side").themeCandidate == "YellowBowser")
         var pending = BBWizardProgress(step: .stores, provider: "side")
         pending.showAccretionCatalog = true
         pending.save(in: defaults, preview: false)

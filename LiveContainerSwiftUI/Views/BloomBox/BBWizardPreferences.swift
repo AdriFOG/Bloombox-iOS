@@ -9,7 +9,7 @@ struct BBWizardPreferences: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text("07 / 09").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text("04 / 05").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 Text("Actualizaciones y avisos").font(.largeTitle.bold())
                 VStack(alignment: .leading, spacing: 16) {

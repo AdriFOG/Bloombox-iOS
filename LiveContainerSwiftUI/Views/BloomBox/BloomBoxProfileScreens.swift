@@ -25,97 +25,57 @@ struct BloomBoxWizardFlowView: View {
             case .welcome:
                 BloomBoxWizardWelcomeView(
                     isPreview: isPreview, accentHex: accentHex,
-                    onFinish: { go(.profile) },
+                    onFinish: { go(.provider) },
                     onClosePreview: onFinish
                 )
             case .profile:
                 BloomBoxProfileEditorView(
                     name: $name, accentHex: $accentHex, photo: $photo,
                     isPreview: isPreview, isWizardPage: true, isEditing: false,
-                    onBack: { go(.welcome) },
+                    onBack: { cancelProfile() },
                     onContinue: { completeProfile() }
                 )
-            case .provider:
-                signerPage
-            case .network:
-                BBWizardNetworkView(signer: signer, onBack: { go(.provider) }, onNext: { go(.account) })
-            case .account:
-                BBWizardAccountView(signer: signer, isPreview: isPreview,
-                    onBack: { go(.network) }, onNext: { go(.highlights) })
-            case .highlights:
-                BloomBoxWizardHighlightsView(
-                    accentHex: accentHex,
-                    onBack: { go(.account) },
-                    onNext: { go(.ram) }
-                )
-            case .ram, .jit:
-                BloomBoxWizardValidationView(reviewRAM: progress.step == .ram,
+            case .provider, .network, .account:
+                preparation
+            case .performance, .ram, .jit:
+                BloomBoxWizardValidationView(page: .performance, accentHex: accentHex, isPreview: isPreview,
+                    onBack: { go(progress.setupDeferred == true ? .provider : .account) },
+                    onFinish: { go(.launcher) }, onGuide: {})
+            case .launcher:
+                BloomBoxWizardLauncherChoiceView(
+                    selection: $progress.selectedLauncher, autoGameBox: $progress.autoGameBox, accentHex: accentHex,
+                    customize: { go($0) },
+                    onBack: { go(.performance) },
+                    onFinish: { go(.ready) })
+            case .ready:
+                BloomBoxWizardValidationView(
+                    page: .summary(launcher: launcherTitle, provider: providerTitle, deferred: progress.setupDeferred == true),
                     accentHex: accentHex, isPreview: isPreview,
-                    onBack: { go(progress.step == .ram ? .highlights : .ram) },
-                    onFinish: { go(progress.step == .ram ? .jit : .theme) })
+                    onBack: { go(.launcher) }, onFinish: { finish(guide: false) },
+                    onGuide: { finish(guide: true) })
+            case .highlights:
+                BloomBoxWizardHighlightsView(accentHex: accentHex,
+                    onBack: { go(.launcher) }, onNext: { go(.launcher) })
             case .theme:
                 BloomBoxWizardThemeChoiceView(
-                    selectedID: $progress.selectedTheme, accentHex: accentHex,
-                    isPreview: isPreview,
-                    onBack: { go(.jit) },
-                    onFinish: { go(.wifi) }
-                )
+                    selectedID: Binding(get: { progress.themeCandidate ?? progress.selectedTheme },
+                                        set: { progress.themeCandidate = $0 }),
+                    accentHex: accentHex, isPreview: isPreview,
+                    onBack: { closeTheme(apply: false) }, onFinish: { closeTheme(apply: true) })
             case .wifi, .alerts, .experimental:
                 BBWizardPreferences(progress: $progress, tint: BloomBoxWizardPalette.color(accentHex),
-                                    onBack: { go(.theme) }, onNext: { go(.stores) })
+                                    onBack: { go(.launcher) }, onNext: { go(.launcher) })
             case .stores:
                 BBWizardStoreChoice(bloom: $progress.showBloomCatalog, accretion: $progress.showAccretionCatalog,
                                     acknowledged: $progress.externalAcknowledged, isPreview: isPreview,
                                     tint: BloomBoxWizardPalette.color(accentHex),
-                                    onBack: { go(.wifi) }, onNext: { go(.launcher) })
-            case .launcher:
-                BloomBoxWizardLauncherChoiceView(
-                    selection: $progress.selectedLauncher, autoGameBox: $progress.autoGameBox, accentHex: accentHex,
-                    onBack: { go(.stores) },
-                    onFinish: {
-                        if !isPreview {
-                            // Save the theme and profile before the launcher mode.
-                            // Pre-existing installs are not changed by wizard previews.
-                            let defaults = LiveContainerPreferencesAdapter.defaults
-                            defaults.set(progress.selectedTheme, forKey: BloomBoxBundledThemes.chosenKey)
-                            BloomBoxProfileStore.finishInitialSetup(
-                                name: name, accentHex: accentHex, image: photo)
-                            BloomBoxLaunchPreferences.setPreferredMode(
-                                progress.selectedLauncher, profileID: BloomBoxUserProfile.primaryID,
-                                defaults: defaults)
-                            BloomBoxLaunchPreferences.setAutoGameBox(progress.autoGameBox, profileID: BloomBoxUserProfile.primaryID, defaults: defaults)
-                            defaults.set(
-                                BloomBoxLaunchPreferences.runtimeMode(for: progress.selectedLauncher),
-                                forKey: BloomBoxLaunchPreferences.sessionKey)
-                            BBExternalStoreConsent.finishWizard(bloom: progress.showBloomCatalog, accretion: progress.showAccretionCatalog,
-                                                                acknowledged: progress.externalAcknowledged, preview: isPreview)
-                            let standard = UserDefaults.standard
-                            standard.set(progress.importantAlerts, forKey: BloomBoxAutomaticPolicy.alertsKey)
-                            if standard.object(forKey: BloomBoxAutomaticPolicy.cleanupKey) == nil {
-                                standard.set(false, forKey: BloomBoxAutomaticPolicy.cleanupKey)
-                            }
-                            let updater = BloomBoxUpdater.shared
-                            updater.autoInstallStable = false
-                            updater.autoDownload = progress.automaticDownloads ?? false
-                            updater.wifiOnly = progress.wifi
-                            updater.notifyBeta = progress.experimental
-                            updater.notifyNightly = progress.experimental
-                            if progress.importantAlerts {
-                                Task { await updater.requestNotifications() }
-                            }
-                            finishing = true
-                            defaults.removeObject(forKey: BloomBoxAccountPolicy.resumeKey)
-                            standard.removeObject(forKey: BBWizardProgress.key)
-                        }
-                        onFinish()
-                    }
-                )
+                                    onBack: { go(.launcher) }, onNext: { go(.launcher) })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             switch progress.step {
-            case .provider, .network, .account, .wifi, .alerts, .experimental, .stores:
+            case .provider, .network, .account, .performance, .ram, .jit, .ready, .wifi, .alerts, .experimental, .stores:
                 ZStack {
                     wizardScheme == .dark ? Color(red: 0.042, green: 0.045, blue: 0.063) :
                         Color(red: 0.977, green: 0.973, blue: 0.985)
@@ -137,36 +97,140 @@ struct BloomBoxWizardFlowView: View {
         .onAppear { restoreAccountCheckpoint() }
     }
 
-    private var signerPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Image(systemName: "signature").font(.largeTitle)
-                Text("¿Con qué quieres firmar tus apps?").font(.title.bold())
-                Text("BariStore usa un panel protegido. SideStore conserva el flujo anterior.")
-                BBSignerChoices(selection: $signer)
-                if signer == .bari && !isPreview {
-                    Text("Al continuar, desbloquea Firmas. BloomBox descargará la última versión verificada de BariStore desde GitHub (barismd) si hace falta.").font(.callout)
-                }
-                Button {
-                    if !isPreview { BBSigner.choose(signer) }
-                    progress.provider = signer.rawValue
-                    go(.network)
-                    prepareBari = signer == .bari && !isPreview
-                } label: {
-                    Text("Continuar").frame(maxWidth: .infinity, minHeight: 40)
-                }.buttonStyle(.borderedProminent)
-                .disabled(signer == .bari && !BBSigner.supported)
-                .accessibilityIdentifier("bloombox.wizard.provider.next")
-                Button("Atrás") { go(.profile) }
-            }.padding(24)
+    private var providerTitle: String { signer == .bari ? "BariStore" : "SideStore" }
+    private var launcherTitle: String {
+        switch progress.selectedLauncher {
+        case "ios": return "iOS Home"
+        case "gamebox": return "GameBox"
+        default: return "Minimal"
         }
+    }
+
+    private func words(_ es: String, _ en: String) -> String {
+        BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish)
+    }
+
+    private var preparation: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Label("BloomBox", systemImage: "sparkle")
+                    Spacer()
+                    Text("02 / 05").monospacedDigit()
+                }.font(.caption.bold()).foregroundStyle(.secondary)
+                Text(words("Prepara tu iPhone", "Prepare your iPhone"))
+                    .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                BBWizardNetworkView(signer: signer)
+                if progress.step == .provider {
+                    providerChoice
+                } else {
+                    BBWizardAccountView(signer: signer, isPreview: isPreview,
+                        onBack: { go(.provider) }, onNext: { go(.performance) })
+                }
+            }
+            .padding(22).frame(maxWidth: 550).frame(maxWidth: .infinity)
+        }
+    }
+
+    private var providerChoice: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(words("Para instalar y renovar apps", "For installing and renewing apps")).font(.headline)
+            Text(words("Elige quién se encargará de firmar las apps nuevas. Las que ya tienes conservarán su firmador.",
+                       "Choose a signer for new apps. Existing apps keep their original signer.")).font(.subheadline)
+            BBSignerChoices(selection: $signer, compact: true)
+            if signer == .bari && !isPreview {
+                Text(words("Al preparar BariStore, desbloquea Firmas. Si hace falta, se descargará la última versión verificada desde GitHub (barismd).",
+                           "Unlock the signing panel to set up BariStore. The latest verified version from GitHub (barismd) will download if needed."))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Button {
+                selectProvider(later: false)
+            } label: {
+                Text(words("Preparar ", "Set up ") + providerTitle)
+                    .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            .accessibilityIdentifier("bloombox.wizard.provider.next")
+            Button(words("Guardar elección y configurar después", "Save choice and set up later")) {
+                selectProvider(later: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .accessibilityIdentifier("bloombox.wizard.provider.later")
+            Button(words("Atrás", "Back")) { go(.welcome) }
+                .buttonStyle(.plain).frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .padding(18).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private func selectProvider(later: Bool) {
+        guard signer != .bari || BBSigner.supported else { return }
+        if !isPreview { BBSigner.choose(signer) }
+        progress.provider = signer.rawValue
+        progress.setupDeferred = later
+        go(later ? .performance : .account)
+        if !later { prepareBari = signer == .bari && !isPreview }
+    }
+
+    private func closeTheme(apply: Bool) {
+        if apply, let theme = progress.themeCandidate { progress.selectedTheme = theme }
+        progress.themeCandidate = nil
+        go(.launcher)
+    }
+
+    private func cancelProfile() {
+        if let original = BloomBoxProfileStore.profiles.first(where: { $0.id == BloomBoxUserProfile.primaryID }) {
+            name = original == .initial ? "" : original.name
+            accentHex = original.accentHex
+            photo = BloomBoxProfileStore.photo(for: original)
+        }
+        go(progress.provider == nil ? .welcome : .launcher)
     }
 
     @MainActor private func completeProfile() {
         if !isPreview {
             BloomBoxProfileStore.finishInitialSetup(name: name, accentHex: accentHex, image: photo)
         }
-        go(.provider)
+        go(progress.provider == nil ? .provider : .launcher)
+    }
+
+    @MainActor private func finish(guide: Bool) {
+        guard !finishing else { return }
+        finishing = true
+        if !isPreview {
+            // Save the theme and profile before the launcher mode.
+            // Pre-existing installs are not changed by wizard previews.
+            let defaults = LiveContainerPreferencesAdapter.defaults
+            defaults.set(progress.selectedTheme, forKey: BloomBoxBundledThemes.chosenKey)
+            BloomBoxProfileStore.finishInitialSetup(
+                name: name, accentHex: accentHex, image: photo)
+            BloomBoxLaunchPreferences.setPreferredMode(
+                progress.selectedLauncher, profileID: BloomBoxUserProfile.primaryID,
+                defaults: defaults)
+            BloomBoxLaunchPreferences.setAutoGameBox(progress.autoGameBox, profileID: BloomBoxUserProfile.primaryID, defaults: defaults)
+            defaults.set(
+                BloomBoxLaunchPreferences.runtimeMode(for: progress.selectedLauncher),
+                forKey: BloomBoxLaunchPreferences.sessionKey)
+            BBExternalStoreConsent.finishWizard(bloom: progress.showBloomCatalog, accretion: progress.showAccretionCatalog,
+                                                acknowledged: progress.externalAcknowledged, preview: isPreview)
+            let standard = UserDefaults.standard
+            standard.set(progress.importantAlerts, forKey: BloomBoxAutomaticPolicy.alertsKey)
+            if standard.object(forKey: BloomBoxAutomaticPolicy.cleanupKey) == nil {
+                standard.set(false, forKey: BloomBoxAutomaticPolicy.cleanupKey)
+            }
+            let updater = BloomBoxUpdater.shared
+            updater.autoInstallStable = false
+            updater.autoDownload = progress.automaticDownloads ?? false
+            updater.wifiOnly = progress.wifi
+            updater.notifyBeta = progress.experimental
+            updater.notifyNightly = progress.experimental
+            if progress.importantAlerts {
+                Task { await updater.requestNotifications() }
+            }
+            standard.set(guide ? 1 : 2, forKey: BBWizardProgress.guideKey)
+            defaults.removeObject(forKey: BloomBoxAccountPolicy.resumeKey)
+            standard.removeObject(forKey: BBWizardProgress.key)
+        }
+        onFinish()
     }
 
     private func go(_ step: BBWizardProgress.Step) {
@@ -182,9 +246,10 @@ struct BloomBoxWizardFlowView: View {
         progress = BBWizardProgress.restore(from: .standard, preview: isPreview,
             legacy: defaults.bool(forKey: BloomBoxAccountPolicy.resumeKey),
             savedProvider: BBSigner.saved?.rawValue, supportsBari: BBSigner.supported)
+        progress.step = progress.step.page
         if signer == .bari && !BBSigner.supported { signer = .side }
-        if progress.step != .welcome,
-           let profile = BloomBoxProfileStore.profiles.first(where: { $0.id == BloomBoxUserProfile.primaryID }) {
+        if let profile = BloomBoxProfileStore.profiles.first(where: { $0.id == BloomBoxUserProfile.primaryID }),
+           profile != .initial {
             name = profile.name
             accentHex = profile.accentHex
             photo = BloomBoxProfileStore.photo(for: profile)
@@ -192,7 +257,7 @@ struct BloomBoxWizardFlowView: View {
     }
 }
 
-/// Shared by the wizard's second page and "Add profile" in Experiments.
+/// Shared by the optional wizard editor and "Add profile" in Experiments.
 struct BloomBoxProfileEditorView: View {
     @Binding var name: String
     @Binding var accentHex: String
@@ -241,7 +306,7 @@ struct BloomBoxProfileEditorView: View {
                             Label("BloomBox", systemImage: "sparkle")
                                 .font(.system(size: 14, weight: .bold, design: .rounded))
                             Spacer()
-                            Text("02 / 09")
+                            Text(isWizardPage ? "04 / 05" : "")
                                 .font(.system(size: 12, weight: .medium, design: .rounded)
                                         .monospacedDigit())
                         }
@@ -687,6 +752,7 @@ struct BloomBoxWizardLauncherChoiceView: View {
     @Binding var selection: String
     @Binding var autoGameBox: Bool
     let accentHex: String
+    let customize: (BBWizardProgress.Step) -> Void
     let onBack: () -> Void
     let onFinish: () -> Void
 
@@ -721,7 +787,7 @@ struct BloomBoxWizardLauncherChoiceView: View {
                         Label(BloomBoxL10n.pick("TU EXPERIENCIA", "YOUR EXPERIENCE", useEnglish: english), systemImage: "gamecontroller.fill")
                             .font(.caption.weight(.bold)).foregroundStyle(tint)
                         Spacer()
-                        Text("09 / 09").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Text("04 / 05").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     Text(BloomBoxL10n.pick("¿Cómo quieres usar BloomBox?", "How do you want to use BloomBox?", useEnglish: english))
                         .font(.system(size: 30, weight: .bold, design: .rounded))
@@ -753,6 +819,17 @@ struct BloomBoxWizardLauncherChoiceView: View {
                            detail: "Inicia directamente en tu biblioteca de juegos.",
                            englishDetail: "Start directly in your game library.")
 
+                    DisclosureGroup(BloomBoxL10n.pick("Personalizar más", "Customize more", useEnglish: english)) {
+                        VStack(spacing: 0) {
+                            extra(.profile, "person.crop.circle", "Perfil y color", "Profile and color")
+                            extra(.theme, "paintpalette", "Tema", "Theme")
+                            extra(.stores, "bag", "Tiendas", "Stores")
+                            extra(.wifi, "bell", "Actualizaciones y avisos", "Updates and alerts")
+                            extra(.highlights, "sparkles", "Descubre BloomBox", "Explore BloomBox")
+                        }.padding(.top, 8)
+                    }
+                    .padding(16).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+
                     HStack(spacing: 12) {
                         Button(action: onBack) {
                             Label(BloomBoxL10n.pick("Atrás", "Back", useEnglish: english), systemImage: "chevron.left")
@@ -763,7 +840,7 @@ struct BloomBoxWizardLauncherChoiceView: View {
                         }
                         Button(action: onFinish) {
                             HStack {
-                                Text(BloomBoxL10n.pick("Iniciar BloomBox", "Start BloomBox", useEnglish: english))
+                                Text(BloomBoxL10n.pick("Continuar", "Continue", useEnglish: english))
                                 Image(systemName: "arrow.right")
                             }
                             .frame(maxWidth: .infinity)
@@ -771,6 +848,7 @@ struct BloomBoxWizardLauncherChoiceView: View {
                             .foregroundStyle(BloomBoxProfileTheme.ink(for: accentHex))
                             .background(tint, in: RoundedRectangle(cornerRadius: 17))
                         }
+                        .accessibilityIdentifier("bloombox.wizard.launcher.next")
                     }
                     .font(.subheadline.weight(.semibold))
                     .buttonStyle(.plain)
@@ -783,6 +861,19 @@ struct BloomBoxWizardLauncherChoiceView: View {
             }
         }
         .accessibilityIdentifier("bloombox.wizard.launcher")
+    }
+
+    private func extra(_ page: BBWizardProgress.Step, _ icon: String, _ es: String, _ en: String) -> some View {
+        Button { customize(page) } label: {
+            HStack {
+                Label(BloomBoxL10n.pick(es, en, useEnglish: english), systemImage: icon)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("bloombox.wizard.extra." + page.rawValue)
     }
 
     private func option(_ id: String, symbol: String, title: String,

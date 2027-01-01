@@ -43,7 +43,7 @@ struct BloomBoxLauncherRootView: View {
     @AppStorage("BloomBoxTourStepV1", store: UserDefaults.standard) private var tourStep = 0
     @AppStorage("BloomBoxTourCompletedV1", store: UserDefaults.standard) private var tourCompleted = false
     // 0 = unclassified legacy install, 1 = required introduction, 2 = completed/exempt.
-    @AppStorage("BloomBoxBasicGuideStateV2", store: UserDefaults.standard) private var basicGuideState = 0
+    @AppStorage(BBWizardProgress.guideKey, store: UserDefaults.standard) private var basicGuideState = 0
     @AppStorage("BloomBoxBasicGuideStepV2", store: UserDefaults.standard) private var basicGuideStep = 0
     @AppStorage("BloomBoxBasicGuideExperienceV3", store: UserDefaults.standard) private var basicGuideExperience = ""
     @State private var tourVisible = false
@@ -128,9 +128,11 @@ struct BloomBoxLauncherRootView: View {
         }) {
             BloomBoxWizardFlowView(isPreview: false) {
                 basicGuideStep = 0
-                basicGuideState = 1
+                // Read the explicit choice before AppStorage publishes the change.
+                let startGuide = UserDefaults.standard.integer(forKey: BBWizardProgress.guideKey) == 1
+                basicGuideState = startGuide ? 1 : 2
                 wizardCompleted = true
-                tourAfterWizard = true
+                tourAfterWizard = startGuide
                 // Read the saved Wizard choice directly, before AppStorage
                 // has had a chance to publish the changed profile.
                 let selected = BloomBoxLaunchPreferences.preferredMode(
@@ -138,7 +140,7 @@ struct BloomBoxLauncherRootView: View {
                 mode = BloomBoxLaunchPreferences.runtimeMode(for: selected)
                 basicGuideExperience = selected
                 introProfile = nil
-                tourVisible = true
+                tourVisible = startGuide
                 tourCenter = false
                 tourResume = false
                 showFirstRunWizard = false

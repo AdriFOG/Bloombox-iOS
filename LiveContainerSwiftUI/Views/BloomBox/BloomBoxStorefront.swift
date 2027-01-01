@@ -1723,7 +1723,7 @@ struct BBWizardStoreChoice: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                Text("08 / 09").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text("04 / 05").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 Text(storeLocalized("¡Elijamos unas tiendas!", "Let’s pick some stores!"))
                     .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)

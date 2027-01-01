@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Short, animated feature tour between profile creation and setup.
+/// Optional feature tour from the experience screen.
 /// All graphics are native SF Symbols and shapes, with no remote artwork.
 struct BloomBoxWizardHighlightsView: View {
     let accentHex: String
@@ -44,7 +44,7 @@ struct BloomBoxWizardHighlightsView: View {
                     Label("BloomBox", systemImage: "sparkle")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
                     Spacer()
-                    Text("04 / 09")
+                    Text("04 / 05")
                         .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
                 }
                 .foregroundStyle(ink.opacity(0.7))
@@ -103,7 +103,7 @@ struct BloomBoxWizardHighlightsView: View {
 
                     Button(action: onNext) {
                         HStack(spacing: 9) {
-                            Text(BloomBoxL10n.pick("Preparar mi iPhone", "Set up my iPhone", useEnglish: !spanish))
+                            Text(BloomBoxL10n.pick("Volver", "Go back", useEnglish: !spanish))
                             Image(systemName: "arrow.right")
                         }
                         .font(.system(size: 16, weight: .bold, design: .rounded))
@@ -161,13 +161,13 @@ struct BloomBoxWizardHighlightsView: View {
 /// Live checks with a direct route to the existing RAM+ and JIT setup screens.
 /// Pairing is not the same as a successful JIT attach, so it never claims JIT is active.
 struct BloomBoxWizardValidationView: View {
-    let reviewRAM: Bool
+    let page: BBWizardPlayPage.Page
     let accentHex: String
     let isPreview: Bool
     let onBack: () -> Void
     let onFinish: () -> Void
+    let onGuide: () -> Void
 
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var ram = BloomBoxRAMPlus.shared
     @AppStorage("BloomBoxPreferredLanguage", store: LiveContainerPreferencesAdapter.defaults)
@@ -182,141 +182,20 @@ struct BloomBoxWizardValidationView: View {
         language == "es" || (language == "system" &&
                             (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("es"))
     }
-    private var ink: Color {
-        scheme == .dark ? .white : Color(red: 0.13, green: 0.13, blue: 0.21)
-    }
     private var accent: Color { BloomBoxWizardPalette.color(accentHex) }
-    private var background: Color {
-        scheme == .dark ? Color(red: 0.042, green: 0.045, blue: 0.063)
-                        : Color(red: 0.977, green: 0.973, blue: 0.985)
-    }
-    private var ramVerified: Bool { ram.validation.confirmed }
     private var jitConfigured: Bool {
         jitProvider == JITEnablerType.BuiltIn.rawValue && hasPairing
     }
 
     var body: some View {
-        ZStack {
-            background.ignoresSafeArea()
-            RadialGradient(colors: [accent.opacity(0.16), .clear],
-                           center: .top, startRadius: 0, endRadius: 510)
-                .ignoresSafeArea()
-
-            BloomBoxWizardAmbientSymbols(isDark: scheme == .dark, accentHex: accentHex)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
-
-            ScrollView {
-                VStack(spacing: 19) {
-                    HStack {
-                        Label("BloomBox", systemImage: "sparkle")
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
-                        Spacer()
-                        Text(reviewRAM ? "05 / 09 · 1/2" : "05 / 09 · 2/2")
-                            .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
-                    }
-                    .foregroundStyle(ink.opacity(0.70))
-                    .padding(.top, 20)
-
-                    VStack(spacing: 10) {
-                        Image(systemName: "checkmark.shield.fill")
-                            .font(.system(size: 36, weight: .medium))
-                            .foregroundStyle(accent)
-                            .frame(width: 85, height: 85)
-                            .background(accent.opacity(0.13), in: Circle())
-
-                        Text(BloomBoxL10n.pick("Prepara BloomBox", "Prepare BloomBox", useEnglish: !spanish))
-                            .font(.system(size: 29, weight: .heavy, design: .rounded))
-                            .foregroundStyle(ink)
-                        Text(BloomBoxL10n.pick("Este paso es opcional.", "This step is optional.", useEnglish: !spanish))
-                            .font(.system(size: 14, design: .rounded))
-                            .foregroundStyle(ink.opacity(0.63))
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(.vertical, 8)
-
-                    if reviewRAM {
-                        statusCard(
-                            symbol: "cpu.fill", title: "RAM+",
-                            description: BloomBoxL10n.pick("Aumenta el límite de memoria que iOS permite a las apps compatibles.", "Raises iOS memory limits for compatible apps.", useEnglish: !spanish),
-                            status: ramVerified
-                                ? (BloomBoxL10n.pick("Permiso confirmado en esta instalación", "Permission confirmed in this installation", useEnglish: !spanish))
-                                : (BloomBoxL10n.isBrazilianPortuguese ? "Permissão não confirmada" : spanish ? ram.status : "Permission not confirmed"),
-                            good: ramVerified,
-                            buttonTitle: ramVerified
-                                ? (BloomBoxL10n.pick("Ver detalles", "View details", useEnglish: !spanish))
-                                : (BloomBoxL10n.pick("Configurar RAM+", "Set up RAM+", useEnglish: !spanish)),
-                            tint: Color(red: 0.68, green: 0.49, blue: 0.96)
-                        ) {
-                            if !isPreview { showRAM = true }
-                        }
-                    } else {
-                        statusCard(
-                            symbol: "bolt.shield.fill", title: "JIT",
-                            description: BloomBoxL10n.pick("Permite iniciar con JIT las apps compatibles cuando lo necesitan.", "Enables JIT when compatible guest apps need it.", useEnglish: !spanish),
-                            status: jitConfigured
-                                ? (BloomBoxL10n.pick("Emparejado: falta confirmar JIT al abrir una app", "Paired: confirm JIT on a guest launch", useEnglish: !spanish))
-                                : (BloomBoxL10n.pick("Configuración o emparejamiento pendiente", "Setup or pairing needed", useEnglish: !spanish)),
-                            good: jitConfigured,
-                            buttonTitle: BloomBoxL10n.pick("Configurar JIT", "Set up JIT", useEnglish: !spanish),
-                            tint: Color(red: 0.99, green: 0.67, blue: 0.28)
-                        ) {
-                            if !isPreview { showJIT = true }
-                        }
-
-                        Label(BloomBoxL10n.pick("JIT requiere Modo desarrollador y LocalDevVPN. Tener el emparejamiento guardado no garantiza una activación correcta.", "JIT needs Developer Mode and LocalDevVPN. Saved pairing does not guarantee a successful JIT launch.", useEnglish: !spanish),
-                              systemImage: "info.circle")
-                            .font(.system(size: 12, design: .rounded))
-                            .foregroundStyle(ink.opacity(0.63))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    if isPreview {
-                        Label(BloomBoxL10n.pick("Simulación: no solicitaremos permisos ni modificaremos perfiles.", "Preview: no permission requests or profile changes.", useEnglish: !spanish),
-                              systemImage: "eye")
-                            .font(.system(size: 12, design: .rounded))
-                            .foregroundStyle(ink.opacity(0.68))
-                    }
-
-                    HStack(spacing: 12) {
-                        Button(action: onBack) {
-                            Image(systemName: "arrow.left")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(ink)
-                                .frame(width: 60, height: 56)
-                                .background(ink.opacity(0.09), in: RoundedRectangle(cornerRadius: 18))
-                        }
-                        .accessibilityLabel(BloomBoxL10n.pick("Atrás", "Back", useEnglish: !spanish))
-
-                        Button(action: onFinish) {
-                            HStack(spacing: 8) {
-                                Text(BloomBoxL10n.pick("Continuar", "Continue", useEnglish: !spanish))
-                                Image(systemName: "arrow.right")
-                            }
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
-                            .foregroundStyle(accentHex == "E5B83F" ? .black : .white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 56)
-                            .background(accent, in: RoundedRectangle(cornerRadius: 18))
-                        }
-                        .accessibilityIdentifier("bloombox.wizard.validation.finish")
-                    }
-                    .buttonStyle(.plain)
-
-                    if !isPreview && (reviewRAM ? !ramVerified : !jitConfigured) {
-                        Text(BloomBoxL10n.pick("Puedes terminar la configuración después en Módulos. Nunca desinstales BloomBox para activar RAM+.", "You can finish setup later in Modules. Never uninstall BloomBox to enable RAM+.", useEnglish: !spanish))
-                            .font(.system(size: 11, design: .rounded))
-                            .foregroundStyle(ink.opacity(0.57))
-                            .multilineTextAlignment(.center)
-                    }
-                }
-                .frame(maxWidth: 500)
-                .padding(.horizontal, 26)
-                .padding(.bottom, 30)
-                .frame(maxWidth: .infinity)
-            }
-        }
+        BBWizardPlayPage(page: page, preview: isPreview, english: !spanish,
+                         accent: accent, ink: BloomBoxProfileTheme.ink(for: accentHex),
+                         paired: !isPreview && jitConfigured,
+                         ramConfirmed: !isPreview && ram.validation.confirmed,
+                         ramDetail: spanish ? ram.status : BloomBoxL10n.pick("Permiso sin confirmar", "Permission not confirmed", useEnglish: true),
+                         openJIT: { if !isPreview { showJIT = true } },
+                         openRAM: { if !isPreview { showRAM = true } },
+                         back: onBack, next: onFinish, guide: onGuide)
         .onAppear(perform: refresh)
         .onChange(of: scenePhase) { phase in
             if phase == .active { refresh() }
@@ -341,62 +220,8 @@ struct BloomBoxWizardValidationView: View {
     }
 
     private func refresh() {
+        guard !isPreview else { return }
         ram.refresh()
         hasPairing = BloomBoxJITPairingStorage().hasRecord
-    }
-
-    private func statusCard(symbol: String, title: String, description: String,
-                            status: String, good: Bool, buttonTitle: String,
-                            tint: Color, action: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack(spacing: 15) {
-                Image(systemName: symbol)
-                    .font(.system(size: 27, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 61, height: 61)
-                    .background(tint.opacity(0.15),
-                                in: RoundedRectangle(cornerRadius: 20))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.system(size: 22, weight: .heavy, design: .rounded))
-                        .foregroundStyle(ink)
-                    Text(description)
-                        .font(.system(size: 12, design: .rounded))
-                        .foregroundStyle(ink.opacity(0.59))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: good ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .foregroundStyle(good ? .green : .orange)
-                Text(status)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(ink.opacity(0.81))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button(action: action) {
-                HStack {
-                    Text(buttonTitle)
-                    Spacer()
-                    Image(systemName: "arrow.up.right")
-                }
-                .font(.system(size: 14, weight: .bold, design: .rounded))
-                .foregroundStyle(tint)
-                .padding(.horizontal, 16)
-                .frame(height: 43)
-                .background(tint.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 14))
-            }
-            .buttonStyle(.plain)
-            .disabled(isPreview)
-            .opacity(isPreview ? 0.55 : 1)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ink.opacity(scheme == .dark ? 0.067 : 0.035),
-                    in: RoundedRectangle(cornerRadius: 26))
-        .overlay(RoundedRectangle(cornerRadius: 26)
-            .strokeBorder(tint.opacity(0.20), lineWidth: 1))
-        .accessibilityElement(children: .contain)
     }
 }
