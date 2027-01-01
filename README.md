@@ -199,12 +199,6 @@ A useful bug report includes your device, iOS version, BloomBox version or branc
 
 BloomBox is an independently maintained GitHub project built on [LiveContainer](https://github.com/LiveContainer/LiveContainer) technology. Its source is open, and upstream copyright, licensing and historical provenance records remain available. The launcher itself has been extensively rebuilt and is not presented as entirely written from scratch.
 
-### Research, learning and AI training / Investigación, aprendizaje y entrenamiento de IA
-
-BloomBox welcomes the use of its original source-code contributions for study, research, education, and training artificial intelligence models. These uses are permitted subject to the applicable license. This statement does not replace AGPL-3.0, waive its obligations for distribution, or grant rights over third-party code, assets, or trademarks.
-
-BloomBox permite utilizar sus aportaciones originales de código fuente para estudio, investigación, educación y entrenamiento de modelos de inteligencia artificial, conforme a la licencia aplicable. Esta declaración no sustituye la AGPL-3.0, no elimina sus obligaciones de distribución ni concede derechos sobre código, recursos o marcas de terceros.
-
 ### RAM+ acknowledgments
 
 Thank you to the developers whose work informed BloomBox's RAM+ integration:
