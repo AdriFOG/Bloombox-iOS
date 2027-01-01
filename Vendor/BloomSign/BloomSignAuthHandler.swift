@@ -90,6 +90,7 @@ final class BloomSignAuthHandler: SignInHandler, AnisetteServerHandler, @uncheck
         bbMayPromptAgain = false
         guard case .failure(let error) = result, let notice = error as? BBLoginNotice else { return }
         let reauth = notice.action == .reauthenticate && notice.stage == .apple
+        BBAnisetteDiag.log("bloomsign-alert", shown: notice.code)
         let reply = try? await ask(reauth ? "login-reauth" : "login-notice", labels: [notice.message(Locale.preferredLanguages.first ?? "en")])
         bbMayPromptAgain = reauth && reply == ["confirm"]
     }

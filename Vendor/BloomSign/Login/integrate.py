@@ -44,7 +44,15 @@ for function in ["verboseLog", "debugLog"]:
 
 edit(remote, "if let (data, response) = try? await URLSession.shared.data(for: postReq),", """let reply: (Data, URLResponse)?
                 if let attempt = BBLoginAttempt.current {
-                    let result = try await URLSession.shared.data(for: postReq, delegate: BBLoginNoRedirect())
+                    attempt.noteRequest(postReq.url)
+                    let result: (Data, URLResponse)
+                    do {
+                        result = try await URLSession.shared.data(for: postReq, delegate: BBLoginNoRedirect())
+                    } catch {
+                        BBAnisetteDiag.log("anisette-v3", error: error, shown: (error as NSError).code,
+                                           url: BBAnisetteDiag.sanitize(postReq.url))
+                        throw error
+                    }
                     let http = result.1 as? HTTPURLResponse
                     try attempt.check(http, metadata: true)
                     // A legacy server may not implement v3. Never fall back on
@@ -52,7 +60,11 @@ edit(remote, "if let (data, response) = try? await URLSession.shared.data(for: p
                     if let http, ![404, 405].contains(http.statusCode) {
                         guard http.isSuccess,
                               (try? JSONSerialization.jsonObject(with: result.0) as? [String: String]) != nil
-                        else { throw URLError(.badServerResponse) }
+                        else {
+                            BBAnisetteDiag.log("anisette-v3-unreadable", shown: -1011,
+                                               url: BBAnisetteDiag.sanitize(postReq.url), status: http.statusCode)
+                            throw URLError(.badServerResponse)
+                        }
                     }
                     reply = result
                 } else {
@@ -60,8 +72,17 @@ edit(remote, "if let (data, response) = try? await URLSession.shared.data(for: p
                 }
                 if let (data, response) = reply,""")
 edit(remote, "let (data, response) = try await URLSession.shared.data(for: request)",
-     """let (data, response) = try await URLSession.shared.data(for: request,
-            delegate: BBLoginAttempt.current == nil ? nil : BBLoginNoRedirect())""")
+     """BBLoginAttempt.current?.noteRequest(request.url)
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await URLSession.shared.data(for: request,
+                delegate: BBLoginAttempt.current == nil ? nil : BBLoginNoRedirect())
+        } catch {
+            BBAnisetteDiag.log("anisette-v1", error: error, shown: (error as NSError).code,
+                               url: BBAnisetteDiag.sanitize(request.url))
+            throw error
+        }
+        BBLoginAttempt.current?.noteHTTP(response as? HTTPURLResponse)""")
 edit(remote, "guard let httpResp = response as? HTTPURLResponse, httpResp.isSuccess else {",
      """try BBLoginAttempt.current?.check(response as? HTTPURLResponse)
         guard let httpResp = response as? HTTPURLResponse, httpResp.isSuccess else {""")

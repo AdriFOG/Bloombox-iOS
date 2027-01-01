@@ -89,6 +89,7 @@ private extension SignInOperation {
 
     static func bbClassify(_ error: Error, stage: BBLoginAttempt.Stage) -> Error {
         if let issue = error as? BBLoginNotice { return issue }
+        BBAnisetteDiag.log("classify", error: error, shown: (error as NSError).code)
         if let failure = error as? BBLoginAttempt.Unreadable {
             return BBLoginNotice(stage, action: .response, status: failure.status)
         }

@@ -126,6 +126,8 @@ extension AnisetteServersManager {
                 try validate()
                 if error is CancellationError { throw CancellationError() }
                 if let issue = error as? BBLoginNotice { throw issue }
+                BBAnisetteDiag.log("preflight", error: error, shown: (error as? URLError)?.errorCode ?? (error as NSError).code,
+                                   url: BBAnisetteDiag.sanitize(endpoint))
                 if let network = error as? URLError {
                     if network.code == .cancelled { throw CancellationError() }
                     throw BBLoginNotice(.sync, network.errorCode)

@@ -52,6 +52,7 @@ private extension AuthenticationViewController {
                 signInButton.isIndicatingActivity = false
                 guard !Task.isCancelled, viewIfLoaded?.window != nil, var notice = error as? BBLoginNotice else { return }
                 notice.check = .failed
+                BBAnisetteDiag.log("sidestore-toast", shown: notice.code)
                 let toast = ToastView(error: (notice as NSError).withLocalizedTitle("Anisette"))
                 toast.show(in: self)
                 toastView = toast

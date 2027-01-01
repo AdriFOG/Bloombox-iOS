@@ -126,7 +126,11 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
         case .kept: suffix = t("Ajustes conservados.", "Settings preserved.", "Ajustes preservados.")
         case .failed, .skipped: suffix = ""
         }
-        return name + (code.map { " (\($0))" } ?? "") + " · " + detail + (suffix.isEmpty ? "" : " " + suffix)
+        let text = name + (code.map { " (\($0))" } ?? "") + " · " + detail + (suffix.isEmpty ? "" : " " + suffix)
+        if stage == .anisette || stage == .sync {
+            BBAnisetteDiag.log("user-facing", shown: code)
+        }
+        return text
     }
 }
 

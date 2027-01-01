@@ -79,8 +79,12 @@ enum BBLoginSync {
             throw BBLoginNotice(.sync, action: .response)
         }
         let hold = http.value(forHTTPHeaderField: "Retry-After") != nil
-        if hold || http.statusCode == 429 { throw BBLoginNotice(.sync, http.statusCode, wait: true) }
+        if hold || http.statusCode == 429 {
+            BBAnisetteDiag.log("sync-http", shown: http.statusCode, url: BBAnisetteDiag.sanitize(endpoint), status: http.statusCode)
+            throw BBLoginNotice(.sync, http.statusCode, wait: true)
+        }
         if http.statusCode != 200 {
+            BBAnisetteDiag.log("sync-http", shown: http.statusCode, url: BBAnisetteDiag.sanitize(endpoint), status: http.statusCode)
             if endpoint.absoluteString == AnisetteServersManager.defaultSource && [502, 503].contains(http.statusCode) {
                 throw BBLoginNotice(.sync, http.statusCode, wait: true)
             }
@@ -94,6 +98,7 @@ enum BBLoginSync {
 
     static func publicData(_ endpoint: URL) async throws -> Data {
         let request = try request(endpoint)
+        BBLoginAttempt.current?.noteRequest(endpoint)
         let cfg = URLSessionConfiguration.ephemeral
         cfg.urlCache = nil
         cfg.httpCookieStorage = nil
@@ -106,10 +111,12 @@ enum BBLoginSync {
             try Task.checkCancellation()
             #if canImport(FoundationNetworking)
             let (data, response) = try await session.data(for: request)
+            BBLoginAttempt.current?.noteHTTP(response as? HTTPURLResponse)
             try validate(response, endpoint: endpoint)
             guard data.count <= 32768 else { throw BBLoginNotice(.sync, action: .response) }
             #else
             let (bytes, response) = try await session.bytes(for: request)
+            BBLoginAttempt.current?.noteHTTP(response as? HTTPURLResponse)
             try validate(response, endpoint: endpoint)
             var data = Data()
             for try await byte in bytes {
@@ -121,6 +128,7 @@ enum BBLoginSync {
             return data
         } catch let error as URLError {
             if error.code == .cancelled { throw CancellationError() }
+            BBAnisetteDiag.log("sync", error: error, shown: error.errorCode, url: BBAnisetteDiag.sanitize(endpoint))
             throw BBLoginNotice(.sync, error.errorCode)
         }
     }
@@ -139,7 +147,10 @@ enum BBLoginSync {
         try Task.checkCancellation()
         let values: BBPublicClient
         do { values = try await download(url) }
-        catch let error as URLError where error.code != .cancelled { throw BBLoginNotice(.sync, error.errorCode) }
+        catch let error as URLError where error.code != .cancelled {
+            BBAnisetteDiag.log("repair", error: error, shown: error.errorCode, url: BBAnisetteDiag.sanitize(url))
+            throw BBLoginNotice(.sync, error.errorCode)
+        }
         guard await active(selected) else { return false }
         try await check()
         try Task.checkCancellation()

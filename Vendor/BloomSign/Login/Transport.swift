@@ -5,6 +5,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(OSLog)
+import OSLog
+#endif
 
 // Only interactive remote Anisette calls attach this per-task delegate.
 final class BBLoginNoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -41,9 +44,38 @@ public final class BBLoginAttempt: @unchecked Sendable {
         public let configSnapshot: Data
     }
     private var enrollment: RecoveryEnrollment?
+    private var lastURL = "-"
+    private var lastStatus: Int?
     public init(selected: String, recoverEnvironment: Bool = false) {
         self.selected = selected
         self.recoveryIdentifier = recoverEnvironment ? UUID() : nil
+        lastURL = BBAnisetteDiag.sanitize(selected)
+    }
+
+    public func noteRequest(_ url: URL?) {
+        lock.lock()
+        lastURL = BBAnisetteDiag.sanitize(url)
+        lastStatus = nil
+        lock.unlock()
+    }
+
+    public func noteHTTP(_ response: HTTPURLResponse?) {
+        lock.lock()
+        if let url = response?.url { lastURL = BBAnisetteDiag.sanitize(url) }
+        lastStatus = response?.statusCode
+        lock.unlock()
+    }
+
+    public var recordedURL: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastURL
+    }
+
+    public var recordedStatus: Int? {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastStatus
     }
 
     public func stageRecovery(blob: Data?, previousIdentifier: String?, previousBlob: String?, configSnapshot: Data) throws {
@@ -77,12 +109,14 @@ public final class BBLoginAttempt: @unchecked Sendable {
 
     func check(_ response: HTTPURLResponse?, metadata: Bool = false, data: Data? = nil) throws {
         try Task.checkCancellation()
+        noteHTTP(response)
         guard let response else { throw URLError(.badServerResponse) }
         let status = response.statusCode
         // A server hold (delta seconds, date, or malformed) always suppresses replay.
         let wait = response.value(forHTTPHeaderField: "Retry-After") != nil || status == 429
         if wait || [401, 403, 502, 503].contains(status) {
             let exact = response.url?.absoluteString == selected + "/v3/get_headers"
+            BBAnisetteDiag.log("http-failure", shown: status, url: BBAnisetteDiag.sanitize(response.url), status: status)
             throw Failure(code: status, wait: wait, confirmed: !wait && metadata && exact && stage == .anisette)
         }
         // Never let a gateway's HTML page look like a successful verification.
@@ -93,6 +127,7 @@ public final class BBLoginAttempt: @unchecked Sendable {
             let html = response.mimeType?.lowercased() == "text/html" && !start.isEmpty &&
                 !start.hasPrefix("<?xml") && !start.hasPrefix("<plist") && !start.hasPrefix("{")
             if html || start.hasPrefix("<!doctype html") || start.hasPrefix("<html") {
+                BBAnisetteDiag.log("unreadable-http", shown: status, url: BBAnisetteDiag.sanitize(response.url), status: status)
                 throw Unreadable(status: status)
             }
         }
@@ -110,6 +145,125 @@ public final class BBLoginAttempt: @unchecked Sendable {
         if limit || [502, 503, -80045, -22441, -45063, -45061, -29004, 1100, 401, 403].contains(code) {
             throw Failure(code: code, wait: limit, confirmed: !limit && stage == .apple &&
                 operation == "init" && plain && http == 200 && ![502, 503].contains(code))
+        }
+    }
+}
+
+// Sanitized Anisette diagnostics. Never log credentials, tokens, cookies,
+// anisette header values, machine IDs, query strings, or response bodies.
+public enum BBAnisetteDiag {
+    public static func sanitize(_ raw: String?) -> String {
+        guard let raw, let url = URL(string: raw) else { return sanitizePathOnly(raw) }
+        return sanitize(url)
+    }
+
+    public static func sanitize(_ url: URL?) -> String {
+        guard let url else { return "-" }
+        var parts = URLComponents()
+        parts.scheme = url.scheme
+        parts.host = url.host
+        parts.port = url.port
+        parts.path = url.path
+        if let value = parts.string, !value.isEmpty { return value }
+        let host = url.host ?? ""
+        let port = url.port.map { ":\($0)" } ?? ""
+        return "\(url.scheme ?? "-")://\(host)\(port)\(url.path)"
+    }
+
+    public static func log(_ event: String, error: Error? = nil, shown: Int? = nil, url: String? = nil, status: Int? = nil) {
+        let attempt = BBLoginAttempt.current
+        let recordedURL = url ?? attempt?.recordedURL ?? "-"
+        let recordedStatus = status ?? attempt?.recordedStatus
+        var line = "[BloomBox Anisette] \(event) stage=\(attempt?.stage.rawValue ?? "-")"
+        line += " shown=\(shown.map(String.init) ?? "-")"
+        line += " url=\(recordedURL)"
+        line += " status=\(recordedStatus.map(String.init) ?? "-")"
+        line += " bundle=\(Bundle.main.bundleIdentifier ?? "-")"
+        line += " proxy=\(proxySummary())"
+        if let error {
+            line += " chain=\(describe(error))"
+        }
+        NSLog("%@", line)
+        #if canImport(OSLog)
+        Logger(subsystem: "com.bloombox.anisette", category: "login").error("\(line, privacy: .public)")
+        #endif
+    }
+
+    public static func describe(_ error: Error, depth: Int = 0) -> String {
+        guard depth < 8 else { return "truncated" }
+        let ns = error as NSError
+        var parts = ["domain=\(ns.domain)", "code=\(ns.code)"]
+        let info = ns.userInfo
+        if let failing = info[NSURLErrorFailingURLErrorKey] as? URL {
+            parts.append("failingURL=\(sanitize(failing))")
+        } else if let failing = info[NSURLErrorFailingURLStringErrorKey] as? String {
+            parts.append("failingURL=\(sanitize(failing))")
+        }
+        if let streamDomain = info["_kCFStreamErrorDomainKey"] {
+            parts.append("cfstreamDomain=\(streamDomain)")
+        }
+        if let streamCode = info["_kCFStreamErrorCodeKey"] {
+            parts.append("cfstreamCode=\(streamCode)")
+        }
+        for key in info.keys.sorted() where isTLSKey(key) {
+            parts.append("\(key)=\(safeValue(info[key]))")
+        }
+        if let underlying = info[NSUnderlyingErrorKey] as? Error {
+            parts.append("underlying={\(describe(underlying, depth: depth + 1))}")
+        }
+        if let multiple = info["NSMultipleUnderlyingErrorsKey"] as? [Error], !multiple.isEmpty {
+            let nested = multiple.prefix(4).map { describe($0, depth: depth + 1) }.joined(separator: " | ")
+            parts.append("underlyingMulti={\(nested)}")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    private static func sanitizePathOnly(_ raw: String?) -> String {
+        guard var raw, !raw.isEmpty else { return "-" }
+        if let cut = raw.firstIndex(of: "?") { raw = String(raw[..<cut]) }
+        if let cut = raw.firstIndex(of: "#") { raw = String(raw[..<cut]) }
+        return raw
+    }
+
+    private static func isTLSKey(_ key: String) -> Bool {
+        let lowered = key.lowercased()
+        if ["_kcfstreamerrordomainkey", "_kcfstreamerrorcodekey"].contains(lowered) { return false }
+        return lowered.contains("ssl") || lowered.contains("tls") || lowered.contains("securetransport")
+            || lowered.contains("servertrust") || lowered.contains("peertrust")
+    }
+
+    private static func safeValue(_ value: Any?) -> String {
+        switch value {
+        case let url as URL: return sanitize(url)
+        case let text as String: return sanitize(text)
+        case let number as NSNumber: return number.stringValue
+        case let number as Int: return String(number)
+        default: return String(describing: type(of: value as Any))
+        }
+    }
+
+    private static func proxySummary() -> String {
+        #if canImport(Darwin)
+        guard let proxy = URLSession.shared.configuration.connectionProxyDictionary, !proxy.isEmpty else {
+            return "none"
+        }
+        let keys = proxy.keys.map { String(describing: $0) }.sorted()
+        return keys.joined(separator: ",")
+        #else
+        return "n/a"
+        #endif
+    }
+}
+
+extension BBLoginAttempt.Stage {
+    var rawValue: String {
+        switch self {
+        case .anisette: return "anisette"
+        case .apple: return "apple"
+        case .verification: return "verification"
+        case .account: return "account"
+        case .sync: return "sync"
+        case .portal: return "portal"
         }
     }
 }
