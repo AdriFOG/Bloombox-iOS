@@ -1,21 +1,14 @@
 <div align="center">
 
-<img src="screenshots/BloomBox-Mascot.svg" width="180" height="180" alt="BloomBox green mascot on a purple gradient">
+<img src="screenshots/BloomBox-Mascot.svg" width="112" height="112" alt="BloomBox mascot">
 
 # BloomBox
 
-### Less configuring. More enjoying your iPhone.
+**Less configuring. More enjoying your iPhone.**
 
-A personal home for your apps, widgets and files — with room to experiment.
+A personal home for your apps, widgets and files.
 
-<a href="https://adrifog.github.io/Bloombox-iOS-Installer/"><img src="screenshots/BloomBox-Install-No-PC.svg" width="328" height="52" alt="Instalar BloomBox sin PC"></a>
-
-**[🌸 Instalar BloomBox sin PC · Install BloomBox without a computer](https://adrifog.github.io/Bloombox-iOS-Installer/)**
-
-[**Download BloomBox 4.0**](https://github.com/AdriFOG/Bloombox-iOS/releases/latest) · [Builds](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml) · [Report an issue](https://github.com/AdriFOG/Bloombox-iOS/issues)
-
-[![Build](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-purple.svg)](LICENSE) · [Original-work attribution](LICENSE-ADDITIONAL-TERMS.md)
+<a href="https://adrifog.github.io/Bloombox-iOS-Installer/"><img src="screenshots/BloomBox-Install-No-PC.svg" width="300" alt="Instalar BloomBox sin PC"></a>
 
 </div>
 
@@ -27,8 +20,6 @@ Its home screen lives **inside the app**; it does not replace the iOS Home Scree
 > **🌸 Install BloomBox without a computer / Instala BloomBox sin computadora**
 >
 > Follow the bilingual, step-by-step installer with video tutorials directly on your iPhone. / Sigue el instalador bilingüe con videotutoriales directamente desde tu iPhone.
->
-> **[Open BloomBox Installer · Abrir instalador](https://adrifog.github.io/Bloombox-iOS-Installer/)**
 >
 > Requires iOS 27+, Open Minis 1.16+, LocalDevVPN, Wi-Fi and Developer Mode. Uses the third-party siboot signing tool; review the [security notes and known limitations](docs/BloomBox-3.5.0-Release-Notes.md) before using your Apple account.
 >
@@ -230,3 +221,10 @@ These acknowledgments do not imply endorsement by the original developers. Their
 **Attribution required for marked original BloomBox code:** the [GNU AGPL-3.0](LICENSE) remains unchanged. Original source files expressly marked as covered have an additional [AGPL section 7(b) attribution-preservation term](LICENSE-ADDITIONAL-TERMS.md). If you redistribute their original material or modifications, keep the author credit in the source or Appropriate Legal Notices. See the [copyable notice](NOTICE.md).
 
 The extra term does **not** relicense upstream code. Husk pairing components retain GPL-2.0-or-later, and LiveContainer, SideStore, StikJIT and other projects retain their own licenses and [third-party notices](THIRD_PARTY_NOTICES.md). See [screenshot provenance](screenshots/showcase/README.md).
+
+## Project links
+
+[Releases](https://github.com/AdriFOG/Bloombox-iOS/releases/latest) · [Builds](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml) · [Report an issue](https://github.com/AdriFOG/Bloombox-iOS/issues)
+
+[![Build](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/AdriFOG/Bloombox-iOS/actions/workflows/build.yml)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-purple.svg)](LICENSE) · [Original-work attribution](LICENSE-ADDITIONAL-TERMS.md)
