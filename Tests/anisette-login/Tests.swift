@@ -24,6 +24,25 @@ import FoundationNetworking
         let raw = Data(#"{"client_info":"public","user_agent":"agent","deviceUniqueIdentifier":"reject","token":"reject","X-Apple-I-MD-LU":"reject"}"#.utf8)
         let incoming = BBPublicClient.decode(raw)!
         precondition(incoming == BBPublicClient(client: "public", agent: "agent", xcode: nil))
+        let mac = "<MacBookPro18,3> <macOS;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        let macFixed = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        let already = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        let plain = "public-client-without-os-token"
+        precondition(BBClientInfo.normalize(mac) == macFixed)
+        precondition(BBClientInfo.normalize(already) == already)
+        precondition(BBClientInfo.normalize(plain) == plain)
+        precondition(BBClientInfo.normalize("") == "")
+        for key in ["client_info", "clientInfo", "X-Mme-Client-Info"] {
+            let announced = BBPublicClient.decode(Data("{\"\(key)\":\"\(mac)\",\"user_agent\":\"agent\"}".utf8))!
+            precondition(announced.client == macFixed)
+            let kept = BBPublicClient.decode(Data("{\"\(key)\":\"\(already)\",\"user_agent\":\"agent\"}".utf8))!
+            precondition(kept.client == already)
+            let untouched = BBPublicClient.decode(Data("{\"\(key)\":\"\(plain)\",\"user_agent\":\"agent\"}".utf8))!
+            precondition(untouched.client == plain)
+        }
+        // Config/default path uses the same normalizer as makeRequestHeaders.
+        precondition(BBClientInfo.normalize(mac) == macFixed && BBClientInfo.normalize(already) == already &&
+                     BBClientInfo.normalize(plain) == plain)
         for bad in [#"{}"#, #"{"client_info":"a"}"#, #"{"client_info":"a\nb","user_agent":"agent"}"#,
                     #"{"client_info":42,"user_agent":"agent"}"#,
                     #"{"client_info":"a","clientInfo":"b","userAgent":"c"}"#, String(repeating: "x", count: 32769)] {
@@ -68,6 +87,25 @@ import FoundationNetworking
             precondition(Issue(.verification, code).action != .sync)
             precondition(Issue(.portal, code).action != .sync)
         }
+        // The SRP exchanges identify the real app and no other requests change.
+        for operation in ["init", "complete", "apptokens", "", "verify"] {
+            var request = URLRequest(url: URL(string: "https://example.invalid/grandslam")!)
+            request.setValue("close", forHTTPHeaderField: "Connection")
+            BBLoginClientIdentity.apply(to: &request, operation: operation, bundleIdentifier: "org.example.bloom-signed")
+            let named = operation == "init" || operation == "complete"
+            precondition(request.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == (named ? "BloomBox" : nil))
+            precondition(request.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == (named ? "org.example.bloom-signed" : nil))
+            precondition(request.value(forHTTPHeaderField: "Connection") == "close")
+        }
+        for bundle in [nil, "", "bad\r\nheader", "invalid/id"] as [String?] {
+            var request = URLRequest(url: URL(string: "https://example.invalid/grandslam")!)
+            BBLoginClientIdentity.apply(to: &request, operation: "init", bundleIdentifier: bundle)
+            precondition(request.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == "BloomBox")
+            precondition(request.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == nil)
+        }
+        precondition(Issue(.apple, -20970).action == .accountRejected)
+        precondition(Issue(.verification, -20970).action == .unknown)
+        precondition(Set(["es", "en", "pt-BR"].map { Issue(.apple, -20970).message($0) }).count == 3)
         let serverURL = URL(string: selected + "/v3/get_headers")!
         func http(_ code: Int, _ headers: [String: String] = [:]) -> HTTPURLResponse {
             HTTPURLResponse(url: serverURL, statusCode: code, httpVersion: nil, headerFields: headers)!
@@ -111,6 +149,10 @@ import FoundationNetworking
         for code in [-22411, -20102, -21668, -22406, 401, 403, 429, 1100] {
             await simulate(1, 0) { $0.enter(.apple); try $0.rejection(code, operation: "init", status: [:], body: [:], http: 200) }
         }
+        for operation in ["init", "complete", "apptokens"] {
+            await simulate(1, 0) { $0.enter(.apple); try $0.rejection(-20970, operation: operation, status: [:], body: [:], http: 200) }
+        }
+        await simulate(1, 0) { $0.enter(.verification); try $0.rejection(-20970, operation: "init", status: [:], body: [:], http: 200) }
         await simulate(1, 0) { _ in throw URLError(.timedOut) }
         await simulate(1, 0) { _ in throw URLError(.notConnectedToInternet) }
         await simulate(1, 0) { _ in throw CancellationError() }

@@ -9,6 +9,34 @@ import FoundationNetworking
 import OSLog
 #endif
 
+// Apple has answered a client info spelled "<macOS;" with HTTP 503 since November 2026.
+// "<Mac OS X;" names the same Mac. Same normalization as siboot / SideSign 7167e5d.
+public enum BBClientInfo {
+    public static func normalize(_ value: String) -> String {
+        value.replacingOccurrences(of: "<macOS;", with: "<Mac OS X;")
+    }
+
+    public static func logValue(_ value: String?) -> String {
+        guard let value, !value.isEmpty else { return "-" }
+        let cleaned = String(value.unicodeScalars.filter { (32...126).contains($0.value) })
+        return cleaned.isEmpty ? "-" : String(cleaned.prefix(1024))
+    }
+}
+
+// Identify our own app consistently during the two SRP exchanges.
+// No credentials, client spoofing, or alternate identity are involved.
+enum BBLoginClientIdentity {
+    static func apply(to request: inout URLRequest, operation: String?, bundleIdentifier: String?) {
+        guard operation == "init" || operation == "complete" else { return }
+        request.setValue("BloomBox", forHTTPHeaderField: "X-Apple-Client-App-Name")
+        if let id = bundleIdentifier, !id.isEmpty, id.utf8.count <= 255,
+           id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
+               (97...122).contains($0) || $0 == 45 || $0 == 46 }) {
+            request.setValue(id, forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
+        }
+    }
+}
+
 // Only interactive remote Anisette calls attach this per-task delegate.
 final class BBLoginNoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -140,6 +168,10 @@ public final class BBLoginAttempt: @unchecked Sendable {
         let plain = status["au"] == nil && body["au"] == nil && body["spd"] == nil &&
             (status["hsc"] == nil || hint == 200)
         let limit = hint == 429 || [-22411, -20102, -21668, 429].contains(code)
+        // Preserve the exact error without making it eligible for automatic replay.
+        if code == -20970 {
+            throw Failure(code: code, wait: limit, confirmed: false)
+        }
         // A rejection during init is unambiguous. Never replay complete, token
         // exchange, a challenge, or an HTTP gateway error from Apple.
         if limit || [502, 503, -80045, -22441, -45063, -45061, -29004, 1100, 401, 403].contains(code) {
@@ -183,6 +215,15 @@ public enum BBAnisetteDiag {
         if let error {
             line += " chain=\(describe(error))"
         }
+        NSLog("%@", line)
+        #if canImport(OSLog)
+        Logger(subsystem: "com.bloombox.anisette", category: "login").error("\(line, privacy: .public)")
+        #endif
+    }
+
+    // Records only the final client-info string, endpoint kind, and HTTP status.
+    public static func logClientInfo(kind: String, clientInfo: String?, status: Int?) {
+        let line = "[BloomBox Anisette] client-info kind=\(kind) client-info=\(BBClientInfo.logValue(clientInfo)) status=\(status.map(String.init) ?? "-")"
         NSLog("%@", line)
         #if canImport(OSLog)
         Logger(subsystem: "com.bloombox.anisette", category: "login").error("\(line, privacy: .public)")

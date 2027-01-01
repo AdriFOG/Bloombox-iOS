@@ -38,6 +38,23 @@ if len(sys.argv) > 1:
     auth = (src / "DeveloperPortal/Authentication.swift").read_text()
     assert 'codeAlreadySent: pushedCode' in auth and 'PushedCodeState.handled' in auth
     assert 'try BBLoginAttempt.current?.rejection' in auth
+    assert auth.count('BBLoginClientIdentity.apply(to: &request, operation: requestParameters["o"] as? String,') == 1
+    assert 'bundleIdentifier: Bundle.main.bundleIdentifier' in auth
+    assert auth.count('BBClientInfo.normalize(anisetteData.clientInfo)') == 1
+    assert auth.count('BBClientInfo.normalize(a.clientInfo)') == 1
+    assert 'X-MMe-Client-Info": anisetteData.clientInfo' not in auth
+    assert 'X-MMe-Client-Info": a.clientInfo' not in auth
+    portal_api = (src / "DeveloperPortal/DeveloperPortalAPI.swift").read_text()
+    assert portal_api.count("BBClientInfo.normalize(a.clientInfo)") == 2
+    assert '"X-MMe-Client-Info": a.clientInfo' not in portal_api
+    manager = (src / "Anisette/AnisetteDataManager.swift").read_text()
+    assert "BBClientInfo.normalize(headers?.clientInfo ?? Constants.Anisette.defaultClientInfo)" in manager
+    assert "BBClientInfo.normalize(dictionary[Constants.Anisette.Headers.clientInfo]!)" in manager
+    config = (tree / "SideStore/Core/Anisette/AnisetteConfigManager.swift").read_text()
+    assert "BBClientInfo.normalize(config.clientInfo.isEmpty ? AppConstants.Anisette.defaultClientInfo : config.clientInfo)" in config
+    remote_src = (src / "Anisette/RemoteAnisetteDataProvider.swift").read_text()
+    assert "AnisetteDataResponse(from: json)" in remote_src
+    assert remote_src.count("anisette get_headers") == 2
     assert "bbEnrollmentStillValid(enrollment, selected: recovery.selected)" in op
     assert op.index("bbCommitEnrollment(enrollment, selected: recovery.selected)") < op.index("AuthManager.shared.adsid = session.dsid")
     provider = (tree / "SideStore/Core/Anisette/AnisetteProvider.swift").read_text()

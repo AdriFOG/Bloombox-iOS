@@ -112,6 +112,9 @@ enum BBLoginSync {
             #if canImport(FoundationNetworking)
             let (data, response) = try await session.data(for: request)
             BBLoginAttempt.current?.noteHTTP(response as? HTTPURLResponse)
+            let decoded = BBPublicClient.decode(data)
+            BBAnisetteDiag.logClientInfo(kind: "anisette client_info", clientInfo: decoded?.client,
+                                         status: (response as? HTTPURLResponse)?.statusCode)
             try validate(response, endpoint: endpoint)
             guard data.count <= 32768 else { throw BBLoginNotice(.sync, action: .response) }
             #else
@@ -123,6 +126,8 @@ enum BBLoginSync {
                 guard data.count < 32768 else { throw BBLoginNotice(.sync, action: .response) }
                 data.append(byte)
             }
+            BBAnisetteDiag.logClientInfo(kind: "anisette client_info", clientInfo: BBPublicClient.decode(data)?.client,
+                                         status: (response as? HTTPURLResponse)?.statusCode)
             #endif
             try Task.checkCancellation()
             return data

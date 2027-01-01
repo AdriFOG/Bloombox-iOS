@@ -88,6 +88,16 @@ edit(remote, "guard let httpResp = response as? HTTPURLResponse, httpResp.isSucc
         guard let httpResp = response as? HTTPURLResponse, httpResp.isSuccess else {""")
 edit(sign / "Sources/DeveloperPortal/DeveloperPortalAPI.swift", "let statusCode = httpResponse?.statusCode ?? 0",
      "let statusCode = httpResponse?.statusCode ?? 0\n        try BBLoginAttempt.current?.check(httpResponse, data: data)", count=2)
+# SideInstaller 2.7.1 identified a missing client name in the SRP requests.
+# Use the actual BloomBox host identity, not that of another app.
+edit(auth, """        headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+
+        if let allHeaders = request.allHTTPHeaderFields {""",
+     """        headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+        BBLoginClientIdentity.apply(to: &request, operation: requestParameters["o"] as? String,
+                                    bundleIdentifier: Bundle.main.bundleIdentifier)
+
+        if let allHeaders = request.allHTTPHeaderFields {""")
 edit(auth, "let account = try await fetchAccount(session: session)",
      "BBLoginAttempt.current?.enter(.portal)\n        let account = try await fetchAccount(session: session)")
 edit(auth, "let statusCode = httpResponse?.statusCode ?? 0",
@@ -100,6 +110,90 @@ for variable in ["httpResponse", "verifyHttpResponse"]:
     marker = f"= {variable}?.safeStatusCode ?? 0"
     body = "verifyData" if variable == "verifyHttpResponse" else "data"
     edit(auth, marker, marker + f"\n        try BBLoginAttempt.current?.check({variable}, data: {body})", count=2)
+
+# Apple has answered a client info spelled "<macOS;" with HTTP 503 since November 2026.
+# Send "<Mac OS X;" instead, including for defaults and values saved earlier. Nothing stored is rewritten.
+edit(core / "Anisette/AnisetteConfigManager.swift",
+     "$0.clientInfo = config.clientInfo.isEmpty ? AppConstants.Anisette.defaultClientInfo : config.clientInfo",
+     "$0.clientInfo = BBClientInfo.normalize(config.clientInfo.isEmpty ? AppConstants.Anisette.defaultClientInfo : config.clientInfo)")
+# Last-mile normalize: anisette assembly, GSA, 2FA and portal all send this value to Apple.
+# Remote v3/v1 JSON may include X-Mme-Client-Info, but AnisetteDataResponse keeps only MD and MD-M.
+edit(sign / "Sources/Anisette/AnisetteDataManager.swift",
+     "let clientInfo = headers?.clientInfo ?? Constants.Anisette.defaultClientInfo",
+     "let clientInfo = BBClientInfo.normalize(headers?.clientInfo ?? Constants.Anisette.defaultClientInfo)")
+edit(sign / "Sources/Anisette/AnisetteDataManager.swift",
+     "clientInfo: dictionary[Constants.Anisette.Headers.clientInfo]!,",
+     "clientInfo: BBClientInfo.normalize(dictionary[Constants.Anisette.Headers.clientInfo]!),")
+edit(sign / "Sources/Anisette/AnisetteDataManager.swift",
+     """            let (rawHeaders, newBlob) = try await client.getAnisetteData(
+                identifier: identifier,
+                storage: .memory(existingBlob: existingAdiBlob),
+                headers: headers
+            )""",
+     """            var requestHeaders = headers
+            if let value = requestHeaders?.clientInfo {
+                requestHeaders?.clientInfo = BBClientInfo.normalize(value)
+            }
+            let (rawHeaders, newBlob) = try await client.getAnisetteData(
+                identifier: identifier,
+                storage: .memory(existingBlob: existingAdiBlob),
+                headers: requestHeaders
+            )""")
+edit(sign / "Sources/Anisette/AnisetteDataManager.swift",
+     "let anisetteData = try Self.validateAndCreateAnisetteData(from: rawHeaders)",
+     """let anisetteData = try Self.validateAndCreateAnisetteData(from: rawHeaders)
+            BBAnisetteDiag.logClientInfo(kind: "anisette assembled", clientInfo: anisetteData.clientInfo, status: nil)""")
+edit(engine / "SideStore/Views/Settings/Advanced/Anisette/AnisetteDataView.swift",
+     "import SwiftUI\nimport UniformTypeIdentifiers",
+     "import SwiftUI\nimport UniformTypeIdentifiers\nimport SideSign")
+edit(engine / "SideStore/Views/Settings/Advanced/Anisette/AnisetteDataView.swift",
+     "            clientInfo = val",
+     "            clientInfo = BBClientInfo.normalize(val)")
+edit(engine / "SideStore/Views/Settings/Advanced/Anisette/AnisetteDataView.swift",
+     "            clientInfo: clientInfo,",
+     "            clientInfo: BBClientInfo.normalize(clientInfo),")
+edit(remote, "return try AnisetteDataResponse(from: json)",
+     """BBAnisetteDiag.logClientInfo(kind: "anisette get_headers",
+                                           clientInfo: BBClientInfo.normalize(json["X-Mme-Client-Info"] ?? json["X-MMe-Client-Info"] ?? json["client_info"] ?? json["clientInfo"] ?? ""),
+                                           status: (response as? HTTPURLResponse)?.statusCode)
+                    return try AnisetteDataResponse(from: json)""", count=2)
+edit(auth, '"X-MMe-Client-Info": anisetteData.clientInfo,',
+     '"X-MMe-Client-Info": BBClientInfo.normalize(anisetteData.clientInfo),')
+edit(auth, '"X-MMe-Client-Info": a.clientInfo,',
+     '"X-MMe-Client-Info": BBClientInfo.normalize(a.clientInfo),')
+edit(auth, """        let statusCode = httpResponse?.statusCode ?? 0
+        try BBLoginAttempt.current?.check(httpResponse, data: data)""",
+     """        let statusCode = httpResponse?.statusCode ?? 0
+        try BBLoginAttempt.current?.check(httpResponse, data: data)
+        BBAnisetteDiag.logClientInfo(kind: "gsa \\(requestParameters[\\"o\\"] as? String ?? \\"request\\")",
+                                     clientInfo: request.value(forHTTPHeaderField: "X-MMe-Client-Info"),
+                                     status: statusCode)""")
+edit(auth, """        let statusCode = httpResponse?.safeStatusCode ?? 0
+        try BBLoginAttempt.current?.check(httpResponse, data: data)""",
+     """        let statusCode = httpResponse?.safeStatusCode ?? 0
+        try BBLoginAttempt.current?.check(httpResponse, data: data)
+        BBAnisetteDiag.logClientInfo(kind: "gsa 2fa",
+                                     clientInfo: request.value(forHTTPHeaderField: "X-MMe-Client-Info"),
+                                     status: statusCode)""", count=2)
+edit(auth, """        let verifyStatusCode = verifyHttpResponse?.safeStatusCode ?? 0
+        try BBLoginAttempt.current?.check(verifyHttpResponse, data: verifyData)""",
+     """        let verifyStatusCode = verifyHttpResponse?.safeStatusCode ?? 0
+        try BBLoginAttempt.current?.check(verifyHttpResponse, data: verifyData)
+        BBAnisetteDiag.logClientInfo(kind: "gsa 2fa verify",
+                                     clientInfo: verifyRequest.value(forHTTPHeaderField: "X-MMe-Client-Info"),
+                                     status: verifyStatusCode)""", count=2)
+portal = sign / "Sources/DeveloperPortal/DeveloperPortalAPI.swift"
+edit(portal, '"X-MMe-Client-Info": a.clientInfo,',
+     '"X-MMe-Client-Info": BBClientInfo.normalize(a.clientInfo),')
+edit(portal, 'headers["X-MMe-Client-Info"] = a.clientInfo',
+     'headers["X-MMe-Client-Info"] = BBClientInfo.normalize(a.clientInfo)')
+edit(portal, """        let statusCode = httpResponse?.statusCode ?? 0
+        try BBLoginAttempt.current?.check(httpResponse, data: data)""",
+     """        let statusCode = httpResponse?.statusCode ?? 0
+        try BBLoginAttempt.current?.check(httpResponse, data: data)
+        BBAnisetteDiag.logClientInfo(kind: "portal",
+                                     clientInfo: request.value(forHTTPHeaderField: "X-MMe-Client-Info"),
+                                     status: statusCode)""", count=2)
 
 # Do not rotate, change preferences or override an explicit choice during a login.
 edit(provider, "servers: UserDefaults.standard.disableAnisetteRotation ?",
