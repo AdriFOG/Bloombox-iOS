@@ -33,12 +33,13 @@ extension BloomBoxMinimalView {
                 guard BBGuestShortcut.eligible(app) else { return nil }
                 return { action(app) }
             }
-            let canUninstall = !(app.appInfo is BuiltInSideStoreAppInfo) && !app.uiIsShared &&
-                !app.isAppRunning && !app.isSigningInProgress
+            // Keep the menu action visible for ordinary guests. The existing confirmation
+            // handles shared apps, and the uninstall handler rechecks app state before removal.
+            let canRequestUninstall = !(app.appInfo is BuiltInSideStoreAppInfo)
             return BBMinimalGuest(key: liveBoardAppKey(app), displayName: app.displayName,
                 icon: { dark in AnyView(LiveBoardIconImage(app: app, dark: dark)) },
                 launch: { launch(app) }, manage: { manage(app) }, shortcut: addShortcut,
-                uninstall: canUninstall ? { uninstall(app) } : nil)
+                uninstall: canRequestUninstall ? { uninstall(app) } : nil)
         }
         self.init(apps: guests, openInterface: openInterface, openTool: openTool, openGameBox: openGameBox,
                   storefront: { inset in AnyView(BloomBoxAppStore(apps: apps, embedded: true, minimalInset: inset, openSources: { openTool("sources") })) },
