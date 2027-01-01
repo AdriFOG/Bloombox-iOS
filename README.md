@@ -8,7 +8,8 @@
 
 A personal home for your apps, widgets and files.
 
-<a href="https://adrifog.github.io/Bloombox-iOS-Installer/"><img src="screenshots/BloomBox-Install-No-PC.svg" width="300" alt="Instalar BloomBox sin PC"></a>
+<a href="https://adrifog.github.io/Bloombox-iOS-Installer/"><img src="screenshots/BloomBox-Install-EN.svg" width="240" alt="Install BloomBox"></a>
+<a href="https://github.com/AdriFOG/Bloombox-iOS/releases/latest"><img src="screenshots/BloomBox-Update-EN.svg" width="240" alt="Update BloomBox"></a>
 
 </div>
 
