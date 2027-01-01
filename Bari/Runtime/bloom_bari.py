@@ -171,13 +171,23 @@ def name_sign_in():
     """-20970 since 2027-01-01: also name the app inside cpd on both password
     requests. Done in memory, so the verified BariStore files stay untouched."""
     from baristore.apple import gsa
+    # Marker: the -20970 message shows how many requests the patch changed.
+    changed = [0]
+    error = getattr(gsa, "UnknownAccount", None)
+    if error is not None:
+        plain = error.__str__
+        error.__str__ = lambda self: "%s [parche v2: %d]" % (plain(self), changed[0])
     original = getattr(gsa, "request_body", None)
     app = getattr(gsa, "APP", None)
     if original is None or not app:
         return
 
+    # Try our own name: both headers and cpd read this same dict.
+    app.update({"X-Apple-Client-App-Name": "BloomBox", "X-Apple-I-Client-Bundle-Id": "com.bloombox.signer"})
+
     def named(request):
         if request.get("o") in ("init", "complete") and "cpd" in request:
+            changed[0] += 1
             request = dict(request, cpd=dict(request["cpd"], capp=app["X-Apple-Client-App-Name"],
                                              cbid=app["X-Apple-I-Client-Bundle-Id"]))
         return original(request)
