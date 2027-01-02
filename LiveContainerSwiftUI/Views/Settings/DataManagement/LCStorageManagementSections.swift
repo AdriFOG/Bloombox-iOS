@@ -19,11 +19,11 @@ fileprivate struct LCStorageSummaryDisplayItem: Identifiable {
     var title: String {
         switch category {
         case .hostBundle:
-            return "BloomBox (aplicación)"
+            return BloomBoxL10n.pick("BloomBox", "BloomBox", useEnglish: BloomBoxL10n.isEnglish)
         case .appBundle:
             return "lc.storage.appBundle".loc
         case .containers:
-            return "lc.storage.containers".loc
+            return BloomBoxL10n.pick("Tus apps", "Your apps", useEnglish: BloomBoxL10n.isEnglish)
         case .appGroup:
             return "lc.storage.appGroupData".loc
         case .tweaks:
@@ -31,18 +31,18 @@ fileprivate struct LCStorageSummaryDisplayItem: Identifiable {
         case .temporaryFiles:
             return "lc.storage.temporaryFiles".loc
         case .other:
-            return "lc.storage.other".loc
+            return BloomBoxL10n.pick("Otros archivos", "Other files", useEnglish: BloomBoxL10n.isEnglish)
         }
     }
 
     var color: Color {
         switch category {
         case .hostBundle:
-            return .cyan
+            return Color(red: 0.56, green: 0.86, blue: 1)
         case .appBundle:
             return .blue
         case .containers:
-            return .green
+            return Color(red: 0.55, green: 0.94, blue: 0.69)
         case .appGroup:
             return .purple
         case .tweaks:
@@ -50,7 +50,7 @@ fileprivate struct LCStorageSummaryDisplayItem: Identifiable {
         case .temporaryFiles:
             return .orange
         case .other:
-            return .gray
+            return Color(red: 1, green: 0.62, blue: 0.80)
         }
     }
 }
@@ -149,68 +149,13 @@ struct LCStorageSummarySection: View {
     fileprivate static func displayItems(for breakdown: LCStorageBreakdown?) -> [LCStorageSummaryDisplayItem] {
         guard let breakdown else { return [] }
 
-        var items: [LCStorageSummaryDisplayItem] = []
-
-        if breakdown.hostBundleSize > 0 {
-            items.append(LCStorageSummaryDisplayItem(category: .hostBundle, size: breakdown.hostBundleSize))
-        }
-
-        if breakdown.appBundleSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .appBundle,
-                    size: breakdown.appBundleSize
-                )
-            )
-        }
-
-        if breakdown.containersSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .containers,
-                    size: breakdown.containersSize
-                )
-            )
-        }
-
-        if breakdown.temporaryFilesSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .temporaryFiles,
-                    size: breakdown.temporaryFilesSize
-                )
-            )
-        }
-
-        if breakdown.appGroupSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .appGroup,
-                    size: breakdown.appGroupSize
-                )
-            )
-        }
-
-        if breakdown.tweaksSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .tweaks,
-                    size: breakdown.tweaksSize
-                )
-            )
-        }
-
-        // Treat Other as the residual bucket now that more explicit categories are broken out above.
-        if breakdown.otherSize > 0 {
-            items.append(
-                LCStorageSummaryDisplayItem(
-                    category: .other,
-                    size: breakdown.otherSize
-                )
-            )
-        }
-
-        return items
+        // Three measured groups used by BloomStorage and the BloomControl tile.
+        // Zero-sized groups stay visible so a missing category is not hidden.
+        return [
+            LCStorageSummaryDisplayItem(category: .hostBundle, size: breakdown.bloomBoxSize),
+            LCStorageSummaryDisplayItem(category: .containers, size: breakdown.yourAppsSize),
+            LCStorageSummaryDisplayItem(category: .other, size: breakdown.otherFilesSize)
+        ]
     }
 
     @ViewBuilder

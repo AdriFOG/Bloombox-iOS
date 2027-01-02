@@ -207,35 +207,19 @@ struct LCDataManagementView : View {
     }
     
     func cleanUpUnusedFolders() async {
-        
-        var folderNameToAppDict : [String:LCAppModel] = [:]
-        for app in sharedModel.apps {
-            for container in app.appInfo.containers {
-                folderNameToAppDict[container.folderName] = app;
-            }
-        }
-        for app in sharedModel.hiddenApps {
-            for container in app.appInfo.containers {
-                folderNameToAppDict[container.folderName] = app;
-            }
-        }
-        
-        var foldersToDelete : [String]  = []
-        for appDataFolderName in sharedModel.appDataFolderNames {
-            if folderNameToAppDict[appDataFolderName] == nil {
-                foldersToDelete.append(appDataFolderName)
-            }
-        }
+        let foldersToDelete = LCStorageMaintenance.unusedDataFolders(
+            apps: sharedModel.apps,
+            hiddenApps: sharedModel.hiddenApps,
+            folderNames: sharedModel.appDataFolderNames
+        )
         folderRemoveCount = foldersToDelete.count
         
         guard let result = await appFolderRemovalAlert.open(), result else {
             return
         }
         do {
-            let fm = FileManager()
+            try LCStorageMaintenance.deleteUnusedFolders(foldersToDelete)
             for folder in foldersToDelete {
-                try fm.removeItem(at: LCPath.dataPath.appendingPathComponent(folder))
-                LCUtils.removeAppKeychain(dataUUID: folder)
                 sharedModel.appDataFolderNames.removeAll(where: { s in
                     return s == folder
                 })
@@ -251,17 +235,9 @@ struct LCDataManagementView : View {
         guard let result = await keyChainRemovalAlert.open(), result else {
             return
         }
-        
-        [kSecClassGenericPassword, kSecClassInternetPassword, kSecClassCertificate, kSecClassKey, kSecClassIdentity].forEach {
-          let status = SecItemDelete([
-            kSecClass: $0,
-            kSecAttrSynchronizable: kSecAttrSynchronizableAny
-          ] as CFDictionary)
-          if status != errSecSuccess && status != errSecItemNotFound {
-              //Error while removing class $0
-              errorInfo = status.description
-              errorShow = true
-          }
+        if let failure = LCStorageMaintenance.removeAccessibleKeychain() {
+            errorInfo = failure
+            errorShow = true
         }
     }
 
@@ -269,24 +245,9 @@ struct LCDataManagementView : View {
         guard let result = await tmpRemovalAlert.open(), result else {
             return
         }
-
-        let fm = FileManager.default
-        let tmpDirectory = fm.temporaryDirectory
-
         do {
-            let tmpItems = try fm.contentsOfDirectory(at: tmpDirectory, includingPropertiesForKeys: nil)
-
-            if tmpItems.isEmpty {
-                successInfo = "lc.settings.noTmpToClean".loc
-                successShow = true
-                return
-            }
-
-            for item in tmpItems {
-                try fm.removeItem(at: item)
-            }
-
-            successInfo = "lc.settings.cleanTmpComplete".loc
+            let outcome = try LCStorageMaintenance.clearTemporaryFiles()
+            successInfo = outcome.message ?? "lc.settings.cleanTmpComplete".loc
             successShow = true
         } catch {
             errorInfo = error.localizedDescription
@@ -298,45 +259,12 @@ struct LCDataManagementView : View {
         guard let result = await cacheRemovalAlert.open(), result else {
             return
         }
-
-        let fm = FileManager.default
-
-        var allApps = sharedModel.apps + sharedModel.hiddenApps
-        if UserDefaults.sideStoreExist() {
-            allApps.append(LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared))
-        }
-        
-        var cleanedCount = 0
-
         do {
-            for app in allApps {
-                for container in app.uiContainers {
-                    let containerPath = container.containerURL
-                    let guestCachePath = containerPath.appendingPathComponent("Library/Caches")
-                    
-                    if fm.fileExists(atPath: guestCachePath.path) {
-                        let cacheItems = try fm.contentsOfDirectory(at: guestCachePath, includingPropertiesForKeys: nil)
-                        for item in cacheItems {
-                            try fm.removeItem(at: item)
-                        }
-                        cleanedCount += 1
-                    }
-                }
-            }
-            if let lcCaches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
-                fm.fileExists(atPath: lcCaches.path) {
-                let cacheItems = try fm.contentsOfDirectory(at: lcCaches, includingPropertiesForKeys: nil)
-                for item in cacheItems {
-                    try fm.removeItem(at: item)
-                }
-                cleanedCount += 1
-            }
-
-            if cleanedCount == 0 {
-                successInfo = "lc.settings.noCacheToClean".loc
-            } else {
-                successInfo = "lc.settings.cleanCacheComplete".loc
-            }
+            let outcome = try LCStorageMaintenance.clearCacheFiles(
+                apps: sharedModel.apps,
+                hiddenApps: sharedModel.hiddenApps
+            )
+            successInfo = outcome.message ?? "lc.settings.cleanCacheComplete".loc
             successShow = true
         } catch {
             errorInfo = error.localizedDescription
@@ -346,60 +274,13 @@ struct LCDataManagementView : View {
 
 
     func moveDanglingFolders() async {
-        let fm = FileManager()
         do {
-            var appDataFoldersInUse : Set<String> = Set();
-            var tweakFoldersInUse : Set<String> = Set();
-            for app in sharedModel.apps {
-                if !app.appInfo.isShared {
-                    continue
-                }
-                for container in app.appInfo.containers {
-                    appDataFoldersInUse.update(with: container.folderName);
-                }
-
-                
-                if let folder = app.appInfo.tweakFolder {
-                    tweakFoldersInUse.update(with: folder);
-                }
-
-            }
-            
-            for app in sharedModel.hiddenApps {
-                if !app.appInfo.isShared {
-                    continue
-                }
-                for container in app.appInfo.containers {
-                    appDataFoldersInUse.update(with: container.folderName);
-                }
-                if let folder = app.appInfo.tweakFolder {
-                    tweakFoldersInUse.update(with: folder);
-                }
-
-            }
-            
-            var movedDataFolderCount = 0
-            let sharedDataFolders = try fm.contentsOfDirectory(atPath: LCPath.lcGroupDataPath.path)
-            for sharedDataFolder in sharedDataFolders {
-                if appDataFoldersInUse.contains(sharedDataFolder) {
-                    continue
-                }
-                try fm.moveItem(at: LCPath.lcGroupDataPath.appendingPathComponent(sharedDataFolder), to: LCPath.dataPath.appendingPathComponent(sharedDataFolder))
-                movedDataFolderCount += 1
-            }
-            
-            var movedTweakFolderCount = 0
-            let sharedTweakFolders = try fm.contentsOfDirectory(atPath: LCPath.lcGroupTweakPath.path)
-            for tweakFolderInUse in sharedTweakFolders {
-                if tweakFoldersInUse.contains(tweakFolderInUse) || tweakFolderInUse == "TweakLoader.dylib" {
-                    continue
-                }
-                try fm.moveItem(at: LCPath.lcGroupTweakPath.appendingPathComponent(tweakFolderInUse), to: LCPath.tweakPath.appendingPathComponent(tweakFolderInUse))
-                movedTweakFolderCount += 1
-            }
-            successInfo = "lc.settings.moveDanglingFolderComplete %lld %lld".localizeWithFormat(movedDataFolderCount,movedTweakFolderCount)
+            let moved = try LCStorageMaintenance.moveDanglingFolders(
+                apps: sharedModel.apps,
+                hiddenApps: sharedModel.hiddenApps
+            )
+            successInfo = "lc.settings.moveDanglingFolderComplete %lld %lld".localizeWithFormat(moved.0, moved.1)
             successShow = true
-            
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true
@@ -407,28 +288,10 @@ struct LCDataManagementView : View {
     }
     
     func moveAppGroupFolderFromAppGroupToPrivate() {
-        let fm = FileManager()
         do {
-            if !fm.fileExists(atPath: LCPath.appGroupPath.path) {
-                try fm.createDirectory(atPath: LCPath.appGroupPath.path, withIntermediateDirectories: true)
-            }
-            if !fm.fileExists(atPath: LCPath.lcGroupAppGroupPath.path) {
-                try fm.createDirectory(atPath: LCPath.lcGroupAppGroupPath.path, withIntermediateDirectories: true)
-            }
-            
-            let privateFolderContents = try fm.contentsOfDirectory(at: LCPath.appGroupPath, includingPropertiesForKeys: nil)
-            let sharedFolderContents = try fm.contentsOfDirectory(at: LCPath.lcGroupAppGroupPath, includingPropertiesForKeys: nil)
-            if privateFolderContents.count > 0 {
-                errorInfo = "lc.settings.appGroupExistPrivate".loc
-                errorShow = true
-                return
-            }
-            for file in sharedFolderContents {
-                try fm.moveItem(at: file, to: LCPath.appGroupPath.appendingPathComponent(file.lastPathComponent))
-            }
+            try LCStorageMaintenance.moveAppGroupFolderFromAppGroupToPrivate()
             successInfo = "lc.settings.appGroup.moveSuccess".loc
             successShow = true
-            
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true
@@ -436,28 +299,10 @@ struct LCDataManagementView : View {
     }
     
     func moveAppGroupFolderFromPrivateToAppGroup() {
-        let fm = FileManager()
         do {
-            if !fm.fileExists(atPath: LCPath.appGroupPath.path) {
-                try fm.createDirectory(atPath: LCPath.appGroupPath.path, withIntermediateDirectories: true)
-            }
-            if !fm.fileExists(atPath: LCPath.lcGroupAppGroupPath.path) {
-                try fm.createDirectory(atPath: LCPath.lcGroupAppGroupPath.path, withIntermediateDirectories: true)
-            }
-            
-            let privateFolderContents = try fm.contentsOfDirectory(at: LCPath.appGroupPath, includingPropertiesForKeys: nil)
-            let sharedFolderContents = try fm.contentsOfDirectory(at: LCPath.lcGroupAppGroupPath, includingPropertiesForKeys: nil)
-            if sharedFolderContents.count > 0 {
-                errorInfo = "lc.settings.appGroupExist Shared".loc
-                errorShow = true
-                return
-            }
-            for file in privateFolderContents {
-                try fm.moveItem(at: file, to: LCPath.lcGroupAppGroupPath.appendingPathComponent(file.lastPathComponent))
-            }
+            try LCStorageMaintenance.moveAppGroupFolderFromPrivateToAppGroup()
             successInfo = "lc.settings.appGroup.moveSuccess".loc
             successShow = true
-            
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true
