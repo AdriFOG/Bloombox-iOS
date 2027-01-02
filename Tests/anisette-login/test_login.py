@@ -64,7 +64,10 @@ if len(sys.argv) > 1:
     assert "recovery?.recoveryIdentifier == nil" in provider
     assert "BBLoginSerial.setUpSerial" in provider and "usedSetUpSerial" in provider
     assert "recovery?.noteSavedIdentity(existingBlob != nil)" in provider
-    assert "anisetteData.serialNumber = signInSerial" in provider
+    assert "anisetteData.serialNumber = signInSerial" not in provider
+    assert "BBLoginSerial.appleSerial(" in provider
+    assert "BBLoginSerial.rememberProvisioned(identifier)" in provider
+    assert "BBLoginSerial.wasProvisionedWithSetUpSerial(identifier)" in provider
     constants = (src / "Constants.swift").read_text()
     assert "<MacBookPro18,3> <Mac OS X;26.6;25F84>" in constants
     assert "BBLoginClientIdentity.grandSlamUserAgent(" in auth

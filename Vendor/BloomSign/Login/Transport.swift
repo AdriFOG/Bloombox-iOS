@@ -40,6 +40,29 @@ public enum BBClientInfo {
 public enum BBLoginSerial {
     public static let setUpSerial = "C02000010000"
 
+    // The identifier of the identity this app provisioned with setUpSerial.
+    // Only a marker: the stored identifier and adi.pb are never rewritten.
+    static let markerKey = "BBAnisetteSetUpSerialIdentifier"
+
+    public static func rememberProvisioned(_ identifier: UUID) {
+        UserDefaults.standard.set(identifier.uuidString, forKey: markerKey)
+    }
+
+    public static func wasProvisionedWithSetUpSerial(_ identifier: UUID) -> Bool {
+        UserDefaults.standard.string(forKey: markerKey) == identifier.uuidString
+    }
+
+    /// Serial for Apple after provisioning. A new identity, or a saved one this
+    /// app provisioned with setUpSerial, signs in with that serial (siboot, and
+    /// LiveContainer#1857: signing in with "0" after provisioning with
+    /// C02000010000 gets -20970). An older saved identity keeps the serial it
+    /// was made with, to avoid -22410. A serial set by hand is never changed.
+    public static func appleSerial(current: String, provisionedNow: Bool, reusedMarkedIdentity: Bool,
+                                   customSerial: String?) -> String {
+        if let customSerial, !customSerial.isEmpty { return current }
+        return provisionedNow || reusedMarkedIdentity ? setUpSerial : current
+    }
+
     public static func serialClass(_ value: String?) -> String {
         let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || trimmed == "0" { return "zero" }

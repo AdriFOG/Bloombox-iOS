@@ -163,6 +163,12 @@ import FoundationNetworking
         precondition(BBLoginSerial.serialClass("C02000010000") == "C0200001")
         precondition(BBLoginSerial.serialClass("C02000000000") == "custom")
         precondition(BBLoginSerial.serialClass("C02XYZ123456") == "custom")
+        // Sign-in serial follows the serial the identity was made with (LiveContainer#1857).
+        precondition(BBLoginSerial.appleSerial(current: "0", provisionedNow: true, reusedMarkedIdentity: false, customSerial: nil) == "C02000010000")
+        precondition(BBLoginSerial.appleSerial(current: "0", provisionedNow: false, reusedMarkedIdentity: true, customSerial: nil) == "C02000010000")
+        precondition(BBLoginSerial.appleSerial(current: "0", provisionedNow: false, reusedMarkedIdentity: false, customSerial: nil) == "0")
+        precondition(BBLoginSerial.appleSerial(current: "C02HANDSET01", provisionedNow: true, reusedMarkedIdentity: false, customSerial: "C02HANDSET01") == "C02HANDSET01")
+        precondition(BBLoginSerial.appleSerial(current: "0", provisionedNow: false, reusedMarkedIdentity: true, customSerial: "") == "C02000010000")
         precondition(BBClientInfo.userAgentProduct("AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)") == "AuthKit/1")
         precondition(BBClientInfo.userAgentProduct("akd/1.0 CFNetwork/808.1.4") == "akd/1.0")
         precondition(BBClientInfo.userAgentProduct(nil) == "-")

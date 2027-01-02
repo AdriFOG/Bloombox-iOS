@@ -244,7 +244,6 @@ edit(provider, "let identifier = await AnisetteConfigManager.shared.resolveDevic
         if let fresh = recovery?.recoveryIdentifier { identifier = fresh }
         else { identifier = await AnisetteConfigManager.shared.resolveDeviceIdentifier() }""")
 edit(provider, "let headers = await AnisetteConfigManager.shared.makeRequestHeaders()", """var headers = await AnisetteConfigManager.shared.makeRequestHeaders()
-        let signInSerial = headers.serialNumber ?? AppConstants.Anisette.defaultDeviceSerialNumber
         let usedSetUpSerial = existingBlob == nil && headers.serialNumber == nil
         if usedSetUpSerial {
             headers.serialNumber = BBLoginSerial.setUpSerial
@@ -252,10 +251,15 @@ edit(provider, "let headers = await AnisetteConfigManager.shared.makeRequestHead
 edit(provider, "let (anisetteData, newAdiBlob) = try await provider.fetchAnisetteDataWithFailover(",
      "let (fetchedAnisetteData, newAdiBlob) = try await provider.fetchAnisetteDataWithFailover(")
 edit(provider, "if let freshBlob = newAdiBlob {", """var anisetteData = fetchedAnisetteData
-        if usedSetUpSerial {
-            // Only provisioning needs the set-up serial; sign-in and later requests send the usual one (SideStore@41ced8cb).
-            anisetteData.serialNumber = signInSerial
-        }
+        // LiveContainer#1857: Apple answers GrandSlam init with -20970 when the
+        // cpd serial is "0" for an identity provisioned with C02000010000.
+        // Sign in with the serial the identity was made with. SideStore@41ced8cb
+        // restored signInSerial ("0") here.
+        let reusedMarkedIdentity = existingBlob != nil && BBLoginSerial.wasProvisionedWithSetUpSerial(identifier)
+        if usedSetUpSerial { BBLoginSerial.rememberProvisioned(identifier) }
+        anisetteData.serialNumber = BBLoginSerial.appleSerial(
+            current: anisetteData.serialNumber, provisionedNow: usedSetUpSerial,
+            reusedMarkedIdentity: reusedMarkedIdentity, customSerial: headers.serialNumber)
         if let recovery, recovery.recoveryIdentifier != nil {
             guard let recoveryConfigSnapshot else { throw BBLoginNotice(.sync, action: .changed) }
             try recovery.stageRecovery(blob: newAdiBlob, previousIdentifier: previousIdentifier,
