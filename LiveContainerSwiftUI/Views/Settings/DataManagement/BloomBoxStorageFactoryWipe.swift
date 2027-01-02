@@ -160,8 +160,9 @@ enum BloomBoxStorageFactoryWipe {
         if let bundleID = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: bundleID)
         }
-        let groupID = LCSharedUtils.appGroupID()
-        guard let groupDefaults = UserDefaults(suiteName: groupID), groupID != "Unknown" else { return }
+        guard let groupID = LCSharedUtils.appGroupID(),
+              let groupDefaults = UserDefaults(suiteName: groupID),
+              groupID != "Unknown" else { return }
         let keys = groupDefaults.persistentDomain(forName: groupID)?.keys.map { $0 } ?? []
         let wipeStoreKeys = !sharedStoreGroup()
         for key in keys where shouldRemoveGroupKey(key, wipeStoreKeys: wipeStoreKeys) {
