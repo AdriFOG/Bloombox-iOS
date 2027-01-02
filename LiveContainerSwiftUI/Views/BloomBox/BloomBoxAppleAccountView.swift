@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct BloomBoxAppleAccountView: View {
     let accentHex: String
@@ -13,6 +14,7 @@ struct BloomBoxAppleAccountView: View {
     @State private var state: BloomBoxAccountPolicy.State = .unknown
     @State private var signerSnapshot: BloomSignSnapshot?
     @State private var busy = false
+    @State private var prompting = false
     @State private var failure: String?
     @State private var accountVerified = false
     @State private var signOutConfirm = false
@@ -108,7 +110,7 @@ struct BloomBoxAppleAccountView: View {
                             if accountVerified { Label(t("Sesión validada con Apple", "Apple session verified"), systemImage: "checkmark.circle").foregroundStyle(.green) }
                             Button(t("Cerrar sesión", "Sign out"), role: .destructive) { signOutConfirm = true }.disabled(busy || isPreview)
                         }
-                        if busy {
+                        if busy && !prompting {
                             ProgressView(onNext != nil
                                          ? t("Comprobando servidores Anisette e iniciando sesión…", "Checking Anisette servers and signing in…")
                                          : t("Procesando cuenta…", "Processing account…"))
@@ -371,10 +373,22 @@ struct BloomBoxAppleAccountView: View {
     @MainActor private func nativeLogin() {
         guard !busy, !isPreview else { return }
         busy = true
+        prompting = false
         failure = nil
         accountVerified = false
         Task { @MainActor in
-            defer { busy = false; reload() }
+            let watch = Task { @MainActor in
+                while !Task.isCancelled {
+                    prompting = Self.loginAlertPresented
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                }
+            }
+            defer {
+                watch.cancel()
+                prompting = false
+                busy = false
+                reload()
+            }
             do {
                 try await BloomSignSourceAdapter.login()
                 if #available(iOS 26.0, *) {
@@ -385,6 +399,8 @@ struct BloomBoxAppleAccountView: View {
                     accountVerified = false
                 } else { accountVerified = true }
             } catch {
+                busy = false
+                prompting = Self.loginAlertPresented
                 let result = error as NSError
                 if result.domain == "BloomSignSource" && ["login-cancelled", "login-reported"].contains(result.localizedDescription) {
                     return // Keep the stage-specific prompt. Cancellation is not a failed login.
@@ -395,6 +411,18 @@ struct BloomBoxAppleAccountView: View {
                     "Confira a sessão e a assinatura antes de iniciar a sessão novamente.")
             }
         }
+    }
+
+    @MainActor private static var loginAlertPresented: Bool {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                var presenter = window.rootViewController
+                while let next = presenter?.presentedViewController { presenter = next }
+                if presenter is UIAlertController { return true }
+            }
+        }
+        return false
     }
 
     @MainActor private func accountAction(signOut: Bool) {

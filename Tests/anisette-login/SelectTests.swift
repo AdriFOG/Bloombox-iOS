@@ -11,6 +11,7 @@ extension LoginChecks {
         let metadata = Data(#"{"client_info":"fixture","user_agent":"agent"}"#.utf8)
         let html = Data("<html>busy</html>".utf8)
         let refuse: BBLoginPreflight.Choice = { _, _ in preconditionFailure("unexpected interaction") }
+        let openSession: (String) async throws -> Bool = { _ in true }
         func http(_ url: URL, _ status: Int) -> HTTPURLResponse {
             HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
         }
@@ -57,6 +58,15 @@ extension LoginChecks {
                                                    response: http(endpoint, 200), endpoint: endpoint) == .missing)
         precondition(BBLoginSelect.provisionStatus(html, response: http(endpoint, 503), endpoint: endpoint) == .unknown)
         precondition(BBLoginSelect.provisionStatus(html, response: http(endpoint, 200), endpoint: endpoint) == .unknown)
+        precondition(BBLoginSelect.held(http(endpoint, 429)))
+        precondition(BBLoginSelect.held(HTTPURLResponse(url: endpoint, statusCode: 503, httpVersion: nil,
+                                                        headerFields: ["Retry-After": "3"])!))
+        do {
+            _ = try BBLoginSelect.provisioningRequest("https://evil.test")
+            preconditionFailure("untrusted provisioning probe")
+        } catch is BBLoginNotice {}
+        let start = try BBLoginSelect.provisioningRequest(selected)
+        precondition(start.url?.absoluteString == selected + "/v3/provisioning_session" && start.httpBody == nil)
         print("PASS: server order, valid Anisette decode, reset predicates, private headers probe")
 
         await servers.saveLocalServers([
@@ -80,7 +90,7 @@ extension LoginChecks {
             }
             if url.host == "mac-ani.jkcoxson.com" { return html }
             return metadata
-        }, provision: { _, _, _ in .ready })
+        }, provision: { _, _, _ in .ready }, session: openSession)
         precondition(kept.selected == other && ud.menuAnisetteURL == other && kept.status == .kept)
         precondition(probed == [selected + path, mac + path, other + path])
         precondition(config.anisetteIdentifier == nil && config.anisetteAdiBlob == nil)
@@ -100,13 +110,13 @@ extension LoginChecks {
             provisionCalls += 1
             precondition(address == selected)
             return .ready
-        })
+        }, session: { _ in preconditionFailure("working identity must not start provisioning") })
         precondition(preserved.selected == selected && provisionCalls == 1)
         precondition(config.anisetteIdentifier == identifier.uuidString && config.anisetteAdiBlob == blob)
 
         let matching = Data(#"{"client_info":"kept-client","user_agent":"kept-agent"}"#.utf8)
         let missing = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in matching },
-                                                         provision: { _, _, _ in .missing })
+                                                         provision: { _, _, _ in .missing }, session: openSession)
         precondition(missing.selected == selected)
         precondition(config.anisetteIdentifier == nil && config.anisetteAdiBlob == nil)
 
@@ -114,9 +124,16 @@ extension LoginChecks {
         config.anisetteAdiBlob = blob
         BBLoginSerial.rememberProvisioned(identifier)
         BBLoginIdentity.rememberServer(selected)
-        _ = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in matching },
-                                               provision: { _, _, _ in .unknown })
-        precondition(config.anisetteIdentifier == identifier.uuidString && config.anisetteAdiBlob == blob)
+        var unknownSessions = [String]()
+        let recovered = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in matching },
+                                                           provision: { _, _, _ in .unknown },
+                                                           session: { address in
+            unknownSessions.append(address)
+            return true
+        })
+        precondition(recovered.selected == mac && ud.menuAnisetteURL == mac)
+        precondition(unknownSessions == [mac])
+        precondition(config.anisetteIdentifier == nil && config.anisetteAdiBlob == nil)
 
         await config.deleteConfigFile()
         ud.set(nil, forKey: "customAnisetteClientInfo")
@@ -126,9 +143,63 @@ extension LoginChecks {
         await config.deleteConfigFile()
         config.anisetteIdentifier = nil
         config.anisetteAdiBlob = nil
-        let fresh = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in metadata })
+        let fresh = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in metadata },
+                                                       session: openSession)
         let freshConfig = await config.loadConfig()
         precondition(fresh.status == .updated && fresh.allowRepair && freshConfig.clientInfo == "fixture")
         print("PASS: skip invalid servers, reset only when needed, preserve a working identity, update fresh metadata")
+
+        // Previously used installation: saved server answers client_info, but
+        // get_headers cannot return Anisette data. Wizard must overwrite it.
+        ud.menuAnisetteURL = selected
+        await config.saveConfig(AnisetteConfig(clientInfo: "kept-client", userAgent: "kept-agent", customXcodeVersion: "original"))
+        ud.set("kept-client", forKey: "customAnisetteClientInfo")
+        ud.set("kept-agent", forKey: "customAnisetteUserAgent")
+        config.anisetteIdentifier = identifier.uuidString
+        config.anisetteAdiBlob = blob
+        BBLoginSerial.rememberProvisioned(identifier)
+        BBLoginIdentity.rememberServer(selected)
+        var staleTried = [String]()
+        var staleSessions = [String]()
+        let replaced = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { url in
+            staleTried.append(url.absoluteString)
+            precondition(url.absoluteString.hasSuffix(path))
+            return matching
+        }, provision: { address, _, _ in
+            precondition(address == selected)
+            return .missing
+        }, session: { address in
+            staleSessions.append(address)
+            precondition(!staleSessions.dropLast().contains(address))
+            return address == other
+        })
+        precondition(replaced.selected == other && ud.menuAnisetteURL == other)
+        precondition(staleTried == [selected + path, mac + path, other + path])
+        precondition(staleSessions == [selected, mac, other])
+        precondition(config.anisetteIdentifier == nil && config.anisetteAdiBlob == nil)
+        let replacedHeaders = await config.loadConfig()
+        precondition(replacedHeaders.clientInfo == "kept-client" && replaced.status == .unchanged)
+
+        // Working existing installation keeps its server, identity and headers.
+        ud.menuAnisetteURL = selected
+        config.anisetteIdentifier = identifier.uuidString
+        config.anisetteAdiBlob = blob
+        BBLoginSerial.rememberProvisioned(identifier)
+        BBLoginIdentity.rememberServer(selected)
+        var workingTried = [String]()
+        var workingHeaders = 0
+        let working = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { url in
+            workingTried.append(url.absoluteString)
+            precondition(url.absoluteString == selected + path)
+            return matching
+        }, provision: { address, gotIdentifier, gotBlob in
+            workingHeaders += 1
+            precondition(address == selected && gotIdentifier == identifier.uuidString && gotBlob == blob)
+            return .ready
+        }, session: { _ in preconditionFailure("working installation must keep its identity") })
+        precondition(working.selected == selected && ud.menuAnisetteURL == selected && working.status == .unchanged)
+        precondition(workingTried == [selected + path] && workingHeaders == 1)
+        precondition(config.anisetteIdentifier == identifier.uuidString && config.anisetteAdiBlob == blob)
+        print("PASS: overwrite a saved server that cannot return Anisette data; keep a working installation")
     }
 }

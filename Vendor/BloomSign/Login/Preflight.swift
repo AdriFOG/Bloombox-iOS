@@ -100,12 +100,14 @@ extension AnisetteServersManager {
     static var running = false
     typealias Choice = @MainActor (_ message: String, _ options: [String]) async throws -> Int
 
-    // Scan trusted servers, apply the first valid Anisette reply, then decide
-    // metadata and adi.pb locally. The choose callback is unused: login no
-    // longer asks the user to pick a server or answer the metadata prompt.
+    // Scan trusted servers, keep the first one that can actually return Anisette
+    // data or start provisioning, then overwrite a saved server that cannot.
+    // The choose callback is unused: login no longer asks the user to pick a
+    // server or answer the metadata prompt.
     static func prepare(check: @MainActor () throws -> Void, choose: Choice,
                         download: (URL) async throws -> Data = BBLoginSync.publicData,
-                        provision: ((String, String, String) async -> BBLoginSelect.Provision)? = nil) async throws -> BBLoginPermit {
+                        provision: ((String, String, String) async -> BBLoginSelect.Provision)? = nil,
+                        session: ((String) async throws -> Bool)? = nil) async throws -> BBLoginPermit {
         _ = choose
         guard !running else { throw BBLoginNotice(.sync, action: .busy) }
         running = true
@@ -150,32 +152,72 @@ extension AnisetteServersManager {
                 throw BBLoginNotice(.sync, action: .response)
             }
         }
+        func headers(_ address: String, _ identifier: String, _ blob: String) async throws -> BBLoginSelect.Provision {
+            if let provision { return await provision(address, identifier, blob) }
+            return try await BBLoginSelect.probeHeaders(selected: address, identifier: identifier, blob: blob)
+        }
+        func canProvision(_ address: String) async throws -> Bool {
+            if let session { return try await session(address) }
+            return try await BBLoginSelect.probeProvisioningStart(selected: address)
+        }
         if await servers.loadLocalServers().isEmpty,
            ["", AnisetteServersManager.defaultSource].contains(ud.menuAnisetteList),
            let catalog = URL(string: AnisetteServersManager.defaultSource) {
             let data = try await read(catalog, expected: previousSelected)
             try await servers.bbSeed(data, selected: previousSelected)
         }
-        let deadline = Date().addingTimeInterval(20)
+        let deadline = Date().addingTimeInterval(45)
         var chosen: BBLoginSelect.Probe?
+        var usable = BBLoginSelect.Usable.unavailable
         var lastIssue: BBLoginNotice?
+        var tried = Set<String>()
+        let identifier = config.anisetteIdentifier
+        let blob = config.anisetteAdiBlob
         for address in BBLoginSelect.candidates(current: previousSelected) {
             try Task.checkCancellation()
             try check()
             guard Date() < deadline else { break }
+            guard tried.insert(address).inserted else { continue }
             guard let url = URL(string: address + "/v3/client_info") else { continue }
             do {
                 let data = try await download(url)
                 try validate(previousSelected)
-                if let client = BBLoginSelect.valid(data) {
+                guard let client = BBLoginSelect.valid(data) else {
+                    lastIssue = BBLoginNotice(.sync, action: .response)
+                    continue
+                }
+                var headersState = BBLoginSelect.Provision.unknown
+                let reuse = BBLoginIdentity.existing(identifier, blob) != nil
+                    && BBLoginIdentity.uuid(identifier).map(BBLoginSerial.wasProvisionedWithSetUpSerial) == true
+                    && (BBLoginIdentity.recordedServer() == nil || BBLoginIdentity.recordedServer() == address)
+                if reuse, let identifier, let blob {
+                    headersState = try await headers(address, identifier, blob)
+                    try validate(previousSelected)
+                    if headersState == .ready {
+                        chosen = BBLoginSelect.Probe(address: address, client: client)
+                        usable = .headers
+                        break
+                    }
+                    // A timeout, 503 or unreadable get_headers reply means this
+                    // server cannot currently return Anisette data. Keep the
+                    // saved identity and try the next trusted server.
+                    if headersState == .unknown {
+                        lastIssue = BBLoginNotice(.sync, action: .provider)
+                        continue
+                    }
+                }
+                let started = try await canProvision(address)
+                try validate(previousSelected)
+                if started {
                     chosen = BBLoginSelect.Probe(address: address, client: client)
+                    usable = .provision
                     break
                 }
-                lastIssue = BBLoginNotice(.sync, action: .response)
+                lastIssue = BBLoginNotice(.sync, action: .provider)
             } catch is CancellationError {
                 throw CancellationError()
             } catch let issue as BBLoginNotice {
-                if [.offline, .changed, .busy].contains(issue.action) { throw issue }
+                if [.offline, .changed, .busy, .wait].contains(issue.action) { throw issue }
                 lastIssue = issue
             } catch let network as URLError {
                 if network.code == .cancelled { throw CancellationError() }
@@ -187,7 +229,7 @@ extension AnisetteServersManager {
                 lastIssue = BBLoginNotice(.sync, action: .response)
             }
         }
-        guard let chosen else {
+        guard let chosen, usable != .unavailable else {
             throw lastIssue ?? BBLoginNotice(.sync, action: .provider)
         }
         if chosen.address != previousSelected {
@@ -202,8 +244,7 @@ extension AnisetteServersManager {
             "customAnisetteXcodeVersion"].contains { ud.object(forKey: $0) != nil }
         let matches = chosen.client.matches(before)
         // Keep installer/user headers when they already exist. Fresh installs
-        // without custom metadata still take the server's public values, because
-        // empty or stale defaults can break the first Apple request.
+        // without custom metadata still take the working server's public values.
         let keep = !matches && customized
         try validate(selected)
         let status: BBLoginNotice.Check
@@ -217,29 +258,10 @@ extension AnisetteServersManager {
             status = .updated
         }
         try validate(selected)
-        if BBLoginSync.unlinkedAccount {
-            let identifier = config.anisetteIdentifier
-            let blob = config.anisetteAdiBlob
-            var state = BBLoginSelect.Provision.unknown
-            if BBLoginIdentity.existing(identifier, blob) != nil,
-               let identifier, let blob,
-               BBLoginIdentity.recordedServer() == nil || BBLoginIdentity.recordedServer() == selected,
-               previousSelected == selected || BBLoginIdentity.recordedServer() == selected {
-                if let provision {
-                    state = await provision(selected, identifier, blob)
-                } else {
-                    state = await BBLoginSelect.probeProvision(selected: selected, identifier: identifier, blob: blob)
-                }
-                try validate(selected)
-            }
-            if BBLoginSelect.shouldReset(identifier: identifier, blob: blob, selected: selected,
-                                         previousSelected: previousSelected,
-                                         recordedServer: BBLoginIdentity.recordedServer(),
-                                         provision: state) {
-                await BBLoginSelect.resetKeepingHeaders()
-            } else if BBLoginIdentity.existing(identifier, blob) != nil {
-                BBLoginIdentity.rememberServer(selected)
-            }
+        if usable == .headers, BBLoginIdentity.existing(identifier, blob) != nil {
+            BBLoginIdentity.rememberServer(selected)
+        } else if BBLoginIdentity.existing(config.anisetteIdentifier, config.anisetteAdiBlob) != nil {
+            await BBLoginSelect.resetKeepingHeaders()
         }
         try validate(selected)
         return BBLoginPermit(selected: selected, status: status, allowRepair: !customized && !keep)
