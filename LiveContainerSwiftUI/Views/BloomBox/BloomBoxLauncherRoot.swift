@@ -369,7 +369,7 @@ struct BloomBoxLauncherRootView: View {
             guard requiresBasicGuide, basicGuideExperience != experience else { return }
             let previousFamily = guideFamily(basicGuideExperience)
             basicGuideExperience = experience
-            // iOS Home and the Nova drawer share the same seven step IDs.
+            // iOS Home, Nova and Minimal share the same seven step IDs.
             if previousFamily != guideFamily(experience) {
                 basicGuideStep = 0
             }
@@ -465,6 +465,7 @@ struct BloomBoxLauncherRootView: View {
         if mode == "gamebox" {
             if #available(iOS 16.0, *) { return "gamebox" }
         }
+        if preferredExperience == "minimal" { return "minimal" }
         if preferredExperience == "ios" {
             let styles = BloomBoxLaunchPreferences.HomeAppearance.read(
                 homeAppearanceData,
@@ -650,14 +651,18 @@ struct BloomBoxLauncherRootView: View {
         guard tourVisible, tourLayerAvailable, !tourCenter else { return }
         guard let key = note.userInfo?["key"] as? String else { return }
         let topic = currentTourTopic
-        let expected = BloomBoxTourTopic.highlightKey(for: topic, required: requiresBasicGuide)
+        let expected = BloomBoxTourTopic.highlightKey(for: topic, required: requiresBasicGuide, experience: guideExperience)
         let gameBoxMenuFallback = requiresBasicGuide && guideExperience == "gamebox" && key == "gamebox:menu"
-        guard key == expected || gameBoxMenuFallback else { return }
+        let minimalInstall = requiresBasicGuide && guideExperience == "minimal" && topic.id == "install"
+            && (key == "minimal:plus" || key == "minimal:install")
+        guard key == expected || gameBoxMenuFallback || minimalInstall else { return }
         let longPress = (note.userInfo?["longPress"] as? Bool) == true
         if topic.id == "context" {
             return
         }
         if longPress { return }
+        // Más only opens the Minimal menu. The visit starts on Instalar app.
+        if minimalInstall && key == "minimal:plus" { return }
         acknowledgeTourControl()
     }
 

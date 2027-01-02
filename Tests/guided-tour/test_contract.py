@@ -8,12 +8,13 @@ tour = (bloom / "BloomBoxGuidedTour.swift").read_text()
 host = (bloom / "BloomBoxLauncherRoot.swift").read_text()
 home = (bloom / "BloomBoxHomeScreen.swift").read_text()
 nova = (bloom / "BloomBoxNovaV2View.swift").read_text()
+minimal = (bloom / "BloomBoxMinimalView.swift").read_text()
 settings = (views / "Settings/LCSettingsView.swift").read_text()
 topics = re.findall(r'\.init\("([a-z]+)",', tour)
 assert len(topics) >= 22 and len(set(topics)) == len(topics), topics
 assert topics[0] == "welcome"
 destinations = set(re.findall(r'destination: "([a-z]+)"', tour))
-handlers = set(re.findall(r'case "([a-z]+)":', host + home + nova)) | {"controller", "learn"}
+handlers = set(re.findall(r'case "([a-z]+)":', host + home + nova + minimal)) | {"controller", "learn"}
 assert destinations <= handlers, destinations - handlers
 for key in ["library", "news", "dock"]:
     assert f'bloomBoxTourAnchor("{key}")' in nova
@@ -49,6 +50,7 @@ assert 'contentShape(BloomBoxTourShade(hole: hole), eoFill: true)' in tour
 assert 'BloomBoxTourEvents.activated' in tour and 'BloomBoxTourEvents.activated' in host
 assert 'LongPressGesture(minimumDuration: 0.55)' in tour
 assert 'BloomBoxTourEvents.focus' in home and 'BloomBoxTourEvents.focus' in nova
+assert 'BloomBoxTourEvents.focus' in minimal and 'BloomBoxTourEvents.explore' in minimal
 assert 'finishBasicVisit' in host and 'BloomBoxTourEvents.returned' in host
 assert 'basicVisit = destination' in host
 assert 'store: UserDefaults.standard' in host
@@ -91,8 +93,10 @@ wizard = host.split("BloomBoxWizardFlowView(isPreview: false)", 1)[1].split(".pr
 assert 'mode = "ios"' not in wizard and 'runtimeMode(for: selected)' in wizard
 assert 'BloomBoxTourTopic.basic(for: guideExperience)' in host
 assert 'BloomBoxBasicGuideExperienceV3' in host and 'BloomBoxBasicGuideExperienceV3' in lab
-for mode in ("gamebox", "nova"):
+for mode in ("gamebox", "nova", "minimal"):
     assert f'case "{mode}":' in tour
+assert 'preferredExperience == "minimal"' in host
+assert 'return "minimal"' in host
 assert 'case "hybrid":' not in tour
 assert 'if basicGuideExperience == "hybrid" { basicGuideExperience = "ios" }' in host
 assert 'novaDrawer' in host
@@ -125,14 +129,23 @@ for text in (
     "Tap the controller icon to see its settings.",
     "Toca el menú y entra en Módulos.",
     "Tap the menu and open Modules.",
+    "Abre el cajón de Minimal para ver tus apps.",
+    "Open the Minimal drawer to see your apps.",
+    "Toca Más e Instalar app para elegir un archivo.",
+    "Tap More and Install app to choose a file.",
+    "Toca Módulos en la barra inferior.",
+    "Tap Modules in the bottom bar.",
+    "Toca Ajustes en la parte superior.",
+    "Tap Settings at the top.",
 ):
     assert text in tour, text
-print("PASS: short bilingual step texts for iOS Home, Nova and GameBox")
+print("PASS: short bilingual step texts for iOS Home, Nova, GameBox and Minimal")
 
 assert 'finishShortcuts(for: experience)' in tour
 assert 'Centro de aprendizaje' in tour and 'Learning center' in tour
 assert 'Instalar juego' in tour and 'Install a game' in tour
 assert 'Abrir cajón' in tour and 'Open drawer' in tour
+assert 'experience == "nova" || experience == "minimal"' in tour
 assert 'Finalizar' in tour and 'Finish' in tour
 assert 'finishTourShortcut' in host
 assert 'openLearningCenter()' in host
@@ -140,3 +153,12 @@ shortcut = host.split("private func finishTourShortcut", 1)[1].split("private fu
 assert 'requestLaunch(' not in shortcut and 'choosingIPA = true' not in shortcut
 assert 'launchLibraryKey(' not in shortcut
 print("PASS: finish shortcuts navigate only and keep the Finish button")
+
+for key in ("minimal:library", "minimal:settings", "minimal:plus", "minimal:install",
+            "minimal:modules", "minimal:app"):
+    assert key in minimal, key
+assert 'if !tourCollect { app.launch() }' in minimal
+assert 'key == "minimal:plus" { return }' in host
+assert 'experience == "minimal" ? "minimal:app"' in tour
+assert 'BloomBoxTourEvents.returned, object: "modules"' in minimal
+print("PASS: Minimal anchors, install menu handoff and safe icon practice")

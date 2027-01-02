@@ -192,12 +192,45 @@ struct BloomBoxTourTopic: Identifiable {
                      "Ya conoces lo esencial. Puedes repetir las guías en Ajustes.",
                      "You know the basics. You can replay the guides in Settings.")
             ]
+        case "minimal":
+            return [
+                Self("library", "square.grid.2x2", "Tus aplicaciones", "Your apps",
+                     "Abre el cajón de Minimal para ver tus apps.",
+                     "Open the Minimal drawer to see your apps.",
+                     target: "minimal:library", destination: "library"),
+                Self("install", "square.and.arrow.down", "Instalar IPA", "Install IPA",
+                     "Toca Más e Instalar app para elegir un archivo.",
+                     "Tap More and Install app to choose a file.",
+                     target: "minimal:plus", destination: "install"),
+                Self("context", "hand.tap", "Menú de una app", "App options",
+                     "Mantén presionado un icono para ver sus opciones.",
+                     "Press and hold an icon to see its options.",
+                     target: "minimal:app"),
+                Self("modules", "square.stack.3d.up", "Módulos y RAM+", "Modules and RAM+",
+                     "Toca Módulos en la barra inferior.",
+                     "Tap Modules in the bottom bar.",
+                     target: "minimal:modules", destination: "modules"),
+                Self("jit", "bolt.fill", "Activar JIT", "JIT setup",
+                     "Toca Módulos y abre JIT si un juego lo necesita.",
+                     "Tap Modules and open JIT if a game needs it.",
+                     target: "minimal:modules", destination: "jit"),
+                Self("settings", "gearshape", "Ajustes y seguridad", "Settings and safety",
+                     "Toca Ajustes en la parte superior.",
+                     "Tap Settings at the top.",
+                     target: "minimal:settings", destination: "settings"),
+                Self("basicfinish", "checkmark.seal.fill", "¡Todo listo!", "You're ready!",
+                     "Ya conoces lo esencial. Puedes repetir las guías en Ajustes.",
+                     "You know the basics. You can replay the guides in Settings.")
+            ]
         default: return basic
         }
     }
 
-    static func highlightKey(for topic: Self, required: Bool) -> String? {
-        required && topic.id == "context" ? "manzana:appstore" : topic.target
+    static func highlightKey(for topic: Self, required: Bool, experience: String = "") -> String? {
+        if required && topic.id == "context" {
+            return experience == "minimal" ? "minimal:app" : "manzana:appstore"
+        }
+        return topic.target
     }
 
     static func finishShortcuts(for experience: String) -> [BloomBoxTourShortcut] {
@@ -206,7 +239,7 @@ struct BloomBoxTourTopic: Identifiable {
             : ("Instalar app", "Install an app")
         let libraryTitle = experience == "gamebox"
             ? ("Abrir biblioteca", "Open library")
-            : (experience == "nova" ? ("Abrir cajón", "Open drawer") : ("Abrir biblioteca", "Open library"))
+            : ((experience == "nova" || experience == "minimal") ? ("Abrir cajón", "Open drawer") : ("Abrir biblioteca", "Open library"))
         return [
             BloomBoxTourShortcut(id: "install", icon: "square.and.arrow.down",
                                  es: installTitle.0, en: installTitle.1, destination: "install"),
@@ -315,11 +348,18 @@ struct BloomBoxTourOverlay: View {
 
     private func highlight(in geo: GeometryProxy) -> CGRect? {
         guard !center, topic.id != "basicfinish" else { return nil }
-        let key = BloomBoxTourTopic.highlightKey(for: topic, required: required)
+        var key = BloomBoxTourTopic.highlightKey(for: topic, required: required, experience: experience)
+        if required && experience == "minimal" && topic.id == "install",
+           let install = anchors["minimal:install"], !install.isEmpty {
+            key = "minimal:install"
+        }
         let bounds = CGRect(origin: CGPoint.zero, size: geo.size)
         var candidates: [Anchor<CGRect>] = key.flatMap { anchors[$0] } ?? []
         if required && experience == "gamebox" && candidates.isEmpty {
             candidates = anchors["gamebox:menu"] ?? []
+        }
+        if required && experience == "minimal" && topic.id == "install" && candidates.isEmpty {
+            candidates = anchors["minimal:plus"] ?? []
         }
         guard !candidates.isEmpty else { return nil }
         var best: CGRect?
@@ -390,9 +430,10 @@ struct BloomBoxTourOverlay: View {
         .onAppear { startPulseIfNeeded() }
         .onDisappear { pulse = false }
         .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.activated)) { note in
+            let expected = BloomBoxTourTopic.highlightKey(for: topic, required: required, experience: experience)
             guard required, topic.id == "context",
                   (note.userInfo?["longPress"] as? Bool) == true,
-                  (note.userInfo?["key"] as? String) == "manzana:appstore" else { return }
+                  (note.userInfo?["key"] as? String) == expected else { return }
             practiceCompleted = true
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
