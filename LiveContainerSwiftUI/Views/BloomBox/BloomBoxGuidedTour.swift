@@ -109,11 +109,29 @@ struct BloomBoxTourTopic: Identifiable {
 
     // Keep these IDs stable so the required introduction can be resumed.
     static let basicIDs = ["library", "install", "context", "modules", "jit", "settings"]
-    static let basic: [Self] = basicIDs.compactMap { id in
-        all.first { $0.id == id }
-    } + [Self("basicfinish", "checkmark.seal.fill", "¡Todo listo!", "You're ready!",
-        "Ya conoces lo esencial. Los demás tutoriales están en Ajustes → Centro de aprendizaje. No necesitas instalar nada para terminar.",
-        "You now know the essentials. Find other tutorials in Settings → Learning center. You do not need to install anything to finish.")]
+    static let basic: [Self] = [
+        Self("library", "square.grid.2x2", "Tus aplicaciones", "Your apps",
+             "Toca Biblioteca para ver tus apps.",
+             "Tap Library to see your apps.", target: "library", destination: "library"),
+        Self("install", "square.and.arrow.down", "Instalar IPA", "Install IPA",
+             "Toca Instalar app para elegir un archivo.",
+             "Tap Install app to choose a file.", target: "manzana:install", destination: "install"),
+        Self("context", "hand.tap", "Menú de una app", "App options",
+             "Mantén presionado un icono para ver sus opciones.",
+             "Press and hold an icon to see its options."),
+        Self("modules", "square.stack.3d.up", "Módulos y RAM+", "Modules and RAM+",
+             "Toca Módulos para ver las herramientas disponibles.",
+             "Tap Modules to see the available tools.", target: "manzana:modules", destination: "modules"),
+        Self("jit", "bolt.fill", "Activar JIT", "JIT setup",
+             "Toca Módulos y abre JIT si un juego lo necesita.",
+             "Tap Modules and open JIT if a game needs it.", target: "manzana:modules", destination: "jit"),
+        Self("settings", "gearshape", "Ajustes y seguridad", "Settings and safety",
+             "Toca Ajustes para ver la cuenta y las opciones.",
+             "Tap Settings to see your account and options.", target: "news:settings", destination: "settings"),
+        Self("basicfinish", "checkmark.seal.fill", "¡Todo listo!", "You're ready!",
+             "Ya conoces lo esencial. Puedes repetir las guías en Ajustes.",
+             "You know the basics. You can replay the guides in Settings.")
+    ]
 
     // All routes retain seven steps and share the same persistent index.
     static func basic(for experience: String) -> [Self] {
@@ -121,47 +139,92 @@ struct BloomBoxTourTopic: Identifiable {
         case "gamebox":
             return [
                 Self("library", "square.grid.2x2.fill", "Biblioteca de GameBox", "GameBox library",
-                     "Tus juegos aparecen con sus carátulas. Toca Biblioteca o Menú → Administrar aplicaciones para consultar tus apps. Regresa a GameBox para continuar.",
-                     "Your games appear with their artwork. Tap Library or Menu → Manage applications to see your apps. Return to GameBox to continue.",
+                     "Toca Biblioteca para ver tus juegos.",
+                     "Tap Library to see your games.",
                      target: "gamebox:library", destination: "library"),
                 Self("install", "square.and.arrow.down", "Instala tus juegos", "Install your games",
-                     "Toca Instalar o abre Menú → Instalar IPA. Se abre el selector de archivos. Puedes cerrarlo sin instalar nada.",
-                     "Tap Install or open Menu → Install IPA. The file picker opens. Close it without installing anything if you prefer.",
+                     "Toca Instalar para elegir un juego.",
+                     "Tap Install to choose a game.",
                      target: "gamebox:install", destination: "install"),
                 Self("controller", "gamecontroller.fill", "Tu mando y Nikaido", "Controller and Nikaido",
-                     "Toca el icono del mando para consultar la conexión y los ajustes de Nikaido. Puedes utilizar un mando compatible, pero no necesitas conectarlo para terminar.",
-                     "Tap the controller icon to review connection and Nikaido settings. A compatible controller is supported, but connecting one is not required to finish.",
+                     "Toca el icono del mando para ver sus ajustes.",
+                     "Tap the controller icon to see its settings.",
                      target: "gamebox:controller", destination: "controller"),
                 Self("modules", "square.stack.3d.up", "Módulos y RAM+", "Modules and RAM+",
-                     "En el menú de GameBox encontrarás Módulos. Revisa las funciones y sus requisitos antes de activar cualquiera.",
-                     "Find Modules in the GameBox menu. Review features and requirements before enabling anything.",
+                     "Toca el menú y entra en Módulos.",
+                     "Tap the menu and open Modules.",
                      target: "gamebox:menu", destination: "modules"),
                 Self("jit", "bolt.fill", "Configura JIT", "JIT setup",
-                     "En Menú → JIT puedes revisar los proveedores y preparar la conexión para juegos y emuladores que lo necesiten.",
-                     "In Menu → JIT, review providers and prepare the connection for games and emulators that need it.",
+                     "Toca el menú y entra en JIT.",
+                     "Tap the menu and open JIT.",
                      target: "gamebox:menu", destination: "jit"),
                 Self("settings", "gearshape", "Ajustes de BloomBox", "BloomBox settings",
-                     "Abre Menú → Ajustes de BloomBox para consultar la cuenta, el Inspector y el Centro de aprendizaje.",
-                     "Open Menu → BloomBox settings to find the account, Inspector and Learning center.",
+                     "Toca el menú y entra en Ajustes de BloomBox.",
+                     "Tap the menu and open BloomBox settings.",
                      target: "gamebox:menu", destination: "settings"),
                 Self("basicfinish", "checkmark.seal.fill", "¡A jugar!", "Ready to play!",
-                     "Tu GameBox está listo. Conservaste tu interfaz; encontrarás más guías en el Centro de aprendizaje.",
-                     "GameBox is ready. Your chosen interface stays in place; find more guides in the Learning center.")
+                     "GameBox está listo. Hay más guías en el Centro de aprendizaje.",
+                     "GameBox is ready. More guides are in the Learning center.")
             ]
         case "nova":
-            var topics = basic
-            topics[0] = Self("library", "circle.grid.3x3", "Cajón de aplicaciones", "App drawer",
-                "Desliza hacia arriba desde Nova o toca el botón marcado para abrir el cajón. Desliza hacia abajo para cerrarlo.",
-                "Swipe up from Nova Home or tap the highlighted button to open the drawer. Swipe down to close it.",
-                target: "library", destination: "library")
-            topics[2] = Self("context", "hand.tap", "Opciones y gestos de Nova", "Nova options and gestures",
-                "Mantén presionado un icono del cajón para ver sus opciones. En el escritorio puedes arrastrar apps y personalizar su posición.",
-                "Hold a drawer icon to see its options. On Home, drag apps and customize their position.")
-            return topics
+            return [
+                Self("library", "circle.grid.3x3", "Cajón de aplicaciones", "App drawer",
+                     "Desliza hacia arriba o toca el cajón para ver tus apps.",
+                     "Swipe up or tap the drawer to see your apps.",
+                     target: "library", destination: "library"),
+                Self("install", "square.and.arrow.down", "Instalar IPA", "Install IPA",
+                     "Toca Instalar app en el cajón para elegir un archivo.",
+                     "Tap Install app in the drawer to choose a file.",
+                     target: "manzana:install", destination: "install"),
+                Self("context", "hand.tap", "Opciones y gestos de Nova", "Nova options and gestures",
+                     "Mantén presionado un icono del cajón para ver sus opciones.",
+                     "Press and hold a drawer icon to see its options."),
+                Self("modules", "square.stack.3d.up", "Módulos y RAM+", "Modules and RAM+",
+                     "Toca Módulos para ver las herramientas disponibles.",
+                     "Tap Modules to see the available tools.", target: "manzana:modules", destination: "modules"),
+                Self("jit", "bolt.fill", "Activar JIT", "JIT setup",
+                     "Toca Módulos y abre JIT si un juego lo necesita.",
+                     "Tap Modules and open JIT if a game needs it.", target: "manzana:modules", destination: "jit"),
+                Self("settings", "gearshape", "Ajustes y seguridad", "Settings and safety",
+                     "Toca Ajustes para ver la cuenta y las opciones.",
+                     "Tap Settings to see your account and options.", target: "news:settings", destination: "settings"),
+                Self("basicfinish", "checkmark.seal.fill", "¡Todo listo!", "You're ready!",
+                     "Ya conoces lo esencial. Puedes repetir las guías en Ajustes.",
+                     "You know the basics. You can replay the guides in Settings.")
+            ]
         default: return basic
         }
     }
 
+    static func highlightKey(for topic: Self, required: Bool) -> String? {
+        required && topic.id == "context" ? "manzana:appstore" : topic.target
+    }
+
+    static func finishShortcuts(for experience: String) -> [BloomBoxTourShortcut] {
+        let installTitle = experience == "gamebox"
+            ? ("Instalar juego", "Install a game")
+            : ("Instalar app", "Install an app")
+        let libraryTitle = experience == "gamebox"
+            ? ("Abrir biblioteca", "Open library")
+            : (experience == "nova" ? ("Abrir cajón", "Open drawer") : ("Abrir biblioteca", "Open library"))
+        return [
+            BloomBoxTourShortcut(id: "install", icon: "square.and.arrow.down",
+                                 es: installTitle.0, en: installTitle.1, destination: "install"),
+            BloomBoxTourShortcut(id: "library", icon: "square.grid.2x2",
+                                 es: libraryTitle.0, en: libraryTitle.1, destination: "library"),
+            BloomBoxTourShortcut(id: "learn", icon: "graduationcap.fill",
+                                 es: "Centro de aprendizaje", en: "Learning center", destination: "learn")
+        ]
+    }
+}
+
+struct BloomBoxTourShortcut: Identifiable {
+    let id: String
+    let icon: String
+    let es: String
+    let en: String
+    let destination: String
+    var title: String { BloomBoxL10n.isEnglish ? en : es }
 }
 
 enum BloomBoxTourEvents {
@@ -169,6 +232,7 @@ enum BloomBoxTourEvents {
     static let explore = Notification.Name("BloomBoxTourExploreV1")
     static let focus = Notification.Name("BloomBoxTourFocusV2")
     static let returned = Notification.Name("BloomBoxTourReturnedV2")
+    static let activated = Notification.Name("BloomBoxTourActivatedV3")
 }
 
 private struct BloomBoxTourCollectKey: EnvironmentKey {
@@ -194,6 +258,16 @@ private struct BloomBoxTourAnchorModifier: ViewModifier {
         content.anchorPreference(key: BloomBoxTourAnchors.self, value: .bounds) {
             collect ? [key: [$0]] : [:]
         }
+        .simultaneousGesture(TapGesture().onEnded {
+            guard collect else { return }
+            NotificationCenter.default.post(name: BloomBoxTourEvents.activated,
+                                            object: nil, userInfo: ["key": key, "longPress": false])
+        })
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.55).onEnded { _ in
+            guard collect else { return }
+            NotificationCenter.default.post(name: BloomBoxTourEvents.activated,
+                                            object: nil, userInfo: ["key": key, "longPress": true])
+        })
     }
 }
 extension View {
@@ -225,11 +299,14 @@ struct BloomBoxTourOverlay: View {
     let onNext: () -> Void
     let onPause: () -> Void
     let onSkip: () -> Void
+    let onSkipStep: () -> Void
     let onCenter: () -> Void
     let onExplore: () -> Void
+    let onShortcut: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @State private var practiceCompleted = false
+    @State private var pulse = false
 
     private var en: Bool { BloomBoxL10n.isEnglish }
     private var safeIndex: Int { min(max(index, 0), topics.count - 1) }
@@ -238,7 +315,7 @@ struct BloomBoxTourOverlay: View {
 
     private func highlight(in geo: GeometryProxy) -> CGRect? {
         guard !center, topic.id != "basicfinish" else { return nil }
-        let key = required && topic.id == "context" ? "manzana:appstore" : topic.target
+        let key = BloomBoxTourTopic.highlightKey(for: topic, required: required)
         let bounds = CGRect(origin: CGPoint.zero, size: geo.size)
         var candidates: [Anchor<CGRect>] = key.flatMap { anchors[$0] } ?? []
         if required && experience == "gamebox" && candidates.isEmpty {
@@ -280,16 +357,12 @@ struct BloomBoxTourOverlay: View {
                 BloomBoxTourShade(hole: hole)
                     .fill(Color.black.opacity(0.57), style: FillStyle(eoFill: true))
                     .allowsHitTesting(false)
-                // The host gates its own interactions while the guide is visible.
-                // No full-screen transparent gesture catcher to survive dismissal.
+                // Block the dimmed area, but leave the highlighted control hittable.
+                BloomBoxTourShade(hole: hole)
+                    .fill(Color.black.opacity(0.001), style: FillStyle(eoFill: true))
+                    .contentShape(BloomBoxTourShade(hole: hole), eoFill: true)
                 if let hole {
-                    Circle()
-                        .strokeBorder(accent, lineWidth: 3)
-                        .shadow(color: accent.opacity(0.8), radius: 8)
-                        .frame(width: hole.width, height: hole.height)
-                        .position(x: hole.midX, y: hole.midY)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                    if canExplore { spotlightAction(hole) }
+                    tourPulse(hole)
                 }
                 if !center && experience == "gamebox" && geo.size.width > geo.size.height {
                     HStack {
@@ -310,30 +383,46 @@ struct BloomBoxTourOverlay: View {
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: safeIndex)
         }
-        .onChange(of: safeIndex) { _ in practiceCompleted = false }
+        .onChange(of: safeIndex) { _ in
+            practiceCompleted = false
+            startPulseIfNeeded()
+        }
+        .onAppear { startPulseIfNeeded() }
+        .onDisappear { pulse = false }
+        .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.activated)) { note in
+            guard required, topic.id == "context",
+                  (note.userInfo?["longPress"] as? Bool) == true,
+                  (note.userInfo?["key"] as? String) == "manzana:appstore" else { return }
+            practiceCompleted = true
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
         .accessibilityIdentifier("bloombox.tour.overlay")
     }
 
-    @ViewBuilder private func spotlightAction(_ hole: CGRect) -> some View {
-        if required && topic.id == "context" {
-            Circle().fill(Color.clear).contentShape(Circle())
-                .frame(width: hole.width, height: hole.height)
-                .onLongPressGesture(minimumDuration: 0.6) {
-                    practiceCompleted = true
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                }
-                .accessibilityLabel(en ? "Practice app options" : "Practicar opciones de app")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { practiceCompleted = true }
-                .position(x: hole.midX, y: hole.midY)
-        } else {
-            Button(action: onExplore) {
-                Circle().fill(Color.clear).contentShape(Circle())
-            }.buttonStyle(.plain)
-                .frame(width: hole.width, height: hole.height)
-                .position(x: hole.midX, y: hole.midY)
-                .accessibilityLabel(en ? "Open " + topic.title : "Abrir " + topic.title)
+    private func startPulseIfNeeded() {
+        pulse = false
+        guard !reduceMotion else { return }
+        withAnimation(.easeOut(duration: 1.15).repeatForever(autoreverses: false)) {
+            pulse = true
         }
+    }
+
+    @ViewBuilder private func tourPulse(_ hole: CGRect) -> some View {
+        ZStack {
+            Circle()
+                .strokeBorder(accent, lineWidth: 3)
+                .shadow(color: accent.opacity(0.8), radius: 8)
+            if !reduceMotion {
+                Circle()
+                    .stroke(accent.opacity(pulse ? 0 : 0.9), lineWidth: 3)
+                    .scaleEffect(pulse ? 1.34 : 1)
+            }
+        }
+        .frame(width: hole.width, height: hole.height)
+        .position(x: hole.midX, y: hole.midY)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { startPulseIfNeeded() }
     }
 
     private func topicPanel(hasTarget: Bool) -> some View {
@@ -381,14 +470,30 @@ struct BloomBoxTourOverlay: View {
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(.bordered).tint(accent)
             }
-            if !required {
-                HStack {
-                    Button(en ? "Topics" : "Temas", action: onCenter)
-                    Spacer()
-                    Button(en ? "Pause" : "Pausar", action: onPause)
-                    Button(en ? "Skip tour" : "Omitir", action: onSkip)
-                }.font(.caption.weight(.semibold))
+            if topic.id == "basicfinish" {
+                VStack(spacing: 8) {
+                    ForEach(BloomBoxTourTopic.finishShortcuts(for: experience)) { shortcut in
+                        Button { onShortcut(shortcut.destination) } label: {
+                            Label(shortcut.title, systemImage: shortcut.icon)
+                                .frame(maxWidth: .infinity)
+                        }.buttonStyle(.bordered).tint(accent)
+                    }
+                }
             }
+            HStack {
+                if !required {
+                    Button(en ? "Topics" : "Temas", action: onCenter)
+                }
+                Spacer()
+                if !required {
+                    Button(en ? "Pause" : "Pausar", action: onPause)
+                }
+                if topic.id != "basicfinish" {
+                    Button(en ? "Skip step" : "Saltar paso", action: onSkipStep)
+                }
+                Button(required ? (en ? "Skip tutorial" : "Saltar tutorial") : (en ? "Skip tour" : "Omitir"),
+                       action: onSkip)
+            }.font(.caption.weight(.semibold))
             HStack {
                 Button(action: onBack) { Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 36) }
                     .disabled(safeIndex == 0).accessibilityLabel(en ? "Back" : "Atrás")

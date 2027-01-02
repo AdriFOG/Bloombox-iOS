@@ -47,6 +47,8 @@ struct BloomBoxLauncherRootView: View {
     @AppStorage("BloomBoxBasicGuideStateV2", store: UserDefaults.standard) private var basicGuideState = 0
     @AppStorage("BloomBoxBasicGuideStepV2", store: UserDefaults.standard) private var basicGuideStep = 0
     @AppStorage("BloomBoxBasicGuideExperienceV3", store: UserDefaults.standard) private var basicGuideExperience = ""
+    @AppStorage(BloomBoxLaunchPreferences.homeAppearanceKey, store: LCUtils.appGroupUserDefault)
+    private var homeAppearanceData = Data()
     @State private var tourVisible = false
     @State private var tourCenter = false
     @State private var tourResume = false
@@ -83,8 +85,6 @@ struct BloomBoxLauncherRootView: View {
             if ready {
                 LCAppListView(openInterface: { showModeSheet = true })
                     .environment(\.bloomBoxTourCollect, tourBlocksInput && !tourCenter)
-                    .allowsHitTesting(!tourBlocksInput)
-                    .accessibilityHidden(tourBlocksInput)
                     .preferredColorScheme(preferredExperience == "minimal" ? nil : .dark)
                     .alert(BloomBoxL10n.pick("¿Quieres conservar esta apariencia?", "Keep this appearance?", useEnglish: BloomBoxL10n.isEnglish),
                            isPresented: $showMinimalUpdateChoice) {
@@ -367,8 +367,12 @@ struct BloomBoxLauncherRootView: View {
         }
         .onChange(of: guideExperience) { experience in
             guard requiresBasicGuide, basicGuideExperience != experience else { return }
+            let previousFamily = guideFamily(basicGuideExperience)
             basicGuideExperience = experience
-            basicGuideStep = 0
+            // iOS Home and the Nova drawer share the same seven step IDs.
+            if previousFamily != guideFamily(experience) {
+                basicGuideStep = 0
+            }
             basicVisit = nil
             tourResume = false
             startBasicGuideIfNeeded()
@@ -381,6 +385,9 @@ struct BloomBoxLauncherRootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.returned)) { note in
             if let destination = note.object as? String { finishBasicVisit(destination) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.activated)) { note in
+            handleTourActivation(note)
         }
         .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.center)) { _ in
             guard wizardCompleted, !showRecoveryNotice else { return }
@@ -458,7 +465,17 @@ struct BloomBoxLauncherRootView: View {
         if mode == "gamebox" {
             if #available(iOS 16.0, *) { return "gamebox" }
         }
+        if preferredExperience == "ios" {
+            let styles = BloomBoxLaunchPreferences.HomeAppearance.read(
+                homeAppearanceData,
+                legacy: LCUtils.appGroupUserDefault.data(forKey: BloomBoxLaunchPreferences.LegacyWidgets.key))
+            if styles[activeProfileID]?.novaDrawer == true { return "nova" }
+        }
         return "ios"
+    }
+
+    private func guideFamily(_ experience: String) -> String {
+        experience == "gamebox" ? "gamebox" : "home"
     }
 
     private var basicTopics: [BloomBoxTourTopic] {
@@ -489,8 +506,10 @@ struct BloomBoxLauncherRootView: View {
         // Resume only the walkthrough matching the visible launcher.
         // Earlier iOS-only progress cannot be reused as console progress.
         if basicGuideExperience != guideExperience {
+            if guideFamily(basicGuideExperience) != guideFamily(guideExperience) {
+                basicGuideStep = 0
+            }
             basicGuideExperience = guideExperience
-            basicGuideStep = 0
         }
         basicVisit = nil
         tourCenter = false
@@ -509,7 +528,6 @@ struct BloomBoxLauncherRootView: View {
     }
 
     private func closeTour(skipped: Bool = false) {
-        guard !requiresBasicGuide else { return }
         // Clear both presentation and interaction in the same transaction.
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
@@ -517,8 +535,28 @@ struct BloomBoxLauncherRootView: View {
             tourVisible = false
             tourResume = false
             tourCenter = false
-            if skipped { tourCompleted = true }
+            basicVisit = nil
+            if skipped {
+                tourCompleted = true
+                if requiresBasicGuide { basicGuideState = 2 }
+            }
         }
+        if skipped && requiresBasicGuide {
+            NotificationCenter.default.post(name: BloomBoxTourEvents.focus, object: "done")
+        }
+    }
+
+    private func completeBasicGuide() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            tourVisible = false
+            tourResume = false
+            tourCenter = false
+            basicVisit = nil
+            basicGuideState = 2
+        }
+        NotificationCenter.default.post(name: BloomBoxTourEvents.focus, object: "done")
     }
 
     private func nextTourStep() {
@@ -526,15 +564,7 @@ struct BloomBoxLauncherRootView: View {
         UISelectionFeedbackGenerator().selectionChanged()
         if requiresBasicGuide {
             if basicGuideStep >= basicTopics.count - 1 {
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    tourVisible = false
-                    tourResume = false
-                    tourCenter = false
-                    basicGuideState = 2
-                }
-                NotificationCenter.default.post(name: BloomBoxTourEvents.focus, object: "done")
+                completeBasicGuide()
             } else {
                 basicGuideStep += 1
             }
@@ -567,8 +597,10 @@ struct BloomBoxLauncherRootView: View {
                 onNext: nextTourStep,
                 onPause: { closeTour() },
                 onSkip: { closeTour(skipped: true) },
+                onSkipStep: nextTourStep,
                 onCenter: { if !requiresBasicGuide { tourCenter = true } },
-                onExplore: exploreTour)
+                onExplore: exploreTour,
+                onShortcut: finishTourShortcut)
                 .transition(.identity)
         }
     }
@@ -582,11 +614,15 @@ struct BloomBoxLauncherRootView: View {
                 Label(BloomBoxL10n.pick("Continuar guía", "Continue guide", useEnglish: BloomBoxL10n.isEnglish), systemImage: "graduationcap")
                     .font(.caption.weight(.semibold))
             }
-            if !requiresBasicGuide {
-                Button { tourResume = false } label: {
-                    Image(systemName: "xmark.circle.fill").font(.subheadline)
-                }.accessibilityLabel(BloomBoxL10n.pick("Ocultar guía", "Hide guide", useEnglish: BloomBoxL10n.isEnglish))
-            }
+            Button {
+                if requiresBasicGuide { closeTour(skipped: true) }
+                else { tourResume = false }
+            } label: {
+                Image(systemName: "xmark.circle.fill").font(.subheadline)
+            }.accessibilityLabel(BloomBoxL10n.pick(
+                requiresBasicGuide ? "Saltar tutorial" : "Ocultar guía",
+                requiresBasicGuide ? "Skip tutorial" : "Hide guide",
+                useEnglish: BloomBoxL10n.isEnglish))
         }.buttonStyle(.plain).padding(11)
             .background(.regularMaterial, in: Capsule())
             .padding(.top, 8)
@@ -599,11 +635,68 @@ struct BloomBoxLauncherRootView: View {
     }
 
     private func finishBasicVisit(_ destination: String) {
-        guard requiresBasicGuide, basicVisit == destination else { return }
+        guard requiresBasicGuide, let visit = basicVisit else { return }
+        let matches = visit == destination
+            || (visit == "jit" && destination == "modules")
+            || (visit == "modules" && destination == "jit")
+        guard matches else { return }
         basicVisit = nil
         tourResume = false
         nextTourStep()
         tourVisible = requiresBasicGuide
+    }
+
+    private func handleTourActivation(_ note: Notification) {
+        guard tourVisible, tourLayerAvailable, !tourCenter else { return }
+        guard let key = note.userInfo?["key"] as? String else { return }
+        let topic = currentTourTopic
+        let expected = BloomBoxTourTopic.highlightKey(for: topic, required: requiresBasicGuide)
+        let gameBoxMenuFallback = requiresBasicGuide && guideExperience == "gamebox" && key == "gamebox:menu"
+        guard key == expected || gameBoxMenuFallback else { return }
+        let longPress = (note.userInfo?["longPress"] as? Bool) == true
+        if topic.id == "context" {
+            return
+        }
+        if longPress { return }
+        acknowledgeTourControl()
+    }
+
+    private func acknowledgeTourControl() {
+        if requiresBasicGuide {
+            let id = currentTourTopic.id
+            if id == "library" && guideExperience != "gamebox" {
+                nextTourStep()
+                return
+            }
+            guard let destination = currentTourTopic.destination else { return }
+            basicVisit = destination
+            tourVisible = false
+            tourResume = true
+            return
+        }
+        guard canExploreTour else { return }
+        tourVisible = false
+        tourResume = true
+    }
+
+    private func finishTourShortcut(_ destination: String) {
+        if requiresBasicGuide { completeBasicGuide() }
+        else {
+            tourCompleted = true
+            closeTour()
+        }
+        DispatchQueue.main.async {
+            switch destination {
+            case "learn":
+                self.openLearningCenter()
+            case "settings":
+                self.sharedModel.selectedTab = .settings
+            case "library", "install":
+                NotificationCenter.default.post(name: BloomBoxTourEvents.explore, object: destination)
+            default:
+                break
+            }
+        }
     }
 
     private func exploreTour() {
