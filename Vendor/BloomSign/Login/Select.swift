@@ -5,6 +5,38 @@ import Foundation
 import FoundationNetworking
 #endif
 
+// Wizard Anisette choice. Missing or unknown values stay on automatic selection
+// so existing installations keep the login-time server scan.
+enum BBWizardAnisetteChoice {
+    static let key = "BBWizardAnisetteChoice"
+    static let automatic = "automatic"
+
+    static func resolved(_ stored: String? = UserDefaults.standard.string(forKey: key)) -> String {
+        guard let stored, stored != automatic, BBPublicClient.trusted(stored) else { return automatic }
+        return stored
+    }
+
+    static func manualServer(_ stored: String? = UserDefaults.standard.string(forKey: key)) -> String? {
+        let value = resolved(stored)
+        return value == automatic ? nil : value
+    }
+
+    static var isAutomatic: Bool { manualServer() == nil }
+
+    @discardableResult
+    static func save(_ raw: String) -> Bool {
+        let ud = UserDefaults.standard
+        if raw == automatic {
+            ud.set(automatic, forKey: key)
+            return ud.string(forKey: key) == automatic
+        }
+        guard BBPublicClient.trusted(raw) else { return false }
+        ud.set(raw, forKey: key)
+        ud.menuAnisetteURL = raw
+        return ud.string(forKey: key) == raw && ud.menuAnisetteURL == raw
+    }
+}
+
 enum BBLoginSelect {
     enum Provision: Equatable { case ready, missing, unknown }
     enum Usable: Equatable { case headers, provision, unavailable }

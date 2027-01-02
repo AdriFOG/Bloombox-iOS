@@ -6,6 +6,7 @@ struct BBLoginPermit: Sendable {
     let selected: String
     let status: BBLoginNotice.Check
     let allowRepair: Bool
+    let choice = BBWizardAnisetteChoice.resolved()
     let local = UserDefaults.standard.useOnDeviceAnisette
     let active = AuthManager.shared.isAuthenticated
     let offline = BBLoginSync.offline
@@ -13,6 +14,7 @@ struct BBLoginPermit: Sendable {
     func validate() throws {
         try Task.checkCancellation()
         guard selected == UserDefaults.standard.menuAnisetteURL,
+              choice == BBWizardAnisetteChoice.resolved(),
               local == UserDefaults.standard.useOnDeviceAnisette,
               active == AuthManager.shared.isAuthenticated, offline == BBLoginSync.offline
         else { throw BBLoginNotice(.sync, action: .changed) }
@@ -115,15 +117,24 @@ extension AnisetteServersManager {
         let ud = UserDefaults.standard
         let servers = AnisetteServersManager.shared
         let config = AnisetteConfigManager.shared
-        let previousSelected = ud.menuAnisetteURL
-        var selected = previousSelected
         try Task.checkCancellation()
         try check()
+        // Manual wizard choice pins login to that trusted server. Automatic, or
+        // a missing preference from an older install, keeps the saved URL.
+        if ud.useOnDeviceAnisette || AuthManager.shared.isAuthenticated || BBLoginSync.offline {
+            let selected = ud.menuAnisetteURL
+            if !ud.useOnDeviceAnisette && !BBPublicClient.trusted(selected) {
+                throw BBLoginNotice(.sync, action: .configuration)
+            }
+            return BBLoginPermit(selected: selected, status: .skipped, allowRepair: false)
+        }
+        if let manual = BBWizardAnisetteChoice.manualServer() {
+            ud.menuAnisetteURL = manual
+        }
+        let previousSelected = ud.menuAnisetteURL
+        var selected = previousSelected
         if !ud.useOnDeviceAnisette && !BBPublicClient.trusted(selected) {
             throw BBLoginNotice(.sync, action: .configuration)
-        }
-        if ud.useOnDeviceAnisette || AuthManager.shared.isAuthenticated || BBLoginSync.offline {
-            return BBLoginPermit(selected: selected, status: .skipped, allowRepair: false)
         }
         guard BBLoginSync.enabled(selected) else { throw BBLoginNotice(.sync, action: .configuration) }
         func validate(_ expected: String) throws {
@@ -173,7 +184,9 @@ extension AnisetteServersManager {
         var tried = Set<String>()
         let identifier = config.anisetteIdentifier
         let blob = config.anisetteAdiBlob
-        for address in BBLoginSelect.candidates(current: previousSelected) {
+        let pinned = BBWizardAnisetteChoice.manualServer()
+        let scan = pinned.map { [$0] } ?? BBLoginSelect.candidates(current: previousSelected)
+        for address in scan {
             try Task.checkCancellation()
             try check()
             guard Date() < deadline else { break }
@@ -230,14 +243,24 @@ extension AnisetteServersManager {
             }
         }
         guard let chosen, usable != .unavailable else {
+            if pinned != nil {
+                if let lastIssue, [.offline, .timeout, .wait, .network, .denied].contains(lastIssue.action) {
+                    throw lastIssue
+                }
+                throw BBLoginNotice(.sync, action: .manualServer)
+            }
             throw lastIssue ?? BBLoginNotice(.sync, action: .provider)
         }
-        // Explicit sign-in may replace a saved server that cannot return
-        // Anisette data. Leftover Apple ID, DSID, or stored credentials from a
-        // previous installation do not block that switch while signed out.
+        // Automatic sign-in may replace a saved server that cannot return
+        // Anisette data. A manual wizard choice never switches servers.
+        // Leftover Apple ID, DSID, or stored credentials from a previous
+        // installation do not block an automatic switch while signed out.
         // A currently authenticated session already returned above.
-        if chosen.address != previousSelected {
+        if pinned == nil, chosen.address != previousSelected {
             ud.menuAnisetteURL = chosen.address
+        }
+        if let pinned, chosen.address != pinned {
+            throw BBLoginNotice(.sync, action: .manualServer)
         }
         selected = chosen.address
         await servers.bbEnsure(selected)

@@ -481,6 +481,19 @@ final class BloomSignEngineV1: NSObject {
                   publicSourceURL(server.address) != nil else { throw CocoaError(.fileReadCorruptFile) }
             UserDefaults.standard.menuAnisetteURL = server.address
             guard UserDefaults.standard.synchronize() else { throw CocoaError(.fileWriteUnknown) }
+        case "anisette-choice":
+            guard let target = req.target, BBWizardAnisetteChoice.save(target),
+                  UserDefaults.standard.synchronize() else { throw CocoaError(.fileWriteUnknown) }
+        case "anisette-reset":
+            // Same guarded reset as login recovery: headers, certificates,
+            // pairing data and account credentials stay in place.
+            let headers = await AnisetteConfigManager.shared.loadConfig()
+            await BBLoginSelect.resetKeepingHeaders()
+            let kept = await AnisetteConfigManager.shared.loadConfig()
+            guard AnisetteConfigManager.shared.anisetteIdentifier == nil,
+                  AnisetteConfigManager.shared.anisetteAdiBlob == nil,
+                  kept.clientInfo == headers.clientInfo,
+                  kept.userAgent == headers.userAgent else { throw CocoaError(.fileWriteUnknown) }
         default:
             throw OperationError.cancelled
         }

@@ -12,6 +12,7 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
     enum Action: String, Sendable {
         case sync, wait, offline, timeout, denied, reauthenticate, credentials, code, unknown
         case provider, configuration, response, changed, busy, network, environmentMismatch, accountRejected
+        case manualServer
     }
     enum Check: String, Sendable { case skipped, unchanged, updated, kept, failed }
     var check: Check = .skipped
@@ -99,6 +100,10 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
             detail = t("Ningún servidor Anisette de confianza devolvió una respuesta válida. Comprueba la red e inténtalo de nuevo.",
                        "No trusted Anisette server returned a valid response. Check the network and try again.",
                        "Nenhum servidor Anisette confiável devolveu uma resposta válida. Confira a rede e tente novamente.")
+        case .manualServer:
+            detail = t("El servidor Anisette seleccionado no respondió. Elige otro servidor o vuelve a Automático.",
+                       "The selected Anisette server did not respond. Choose another server or switch back to Automatic.",
+                       "O servidor Anisette selecionado não respondeu. Escolha outro servidor ou volte para Automático.")
         case .accountRejected:
             detail = t("Apple rechazó el inicio de sesión. Verifica la dirección de tu cuenta; este código no demuestra que la contraseña sea incorrecta. Espera antes de volver a intentar.",
                        "Apple rejected sign-in. Check your account address; this code does not establish that the password is incorrect. Wait before trying again.",

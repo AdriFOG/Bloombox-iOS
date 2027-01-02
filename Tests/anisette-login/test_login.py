@@ -19,6 +19,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     vendor / "Policy.swift", vendor / "Preflight.swift", vendor / "Sync.swift",
                     vendor / "Select.swift", joined, "-o", target], check=True)
     subprocess.run([target, Path(tmp) / "config.json"], check=True)
+    subprocess.run([sys.executable, here / "test_wizard_controls.py"], check=True)
 
 for name in ["build", "fast-fixes"]:
     workflow = (root / f".github/workflows/{name}.yml").read_text()

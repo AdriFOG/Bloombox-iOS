@@ -186,6 +186,16 @@ struct BloomBoxJITPairingStorage {
         return file
     }
 
+    // Wizard Anisette choice only. Missing or unknown values mean Automático.
+    func bloomSignAnisetteChoice() -> String {
+        let trusted = ["https://new.ani.sidestore.io", "https://mac-ani.jkcoxson.com", "https://ani.sidestore.io"]
+        guard isLocal(sideStorePreferencesURL),
+              let values = try? preferences(),
+              let stored = values["BBWizardAnisetteChoice"] as? String,
+              trusted.contains(stored) else { return "automatic" }
+        return stored
+    }
+
     // Expose only the allowlisted boolean values, never the guest preference dictionary.
     func bloomSignBoolean(_ key: String) -> Bool? {
         guard ["isBackgroundRefreshEnabled", "isCellularRefreshEnabled", "isIdleTimeoutDisableEnabled",

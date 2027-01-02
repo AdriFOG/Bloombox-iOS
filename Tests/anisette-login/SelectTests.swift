@@ -274,5 +274,92 @@ extension LoginChecks {
         precondition(config.anisetteIdentifier == identifier.uuidString && config.anisetteAdiBlob == blob)
         AuthManager.shared.isAuthenticated = false
         print("PASS: overwrite a saved server that cannot return Anisette data; keep a working installation")
+
+        // Existing installs never wrote the wizard menu key, so login stays automatic.
+        ud.set(nil, forKey: BBWizardAnisetteChoice.key)
+        precondition(BBWizardAnisetteChoice.resolved() == BBWizardAnisetteChoice.automatic)
+        precondition(BBWizardAnisetteChoice.isAutomatic)
+        ud.menuAnisetteURL = selected
+        var automaticTried = [String]()
+        let automatic = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { url in
+            automaticTried.append(url.absoluteString)
+            if url.host == "new.ani.sidestore.io" {
+                try BBLoginSync.validate(http(url, 503), endpoint: url)
+            }
+            return matching
+        }, session: openSession)
+        precondition(automatic.selected == mac && ud.menuAnisetteURL == mac)
+        precondition(automaticTried == [selected + path, mac + path])
+        precondition(BBWizardAnisetteChoice.isAutomatic)
+
+        // Manual choice uses only that server and does not fail over.
+        precondition(BBWizardAnisetteChoice.save(other))
+        precondition(!BBWizardAnisetteChoice.isAutomatic && ud.menuAnisetteURL == other)
+        ud.menuAnisetteURL = selected
+        var manualTried = [String]()
+        let manual = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { url in
+            manualTried.append(url.absoluteString)
+            precondition(url.absoluteString == other + path)
+            return matching
+        }, session: { address in
+            precondition(address == other)
+            return true
+        })
+        precondition(manual.selected == other && ud.menuAnisetteURL == other)
+        precondition(manualTried == [other + path])
+
+        do {
+            _ = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { url in
+                precondition(url.host == "ani.sidestore.io")
+                try BBLoginSync.validate(http(url, 503), endpoint: url)
+                return matching
+            }, session: openSession)
+            preconditionFailure("manual server failure switched away")
+        } catch let issue as BBLoginNotice {
+            precondition(issue.action == .manualServer && issue.stage == .sync)
+            precondition(issue.message("es").contains("Automático"))
+            precondition(Set(["es", "en", "pt-BR"].map { issue.message($0) }).count == 3)
+        }
+        precondition(ud.menuAnisetteURL == other)
+
+        // Switching back to Automático restores the trusted-server scan.
+        precondition(BBWizardAnisetteChoice.save(BBWizardAnisetteChoice.automatic))
+        precondition(BBWizardAnisetteChoice.isAutomatic && ud.menuAnisetteURL == other)
+        ud.menuAnisetteURL = selected
+        var restoredTried = [String]()
+        let restored = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { url in
+            restoredTried.append(url.absoluteString)
+            if url.host == "new.ani.sidestore.io" { return html }
+            return matching
+        }, session: openSession)
+        precondition(restored.selected == mac && ud.menuAnisetteURL == mac)
+        precondition(restoredTried == [selected + path, mac + path])
+
+        // Reset clears only the Anisette identity. Headers and leftover credentials stay.
+        await config.saveConfig(AnisetteConfig(clientInfo: "kept-client", userAgent: "kept-agent", customXcodeVersion: "original"))
+        ud.set("kept-client", forKey: "customAnisetteClientInfo")
+        ud.set("kept-agent", forKey: "customAnisetteUserAgent")
+        config.anisetteIdentifier = identifier.uuidString
+        config.anisetteAdiBlob = blob
+        BBLoginSerial.rememberProvisioned(identifier)
+        BBLoginIdentity.rememberServer(selected)
+        AuthManager.shared.hasStoredPassword = true
+        AuthManager.shared.hasStoredXcodeToken = true
+        AuthManager.shared.currentAppleID = "previous@example.test"
+        AuthManager.shared.adsid = "leftover-dsid"
+        await BBLoginSelect.resetKeepingHeaders()
+        let resetHeaders = await config.loadConfig()
+        precondition(config.anisetteIdentifier == nil && config.anisetteAdiBlob == nil)
+        precondition(resetHeaders.clientInfo == "kept-client" && resetHeaders.userAgent == "kept-agent")
+        precondition(AuthManager.shared.hasStoredPassword && AuthManager.shared.hasStoredXcodeToken)
+        precondition(AuthManager.shared.currentAppleID == "previous@example.test")
+        precondition(AuthManager.shared.adsid == "leftover-dsid")
+        precondition(BBLoginIdentity.recordedServer() == nil)
+        AuthManager.shared.hasStoredPassword = false
+        AuthManager.shared.hasStoredXcodeToken = false
+        AuthManager.shared.currentAppleID = nil
+        AuthManager.shared.adsid = nil
+        ud.set(nil, forKey: BBWizardAnisetteChoice.key)
+        print("PASS: default automatic, manual pin without failover, switch back, and adi.pb reset")
     }
 }
