@@ -49,17 +49,31 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+      - name: Restore verified BloomSign engine
+        id: engine_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: bloomsign-cache
+          key: bloommetal-engine-v1-${{ runner.arch }}-044bd72ad4eb270c3900bd04dc6f508d0ac474db-${{ hashFiles('Vendor/BloomSign/**') }}
+      - name: Restore cached ldid
+        id: ldid_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ldid-cache
+          key: bloommetal-ldid-v1-${{ runner.os }}-${{ runner.arch }}-2.1.5_2
       - uses: actions/checkout@v6
+        if: steps.engine_cache.outputs.cache-hit != 'true'
         with:
           repository: LiveContainer/SideStore
           ref: 044bd72ad4eb270c3900bd04dc6f508d0ac474db
           path: bloomsign-source
           submodules: recursive
           persist-credentials: false
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '26.6'
       - name: Verify source and add BloomSign engine API
+        if: steps.engine_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           test "$(git -C bloomsign-source rev-parse HEAD)" = 044bd72ad4eb270c3900bd04dc6f508d0ac474db
@@ -75,15 +89,22 @@ jobs:
           assert s.count(old) == 1
           p.write_text(s.replace(old, "if !(handler is BloomSignInstallHandler), let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {"))
           PY
+      - name: Test SideStore login Anisette policy
+        if: steps.engine_cache.outputs.cache-hit == 'true'
+        run: python3 Tests/anisette-login/test_login.py
       - name: Cache pinned Swift package downloads
+        if: steps.engine_cache.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/org.swift.swiftpm
           key: bloomsign-spm-${{ runner.os }}-${{ runner.arch }}-xcode26.6-044bd72a-${{ hashFiles('bloomsign-source/**/Package.resolved') }}
       - name: Build source engine and package IPA
+        if: steps.engine_cache.outputs.cache-hit != 'true'
+        env:
+          LDID_CACHE_DIR: ${{ github.workspace }}/ldid-cache
         run: |
           set -euo pipefail
-          brew install ldid
+          bash Scripts/ci-install-ldid.sh
           cd bloomsign-source
           for attempt in 1 2 3; do
             if make build 2>&1 | tee "$RUNNER_TEMP/bloomsign-build.log"; then
@@ -101,16 +122,46 @@ jobs:
           make ipa
           test -s SideStore.ipa
           shasum -a 256 SideStore.ipa > SideStore.ipa.sha256
+      - name: Collect freshly compiled engine
+        if: steps.engine_cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p bloomsign-cache
+          cp bloomsign-source/SideStore.ipa bloomsign-source/SideStore.ipa.sha256 bloomsign-cache/
+      - name: Verify BloomSign bytes and embedded API
+        run: |
+          set -euo pipefail
+          (cd bloomsign-cache && shasum -a 256 -c SideStore.ipa.sha256)
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile("bloomsign-cache/SideStore.ipa") as z:
+              assert z.testzip() is None
+              root = "Payload/SideStore.app/"
+              info = plistlib.loads(z.read(root + "Info.plist"))
+              assert info.get("BloomSignSourceAPIVersion") == 1
+              assert b"BloomSignEngineV1" in z.read(root + "SideStore")
+          PY
+      - name: Save verified BloomSign engine
+        if: steps.engine_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: bloomsign-cache
+          key: ${{ steps.engine_cache.outputs.cache-primary-key }}
+      - name: Save verified ldid
+        if: steps.ldid_cache.outputs.cache-hit != 'true' && steps.engine_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ldid-cache
+          key: ${{ steps.ldid_cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
           name: BloomSign-source-engine
           path: |
-            bloomsign-source/SideStore.ipa
-            bloomsign-source/SideStore.ipa.sha256
+            bloomsign-cache/SideStore.ipa
+            bloomsign-cache/SideStore.ipa.sha256
   build:
-    needs: [nightly_preflight, bloomsign_source]
+    needs: [nightly_preflight]
     if: >-
-      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && (always() && needs.nightly_preflight.outputs.build == 'true' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped')) }}
+      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && needs.nightly_preflight.outputs.build == 'true' }}
     name: Build using xcodebuild command
     # The two arm64 attempts for the bridge failed before checkout.
     runs-on: ${{ github.ref == 'refs/heads/feature/gamebox-media-bridge' && 'macos-15-intel' || ((github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/feature/bloombox-5.3-bloommetal' || github.ref == 'refs/heads/cursor/wizard-anisette-autologin-207d') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries') && 'macos-26-intel' || 'macos-latest' }}
@@ -493,15 +544,10 @@ jobs:
       - name: Restore pinned StikJIT and runtime dependencies
         run: |
           set -euo pipefail
-          if [ "${{ needs.bloomsign_source.result }}" = success ]; then
-            # BloomSign source artifact replaces the mutable SideStore nightly.
-            # Preserve SHA-256 checks for every other pinned dependency.
-            python3 Scripts/fetch-bundled-dependencies.py --only \
-              Vendor/StikJIT/idevice/libidevice_ffi.a \
-              Resources/BundledRuntime/LiveExec32.ipa dylibify
-          else
-            python3 Scripts/fetch-bundled-dependencies.py
-          fi
+          # The source engine is packaged later. Do not fetch the mutable SideStore nightly here.
+          python3 Scripts/fetch-bundled-dependencies.py --only \
+            Vendor/StikJIT/idevice/libidevice_ffi.a \
+            Resources/BundledRuntime/LiveExec32.ipa dylibify
       - name: Test Local VPN Auto Fix safeguards
         run: python3 Tests/jit-vpn-autofix/test_contract.py
       - name: Test JIT debugger protocol and MeloNX 2.6 profile
@@ -636,15 +682,53 @@ jobs:
         with:
           name: ${{ env.archive_path }}.xcarchive.tar
           path: ${{ env.archive_path }}.xcarchive.tar
+
+  package:
+    needs: [build, bloomsign_source]
+    if: >-
+      ${{ !contains(github.event.head_commit.message, '[prebuilt-release]') && needs.build.result == 'success' && (needs.bloomsign_source.result == 'success' || needs.bloomsign_source.result == 'skipped') }}
+    name: Package BloomBox IPA
+    runs-on: macos-26-intel
+    env:
+      scheme: LiveContainer
+      archive_path: archive
+    steps:
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Restore cached ldid
+        id: ldid_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ldid-cache
+          key: bloommetal-ldid-v1-${{ runner.os }}-${{ runner.arch }}-2.1.5_2
+      - name: Download native archive
+        uses: actions/download-artifact@v4
+        with:
+          name: archive.xcarchive.tar
+      - name: Extract native archive
+        run: |
+          set -euo pipefail
+          tar -xf archive.xcarchive.tar
+          test -s archive.xcarchive/Products/Applications/LiveContainer.app/LiveContainer
       - name: Retrieve compiled BloomSign source engine
         if: needs.bloomsign_source.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: BloomSign-source-engine
           path: source-engine
-      - name: Require native engine for main and performance builds
-        if: ((github.ref == 'refs/heads/feature/bloombox-5.1' || github.ref == 'refs/heads/feature/bloombox-5.3-bloommetal' || github.ref == 'refs/heads/cursor/wizard-anisette-autologin-207d') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/4.2-bloomperformance' || github.ref == 'refs/heads/fix/4.2-visual-polish' || github.ref == 'refs/heads/fix/v4.2.5-vpn-build-boundaries' || github.ref == 'refs/heads/feature/modules-special-apps') || github.head_ref == 'feature/4.2-bloomperformance' || github.head_ref == 'feature/modules-special-apps'
+      - name: Require native engine for this branch
+        if: needs.bloomsign_source.result != 'skipped'
         run: test "${{ needs.bloomsign_source.result }}" = success
+      - name: Restore pinned packaging tools
+        run: |
+          set -euo pipefail
+          python3 Scripts/fetch-bundled-dependencies.py --only dylibify
       - name: Check out pinned dylibify source for Intel packaging
         if: runner.arch == 'X64'
         uses: actions/checkout@v6
@@ -661,8 +745,11 @@ jobs:
           bash Scripts/build-intel-dylibify.sh dylibify-source "$RUNNER_TEMP"
           install -m 0755 "$RUNNER_TEMP/dylibify-intel" dylibify
       - name: Create IPA
+        env:
+          LDID_CACHE_DIR: ${{ github.workspace }}/ldid-cache
         run: |
-          set -e
+          set -euo pipefail
+          bash Scripts/ci-install-ldid.sh
           if [ "${{ needs.bloomsign_source.result }}" = success ]; then
             (cd source-engine && shasum -a 256 -c SideStore.ipa.sha256)
             test -s source-engine/SideStore.ipa
@@ -674,19 +761,20 @@ jobs:
             echo '::error::Packaging did not produce the embedded SideStore executable.'
             exit 1
           }
-
+      - name: Save verified ldid
+        if: steps.ldid_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ldid-cache
+          key: ${{ steps.ldid_cache.outputs.cache-primary-key }}
       - name: Preserve BloomBox branding in freshly compiled IPA
         run: |
-          if [ "${{ github.event_name }}" = schedule ] || [ "${{ inputs.release__nightly }}" = true ]; then
-            export BLOOMBOX_RELEASE_TAG="nightly-${GITHUB_RUN_ID}-${GITHUB_SHA:0:12}"
-          fi
           python3 Scripts/brand-bloombox-final-ipa.py "LiveContainer+SideStore.ipa"
           python3 Scripts/brand-bloombox-final-ipa.py "LiveContainer.ipa"
       - name: Verify shipped English launcher localization inside IPA
         run: python3 Tests/english-localization/test_packaged_english.py "LiveContainer+SideStore.ipa"
       - name: Verify Dynamic Island + SideStore IPA contents
         run: python3 Scripts/verify-bloombox-ipa.py "LiveContainer+SideStore.ipa"
-
       - name: Verify source engine marker in combined IPA
         if: needs.bloomsign_source.result == 'success'
         run: |
@@ -702,13 +790,11 @@ jobs:
         run: |
           python3 Scripts/verify-ramplus-ipa.py "LiveContainer+SideStore.ipa"
           python3 Scripts/verify-ramplus-ipa.py "LiveContainer.ipa"
-
       - name: Upload a Build Artifact
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.scheme }}.ipa
           path: ${{ env.scheme }}.ipa
-      
       - name: Prepare BloomBox installer artifact
         run: cp LiveContainer+SideStore.ipa BloomBox-SideStore-unsigned.ipa
       - name: Upload BloomBox IPA
