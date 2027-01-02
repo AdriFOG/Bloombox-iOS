@@ -1851,6 +1851,7 @@ struct BloomBoxHomeScreen: View {
                 Button(action: openInstall) {
                     Image(systemName: "plus").frame(minWidth: 44, minHeight: 44)
                 }
+                .bloomBoxTourAnchor("manzana:install")
                 .accessibilityLabel(BloomBoxL10n.pick("Instalar app", "Install app", useEnglish: englishUI))
             }
             .buttonStyle(.plain)

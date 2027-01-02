@@ -53,6 +53,7 @@ struct BloomBoxMinimalView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.bloomBoxROMTiles) private var romTiles
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.bloomBoxTourCollect) private var tourCollect
     let apps: [BBMinimalGuest]
     let openInterface: () -> Void
     let openTool: (String) -> Void
@@ -344,6 +345,19 @@ struct BloomBoxMinimalView: View {
             draftExportRevision += 1
         }
         .onChange(of: plusMenu) { shown in if shown { draftExportRevision += 1 } }
+        .onChange(of: activeTab) { tab in
+            if tab != .modulos {
+                NotificationCenter.default.post(name: BloomBoxTourEvents.returned, object: "modules")
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.focus)) { note in
+            guard let intent = note.object as? String else { return }
+            focusTour(intent)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BloomBoxTourEvents.explore)) { note in
+            guard let destination = note.object as? String, !installVisible else { return }
+            exploreTour(destination)
+        }
         .onChange(of: externalAccepted) { accepted in
             directoryRevision &+= 1
             if !accepted { verifiedStoreRecommendations = [] }
@@ -531,6 +545,8 @@ struct BloomBoxMinimalView: View {
                 topButton("slider.horizontal.3", label: BloomBoxL10n.pick("Ajustes", "Settings", useEnglish: english)) {
                     openTool("settings")
                 }
+                .accessibilityIdentifier("minimal.settings")
+                .bloomBoxTourAnchor("minimal:settings")
                 topButton("arrow.down.to.line", label: BloomBoxL10n.pick("Actualizaciones", "Updates", useEnglish: english)) {
                     BloomBoxUpdater.shared.panelReleaseTag = nil
                     BloomBoxUpdater.shared.showPanel = true
@@ -592,6 +608,8 @@ struct BloomBoxMinimalView: View {
             .simultaneousGesture(dragDrawer(layout: layout, closed: closed))
             .offset(y: Metrics.headerHandleOverhang)
             .accessibilityLabel(BloomBoxL10n.t(drawer ? "Cerrar cajón" : "Abrir cajón"))
+            .accessibilityIdentifier("minimal.drawer")
+            .bloomBoxTourAnchor("minimal:library")
         }
         .shadow(color: .black.opacity(0.06), radius: 16, y: 8)
     }
@@ -685,8 +703,8 @@ struct BloomBoxMinimalView: View {
         }
     }
 
-    private func romGridTile(_ rom: BloomBoxROMTiles.Game, hidden: Bool) -> some View {
-        Button { romTiles.open(rom) } label: {
+    private func romGridTile(_ rom: BloomBoxROMTiles.Game, hidden: Bool, tourApp: Bool = false) -> some View {
+        Button { if !tourCollect { romTiles.open(rom) } } label: {
             VStack(spacing: 6) {
                 BloomBoxROMIcon(image: romTiles.icons[rom.id], size: 54)
                 Text(rom.title).font(.system(size: 11))
@@ -696,7 +714,8 @@ struct BloomBoxMinimalView: View {
         .buttonStyle(MinimalElasticPress())
         .accessibilityLabel(rom.title)
         .accessibilityHidden(hidden)
-        .contextMenu { BloomBoxROMRemovalAction(game: rom) }
+        .modifier(MinimalTourAppAnchor(enabled: tourApp))
+        .contextMenu { if !tourCollect { BloomBoxROMRemovalAction(game: rom) } }
     }
 
     private func appsGrid(homeOnly: Bool = false) -> some View {
@@ -709,15 +728,20 @@ struct BloomBoxMinimalView: View {
 
     private func gridCells(_ matches: [MinimalGridRow], order: [String], homeOnly: Bool) -> some View {
         let filtered = homeOnly ? matches.prefix(4) : matches[...]
+        let tourAppKey = filtered.first(where: {
+            if case .guest = $0.entry.source { return true }
+            return false
+        })?.entry.key ?? filtered.first?.entry.key
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: Metrics.gridRowSpacing) {
             ForEach(filtered) { row in
                 let index = row.index
                 let entry = row.entry
                 let key = entry.key
+                let tourApp = key == tourAppKey
                 Group {
                     if case let .guest(offset) = entry.source {
                         let app = apps[offset]
-                        Button { app.launch() } label: {
+                        Button { if !tourCollect { app.launch() } } label: {
                             VStack(spacing: 6) {
                                 app.icon(isDark)
                                     .environment(\.minimalIconLoadSlot, index)
@@ -735,31 +759,34 @@ struct BloomBoxMinimalView: View {
                         .buttonStyle(MinimalElasticPress())
                         .accessibilityLabel(app.displayName)
                         .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
+                        .modifier(MinimalTourAppAnchor(enabled: tourApp))
                         .contextMenu {
-                            Button { app.manage() } label: {
-                                Label(BloomBoxL10n.pick("Ajustes de la app", "App settings", useEnglish: english), systemImage: "gear")
-                            }
-                            if let guest = sharedModel.apps.first(where: { liveBoardAppKey($0) == app.key }) {
-                                BloomBoxGuestPrivacyMenu(app: guest, english: english)
-                            }
-                            positions(key, order: order)
-                            if let shortcut = app.shortcut {
-                                Button { shortcut() } label: {
-                                    Label(BloomBoxL10n.homePhraseUI("Añadir al inicio del iPhone", "Add to iPhone Home Screen", "Adicionar à Tela de Início do iPhone"), systemImage: "plus.app")
+                            if !tourCollect {
+                                Button { app.manage() } label: {
+                                    Label(BloomBoxL10n.pick("Ajustes de la app", "App settings", useEnglish: english), systemImage: "gear")
                                 }
-                            }
-                            if let uninstall = app.uninstall {
-                                Button(role: .destructive) { uninstall() } label: {
-                                    Label(BloomBoxL10n.pick("Desinstalar", "Uninstall", useEnglish: english), systemImage: "trash")
+                                if let guest = sharedModel.apps.first(where: { liveBoardAppKey($0) == app.key }) {
+                                    BloomBoxGuestPrivacyMenu(app: guest, english: english)
+                                }
+                                positions(key, order: order)
+                                if let shortcut = app.shortcut {
+                                    Button { shortcut() } label: {
+                                        Label(BloomBoxL10n.homePhraseUI("Añadir al inicio del iPhone", "Add to iPhone Home Screen", "Adicionar à Tela de Início do iPhone"), systemImage: "plus.app")
+                                    }
+                                }
+                                if let uninstall = app.uninstall {
+                                    Button(role: .destructive) { uninstall() } label: {
+                                        Label(BloomBoxL10n.pick("Desinstalar", "Uninstall", useEnglish: english), systemImage: "trash")
+                                    }
                                 }
                             }
                         }
                     } else if case let .rom(offset) = entry.source {
                         let rom = romTiles.games[offset]
-                        romGridTile(rom, hidden: !drawer && !order.prefix(4).contains(key))
+                        romGridTile(rom, hidden: !drawer && !order.prefix(4).contains(key), tourApp: tourApp)
                     } else if case let .android(offset) = entry.source {
                         let game = androidApps[offset]
-                        Button { launchAndroid(game.key) } label: {
+                        Button { if !tourCollect { launchAndroid(game.key) } } label: {
                             VStack(spacing: 6) {
                                 MinimalAndroidIcon(url: game.iconURL, revision: androidIconRevision, ink: tint.ink)
                                     .frame(width: 54, height: 54)
@@ -773,9 +800,12 @@ struct BloomBoxMinimalView: View {
                         .buttonStyle(MinimalElasticPress())
                         .accessibilityIdentifier("minimal.android." + game.key)
                         .accessibilityHidden(!drawer && !order.prefix(4).contains(key))
+                        .modifier(MinimalTourAppAnchor(enabled: tourApp))
                         .contextMenu {
-                            positions(key, order: order)
-                            androidMenu(key)
+                            if !tourCollect {
+                                positions(key, order: order)
+                                androidMenu(key)
+                            }
                         }
                     }
                 }
@@ -914,6 +944,46 @@ struct BloomBoxMinimalView: View {
     private func setMenu(_ open: Bool) {
         withAnimation(reduceMotion ? nil : .timingCurve(0.25, 0.8, 0.35, 1, duration: 0.30)) { plusMenu = open }
         if open { setDrawer(false) }
+    }
+
+    private func showHomeForTour() {
+        setMenu(false)
+        guard activeTab != .inicio else { return }
+        visited.insert(.inicio)
+        activeTab = .inicio
+    }
+
+    private func focusTour(_ intent: String) {
+        showHomeForTour()
+        switch intent {
+        case "context":
+            if !drawer { setDrawer(true) }
+        case "library", "install", "modules", "jit", "settings", "basicfinish", "done":
+            if drawer { setDrawer(false) }
+        default:
+            break
+        }
+    }
+
+    private func exploreTour(_ destination: String) {
+        switch destination {
+        case "library":
+            showHomeForTour()
+            setDrawer(true)
+        case "install":
+            setMenu(false)
+            openTool("install")
+        case "modules":
+            setMenu(false)
+            if drawer { setDrawer(false) }
+            visited.insert(.modulos)
+            activeTab = .modulos
+        case "jit":
+            setMenu(false)
+            openTool("jit")
+        default:
+            break
+        }
     }
 
     private func news(layout: Metrics, panelHeight: CGFloat, closedHeight: CGFloat,
@@ -1972,6 +2042,7 @@ private struct MinimalDock: View {
             .animation(reduceMotion ? nil : .linear(duration: 0.55), value: plusMenu)
             .allowsHitTesting(drawerOpen ? lockProgress >= 0.75 : lockProgress <= 0.25)
             .accessibilityIdentifier(drawerOpen ? "minimal.privateApps.lock" : "minimal.plus")
+            .modifier(MinimalTourAppAnchor(key: "minimal:plus", enabled: !drawerOpen))
             .accessibilityValue(drawerOpen
                 ? (privateUnlocked
                    ? BloomBoxL10n.pick("Desbloqueado", "Unlocked", useEnglish: english)
@@ -2011,6 +2082,7 @@ private struct MinimalDock: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(row.id)
+                .modifier(MinimalTourAppAnchor(key: "minimal:install", enabled: plusMenu && row.id == "minimal.install"))
                 .modifier(BottleRow(fill: plusMenu ? 1 : 0, height: height, index: index, rowHeight: rowHeight))
                 if index < actions.count - 1 { Divider().padding(.horizontal, 26) }
             }
@@ -2048,6 +2120,16 @@ private struct MinimalDock: View {
         .modifier(MinimalEntrance(entered: entranceFinished, delay: 0.10 + 0.04 * Double(section.order)))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("minimal.tab." + section.rawValue)
+        .modifier(MinimalTourAppAnchor(key: "minimal:modules", enabled: section == .modulos))
+    }
+}
+
+private struct MinimalTourAppAnchor: ViewModifier {
+    var key = "minimal:app"
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled { content.bloomBoxTourAnchor(key) }
+        else { content }
     }
 }
 

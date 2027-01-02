@@ -40,6 +40,22 @@ struct LCStorageBreakdown {
     let scannedAt: Date
 
     let appItems: [LCAppStorageItem]
+
+    // Location sizes shown on "Otros archivos". These can overlap the ring
+    // categories, so they are never added again to the displayed total.
+    let privateContainerSize: Int64
+    let sharedContainerSize: Int64
+    let sharedContainerSeparate: Bool
+    let librarySize: Int64
+    let cacheSize: Int64
+    // Residual inside Documents / the app group after apps, containers,
+    // App Group data and tweaks. This is what used to hide inside "Otro".
+    let unidentifiedSize: Int64
+
+    var displayedTotalSize: Int64 { totalSize + hostBundleSize }
+    var bloomBoxSize: Int64 { hostBundleSize }
+    var yourAppsSize: Int64 { appBundleSize + containersSize }
+    var otherFilesSize: Int64 { max(0, displayedTotalSize - bloomBoxSize - yourAppsSize) }
 }
 
 @MainActor
@@ -56,11 +72,11 @@ final class LCStorageManagementModel: ObservableObject {
         isCalculating = true
         defer { isCalculating = false }
         errorInfo = nil
-        breakdown = nil
 
         do {
             breakdown = try await Self.calculateBreakdown(apps: apps, hiddenApps: hiddenApps)
         } catch {
+            // Keep the last real measurement. Never replace it with zeros.
             errorInfo = error.localizedDescription
         }
     }
@@ -148,6 +164,10 @@ final class LCStorageManagementModel: ObservableObject {
         // Other is the residual after explicit categories are removed from the known storage roots, plus loose root-level files.
         let residualOtherSize = knownRootsSize - appBundleSize - containersSize - appGroupSize - tweaksSize
         let otherSize = residualOtherSize + librarySize
+        let privateContainerSize = try await calculateSize(at: LCPath.docPath)
+        let sharedSeparate = LCPath.lcGroupDocPath.standardizedFileURL.path != LCPath.docPath.standardizedFileURL.path
+        let sharedContainerSize = sharedSeparate ? try await calculateSize(at: LCPath.lcGroupDocPath) : 0
+        let cacheSize = try await calculateCacheSize(apps: appItems)
 
         return LCStorageBreakdown(
             totalSize: appBundleSize + containersSize + temporaryFilesSize + appGroupSize + tweaksSize + otherSize,
@@ -160,8 +180,37 @@ final class LCStorageManagementModel: ObservableObject {
             hostBundleSize: hostBundleSize,
             temporaryEntries: temporaryEntries,
             scannedAt: Date(),
-            appItems: appItems
+            appItems: appItems,
+            privateContainerSize: privateContainerSize,
+            sharedContainerSize: sharedContainerSize,
+            sharedContainerSeparate: sharedSeparate,
+            librarySize: librarySize,
+            cacheSize: cacheSize,
+            unidentifiedSize: residualOtherSize
         )
+    }
+
+    // Same folders that "Limpiar caché" deletes: host Library/Caches and each
+    // guest Library/Caches. The size is informational; those bytes already sit
+    // inside containers or Library and are not added again to the total.
+    nonisolated private static func calculateCacheSize(apps: [LCAppStorageItem]) async throws -> Int64 {
+        var total: Int64 = 0
+        if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            total += try await calculateSize(at: caches)
+        }
+        for app in apps {
+            for container in app.appModel.uiContainers {
+                if container.bookmarkResolved {
+                    _ = container.containerURL.startAccessingSecurityScopedResource()
+                }
+                let cacheURL = container.containerURL.appendingPathComponent("Library/Caches", isDirectory: true)
+                total += try await calculateSize(at: cacheURL)
+                if container.bookmarkResolved {
+                    container.containerURL.stopAccessingSecurityScopedResource()
+                }
+            }
+        }
+        return total
     }
 
     nonisolated private static func calculateAppItem(
