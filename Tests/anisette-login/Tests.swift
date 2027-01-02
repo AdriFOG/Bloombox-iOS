@@ -8,6 +8,7 @@ import FoundationNetworking
         try await verify()
         try await verifyPreflight()
         try await verifySelect()
+        try await verifyDelivery()
     }
 
     static func verify() async throws {

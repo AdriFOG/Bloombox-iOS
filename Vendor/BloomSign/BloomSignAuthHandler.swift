@@ -11,10 +11,12 @@ final class BloomSignAuthHandler: SignInHandler, AnisetteServerHandler, @uncheck
     private let prompt: BloomSignAuthPrompt
     init(prompt: @escaping BloomSignAuthPrompt) { self.prompt = prompt }
 
-    @MainActor private func ask(_ kind: String, labels: [String] = []) async throws -> [String] {
+    @MainActor private func ask(_ kind: String, labels: [String] = [], preferred: Int? = nil) async throws -> [String] {
         try Task.checkCancellation()
+        var payload: [String: Any] = ["kind": kind, "labels": labels]
+        if let preferred, labels.indices.contains(preferred) { payload["preferred"] = preferred }
         guard labels.count <= 30, labels.allSatisfy({ $0.utf8.count <= 512 }),
-              let data = try? JSONSerialization.data(withJSONObject: ["kind": kind, "labels": labels]),
+              let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else { throw OperationError.cancelled }
         let reply: String? = await withCheckedContinuation { continuation in
             prompt(json) { response in continuation.resume(returning: response) }
@@ -63,22 +65,55 @@ final class BloomSignAuthHandler: SignInHandler, AnisetteServerHandler, @uncheck
 
     @MainActor func verificationCode(for request: TwoFactorRequest) async throws -> TwoFactorResponse {
         switch request {
-        case .selectDeliveryMethod(_, let phones):
-            let allowed = Array(phones.prefix(10))
-            var labels = ["Dispositivo de confianza / Trusted device"]
-            for (index, _) in allowed.enumerated() {
-                labels.append("SMS · " + String(index + 1))
-                labels.append("Llamada / Call · " + String(index + 1))
-            }
-            let values = try await ask("delivery", labels: labels)
+        case .selectDeliveryMethod(let preferredMode, let phones):
+            // Same three Apple methods as SideStore's Verification Method dialog.
+            // The engine, not this prompt, sends and checks the code for the choice.
+            let labels = Self.deliveryLabels(preferred: preferredMode)
+            let preferred = preferredMode == .trustedDevice ? 0 : (preferredMode == .sms ? 1 : 2)
+            let values = try await ask("delivery", labels: labels, preferred: preferred)
             guard let first = values.first, let index = Int(first), labels.indices.contains(index) else { return .cancel }
             if index == 0 { return .requestTrustedDevice }
-            let phone = allowed[(index - 1) / 2]
-            return index % 2 == 1 ? .requestSMS(phoneID: phone.id) : .requestVoice(phoneID: phone.id)
+            guard let phoneID = try await phoneID(for: phones) else { return .cancel }
+            return index == 1 ? .requestSMS(phoneID: phoneID) : .requestVoice(phoneID: phoneID)
         case .trustedDevice, .sms, .voice:
             let values = try await ask("code")
             guard let code = values.first, code.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else { return .cancel }
             return .verificationCode(code)
+        }
+    }
+
+    // SideStore asks for a number only when Apple listed more than one.
+    // An empty list keeps the engine's existing phone-id fallback.
+    @MainActor private func phoneID(for phones: [TrustedPhoneNumber]) async throws -> String? {
+        let allowed = Array(phones.prefix(10)).filter { !$0.id.isEmpty && $0.id.utf8.count <= 64 }
+        if allowed.isEmpty { return "" }
+        if allowed.count == 1 { return allowed[0].id }
+        let labels = allowed.enumerated().map { index, phone in
+            let number = phone.number.trimmingCharacters(in: .whitespacesAndNewlines)
+            let shown = number.isEmpty ? String(index + 1) : String(number.prefix(80))
+            return shown
+        }
+        let values = try await ask("delivery-phone", labels: labels)
+        guard let first = values.first, let index = Int(first), allowed.indices.contains(index) else { return nil }
+        return allowed[index].id
+    }
+
+    static func deliveryLabels(preferred: TwoFactorDeliveryMode) -> [String] {
+        func mark(_ title: String, recommended: Bool) -> String {
+            recommended ? title + " (recomendado) / " + english(title) + " (Recommended)" : title + " / " + english(title)
+        }
+        return [
+            mark("Dispositivos Apple", recommended: preferred == .trustedDevice),
+            mark("Mensaje de texto (SMS)", recommended: preferred == .sms),
+            mark("Llamada telefónica", recommended: preferred == .voice)
+        ]
+    }
+
+    private static func english(_ spanish: String) -> String {
+        switch spanish {
+        case "Dispositivos Apple": return "Apple Devices"
+        case "Mensaje de texto (SMS)": return "Text Message (SMS)"
+        default: return "Phone Call"
         }
     }
 

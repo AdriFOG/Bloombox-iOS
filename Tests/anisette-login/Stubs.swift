@@ -97,8 +97,15 @@ enum ProvisioningErrorDecision { case cancel }
 enum AccountRepairDecision { case cancel }
 struct CodeSignValidationReason {}
 struct StandaloneOperationContext {}
-struct FixturePhone { let id: String }
-enum TwoFactorRequest { case selectDeliveryMethod(Int, [FixturePhone]), trustedDevice, sms, voice }
+struct FixturePhone { let id: String; let number: String }
+typealias TrustedPhoneNumber = FixturePhone
+enum TwoFactorDeliveryMode { case trustedDevice, sms, voice }
+enum TwoFactorRequest {
+    case selectDeliveryMethod(preferredMode: TwoFactorDeliveryMode, phoneNumbers: [FixturePhone])
+    case trustedDevice(error: String? = nil)
+    case sms(phoneNumbers: [FixturePhone], activeID: String, error: String? = nil)
+    case voice(phoneNumbers: [FixturePhone], activeID: String, error: String? = nil)
+}
 enum TwoFactorResponse {
     case cancel, requestTrustedDevice, requestSMS(phoneID: String), requestVoice(phoneID: String), verificationCode(String)
 }

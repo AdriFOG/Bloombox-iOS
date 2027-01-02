@@ -14,12 +14,14 @@ with tempfile.TemporaryDirectory() as tmp:
     bridge = (vendor.parent / "BloomSignAuthHandler.swift").read_text().replace("import SideSign", "")
     joined.write_text((here / "Stubs.swift").read_text() + "\n" + bridge + "\n" + (vendor / "Interactive.swift").read_text()
                       + "\n" + (here / "Tests.swift").read_text() + "\n" + (here / "PreflightTests.swift").read_text()
-                      + "\n" + (here / "SelectTests.swift").read_text())
+                      + "\n" + (here / "SelectTests.swift").read_text()
+                      + "\n" + (here / "VerificationTests.swift").read_text())
     subprocess.run(["swiftc", "-swift-version", "5", "-parse-as-library", vendor / "Transport.swift",
                     vendor / "Policy.swift", vendor / "Preflight.swift", vendor / "Sync.swift",
                     vendor / "Select.swift", joined, "-o", target], check=True)
     subprocess.run([target, Path(tmp) / "config.json"], check=True)
     subprocess.run([sys.executable, here / "test_wizard_controls.py"], check=True)
+    subprocess.run([sys.executable, here / "test_verification_method.py"], check=True)
 
 for name in ["build", "fast-fixes"]:
     workflow = (root / f".github/workflows/{name}.yml").read_text()
