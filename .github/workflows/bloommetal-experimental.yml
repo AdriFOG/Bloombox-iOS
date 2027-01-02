@@ -767,6 +767,12 @@ jobs:
         with:
           path: ldid-cache
           key: ${{ steps.ldid_cache.outputs.cache-primary-key }}
+      - name: Render BloomBox icons for IPA branding
+        run: |
+          set -euo pipefail
+          swift Scripts/generate-bloombox-icon.swift
+          test -s Resources/Branding/AppIcon60x60@2x.png
+          test -s 'Resources/Branding/AppIcon76x76@2x~ipad.png'
       - name: Preserve BloomBox branding in freshly compiled IPA
         run: |
           python3 Scripts/brand-bloombox-final-ipa.py "LiveContainer+SideStore.ipa"
