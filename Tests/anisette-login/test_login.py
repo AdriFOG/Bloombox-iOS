@@ -27,6 +27,11 @@ for name in ["build", "fast-fixes"]:
     workflow = (root / f".github/workflows/{name}.yml").read_text()
     assert workflow.count("python3 Vendor/BloomSign/Login/integrate.py bloomsign-source") == 1
     assert "044bd72ad4eb270c3900bd04dc6f508d0ac474db" in workflow
+integrate = (vendor / "integrate.py").read_text()
+assert integrate.count("BBClientInfo.appleClientInfo(anisetteData.clientInfo)") == 1
+assert integrate.count("BBClientInfo.appleClientInfo(a.clientInfo)") == 3
+assert "BBClientInfo.normalize(anisetteData.clientInfo)" not in integrate
+assert "BBClientInfo.appleClientInfo(headers" not in integrate
 hooks = (root / "SideStoreSupport/SideStoreHooks.m").read_text()
 assert "BBLoginManualSync" in hooks and "startSync:NO" not in hooks and "BBAnisetteShouldAutoSync" not in hooks
 sync = (vendor / "Sync.swift").read_text()
@@ -45,12 +50,12 @@ if len(sys.argv) > 1:
     assert 'try BBLoginAttempt.current?.rejection' in auth
     assert auth.count('BBLoginClientIdentity.apply(to: &request, operation: requestParameters["o"] as? String,') == 1
     assert 'bundleIdentifier: Bundle.main.bundleIdentifier' in auth
-    assert auth.count('BBClientInfo.normalize(anisetteData.clientInfo)') == 1
-    assert auth.count('BBClientInfo.normalize(a.clientInfo)') == 1
+    assert auth.count('BBClientInfo.appleClientInfo(anisetteData.clientInfo)') == 1
+    assert auth.count('BBClientInfo.appleClientInfo(a.clientInfo)') == 1
     assert 'X-MMe-Client-Info": anisetteData.clientInfo' not in auth
     assert 'X-MMe-Client-Info": a.clientInfo' not in auth
     portal_api = (src / "DeveloperPortal/DeveloperPortalAPI.swift").read_text()
-    assert portal_api.count("BBClientInfo.normalize(a.clientInfo)") == 2
+    assert portal_api.count("BBClientInfo.appleClientInfo(a.clientInfo)") == 2
     assert '"X-MMe-Client-Info": a.clientInfo' not in portal_api
     manager = (src / "Anisette/AnisetteDataManager.swift").read_text()
     assert "BBClientInfo.normalize(headers?.clientInfo ?? Constants.Anisette.defaultClientInfo)" in manager
