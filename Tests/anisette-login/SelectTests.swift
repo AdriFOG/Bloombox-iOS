@@ -200,6 +200,39 @@ extension LoginChecks {
         precondition(working.selected == selected && ud.menuAnisetteURL == selected && working.status == .unchanged)
         precondition(workingTried == [selected + path] && workingHeaders == 1)
         precondition(config.anisetteIdentifier == identifier.uuidString && config.anisetteAdiBlob == blob)
+
+        // A linked account keeps its identity even when the saved server cannot
+        // return headers. Failover must not wipe adi.pb for that account.
+        AuthManager.shared.hasStoredPassword = true
+        AuthManager.shared.currentAppleID = "linked@example.test"
+        ud.menuAnisetteURL = selected
+        config.anisetteIdentifier = identifier.uuidString
+        config.anisetteAdiBlob = blob
+        BBLoginSerial.rememberProvisioned(identifier)
+        BBLoginIdentity.rememberServer(selected)
+        do {
+            _ = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in matching },
+                                                   provision: { _, _, _ in .missing },
+                                                   session: { _ in true })
+            preconditionFailure("linked account must not fail over")
+        } catch let issue as BBLoginNotice {
+            precondition(issue.action == .provider)
+        }
+        precondition(ud.menuAnisetteURL == selected)
+        precondition(config.anisetteIdentifier == identifier.uuidString && config.anisetteAdiBlob == blob)
+        AuthManager.shared.hasStoredPassword = false
+        AuthManager.shared.currentAppleID = nil
+
+        AuthManager.shared.isAuthenticated = true
+        ud.menuAnisetteURL = selected
+        config.anisetteIdentifier = identifier.uuidString
+        config.anisetteAdiBlob = blob
+        let authenticated = try await BBLoginPreflight.prepare(check: {}, choose: refuse,
+                                                              download: { _ in fatalError("authenticated GET") })
+        precondition(authenticated.status == .skipped)
+        precondition(ud.menuAnisetteURL == selected)
+        precondition(config.anisetteIdentifier == identifier.uuidString && config.anisetteAdiBlob == blob)
+        AuthManager.shared.isAuthenticated = false
         print("PASS: overwrite a saved server that cannot return Anisette data; keep a working installation")
     }
 }

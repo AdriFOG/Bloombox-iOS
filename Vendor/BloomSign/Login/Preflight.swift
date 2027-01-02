@@ -232,6 +232,13 @@ extension AnisetteServersManager {
         guard let chosen, usable != .unavailable else {
             throw lastIssue ?? BBLoginNotice(.sync, action: .provider)
         }
+        // A linked account keeps its saved server and adi.pb. Failover and reset
+        // are only for an unlinked login, including a first-time wizard sign-in.
+        if !BBLoginSync.unlinkedAccount,
+           BBLoginIdentity.existing(identifier, blob) != nil,
+           chosen.address != previousSelected || usable != .headers {
+            throw lastIssue ?? BBLoginNotice(.sync, action: .provider)
+        }
         if chosen.address != previousSelected {
             ud.menuAnisetteURL = chosen.address
         }
@@ -260,7 +267,8 @@ extension AnisetteServersManager {
         try validate(selected)
         if usable == .headers, BBLoginIdentity.existing(identifier, blob) != nil {
             BBLoginIdentity.rememberServer(selected)
-        } else if BBLoginIdentity.existing(config.anisetteIdentifier, config.anisetteAdiBlob) != nil {
+        } else if BBLoginSync.unlinkedAccount,
+                  BBLoginIdentity.existing(config.anisetteIdentifier, config.anisetteAdiBlob) != nil {
             await BBLoginSelect.resetKeepingHeaders()
         }
         try validate(selected)

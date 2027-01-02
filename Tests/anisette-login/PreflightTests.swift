@@ -112,6 +112,8 @@ extension LoginChecks {
             let skip = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in fatalError("unexpected GET") })
             precondition(skip.status == .skipped && !skip.allowRepair)
         }
+        AuthManager.shared.isAuthenticated = false
+        ud.useOnDeviceAnisette = false
         ud.isAnisetteOfflineMode = false
         try await expect(.changed) {
             _ = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in
