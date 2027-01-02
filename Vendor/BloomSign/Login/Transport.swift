@@ -52,6 +52,10 @@ public enum BBLoginSerial {
         UserDefaults.standard.string(forKey: markerKey) == identifier.uuidString
     }
 
+    public static func forgetProvisioned() {
+        UserDefaults.standard.set(nil, forKey: markerKey)
+    }
+
     /// Serial for Apple after provisioning. A new identity, or a saved one this
     /// app provisioned with setUpSerial, signs in with that serial (siboot, and
     /// LiveContainer#1857: signing in with "0" after provisioning with

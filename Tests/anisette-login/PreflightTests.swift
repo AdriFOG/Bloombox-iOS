@@ -50,16 +50,10 @@ extension LoginChecks {
         let after = await SideSign.AnisetteDataManager.shared.cleared
         precondition(again.status == .unchanged && count == after)
         let custom = Data(#"{"client_info":"approved","user_agent":"agent"}"#.utf8)
-        for choice in [1, 0] {
-            let result = try await BBLoginPreflight.prepare(check: {}, choose: { _, labels in
-                precondition(labels.count == 2)
-                return choice
-            }, download: { _ in custom })
-            let updated = await config.loadConfig()
-            precondition(result.status == (choice == 1 ? .kept : .updated) && !result.allowRepair)
-            precondition(updated.clientInfo == (choice == 1 ? "fixture" : "approved"))
-        }
-        print("PASS: first login, trusted bootstrap, GET privacy, disk readback, unchanged and consent")
+        let kept = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in custom })
+        let keptConfig = await config.loadConfig()
+        precondition(kept.status == .kept && !kept.allowRepair && keptConfig.clientInfo == "fixture")
+        print("PASS: first login, trusted bootstrap, GET privacy, disk readback, unchanged and automatic keep")
 
         for invalid in ["https://untrusted.test", "http://ani.sidestore.io", selected + ":8443",
                         "https://private@ani.sidestore.io", selected + "/extra"] {
@@ -89,37 +83,26 @@ extension LoginChecks {
         try await expect(.response) {
             _ = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in Data("<html>PRIVATE".utf8) })
         }
-        var offers = 0
-        for cancel in [true, false] {
-            urls.removeAll()
-            do {
-                let accepted = try await BBLoginPreflight.prepare(check: {}, choose: { _, options in
-                    precondition(ud.menuAnisetteURL == selected && options.count == 1 && options[0].hasSuffix(alternate))
-                    offers += 1
-                    if cancel { throw CancellationError() }
-                    return 0
-                }, download: { url in
-                    urls.append(url.absoluteString)
-                    if url.absoluteString == selected + path {
-                        try BBLoginSync.validate(http(url, 503), endpoint: url)
-                    }
-                    return custom
-                })
-                precondition(!cancel && !accepted.allowRepair && accepted.selected == alternate)
-                precondition(urls == [selected + path, alternate + path] && ud.menuAnisetteURL == alternate)
-            } catch is CancellationError {
-                precondition(cancel && urls == [selected + path] && ud.menuAnisetteURL == selected)
+        urls.removeAll()
+        ud.menuAnisetteURL = selected
+        let accepted = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { url in
+            urls.append(url.absoluteString)
+            if url.absoluteString == selected + path {
+                try BBLoginSync.validate(http(url, 503), endpoint: url)
             }
-        }
-        precondition(offers == 2)
+            return custom
+        })
+        precondition(!accepted.allowRepair && accepted.selected == "https://mac-ani.jkcoxson.com")
+        precondition(urls == [selected + path, "https://mac-ani.jkcoxson.com" + path] &&
+                     ud.menuAnisetteURL == "https://mac-ani.jkcoxson.com")
         try await expect(.changed) { try first.validate() }
-        offers = 0
+        ud.menuAnisetteURL = selected
         try await expect(.provider) {
-            _ = try await BBLoginPreflight.prepare(check: {}, choose: { _, _ in offers += 1; return 0 },
+            _ = try await BBLoginPreflight.prepare(check: {}, choose: refuse,
                 download: { url in try BBLoginSync.validate(http(url, 502), endpoint: url); return custom })
         }
-        precondition(offers == 1 && ud.menuAnisetteURL == selected)
-        print("PASS: no redirects, size, TLS, offline, timeout, 401/403, Retry-After/429, explicit provider change once")
+        precondition(ud.menuAnisetteURL == selected)
+        print("PASS: no redirects, size, TLS, offline, timeout, 401/403, Retry-After/429, automatic provider change")
 
         for mode in 0..<3 {
             AuthManager.shared.isAuthenticated = mode == 0
@@ -151,7 +134,7 @@ extension LoginChecks {
         do { _ = try await cancelled.value; preconditionFailure("cancel ignored") }
         catch is CancellationError {}
         let stable = await config.loadConfig()
-        precondition(!BBLoginPreflight.running && stable.clientInfo == "approved")
+        precondition(!BBLoginPreflight.running && stable.clientInfo == "fixture")
         for stage in [BBLoginAttempt.Stage.apple, .verification, .portal] {
             for status in [503, 200] {
                 var attempts = 0

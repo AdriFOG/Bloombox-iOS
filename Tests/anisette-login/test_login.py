@@ -13,9 +13,11 @@ with tempfile.TemporaryDirectory() as tmp:
     joined = Path(tmp) / "Interactive.swift"
     bridge = (vendor.parent / "BloomSignAuthHandler.swift").read_text().replace("import SideSign", "")
     joined.write_text((here / "Stubs.swift").read_text() + "\n" + bridge + "\n" + (vendor / "Interactive.swift").read_text()
-                      + "\n" + (here / "Tests.swift").read_text() + "\n" + (here / "PreflightTests.swift").read_text())
+                      + "\n" + (here / "Tests.swift").read_text() + "\n" + (here / "PreflightTests.swift").read_text()
+                      + "\n" + (here / "SelectTests.swift").read_text())
     subprocess.run(["swiftc", "-swift-version", "5", "-parse-as-library", vendor / "Transport.swift",
-                    vendor / "Policy.swift", vendor / "Preflight.swift", vendor / "Sync.swift", joined, "-o", target], check=True)
+                    vendor / "Policy.swift", vendor / "Preflight.swift", vendor / "Sync.swift",
+                    vendor / "Select.swift", joined, "-o", target], check=True)
     subprocess.run([target, Path(tmp) / "config.json"], check=True)
 
 for name in ["build", "fast-fixes"]:
@@ -68,6 +70,7 @@ if len(sys.argv) > 1:
     assert "BBLoginSerial.appleSerial(" in provider
     assert "BBLoginSerial.rememberProvisioned(identifier)" in provider
     assert "BBLoginSerial.wasProvisionedWithSetUpSerial(identifier)" in provider
+    assert "BBLoginIdentity.rememberServer(UserDefaults.standard.menuAnisetteURL)" in provider
     constants = (src / "Constants.swift").read_text()
     assert "<MacBookPro18,3> <Mac OS X;26.6;25F84>" in constants
     assert "BBLoginClientIdentity.grandSlamUserAgent(" in auth

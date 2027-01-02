@@ -108,7 +108,11 @@ struct BloomBoxAppleAccountView: View {
                             if accountVerified { Label(t("Sesión validada con Apple", "Apple session verified"), systemImage: "checkmark.circle").foregroundStyle(.green) }
                             Button(t("Cerrar sesión", "Sign out"), role: .destructive) { signOutConfirm = true }.disabled(busy || isPreview)
                         }
-                        if busy { ProgressView(t("Procesando cuenta…", "Processing account…")) }
+                        if busy {
+                            ProgressView(onNext != nil
+                                         ? t("Comprobando servidores Anisette e iniciando sesión…", "Checking Anisette servers and signing in…")
+                                         : t("Procesando cuenta…", "Processing account…"))
+                        }
                         Text(t("BloomSign usa la autenticación original de Apple. Las credenciales y el código se envían al motor en memoria; no se escriben en archivos de intercambio. El login original permanece como recuperación.", "BloomSign uses the original Apple authentication flow. Credentials and codes are sent to the engine in memory, never written to exchange files. Original sign-in remains available for recovery."))
                             .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button(t("Comprobar cuenta", "Check account")) { reload() }

@@ -257,6 +257,7 @@ edit(provider, "if let freshBlob = newAdiBlob {", """var anisetteData = fetchedA
         // restored signInSerial ("0") here.
         let reusedMarkedIdentity = existingBlob != nil && BBLoginSerial.wasProvisionedWithSetUpSerial(identifier)
         if usedSetUpSerial { BBLoginSerial.rememberProvisioned(identifier) }
+        BBLoginIdentity.rememberServer(UserDefaults.standard.menuAnisetteURL)
         anisetteData.serialNumber = BBLoginSerial.appleSerial(
             current: anisetteData.serialNumber, provisionedNow: usedSetUpSerial,
             reusedMarkedIdentity: reusedMarkedIdentity, customSerial: headers.serialNumber)
@@ -352,6 +353,7 @@ append(operation, "Policy.swift")
 append(operation, "Interactive.swift")
 append(core / "Anisette/AnisetteConfigManager.swift", "Preflight.swift")
 append(core / "Anisette/AnisetteConfigManager.swift", "Sync.swift")
+append(core / "Anisette/AnisetteConfigManager.swift", "Select.swift")
 
 # Validate every anchor before changing any file. Fail closed on source drift.
 for path, source in changes.items():

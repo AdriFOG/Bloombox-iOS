@@ -6,13 +6,13 @@ final class UserDefaults {
     var menuAnisetteList = AnisetteServersManager.defaultSource
     var useOnDeviceAnisette = false
     var isAnisetteOfflineMode = false
-    private var strings: [String: String] = [:]
-    func bool(forKey key: String) -> Bool { false }
-    func object(forKey key: String) -> Any? { nil }
-    func string(forKey key: String) -> String? { strings[key] }
+    private var values: [String: Any] = [:]
+    func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+    func object(forKey key: String) -> Any? { values[key] }
+    func string(forKey key: String) -> String? { values[key] as? String }
     func set(_ value: Any?, forKey key: String) {
-        if let value = value as? String { strings[key] = value }
-        else { strings.removeValue(forKey: key) }
+        if let value { values[key] = value }
+        else { values.removeValue(forKey: key) }
     }
 }
 final class AuthManager {
