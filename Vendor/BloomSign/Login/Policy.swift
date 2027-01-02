@@ -12,6 +12,7 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
     enum Action: String, Sendable {
         case sync, wait, offline, timeout, denied, reauthenticate, credentials, code, unknown
         case provider, configuration, response, changed, busy, network, environmentMismatch, accountRejected
+        case manualServer
     }
     enum Check: String, Sendable { case skipped, unchanged, updated, kept, failed }
     var check: Check = .skipped
@@ -96,7 +97,13 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
         case .configuration:
             detail = t("Revisa la selección y los ajustes de Anisette.", "Check your Anisette selection and settings.", "Confira o servidor e os ajustes do Anisette.")
         case .provider:
-            detail = t("Proveedor no disponible. Espera o elige otro en Anisette.", "Provider unavailable. Wait or choose another in Anisette.", "Provedor indisponível. Aguarde ou escolha outro no Anisette.")
+            detail = t("Ningún servidor Anisette de confianza devolvió una respuesta válida. Comprueba la red e inténtalo de nuevo.",
+                       "No trusted Anisette server returned a valid response. Check the network and try again.",
+                       "Nenhum servidor Anisette confiável devolveu uma resposta válida. Confira a rede e tente novamente.")
+        case .manualServer:
+            detail = t("El servidor Anisette seleccionado no respondió. Elige otro servidor o vuelve a Automático.",
+                       "The selected Anisette server did not respond. Choose another server or switch back to Automatic.",
+                       "O servidor Anisette selecionado não respondeu. Escolha outro servidor ou volte para Automático.")
         case .accountRejected:
             detail = t("Apple rechazó el inicio de sesión. Verifica la dirección de tu cuenta; este código no demuestra que la contraseña sea incorrecta. Espera antes de volver a intentar.",
                        "Apple rejected sign-in. Check your account address; this code does not establish that the password is incorrect. Wait before trying again.",
@@ -141,10 +148,34 @@ struct BBLoginNotice: LocalizedError, CustomDebugStringConvertible, Sendable {
 
 // Ordinary metadata-only retries must preserve provisioning and identity.
 enum BBLoginIdentity {
+    static let serverKey = "BBAnisetteIdentityServer"
+
     static func existing(_ identifier: String?, _ blob: String?) -> String? {
         guard let identifier, UUID(uuidString: identifier) != nil || Data(base64Encoded: identifier)?.count == 16,
               let blob, let data = Data(base64Encoded: blob), !data.isEmpty else { return nil }
         return identifier
+    }
+
+    static func uuid(_ identifier: String?) -> UUID? {
+        guard let identifier else { return nil }
+        if let parsed = UUID(uuidString: identifier) { return parsed }
+        guard let data = Data(base64Encoded: identifier), data.count == 16 else { return nil }
+        return data.withUnsafeBytes { UUID(uuid: $0.load(as: uuid_t.self)) }
+    }
+
+    static func recordedServer() -> String? {
+        let value = UserDefaults.standard.string(forKey: serverKey)
+        guard let value, BBPublicClient.trusted(value) else { return nil }
+        return value
+    }
+
+    static func rememberServer(_ address: String) {
+        guard BBPublicClient.trusted(address) else { return }
+        UserDefaults.standard.set(address, forKey: serverKey)
+    }
+
+    static func forgetServer() {
+        UserDefaults.standard.set(nil, forKey: serverKey)
     }
 }
 
@@ -157,8 +188,10 @@ struct BBPublicClient: Equatable, Sendable {
         client == config.clientInfo && agent == config.userAgent && (xcode == nil || xcode == config.customXcodeVersion)
     }
 
+    static let trustedServers = ["https://new.ani.sidestore.io", "https://mac-ani.jkcoxson.com", "https://ani.sidestore.io"]
+
     static func trusted(_ address: String) -> Bool {
-        ["https://new.ani.sidestore.io", "https://mac-ani.jkcoxson.com", "https://ani.sidestore.io"].contains(address)
+        trustedServers.contains(address)
     }
 
     static func decode(_ data: Data) -> Self? {

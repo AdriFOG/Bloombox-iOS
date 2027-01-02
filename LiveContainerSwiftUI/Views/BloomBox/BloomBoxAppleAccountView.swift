@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct BloomBoxAppleAccountView: View {
     let accentHex: String
@@ -13,12 +14,21 @@ struct BloomBoxAppleAccountView: View {
     @State private var state: BloomBoxAccountPolicy.State = .unknown
     @State private var signerSnapshot: BloomSignSnapshot?
     @State private var busy = false
+    @State private var prompting = false
     @State private var failure: String?
     @State private var accountVerified = false
     @State private var signOutConfirm = false
     @State private var accountInfo: BloomSignAccountProfile?
     @State private var otherAccountInfo = false
     @State private var showDevices = false
+    @State private var anisetteChoice = "automatic"
+    @State private var resetAdiConfirm = false
+    @State private var resetAdiDone = false
+    private let trustedAnisetteServers = [
+        "https://new.ani.sidestore.io",
+        "https://mac-ani.jkcoxson.com",
+        "https://ani.sidestore.io"
+    ]
     private var es: Bool { language == "es" || (language == "system" && (Locale.preferredLanguages.first ?? "en").hasPrefix("es")) }
     private func t(_ spanish: String, _ english: String) -> String { BloomBoxL10n.pick(spanish, english, useEnglish: !es) }
     private var tint: Color { BloomBoxWizardPalette.color(accentHex) }
@@ -76,6 +86,7 @@ struct BloomBoxAppleAccountView: View {
                     }
                     .padding(18).frame(maxWidth: .infinity, alignment: .leading)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    if onNext != nil { wizardAnisetteControls }
                     if onNext == nil, let signerSnapshot { signerStatus(signerSnapshot) }
                     if state != .unavailable {
                         Button {
@@ -108,7 +119,13 @@ struct BloomBoxAppleAccountView: View {
                             if accountVerified { Label(t("Sesión validada con Apple", "Apple session verified"), systemImage: "checkmark.circle").foregroundStyle(.green) }
                             Button(t("Cerrar sesión", "Sign out"), role: .destructive) { signOutConfirm = true }.disabled(busy || isPreview)
                         }
-                        if busy { ProgressView(t("Procesando cuenta…", "Processing account…")) }
+                        if busy && !prompting {
+                            ProgressView(onNext != nil
+                                         ? (anisetteChoice == "automatic"
+                                            ? t("Comprobando servidores Anisette e iniciando sesión…", "Checking Anisette servers and signing in…")
+                                            : t("Comprobando el servidor Anisette e iniciando sesión…", "Checking the Anisette server and signing in…"))
+                                         : t("Procesando cuenta…", "Processing account…"))
+                        }
                         Text(t("BloomSign usa la autenticación original de Apple. Las credenciales y el código se envían al motor en memoria; no se escriben en archivos de intercambio. El login original permanece como recuperación.", "BloomSign uses the original Apple authentication flow. Credentials and codes are sent to the engine in memory, never written to exchange files. Original sign-in remains available for recovery."))
                             .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button(t("Comprobar cuenta", "Check account")) { reload() }
@@ -147,6 +164,89 @@ struct BloomBoxAppleAccountView: View {
         } message: {
             Text(t("Se eliminará la sesión guardada del motor. Se conservarán los certificados; necesitarás volver a iniciar sesión para firmar.", "The engine's saved session will be removed. Certificates are kept; sign in again to sign apps."))
         }
+        .alert(t("¿Reset adi.pb?", "Reset adi.pb?"), isPresented: $resetAdiConfirm) {
+            Button(t("Reset adi.pb", "Reset adi.pb"), role: .destructive) { resetWizardAdi() }
+            Button(t("Cancelar", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(t("Se restablecerá solo la identidad Anisette. Los encabezados, certificados, pairing y credenciales se conservan.", "Only the Anisette identity will be reset. Headers, certificates, pairing data and credentials are kept."))
+        }
+        .alert(t("adi.pb restablecido", "adi.pb reset"), isPresented: $resetAdiDone) {
+            Button(t("Entendido", "OK"), role: .cancel) {}
+        } message: {
+            Text(t("La identidad Anisette se restableció. Ya puedes iniciar sesión.", "The Anisette identity was reset. You can sign in now."))
+        }
+    }
+
+    private var wizardAnisetteControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(t("USA SOLO CUENTAS SECUNDARIAS NO TU CUENTA PRINCIPAL",
+                   "USE ONLY SECONDARY ACCOUNTS, NOT YOUR PRIMARY ACCOUNT"))
+                .font(.subheadline.weight(.heavy))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 10)
+                .background(Color.red.opacity(0.88), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .accessibilityIdentifier("bloombox.wizard.account.secondary-warning")
+            Menu {
+                Button {
+                    chooseWizardAnisette("automatic")
+                } label: {
+                    if anisetteChoice == "automatic" {
+                        Label(t("Automático", "Automatic"), systemImage: "checkmark")
+                    } else {
+                        Text(t("Automático", "Automatic"))
+                    }
+                }
+                ForEach(trustedAnisetteServers, id: \.self) { address in
+                    Button {
+                        chooseWizardAnisette(address)
+                    } label: {
+                        if anisetteChoice == address {
+                            Label(wizardAnisetteLabel(address), systemImage: "checkmark")
+                        } else {
+                            Text(wizardAnisetteLabel(address))
+                        }
+                    }
+                }
+            } label: {
+                HStack {
+                    Label(t("Servidor Anisette", "Anisette server"), systemImage: "server.rack")
+                    Spacer()
+                    Text(wizardAnisetteLabel(anisetteChoice))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+                }
+                .font(.subheadline.weight(.medium))
+            }
+            .disabled(busy || isPreview || !BloomSignSourceAdapter.available)
+            .accessibilityIdentifier("bloombox.wizard.account.anisette-menu")
+            Text(anisetteChoice == "automatic"
+                 ? t("Automático valida los servidores de confianza y elige uno que responda antes de iniciar sesión.",
+                     "Automatic checks trusted servers and picks one that responds before sign-in.")
+                 : t("Se usará solo este servidor. Si falla, no se cambiará a otro automáticamente.",
+                     "Only this server will be used. If it fails, login will not switch to another one."))
+                .font(.caption).foregroundStyle(.secondary)
+            Button {
+                resetAdiConfirm = true
+            } label: {
+                Label(t("Reset adi.pb", "Reset adi.pb"), systemImage: "arrow.counterclockwise")
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(busy || isPreview || !BloomSignSourceAdapter.available)
+            .accessibilityIdentifier("bloombox.wizard.account.reset-adi")
+        }
+        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func wizardAnisetteLabel(_ value: String) -> String {
+        if value == "automatic" { return t("Automático", "Automatic") }
+        return URL(string: value)?.host ?? value
     }
 
     // Settings dashboard: same ambient background and profile identity as BloomBox.
@@ -367,10 +467,22 @@ struct BloomBoxAppleAccountView: View {
     @MainActor private func nativeLogin() {
         guard !busy, !isPreview else { return }
         busy = true
+        prompting = false
         failure = nil
         accountVerified = false
         Task { @MainActor in
-            defer { busy = false; reload() }
+            let watch = Task { @MainActor in
+                while !Task.isCancelled {
+                    prompting = Self.loginAlertPresented
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                }
+            }
+            defer {
+                watch.cancel()
+                prompting = false
+                busy = false
+                reload()
+            }
             do {
                 try await BloomSignSourceAdapter.login()
                 if #available(iOS 26.0, *) {
@@ -381,6 +493,8 @@ struct BloomBoxAppleAccountView: View {
                     accountVerified = false
                 } else { accountVerified = true }
             } catch {
+                busy = false
+                prompting = Self.loginAlertPresented
                 let result = error as NSError
                 if result.domain == "BloomSignSource" && ["login-cancelled", "login-reported"].contains(result.localizedDescription) {
                     return // Keep the stage-specific prompt. Cancellation is not a failed login.
@@ -391,6 +505,18 @@ struct BloomBoxAppleAccountView: View {
                     "Confira a sessão e a assinatura antes de iniciar a sessão novamente.")
             }
         }
+    }
+
+    @MainActor private static var loginAlertPresented: Bool {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                var presenter = window.rootViewController
+                while let next = presenter?.presentedViewController { presenter = next }
+                if presenter is UIAlertController { return true }
+            }
+        }
+        return false
     }
 
     @MainActor private func accountAction(signOut: Bool) {
@@ -454,7 +580,44 @@ struct BloomBoxAppleAccountView: View {
         .accessibilityIdentifier("bloombox.bloomsign.status")
     }
 
+    @MainActor private func chooseWizardAnisette(_ value: String) {
+        guard onNext != nil, !busy, !isPreview, BloomSignSourceAdapter.available else { return }
+        guard value == "automatic" || trustedAnisetteServers.contains(value) else { return }
+        busy = true
+        failure = nil
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                _ = try await BloomSignSourceAdapter.manage(action: "anisette-choice", target: value)
+                anisetteChoice = value
+            } catch {
+                anisetteChoice = BloomBoxJITPairingStorage().bloomSignAnisetteChoice()
+                failure = t("No se pudo guardar el servidor Anisette. Inténtalo de nuevo.",
+                            "Could not save the Anisette server. Try again.")
+            }
+        }
+    }
+
+    @MainActor private func resetWizardAdi() {
+        guard onNext != nil, !busy, !isPreview, BloomSignSourceAdapter.available else { return }
+        busy = true
+        failure = nil
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                _ = try await BloomSignSourceAdapter.manage(action: "anisette-reset")
+                resetAdiDone = true
+            } catch {
+                failure = t("No se pudo restablecer adi.pb. Inténtalo de nuevo.",
+                            "Could not reset adi.pb. Try again.")
+            }
+        }
+    }
+
     @MainActor private func reload() {
+        if onNext != nil, !busy {
+            anisetteChoice = isPreview ? "automatic" : BloomBoxJITPairingStorage().bloomSignAnisetteChoice()
+        }
         guard !isPreview else { state = .notLinked; signerSnapshot = nil; return }
         if onNext == nil {
             let snapshot = BloomSignEmbeddedStatusAdapter().snapshot()

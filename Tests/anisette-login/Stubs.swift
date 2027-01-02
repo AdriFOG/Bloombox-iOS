@@ -6,13 +6,13 @@ final class UserDefaults {
     var menuAnisetteList = AnisetteServersManager.defaultSource
     var useOnDeviceAnisette = false
     var isAnisetteOfflineMode = false
-    private var strings: [String: String] = [:]
-    func bool(forKey key: String) -> Bool { false }
-    func object(forKey key: String) -> Any? { nil }
-    func string(forKey key: String) -> String? { strings[key] }
+    private var values: [String: Any] = [:]
+    func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+    func object(forKey key: String) -> Any? { values[key] }
+    func string(forKey key: String) -> String? { values[key] as? String }
     func set(_ value: Any?, forKey key: String) {
-        if let value = value as? String { strings[key] = value }
-        else { strings.removeValue(forKey: key) }
+        if let value { values[key] = value }
+        else { values.removeValue(forKey: key) }
     }
 }
 final class AuthManager {
@@ -97,8 +97,15 @@ enum ProvisioningErrorDecision { case cancel }
 enum AccountRepairDecision { case cancel }
 struct CodeSignValidationReason {}
 struct StandaloneOperationContext {}
-struct FixturePhone { let id: String }
-enum TwoFactorRequest { case selectDeliveryMethod(Int, [FixturePhone]), trustedDevice, sms, voice }
+struct FixturePhone { let id: String; let number: String }
+typealias TrustedPhoneNumber = FixturePhone
+enum TwoFactorDeliveryMode { case trustedDevice, sms, voice }
+enum TwoFactorRequest {
+    case selectDeliveryMethod(preferredMode: TwoFactorDeliveryMode, phoneNumbers: [FixturePhone])
+    case trustedDevice(error: String? = nil)
+    case sms(phoneNumbers: [FixturePhone], activeID: String, error: String? = nil)
+    case voice(phoneNumbers: [FixturePhone], activeID: String, error: String? = nil)
+}
 enum TwoFactorResponse {
     case cancel, requestTrustedDevice, requestSMS(phoneID: String), requestVoice(phoneID: String), verificationCode(String)
 }

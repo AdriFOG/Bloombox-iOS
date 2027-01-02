@@ -167,9 +167,9 @@ edit(remote, "return try AnisetteDataResponse(from: json)",
                                            userAgent: json["User-Agent"])
                     return try AnisetteDataResponse(from: json)""", count=2)
 edit(auth, '"X-MMe-Client-Info": anisetteData.clientInfo,',
-     '"X-MMe-Client-Info": BBClientInfo.normalize(anisetteData.clientInfo),')
+     '"X-MMe-Client-Info": BBClientInfo.appleClientInfo(anisetteData.clientInfo),')
 edit(auth, '"X-MMe-Client-Info": a.clientInfo,',
-     '"X-MMe-Client-Info": BBClientInfo.normalize(a.clientInfo),')
+     '"X-MMe-Client-Info": BBClientInfo.appleClientInfo(a.clientInfo),')
 edit(auth, """        let statusCode = httpResponse?.statusCode ?? 0
         try BBLoginAttempt.current?.check(httpResponse, data: data)""",
      """        let statusCode = httpResponse?.statusCode ?? 0
@@ -203,9 +203,9 @@ edit(auth, """        let verifyStatusCode = verifyHttpResponse?.safeStatusCode 
                                      userAgent: verifyRequest.value(forHTTPHeaderField: "User-Agent"))""", count=2)
 portal = sign / "Sources/DeveloperPortal/DeveloperPortalAPI.swift"
 edit(portal, '"X-MMe-Client-Info": a.clientInfo,',
-     '"X-MMe-Client-Info": BBClientInfo.normalize(a.clientInfo),')
+     '"X-MMe-Client-Info": BBClientInfo.appleClientInfo(a.clientInfo),')
 edit(portal, 'headers["X-MMe-Client-Info"] = a.clientInfo',
-     'headers["X-MMe-Client-Info"] = BBClientInfo.normalize(a.clientInfo)')
+     'headers["X-MMe-Client-Info"] = BBClientInfo.appleClientInfo(a.clientInfo)')
 edit(portal, """        let statusCode = httpResponse?.statusCode ?? 0
         try BBLoginAttempt.current?.check(httpResponse, data: data)""",
      """        let statusCode = httpResponse?.statusCode ?? 0
@@ -257,6 +257,7 @@ edit(provider, "if let freshBlob = newAdiBlob {", """var anisetteData = fetchedA
         // restored signInSerial ("0") here.
         let reusedMarkedIdentity = existingBlob != nil && BBLoginSerial.wasProvisionedWithSetUpSerial(identifier)
         if usedSetUpSerial { BBLoginSerial.rememberProvisioned(identifier) }
+        BBLoginIdentity.rememberServer(UserDefaults.standard.menuAnisetteURL)
         anisetteData.serialNumber = BBLoginSerial.appleSerial(
             current: anisetteData.serialNumber, provisionedNow: usedSetUpSerial,
             reusedMarkedIdentity: reusedMarkedIdentity, customSerial: headers.serialNumber)
@@ -352,6 +353,7 @@ append(operation, "Policy.swift")
 append(operation, "Interactive.swift")
 append(core / "Anisette/AnisetteConfigManager.swift", "Preflight.swift")
 append(core / "Anisette/AnisetteConfigManager.swift", "Sync.swift")
+append(core / "Anisette/AnisetteConfigManager.swift", "Select.swift")
 
 # Validate every anchor before changing any file. Fail closed on source drift.
 for path, source in changes.items():

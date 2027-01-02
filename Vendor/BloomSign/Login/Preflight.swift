@@ -6,6 +6,7 @@ struct BBLoginPermit: Sendable {
     let selected: String
     let status: BBLoginNotice.Check
     let allowRepair: Bool
+    let choice = BBWizardAnisetteChoice.resolved()
     let local = UserDefaults.standard.useOnDeviceAnisette
     let active = AuthManager.shared.isAuthenticated
     let offline = BBLoginSync.offline
@@ -13,6 +14,7 @@ struct BBLoginPermit: Sendable {
     func validate() throws {
         try Task.checkCancellation()
         guard selected == UserDefaults.standard.menuAnisetteURL,
+              choice == BBWizardAnisetteChoice.resolved(),
               local == UserDefaults.standard.useOnDeviceAnisette,
               active == AuthManager.shared.isAuthenticated, offline == BBLoginSync.offline
         else { throw BBLoginNotice(.sync, action: .changed) }
@@ -48,6 +50,8 @@ extension AnisetteConfigManager {
             anisetteAdiBlob = enrollment.previousBlob
             return false
         }
+        BBLoginIdentity.rememberServer(selected)
+        if let uuid = BBLoginIdentity.uuid(identifier) { BBLoginSerial.rememberProvisioned(uuid) }
         return true
     }
 }
@@ -82,48 +86,72 @@ extension AnisetteServersManager {
         try Task.checkCancellation()
         saveLocalServers(trusted)
     }
+
+    // Login pins Anisette to the selected URL. Keep that URL visible locally.
+    func bbEnsure(_ address: String) {
+        guard BBPublicClient.trusted(address) else { return }
+        var items = loadLocalServers()
+        if items.contains(where: { $0.address == address && !$0.isHidden }) { return }
+        items.removeAll { $0.address == address }
+        items.append(AnisetteServerItem(name: address, address: address))
+        saveLocalServers(items)
+    }
 }
 
 @MainActor enum BBLoginPreflight {
     static var running = false
     typealias Choice = @MainActor (_ message: String, _ options: [String]) async throws -> Int
 
-    // At most one explicit provider change, only before starting authentication.
+    // Scan trusted servers, keep the first one that can actually return Anisette
+    // data or start provisioning, then overwrite a saved server that cannot.
+    // The choose callback is unused: login no longer asks the user to pick a
+    // server or answer the metadata prompt.
     static func prepare(check: @MainActor () throws -> Void, choose: Choice,
-                        download: (URL) async throws -> Data = BBLoginSync.publicData) async throws -> BBLoginPermit {
+                        download: (URL) async throws -> Data = BBLoginSync.publicData,
+                        provision: ((String, String, String) async -> BBLoginSelect.Provision)? = nil,
+                        session: ((String) async throws -> Bool)? = nil) async throws -> BBLoginPermit {
+        _ = choose
         guard !running else { throw BBLoginNotice(.sync, action: .busy) }
         running = true
         defer { running = false }
         let ud = UserDefaults.standard
         let servers = AnisetteServersManager.shared
         let config = AnisetteConfigManager.shared
-        var selected = ud.menuAnisetteURL
         try Task.checkCancellation()
         try check()
+        // Manual wizard choice pins login to that trusted server. Automatic, or
+        // a missing preference from an older install, keeps the saved URL.
+        if ud.useOnDeviceAnisette || AuthManager.shared.isAuthenticated || BBLoginSync.offline {
+            let selected = ud.menuAnisetteURL
+            if !ud.useOnDeviceAnisette && !BBPublicClient.trusted(selected) {
+                throw BBLoginNotice(.sync, action: .configuration)
+            }
+            return BBLoginPermit(selected: selected, status: .skipped, allowRepair: false)
+        }
+        if let manual = BBWizardAnisetteChoice.manualServer() {
+            ud.menuAnisetteURL = manual
+        }
+        let previousSelected = ud.menuAnisetteURL
+        var selected = previousSelected
         if !ud.useOnDeviceAnisette && !BBPublicClient.trusted(selected) {
             throw BBLoginNotice(.sync, action: .configuration)
         }
-        if ud.useOnDeviceAnisette || AuthManager.shared.isAuthenticated || BBLoginSync.offline {
-            return BBLoginPermit(selected: selected, status: .skipped, allowRepair: false)
-        }
         guard BBLoginSync.enabled(selected) else { throw BBLoginNotice(.sync, action: .configuration) }
-        let language = Locale.preferredLanguages.first ?? "en"
-        func t(_ es: String, _ en: String, _ pt: String) -> String {
-            language.hasPrefix("es") ? es : (language.hasPrefix("pt") ? pt : en)
-        }
-        func validate() throws {
+        func validate(_ expected: String) throws {
             try Task.checkCancellation()
             try check()
-            guard BBLoginSync.enabled(selected) else { throw BBLoginNotice(.sync, action: .changed) }
+            guard ud.menuAnisetteURL == expected, BBLoginSync.enabled(expected) else {
+                throw BBLoginNotice(.sync, action: .changed)
+            }
         }
-        func read(_ endpoint: URL) async throws -> Data {
-            try validate()
+        func read(_ endpoint: URL, expected: String) async throws -> Data {
+            try validate(expected)
             do {
                 let bytes = try await download(endpoint)
-                try validate()
+                try validate(expected)
                 return bytes
             } catch {
-                try validate()
+                try validate(expected)
                 if error is CancellationError { throw CancellationError() }
                 if let issue = error as? BBLoginNotice { throw issue }
                 BBAnisetteDiag.log("preflight", error: error, shown: (error as? URLError)?.errorCode ?? (error as NSError).code,
@@ -135,63 +163,137 @@ extension AnisetteServersManager {
                 throw BBLoginNotice(.sync, action: .response)
             }
         }
+        func headers(_ address: String, _ identifier: String, _ blob: String) async throws -> BBLoginSelect.Provision {
+            if let provision { return await provision(address, identifier, blob) }
+            return try await BBLoginSelect.probeHeaders(selected: address, identifier: identifier, blob: blob)
+        }
+        func canProvision(_ address: String) async throws -> Bool {
+            if let session { return try await session(address) }
+            return try await BBLoginSelect.probeProvisioningStart(selected: address)
+        }
         if await servers.loadLocalServers().isEmpty,
            ["", AnisetteServersManager.defaultSource].contains(ud.menuAnisetteList),
            let catalog = URL(string: AnisetteServersManager.defaultSource) {
-            let data = try await read(catalog)
-            try await servers.bbSeed(data, selected: selected)
+            let data = try await read(catalog, expected: previousSelected)
+            try await servers.bbSeed(data, selected: previousSelected)
         }
+        let deadline = Date().addingTimeInterval(45)
+        var chosen: BBLoginSelect.Probe?
+        var usable = BBLoginSelect.Usable.unavailable
+        var lastIssue: BBLoginNotice?
+        var tried = Set<String>()
+        let identifier = config.anisetteIdentifier
+        let blob = config.anisetteAdiBlob
+        let pinned = BBWizardAnisetteChoice.manualServer()
+        let scan = pinned.map { [$0] } ?? BBLoginSelect.candidates(current: previousSelected)
+        for address in scan {
+            try Task.checkCancellation()
+            try check()
+            guard Date() < deadline else { break }
+            guard tried.insert(address).inserted else { continue }
+            guard let url = URL(string: address + "/v3/client_info") else { continue }
+            do {
+                let data = try await download(url)
+                try validate(previousSelected)
+                guard let client = BBLoginSelect.valid(data) else {
+                    lastIssue = BBLoginNotice(.sync, action: .response)
+                    continue
+                }
+                var headersState = BBLoginSelect.Provision.unknown
+                let reuse = BBLoginIdentity.existing(identifier, blob) != nil
+                    && BBLoginIdentity.uuid(identifier).map(BBLoginSerial.wasProvisionedWithSetUpSerial) == true
+                    && (BBLoginIdentity.recordedServer() == nil || BBLoginIdentity.recordedServer() == address)
+                if reuse, let identifier, let blob {
+                    headersState = try await headers(address, identifier, blob)
+                    try validate(previousSelected)
+                    if headersState == .ready {
+                        chosen = BBLoginSelect.Probe(address: address, client: client)
+                        usable = .headers
+                        break
+                    }
+                    // A timeout, 503 or unreadable get_headers reply means this
+                    // server cannot currently return Anisette data. Keep the
+                    // saved identity and try the next trusted server.
+                    if headersState == .unknown {
+                        lastIssue = BBLoginNotice(.sync, action: .provider)
+                        continue
+                    }
+                }
+                let started = try await canProvision(address)
+                try validate(previousSelected)
+                if started {
+                    chosen = BBLoginSelect.Probe(address: address, client: client)
+                    usable = .provision
+                    break
+                }
+                lastIssue = BBLoginNotice(.sync, action: .provider)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let issue as BBLoginNotice {
+                if [.offline, .changed, .busy, .wait].contains(issue.action) { throw issue }
+                lastIssue = issue
+            } catch let network as URLError {
+                if network.code == .cancelled { throw CancellationError() }
+                if network.code == .notConnectedToInternet {
+                    throw BBLoginNotice(.sync, network.errorCode)
+                }
+                lastIssue = BBLoginNotice(.sync, network.errorCode)
+            } catch {
+                lastIssue = BBLoginNotice(.sync, action: .response)
+            }
+        }
+        guard let chosen, usable != .unavailable else {
+            if pinned != nil {
+                if let lastIssue, [.offline, .timeout, .wait, .network, .denied].contains(lastIssue.action) {
+                    throw lastIssue
+                }
+                throw BBLoginNotice(.sync, action: .manualServer)
+            }
+            throw lastIssue ?? BBLoginNotice(.sync, action: .provider)
+        }
+        // Automatic sign-in may replace a saved server that cannot return
+        // Anisette data. A manual wizard choice never switches servers.
+        // Leftover Apple ID, DSID, or stored credentials from a previous
+        // installation do not block an automatic switch while signed out.
+        // A currently authenticated session already returned above.
+        if pinned == nil, chosen.address != previousSelected {
+            ud.menuAnisetteURL = chosen.address
+        }
+        if let pinned, chosen.address != pinned {
+            throw BBLoginNotice(.sync, action: .manualServer)
+        }
+        selected = chosen.address
+        await servers.bbEnsure(selected)
+        try validate(selected)
+        guard BBPublicClient.trusted(selected) else { throw BBLoginNotice(.sync, action: .configuration) }
         let before = await config.loadConfig()
         let customized = config.hasConfigFile() || ["customAnisetteClientInfo", "customAnisetteUserAgent",
             "customAnisetteXcodeVersion"].contains { ud.object(forKey: $0) != nil }
-        for pass in 0...1 {
-            guard await BBLoginSync.active(selected), let url = URL(string: selected + "/v3/client_info") else {
-                throw BBLoginNotice(.sync, action: .configuration)
-            }
-            let data: Data
-            do { data = try await read(url) }
-            catch let issue as BBLoginNotice where issue.action == .provider && pass == 0 {
-                let addresses = await servers.getActiveServerURLs()
-                let options = Set(addresses.filter { $0 != selected && BBPublicClient.trusted($0) }).sorted()
-                guard !options.isEmpty else { throw issue }
-                try validate()
-                let save = t("Guardar y usar", "Save and use", "Salvar e usar")
-                let index = try await choose(issue.message(language), options.map { save + " " + $0 })
-                let current = await servers.getActiveServerURLs()
-                try validate()
-                guard options.indices.contains(index), current.contains(options[index]), current.contains(selected)
-                else { throw BBLoginNotice(.sync, action: .changed) }
-                selected = options[index]
-                ud.menuAnisetteURL = selected
-                try validate()
-                continue
-            }
-            guard let values = BBPublicClient.decode(data) else { throw BBLoginNotice(.sync, action: .response) }
-            let matches = values.matches(before)
-            var keep = false
-            if !matches && customized {
-                let question = t("¿Actualizar los metadatos públicos de Anisette?",
-                                 "Update public Anisette metadata?", "Atualizar os metadados públicos do Anisette?")
-                let decision = try await choose(question, [t("Actualizar", "Update", "Atualizar"),
-                                                           t("Conservar mis ajustes", "Keep my settings", "Manter meus ajustes")])
-                guard decision == 0 || decision == 1 else { throw CancellationError() }
-                keep = decision == 1
-            }
-            guard await BBLoginSync.active(selected), await config.loadConfig() == before else {
-                throw BBLoginNotice(.sync, action: .changed)
-            }
-            try validate()
-            if matches || keep {
-                return BBLoginPermit(selected: selected, status: keep ? .kept : .unchanged,
-                                     allowRepair: pass == 0 && !customized && !keep)
-            }
-            guard await config.bbCommit(values, replacing: before, selected: selected) else {
+        let matches = chosen.client.matches(before)
+        // Keep installer/user headers when they already exist. Fresh installs
+        // without custom metadata still take the working server's public values.
+        let keep = !matches && customized
+        try validate(selected)
+        let status: BBLoginNotice.Check
+        if matches || keep {
+            status = keep ? .kept : .unchanged
+        } else {
+            guard await config.bbCommit(chosen.client, replacing: before, selected: selected) else {
                 throw BBLoginNotice(.sync, action: .configuration)
             }
             await SideSign.AnisetteDataManager.shared.clearCache()
-            try validate()
-            return BBLoginPermit(selected: selected, status: .updated, allowRepair: pass == 0 && !customized)
+            status = .updated
         }
-        throw BBLoginNotice(.sync, action: .configuration)
+        try validate(selected)
+        if usable == .headers, BBLoginIdentity.existing(identifier, blob) != nil {
+            BBLoginIdentity.rememberServer(selected)
+        } else if !AuthManager.shared.isAuthenticated,
+                  BBLoginIdentity.existing(config.anisetteIdentifier, config.anisetteAdiBlob) != nil {
+            // Reset only the Anisette identity so login can provision again.
+            // Saved credentials, certificates, and pairing data stay in place.
+            await BBLoginSelect.resetKeepingHeaders()
+        }
+        try validate(selected)
+        return BBLoginPermit(selected: selected, status: status, allowRepair: !customized && !keep)
     }
 }

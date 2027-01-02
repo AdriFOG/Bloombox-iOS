@@ -499,7 +499,7 @@ enum BloomSignSourceAdapter {
 
     static func manage(id: UUID = UUID(), action: String = "list", target: String? = nil, progress: @escaping (Double) -> Void = { _ in }) async throws -> BloomSignManagementReply {
         let exactHost = action == "app-refresh-host" && target != nil && target == Bundle.main.bundleIdentifier
-        guard exactHost || ["list", "certificate-activate", "certificate-create", "certificate-delete", "certificate-list-remote", "certificate-revoke", "profile-import", "profile-delete", "profile-assign", "profile-unassign", "anisette-sync", "anisette-select"].contains(action) ||
+        guard exactHost || ["list", "certificate-activate", "certificate-create", "certificate-delete", "certificate-list-remote", "certificate-revoke", "profile-import", "profile-delete", "profile-assign", "profile-unassign", "anisette-sync", "anisette-select", "anisette-choice", "anisette-reset"].contains(action) ||
               (BloomSignAppAction(rawValue: action).map { item in target.map { BloomSignAppAction.permits($0, action: item) } == true } == true) else {
             throw CocoaError(.featureUnsupported)
         }

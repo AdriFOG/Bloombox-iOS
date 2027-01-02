@@ -12,8 +12,29 @@ import OSLog
 // Apple has answered a client info spelled "<macOS;" with HTTP 503 since November 2026.
 // "<Mac OS X;" names the same Mac. Same normalization as siboot / SideSign 7167e5d.
 public enum BBClientInfo {
+    // Pinned BloomSign identity. Apple accepts a 2FA code for the Sierra
+    // identity advertised by the trusted Anisette servers, then asks again.
+    public static let coherentClientInfo = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    public static let coherentUserAgent = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
+
     public static func normalize(_ value: String) -> String {
         value.replacingOccurrences(of: "<macOS;", with: "<Mac OS X;")
+    }
+
+    // The public servers currently answer /v3/client_info with macOS 10.12.6.
+    // That string can stay on the Anisette request. Apple must not see it.
+    public static func isStaleSierra(_ value: String) -> Bool {
+        let normalized = normalize(value)
+        return normalized.contains("<Mac OS X;10.12.6;") || normalized.contains("<Mac OS X;10.12;")
+    }
+
+    public static func appleClientInfo(_ value: String) -> String {
+        let normalized = normalize(value)
+        return isStaleSierra(normalized) ? coherentClientInfo : normalized
+    }
+
+    public static func appleUserAgent(_ value: String) -> String {
+        value.contains("Darwin/16.7.0") || value.contains("CFNetwork/811.5.4") ? coherentUserAgent : value
     }
 
     public static func logValue(_ value: String?) -> String {
@@ -52,6 +73,10 @@ public enum BBLoginSerial {
         UserDefaults.standard.string(forKey: markerKey) == identifier.uuidString
     }
 
+    public static func forgetProvisioned() {
+        UserDefaults.standard.set(nil, forKey: markerKey)
+    }
+
     /// Serial for Apple after provisioning. A new identity, or a saved one this
     /// app provisioned with setUpSerial, signs in with that serial (siboot, and
     /// LiveContainer#1857: signing in with "0" after provisioning with
@@ -86,7 +111,8 @@ enum BBLoginClientIdentity {
 
     // Match the anisette client's User-Agent on GrandSlam unless a custom UA was configured (SideSign 7167e5d).
     static func grandSlamUserAgent(configured: String, defaultUserAgent: String, anisetteUserAgent: String) -> String {
-        configured == defaultUserAgent && !anisetteUserAgent.isEmpty ? anisetteUserAgent : configured
+        let chosen = configured == defaultUserAgent && !anisetteUserAgent.isEmpty ? anisetteUserAgent : configured
+        return BBClientInfo.appleUserAgent(chosen)
     }
 }
 

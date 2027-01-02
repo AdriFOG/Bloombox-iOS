@@ -155,6 +155,7 @@
 "Autocalibración de drift" = "Calibração automática de drift";
 "Automático" = "Automático";
 "Automático (iPhone)" = "Automático (iPhone)";
+"Automático valida los servidores de confianza y elige uno que responda antes de iniciar sesión." = "O modo automático verifica os servidores confiáveis e escolhe um que responda antes do login.";
 "Autor" = "Autor";
 "Autor no especificado" = "Autor não informado";
 "Avanzado" = "Avançado";
@@ -283,6 +284,8 @@
 "Comportamiento normal" = "Comportamento normal";
 "Comprobando red" = "Verificando rede";
 "Comprobar cuenta" = "Verificar conta";
+"Comprobando el servidor Anisette e iniciando sesión…" = "Verificando o servidor Anisette e iniciando sessão…";
+"Comprobando servidores Anisette e iniciando sesión…" = "Verificando servidores Anisette e iniciando sessão…";
 "Comprobar de nuevo" = "Verificar novamente";
 "Comprobar instalación y permisos" = "Verificar instalação e permissões";
 "Comprobar sincronización" = "Verificar sincronização";
@@ -632,6 +635,7 @@
 "Juegos" = "Jogos";
 "La ROM ya está guardada. Puedes descargar la Nightly probada de RetroArch e importarla como app invitada, o buscar el juego en ROMs desde otro emulador." = "A ROM já foi salva. Você pode baixar a versão Nightly testada do RetroArch e importá-la como app convidado ou procurar o jogo em ROMs usando outro emulador.";
 "La fuente debe ser HTTPS." = "A fonte precisa usar HTTPS.";
+"La identidad Anisette se restableció. Ya puedes iniciar sesión." = "A identidade Anisette foi redefinida. Você já pode iniciar sessão.";
 "La gráfica es decorativa. Abre RAM+." = "O gráfico é decorativo. Abra o RAM+.";
 "La ola ya viene. 🌊" = "A onda vem aí. 🌊";
 "La papelera está vacía." = "A lixeira está vazia.";
@@ -753,6 +757,8 @@
 "No se pudo leer la imagen." = "Não foi possível ler a imagem.";
 "No se pudo quitar la tienda" = "Não foi possível remover a loja";
 "No se pudo verificar tu identidad." = "Não foi possível confirmar sua identidade.";
+"No se pudo guardar el servidor Anisette. Inténtalo de nuevo." = "Não foi possível salvar o servidor Anisette. Tente novamente.";
+"No se pudo restablecer adi.pb. Inténtalo de nuevo." = "Não foi possível redefinir o adi.pb. Tente novamente.";
 "No se puede abrir" = "Não é possível abrir";
 "No volver a preguntar" = "Não perguntar novamente";
 "No volver a recordar" = "Não lembrar novamente";
@@ -990,6 +996,8 @@
 "Sensibilidad" = "Sensibilidade";
 "Separación de datos" = "Separação dos dados";
 "Servidor Anisette" = "Servidor Anisette";
+"Se usará solo este servidor. Si falla, no se cambiará a otro automáticamente." = "Somente este servidor será usado. Se falhar, o login não mudará para outro automaticamente.";
+"Se restablecerá solo la identidad Anisette. Los encabezados, certificados, pairing y credenciales se conservan." = "Somente a identidade Anisette será redefinida. Cabeçalhos, certificados, emparelhamento e credenciais serão mantidos.";
 "Servidores Anisette" = "Servidores Anisette";
 "Sesión validada" = "Sessão validada";
 "Sesión validada con Apple" = "Sessão validada pela Apple";
@@ -1132,6 +1140,7 @@
 "Vibración de navegación" = "Vibração na navegação";
 "Vibración rápida" = "Vibração rápida";
 "Vincula tu cuenta Apple" = "Vincule sua Conta Apple";
+"USA SOLO CUENTAS SECUNDARIAS NO TU CUENTA PRINCIPAL" = "USE SOMENTE CONTAS SECUNDÁRIAS, NÃO A SUA CONTA PRINCIPAL";
 "Vista de prueba: no se guardarán perfiles ni fotos." = "Prévia. Nenhum perfil ou foto será salvo.";
 "Vista previa" = "Prévia";
 "Volver" = "Voltar";
@@ -1161,6 +1170,9 @@
 "¿Abrir en el navegador?" = "Abrir no navegador?";
 "¿Aplicar tema?" = "Aplicar tema?";
 "¿Cerrar sesión?" = "Finalizar sessão?";
+"¿Reset adi.pb?" = "Redefinir adi.pb?";
+"Reset adi.pb" = "Redefinir adi.pb";
+"adi.pb restablecido" = "adi.pb redefinido";
 "¿Con cuál quieres empezar? Puedes cambiarlo después." = "Com qual você quer começar? Você pode mudar depois.";
 "¿Con qué quieres abrir esta ROM?" = "Como você quer abrir esta ROM?";
 "¿Cómo quieres usar BloomBox?" = "Como você quer usar o BloomBox?";

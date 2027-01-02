@@ -7,6 +7,8 @@ import FoundationNetworking
     static func main() async throws {
         try await verify()
         try await verifyPreflight()
+        try await verifySelect()
+        try await verifyDelivery()
     }
 
     static func verify() async throws {
@@ -32,6 +34,14 @@ import FoundationNetworking
         precondition(BBClientInfo.normalize(already) == already)
         precondition(BBClientInfo.normalize(plain) == plain)
         precondition(BBClientInfo.normalize("") == "")
+        let sierra = "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        let sierraMacOS = "<MacBookPro13,3> <macOS;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        precondition(BBClientInfo.isStaleSierra(sierra) && BBClientInfo.isStaleSierra(sierraMacOS))
+        precondition(BBClientInfo.appleClientInfo(sierra) == BBClientInfo.coherentClientInfo)
+        precondition(BBClientInfo.appleClientInfo(sierraMacOS) == BBClientInfo.coherentClientInfo)
+        precondition(BBClientInfo.appleClientInfo(macFixed) == macFixed)
+        precondition(BBClientInfo.appleUserAgent("akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0") == BBClientInfo.coherentUserAgent)
+        precondition(BBClientInfo.appleUserAgent(BBClientInfo.coherentUserAgent) == BBClientInfo.coherentUserAgent)
         for key in ["client_info", "clientInfo", "X-Mme-Client-Info"] {
             let announced = BBPublicClient.decode(Data("{\"\(key)\":\"\(mac)\",\"user_agent\":\"agent\"}".utf8))!
             precondition(announced.client == macFixed)
@@ -185,6 +195,7 @@ import FoundationNetworking
         precondition(BBLoginClientIdentity.grandSlamUserAgent(configured: defaultGsaUA, defaultUserAgent: defaultGsaUA, anisetteUserAgent: akdUA) == akdUA)
         precondition(BBLoginClientIdentity.grandSlamUserAgent(configured: "CustomUA/1.0", defaultUserAgent: defaultGsaUA, anisetteUserAgent: akdUA) == "CustomUA/1.0")
         precondition(BBLoginClientIdentity.grandSlamUserAgent(configured: defaultGsaUA, defaultUserAgent: defaultGsaUA, anisetteUserAgent: "") == defaultGsaUA)
+        precondition(BBLoginClientIdentity.grandSlamUserAgent(configured: defaultGsaUA, defaultUserAgent: defaultGsaUA, anisetteUserAgent: "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0") == BBClientInfo.coherentUserAgent)
         // Reused saved identity getting -20970 during GrandSlam init recovers once with a fresh identity (SideSign 1127a43).
         func saved20970(_ operation: String, stage: BBLoginAttempt.Stage = .apple,
                         reusedSaved: Bool = true, fields: [String: any Sendable] = [:],

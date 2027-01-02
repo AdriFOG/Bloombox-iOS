@@ -180,9 +180,12 @@ static BloomSignNativeHost *active = nil;
         BOOL certImport = [kind isEqualToString:@"certificate-import-password"], certExport = [kind isEqualToString:@"certificate-export-password"];
         BOOL certPassword = certImport || certExport;
         if (certPassword != [self.operation hasPrefix:@"certificate-file:"]) { reply(nil); return; }
-        BOOL choice = [@[@"team", @"delivery", @"certificate"] containsObject:kind];
+        BOOL delivery = [kind isEqualToString:@"delivery"];
+        BOOL phonePick = [kind isEqualToString:@"delivery-phone"];
+        BOOL choice = [@[@"team", @"delivery", @"delivery-phone", @"certificate"] containsObject:kind];
         NSString *title = creds ? @"BloomSign · Cuenta Apple" : code ? @"BloomSign · Verificación de Apple" : @"BloomSign";
         NSString *message = nil;
+        NSNumber *preferred = [obj[@"preferred"] isKindOfClass:NSNumber.class] ? obj[@"preferred"] : nil;
         BOOL reauth = [kind isEqualToString:@"login-reauth"];
         BOOL notice = reauth || [kind isEqualToString:@"login-notice"];
         BOOL options = [kind isEqualToString:@"login-options"];
@@ -196,6 +199,16 @@ static BloomSignNativeHost *active = nil;
         else if (notice) {
             if (labels.count != 1 || ![self.operation isEqualToString:@"account-login"]) { reply(nil); return; }
             message = labels.firstObject;
+        }
+        else if (delivery) {
+            if (labels.count != 3 || ![self.operation isEqualToString:@"account-login"]) { reply(nil); return; }
+            title = @"Método de verificación / Verification Method";
+            message = @"¿Cómo quieres recibir el código de verificación? / How would you like to receive your verification code?";
+        }
+        else if (phonePick) {
+            if (labels.count < 2 || labels.count > 10 || ![self.operation isEqualToString:@"account-login"]) { reply(nil); return; }
+            title = @"Número de teléfono / Phone number";
+            message = @"Elige el número que recibirá el código. / Choose the number that will receive the code.";
         }
         else if ([kind isEqualToString:@"repair"]) message = @"Apple requiere reparar tu cuenta. Completa la verificación en los ajustes de Apple y vuelve a intentar.";
         else if ([kind isEqualToString:@"resign"]) message = @"La firma de BloomBox necesita revisión. Usa el actualizador original antes de continuar.";
@@ -234,10 +247,16 @@ static BloomSignNativeHost *active = nil;
                 [session finishAuthPrompt:creds ? @[first, second] : @[first]];
             }]];
         } else if (choice) {
+            NSMutableArray<UIAlertAction *> *methodActions = [NSMutableArray array];
             for (NSUInteger index = 0; index < labels.count; index++) {
-                [alert addAction:[UIAlertAction actionWithTitle:labels[index] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                UIAlertAction *action = [UIAlertAction actionWithTitle:labels[index] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
                     [weakSelf finishAuthPrompt:@[[NSString stringWithFormat:@"%lu", (unsigned long)index]]];
-                }]];
+                }];
+                [alert addAction:action];
+                [methodActions addObject:action];
+            }
+            if (delivery && preferred && preferred.unsignedIntegerValue < methodActions.count) {
+                alert.preferredAction = methodActions[preferred.unsignedIntegerValue];
             }
         }
         if (!notice || reauth) {
