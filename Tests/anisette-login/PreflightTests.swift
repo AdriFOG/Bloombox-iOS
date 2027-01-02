@@ -15,6 +15,7 @@ extension LoginChecks {
                 {"address":"https://mac-ani.jkcoxson.com","isHidden":true},{"address":"\(selected)"}]}
             """.utf8)
         let refuse: BBLoginPreflight.Choice = { _, _ in preconditionFailure("unexpected interaction") }
+        let openSession: (String) async throws -> Bool = { _ in true }
         func http(_ url: URL, _ status: Int, _ fields: [String: String] = [:]) -> HTTPURLResponse {
             HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: fields)!
         }
@@ -37,7 +38,7 @@ extension LoginChecks {
             precondition(req.timeoutInterval == 4 && req.url == url && !req.httpShouldHandleCookies)
             urls.append(url.absoluteString)
             return url.absoluteString == catalog ? list : metadata
-        })
+        }, session: openSession)
         let saved = await config.loadConfig()
         let visible = await servers.getActiveServerURLs()
         let file = try Data(contentsOf: config.configFileURL)
@@ -46,11 +47,11 @@ extension LoginChecks {
         precondition(saved.clientInfo == "fixture" && saved.customDeviceID == "unchanged")
         precondition(!String(decoding: file, as: UTF8.self).contains("PRIVATE"))
         let count = await SideSign.AnisetteDataManager.shared.cleared
-        let again = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in metadata })
+        let again = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in metadata }, session: openSession)
         let after = await SideSign.AnisetteDataManager.shared.cleared
         precondition(again.status == .unchanged && count == after)
         let custom = Data(#"{"client_info":"approved","user_agent":"agent"}"#.utf8)
-        let kept = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in custom })
+        let kept = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in custom }, session: openSession)
         let keptConfig = await config.loadConfig()
         precondition(kept.status == .kept && !kept.allowRepair && keptConfig.clientInfo == "fixture")
         print("PASS: first login, trusted bootstrap, GET privacy, disk readback, unchanged and automatic keep")
@@ -91,7 +92,7 @@ extension LoginChecks {
                 try BBLoginSync.validate(http(url, 503), endpoint: url)
             }
             return custom
-        })
+        }, session: openSession)
         precondition(!accepted.allowRepair && accepted.selected == "https://mac-ani.jkcoxson.com")
         precondition(urls == [selected + path, "https://mac-ani.jkcoxson.com" + path] &&
                      ud.menuAnisetteURL == "https://mac-ani.jkcoxson.com")
@@ -116,7 +117,7 @@ extension LoginChecks {
             _ = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in
                 ud.menuAnisetteURL = alternate
                 return metadata
-            })
+            }, session: openSession)
         }
         ud.menuAnisetteURL = selected
         _ = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in
@@ -124,12 +125,12 @@ extension LoginChecks {
                 _ = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in fatalError("concurrent GET") })
             }
             return custom
-        })
+        }, session: openSession)
         let cancelled = Task { @MainActor in
             try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in
                 withUnsafeCurrentTask { $0?.cancel() }
                 return metadata
-            })
+            }, session: openSession)
         }
         do { _ = try await cancelled.value; preconditionFailure("cancel ignored") }
         catch is CancellationError {}

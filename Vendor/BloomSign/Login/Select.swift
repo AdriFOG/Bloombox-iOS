@@ -7,6 +7,7 @@ import FoundationNetworking
 
 enum BBLoginSelect {
     enum Provision: Equatable { case ready, missing, unknown }
+    enum Usable: Equatable { case headers, provision, unavailable }
 
     struct Probe: Equatable {
         var address: String
@@ -60,9 +61,14 @@ enum BBLoginSelect {
         return request
     }
 
+    static func held(_ response: URLResponse) -> Bool {
+        guard let http = response as? HTTPURLResponse else { return false }
+        return http.statusCode == 429 || http.value(forHTTPHeaderField: "Retry-After") != nil
+    }
+
     static func provisionStatus(_ data: Data, response: URLResponse, endpoint: URL) -> Provision {
         guard let http = response as? HTTPURLResponse, http.url == endpoint else { return .unknown }
-        if http.value(forHTTPHeaderField: "Retry-After") != nil || http.statusCode == 429 { return .unknown }
+        if held(response) { return .unknown }
         guard http.statusCode == 200, data.count <= 32768,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .unknown }
         if let result = json["result"] as? String, result == "GetHeadersError" { return .missing }
@@ -73,14 +79,82 @@ enum BBLoginSelect {
 
     static func probeProvision(selected: String, identifier: String, blob: String,
                                download: (URLRequest) async throws -> (Data, URLResponse) = headersData) async -> Provision {
+        (try? await probeHeaders(selected: selected, identifier: identifier, blob: blob, download: download)) ?? .unknown
+    }
+
+    // Distinguishes a rate-limit hold from a server that cannot return Anisette data.
+    static func probeHeaders(selected: String, identifier: String, blob: String,
+                             download: (URLRequest) async throws -> (Data, URLResponse) = headersData) async throws -> Provision {
         guard let url = URL(string: selected + "/v3/get_headers") else { return .unknown }
         do {
             let request = try headersRequest(url, identifier: identifier, blob: blob)
             let (data, response) = try await download(request)
+            if held(response) {
+                let status = (response as? HTTPURLResponse)?.statusCode
+                throw BBLoginNotice(.sync, status, wait: true)
+            }
             return provisionStatus(data, response: response, endpoint: url)
+        } catch let issue as BBLoginNotice {
+            throw issue
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             return .unknown
         }
+    }
+
+    static func provisioningRequest(_ selected: String) throws -> URLRequest {
+        guard BBPublicClient.trusted(selected),
+              let url = URL(string: selected + "/v3/provisioning_session") else {
+            throw BBLoginNotice(.sync, action: .configuration)
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        request.httpShouldHandleCookies = false
+        return request
+    }
+
+    // A reachable provisioning session is enough to know a fresh C02000010000
+    // identity can be created. The probe never finishes ADI or writes adi.pb.
+    static func probeProvisioningStart(selected: String) async throws -> Bool {
+        let request = try provisioningRequest(selected)
+        #if canImport(Darwin)
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.urlCache = nil
+        cfg.httpCookieStorage = nil
+        cfg.urlCredentialStorage = nil
+        cfg.httpShouldSetCookies = false
+        cfg.timeoutIntervalForResource = 6
+        let session = URLSession(configuration: cfg, delegate: BBSelectNoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        try Task.checkCancellation()
+        let task = session.webSocketTask(with: request)
+        task.resume()
+        defer { task.cancel(with: .goingAway, reason: nil) }
+        do {
+            let message = try await task.receive()
+            try Task.checkCancellation()
+            let payload: Data
+            switch message {
+            case .string(let text): payload = Data(text.utf8)
+            case .data(let data): payload = data
+            @unknown default: return false
+            }
+            guard payload.count <= 32768,
+                  let json = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
+                  let result = json["result"] as? String else { return false }
+            return result == "GiveIdentifier"
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if let response = task.response as? HTTPURLResponse, held(response) {
+                throw BBLoginNotice(.sync, response.statusCode, wait: true)
+            }
+            return false
+        }
+        #else
+        _ = request
+        return false
+        #endif
     }
 
     static func headersData(_ request: URLRequest) async throws -> (Data, URLResponse) {
