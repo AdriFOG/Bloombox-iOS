@@ -1,0 +1,119 @@
+--- a/gfx/drivers/metal.m
++++ b/gfx/drivers/metal.m
+@@ -1358,6 +1358,10 @@
+ /* BloomMetal 2026-12-27: optional presentation statistics, iOS software frames. */
+ #if defined(HAVE_COCOATOUCH) && TARGET_OS_IOS && __has_feature(objc_arc)
+ #define BMRA_STATS 1
++#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000 && !TARGET_OS_MACCATALYST
++#define BMRA_VT 1
++#include "bm_vt.h"
++#endif
+ #include "bm_stats.h"
+ #endif
+ 
+@@ -1369,6 +1373,9 @@
+ {
+ #ifdef BMRA_STATS
+    __unsafe_unretained BMRAStats *bmStats;
++#ifdef BMRA_VT
++   bool bmSingle;
++#endif
+ #endif
+    __unsafe_unretained id<MTLDevice> device;
+    __unsafe_unretained id<MTLLibrary> library;
+@@ -1546,6 +1553,9 @@
+    if (!context)
+       return;
+ #ifdef BMRA_STATS
++#ifdef BMRA_VT
++   bmra_cancel(context->bmStats);
++#endif
+    RARCH_STRUCT_ASSIGN(context->bmStats, nil);
+ #endif
+    if (context->frame_sdr_pipeline)
+@@ -7340,6 +7350,11 @@
+                session->height = height;
+                session->meter.start = CACurrentMediaTime();
+             }
++#ifdef BMRA_VT
++            bmra_cancel(_context->bmStats);
++            if (session)
++               session->requestVT = [[[NSProcessInfo processInfo] arguments] containsObject:@"-BloomMetalVT"];
++#endif
+             RARCH_STRUCT_ASSIGN(_context->bmStats, session);
+          }
+          if (session)
+@@ -7346,9 +7361,40 @@
+             session->kind = bm_classify(&session->source, supplied,
+                   video_info->frame_repeat || video_info->current_subframe,
+                   frameCount, video_info->frame_pixels_id);
+-      }
+-      else if (_context->bmStats)
+-         RARCH_STRUCT_ASSIGN(_context->bmStats, nil);
++#ifdef BMRA_VT
++         if (session && session->requestVT)
++         {
++            if (@available(iOS 26.0, *))
++            {
++               unsigned bytes = _frameView->format == RPixelFormatBGRX8Unorm ? 4 :
++                  (_frameView->format == RPixelFormatB5G6R5Unorm ? 2 : 0);
++               if (!bytes || !supplied || session->kind != BM_NATIVE ||
++                   !_context->bmSingle || video_info->bm_vrr || !video_info->vsync ||
++                   video_info->adaptive_vsync || video_info->scanline_sync ||
++                   video_info->input_driver_nonblock_state || video_info->runloop_is_slowmotion ||
++                   video_info->threaded_display_pacing || video_info->gpu_recording ||
++                   video_info->shader_subframes > 1 || video_info->scan_subframes ||
++                   video_info->headset_interval || !bmvt_power_ok())
++                  bmra_cancel(session);
++               else if (!session->submittedVT)
++               {
++                  if (!session->probe) session->probe = [BMVTProbe new];
++                  BMVTProbe *p = session->probe;
++                  [p take:frame width:width height:height pitch:pitch bytes:bytes];
++                  if (!p) bmra_cancel(session);
++                  else session->submittedVT = p.report != nil;
++               }
++            }
++         }
++#endif
++      }
++      else if (_context->bmStats)
++      {
++#ifdef BMRA_VT
++         bmra_cancel(_context->bmStats);
++#endif
++         RARCH_STRUCT_ASSIGN(_context->bmStats, nil);
++      }
+ #endif
+       /* Begin frame: re-evaluate viewport, push to context if it changed,
+        * then begin the command buffer / render pass. */
+@@ -10308,6 +10354,9 @@
+       return false;
+    context = md.context;
+ 
++#ifdef BMRA_VT
++   context->bmSingle = metal_swap_interval == 1 && !metal_subframe_lock && !metal_swap_interval_lock;
++#endif
+    /* The frame itself, not what is shown again of it */
+    context->record_frame = video_info->gpu_recording
+       && !metal_subframe_lock && !metal_swap_interval_lock;
+--- a/gfx/video_driver.h
++++ b/gfx/video_driver.h
+@@ -836,6 +836,7 @@
+    /* Record Game Only: the driver reads the recording's frame back
+     * before drawing any UI over it. */
+    bool record_game_only;
++   bool bm_vrr; /* BloomMetal 2026-12-27: render-thread snapshot */
+    bool threaded_present_repeat;
+    /* The threaded presenter is holding each push to the display's
+     * vblank: the setting is on and the wrapper is running. */
+--- a/gfx/video_driver.c
++++ b/gfx/video_driver.c
+@@ -11535,6 +11535,7 @@
+    video_info->driver_pacing_id            = video_st->driver_pacing_id;
+    video_info->driver_pacing_interval_us   = video_st->driver_pacing_interval_us;
+    video_info->retain_output               = false;
++   video_info->bm_vrr = settings->bools.vrr_runloop_enable; /* BloomMetal 2026-12-27 */
+    video_info->threaded_present_repeat     = settings->bools.video_threaded_present_repeat;
+    /* Set only while the threaded presenter is there to do the pacing,
+     * so a driver can tell its pushes are being timed to the display */

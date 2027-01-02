@@ -50,11 +50,12 @@ let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 try fm.createDirectory(at: folder, withIntermediateDirectories: false)
 defer { try? fm.removeItem(at: folder) }
 let bridge = GameBoxMusicBridge(root: folder)
-let ticket = UUID().uuidString
+var ticket = UUID().uuidString
 func publish(_ rate: Double, ackID: String? = nil, status: String? = nil, source: String = GameBoxMusicSource.youtube.rawValue,
-             volume: Double? = nil, volumeAck: String? = nil) throws {
-    var fields: [String: Any] = ["version": 1, "title": "Fixture", "artist": "Test", "source": source,
+             volume: Double? = nil, volumeAck: String? = nil, actions: [String]? = nil, title: String = "Fixture") throws {
+    var fields: [String: Any] = ["version": 1, "title": title, "artist": "Test", "source": source,
         "rate": rate, "updatedAt": t, "positionAt": t, "duration": 60, "position": 20, "ticket": ticket]
+    fields["supportedActions"] = actions
     fields["ackID"] = ackID
     fields["ackStatus"] = status
     fields["volumeLevel"] = volume
@@ -79,7 +80,13 @@ try publish(0, ackID: first.id, status: "confirmed")
 precondition(first.status(bridge.snapshot, at: t) == .confirmed)
 precondition(bridge.snapshot?.playback(at: t) == .paused && !GameBoxMusicPlayback.paused.offersCompanion)
 precondition(bridge.snapshot?.action(at: t) == "play")
-try bridge.send("play", ticket: ticket, at: t)
+let replay = try bridge.send("play", ticket: ticket, at: t)
+precondition(!replay && bridge.command?.id == first.id)
+let displayed = bridge.snapshot!
+ticket = UUID().uuidString
+try publish(0, ackID: first.id, status: "confirmed")
+let resumed = try bridge.submit("play", displayed: displayed, at: t)
+precondition(resumed)
 let resume = bridge.command!
 precondition(resume.id != first.id)
 precondition(resume.status(nil, at: t.addingTimeInterval(8)) == .expired)
@@ -110,6 +117,24 @@ try publish(1, source: GameBoxMusicSource.spotify.rawValue, volume: 0.9, volumeA
 precondition(bridge.snapshot?.controllableVolume(at: t) == nil)
 try bridge.setVolume(to: 0.9, at: t)
 precondition(bridge.volumeRequest?.id == volumeChange.id)
+ticket = UUID().uuidString
+try publish(1, ackID: resume.id, status: "unsupported")
+let noQueue = try bridge.submit("next", displayed: bridge.snapshot!, at: t)
+precondition(!noQueue)
+let spotify = GameBoxMusicSource.spotify.rawValue
+try publish(1, ackID: resume.id, status: "unsupported", source: spotify, actions: ["next"])
+let ready = bridge.snapshot!
+precondition(ready.action(at: t) == nil && ready.supports("next", at: t))
+try publish(1, ackID: resume.id, status: "unsupported", source: spotify, actions: ["next"], title: "Other")
+let changed = try bridge.submit("next", displayed: ready, at: t)
+precondition(!changed && bridge.command?.id == resume.id)
+try publish(1, ackID: resume.id, status: "unsupported", source: spotify, actions: ["next"])
+let next = try bridge.submit("next", displayed: ready, at: t)
+precondition(next && bridge.command?.action == "next")
+precondition(bridge.command?.status(bridge.snapshot, at: t) == .pending)
+try publish(1, ackID: bridge.command?.id, status: "confirmed", source: spotify, actions: ["next"], title: "Other")
+precondition(bridge.command?.status(bridge.snapshot, at: t) == .confirmed)
+print("PASS: rotated ticket, replay, changed track, unavailable and advertised Next with receipt")
 try bridge.setEnabled(false)
 precondition(!bridge.enabled && bridge.snapshot == nil && bridge.command == nil && bridge.volumeRequest == nil)
 var link = GameBoxCompanionLink()

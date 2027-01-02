@@ -15,6 +15,18 @@
 	<true/>
 	<key>CFBundleDisplayName</key>
 	<string>BloomBox</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.bloombox.store</string>
+			<key>UTTypeDescription</key><string>BloomStore</string>
+			<key>UTTypeConformsTo</key><array><string>com.pkware.zip-archive</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>bstore</string></array>
+				<key>public.mime-type</key><string>application/vnd.bloombox.store</string>
+			</dict>
+		</dict>
+	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>
@@ -98,7 +110,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>5.0.0</string>
+	<string>5.2.0</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleURLTypes</key>
@@ -121,7 +133,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>50000</string>
+	<string>52000</string>
 	<key>GCSupportedGameControllers</key>
 	<array>
 		<dict>

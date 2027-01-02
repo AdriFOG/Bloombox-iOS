@@ -12,12 +12,14 @@ final class BloomSignAuthHandler: SignInHandler, AnisetteServerHandler, @uncheck
     init(prompt: @escaping BloomSignAuthPrompt) { self.prompt = prompt }
 
     @MainActor private func ask(_ kind: String, labels: [String] = []) async throws -> [String] {
+        try Task.checkCancellation()
         guard labels.count <= 30, labels.allSatisfy({ $0.utf8.count <= 512 }),
               let data = try? JSONSerialization.data(withJSONObject: ["kind": kind, "labels": labels]),
               let json = String(data: data, encoding: .utf8) else { throw OperationError.cancelled }
         let reply: String? = await withCheckedContinuation { continuation in
             prompt(json) { response in continuation.resume(returning: response) }
         }
+        try Task.checkCancellation()
         guard let reply, reply.utf8.count <= 8192,
               let values = try? JSONDecoder().decode([String].self, from: Data(reply.utf8)),
               values.count <= 2 else { throw OperationError.cancelled }
@@ -31,7 +33,28 @@ final class BloomSignAuthHandler: SignInHandler, AnisetteServerHandler, @uncheck
         return values[0]
     }
 
+    @MainActor private(set) var bbMayPromptAgain = false
+    @MainActor private(set) var bbLoginPermit: BBLoginPermit?
+
     @MainActor func credentials() async throws -> (String, String) {
+        bbMayPromptAgain = false
+        bbLoginPermit = nil
+        do {
+            bbLoginPermit = try await BBLoginPreflight.prepare(check: {
+                try Task.checkCancellation()
+                guard !AuthManager.shared.isAuthenticated else { throw CancellationError() }
+            }, choose: { message, options in
+                let answer = try await self.ask("login-options", labels: [message] + options)
+                guard answer.count == 1, let index = Int(answer[0]), options.indices.contains(index)
+                else { throw CancellationError() }
+                return index
+            })
+        } catch var notice as BBLoginNotice {
+            notice.check = .failed
+            await handleSignInResult(.failure(notice))
+            throw CancellationError()
+        }
+        try bbLoginPermit?.validate()
         let values = try await ask("credentials")
         guard values.count == 2, !values[0].isEmpty, !values[1].isEmpty,
               values[0].utf8.count <= 320, values[1].utf8.count <= 4096 else { throw OperationError.cancelled }
@@ -64,7 +87,12 @@ final class BloomSignAuthHandler: SignInHandler, AnisetteServerHandler, @uncheck
         return .cancel
     }
     @MainActor func handleSignInResult(_ result: Result<(ALTAccount, ALTAppleAPISession), Error>) async {
-        // Original authentication loop can ask again after failure.
+        bbMayPromptAgain = false
+        guard case .failure(let error) = result, let notice = error as? BBLoginNotice else { return }
+        let reauth = notice.action == .reauthenticate && notice.stage == .apple
+        BBAnisetteDiag.log("bloomsign-alert", shown: notice.code)
+        let reply = try? await ask(reauth ? "login-reauth" : "login-notice", labels: [notice.message(Locale.preferredLanguages.first ?? "en")])
+        bbMayPromptAgain = reauth && reply == ["confirm"]
     }
 
     @MainActor func resolveTeam(_ teams: [ALTTeam]) async throws -> ALTTeam {

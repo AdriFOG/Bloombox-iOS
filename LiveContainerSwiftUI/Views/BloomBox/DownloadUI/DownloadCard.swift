@@ -50,7 +50,9 @@ struct DownloadCard: View {
                 DownloadStoreIconView(name: name, artwork: artwork)
                     .overlay(alignment: .bottomTrailing) { badge.offset(x: 5, y: 5) }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(name).font(.body.weight(.semibold)).lineLimit(1)
+                    Text(verbatim: name).font(.body.weight(.semibold))
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(status).font(.footnote)
                         .foregroundStyle(stage == .completed || stage == .failed ? stage.color : Color.bbTextMuted)
                         .fixedSize(horizontal: false, vertical: true)

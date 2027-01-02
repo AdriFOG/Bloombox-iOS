@@ -47,7 +47,7 @@ for required in (
 ):
     assert required in HOST, required
 
-assert "private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps, .privacy]" in HOST
+assert "private let visibleModules: [Module] = [.ram, .jit, .connectivity, .specialApps, .privacy, .bloomMetal]" in HOST
 assert "ForEach(visibleModules)" in HOST
 assert "if let initialModule" in HOST
 SETTINGS = (ROOT / "LiveContainerSwiftUI/Views/Settings/LCSettingsView.swift").read_text(encoding="utf-8")
@@ -114,7 +114,10 @@ print("RetroArch defaults are isolated to its verified launch routes and existin
 # RetroArch starts in the existing native session; it cannot hand off to another host.
 model = (ROOT / "LiveContainerSwiftUI/Models/LCAppModel.swift").read_text()
 rpg_sheet = (VIEWS / "BloomBoxRPGGameLibrarySheet.swift").read_text()
-assert "try await host.launchRetroArchInBloomBox(container: scope.container, gameURL: request)" in game_launch
+assert "try await host.launchRetroArchInBloomBox(container: folder, gameURL: request)" in game_launch
+assert "guard let folder = resolvedFolder" in game_launch
+assert "$0.folderName == folder && $0.appIdentifier == bundleID" in game_launch
+assert "container.containerGuardEnabled" in game_launch
 assert "host.runApp(" not in game_launch
 normal = model.split("func launchRetroArchInBloomBox(", 1)[1].split("static func configureBloomBoxGuestSession()", 1)[0]
 assert "runApp(multitask: true, containerFolderName: container," in normal

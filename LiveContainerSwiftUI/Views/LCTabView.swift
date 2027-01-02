@@ -28,7 +28,19 @@ struct LCTabView: View {
         .downloadAlert(helper: downloadHelper)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
-            if errorInfo == LCUtils.bloomBoxJITLessSetupMessage {
+            if LCUtils.bloomBoxIsJITLessCertificateError(errorInfo) {
+                Button(LCUtils.bloomBoxJITLessRepairLabel) {
+                    Task { @MainActor in
+                        // User pressed Fix; reuse the existing same-team import.
+                        let success = LCUtils.bloomBoxImportBundledJITLessCertificate(replaceExisting: true)
+                        // Wait for the system error alert to dismiss before reporting.
+                        do { try await Task.sleep(nanoseconds: 450_000_000) }
+                        catch { return }
+                        guard !errorShow else { return }
+                        errorInfo = LCUtils.bloomBoxJITLessRepairResult(success)
+                        errorShow = true
+                    }
+                }
                 Button(BloomBoxL10n.isEnglish ? "Open settings" : "Abrir ajustes") {
                     sharedModel.selectedTab = .settings
                 }

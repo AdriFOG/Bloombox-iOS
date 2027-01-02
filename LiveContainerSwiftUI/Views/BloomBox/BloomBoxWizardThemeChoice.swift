@@ -59,11 +59,10 @@ struct BloomBoxWizardThemeChoiceView: View {
                             .foregroundStyle(accent)
                             .frame(width: 84, height: 84)
                             .background(accent.opacity(0.13), in: Circle())
-                        Text(spanish ? "Elige tu tema" : "Choose your theme")
+                        Text(BloomBoxL10n.pick("Elige tu tema", "Choose your theme", useEnglish: !spanish))
                             .font(.system(size: 30, weight: .heavy, design: .rounded))
                             .foregroundStyle(ink)
-                        Text(spanish ? "¿Con cuál quieres empezar? Puedes cambiarlo después."
-                                     : "Which one feels right? You can change it later.")
+                        Text(BloomBoxL10n.pick("¿Con cuál quieres empezar? Puedes cambiarlo después.", "Which one feels right? You can change it later.", useEnglish: !spanish))
                             .font(.system(size: 14, design: .rounded))
                             .foregroundStyle(ink.opacity(0.64))
                             .multilineTextAlignment(.center)
@@ -71,19 +70,17 @@ struct BloomBoxWizardThemeChoiceView: View {
 
                     VStack(spacing: 15) {
                         themeCard(id: "KirbyPink", title: "Pink Kirby",
-                                  subtitle: spanish ? "Suave, rosa y divertido" : "Soft, pink and playful",
+                                  subtitle: BloomBoxL10n.pick("Suave, rosa y divertido", "Soft, pink and playful", useEnglish: !spanish),
                                   tint: Color(red: 0.96, green: 0.51, blue: 0.74),
                                   defaultTheme: true, index: 0)
                         themeCard(id: "YellowBowser", title: "Yellow Bowser",
-                                  subtitle: spanish ? "Amarillo, intenso y con personalidad"
-                                                    : "Bold, yellow and full of personality",
+                                  subtitle: BloomBoxL10n.pick("Amarillo, intenso y con personalidad", "Bold, yellow and full of personality", useEnglish: !spanish),
                                   tint: Color(red: 0.97, green: 0.74, blue: 0.19),
                                   defaultTheme: false, index: 1)
                     }
 
                     if isPreview {
-                        Label(spanish ? "Prueba: no cambiaremos tu tema actual."
-                                      : "Preview: your current theme won't change.",
+                        Label(BloomBoxL10n.pick("Prueba: no cambiaremos tu tema actual.", "Preview: your current theme won't change.", useEnglish: !spanish),
                               systemImage: "eye")
                             .font(.system(size: 12, design: .rounded))
                             .foregroundStyle(ink.opacity(0.66))
@@ -98,11 +95,10 @@ struct BloomBoxWizardThemeChoiceView: View {
                                 .background(ink.opacity(0.08),
                                             in: RoundedRectangle(cornerRadius: 18))
                         }
-                        .accessibilityLabel(spanish ? "Atrás" : "Back")
+                        .accessibilityLabel(BloomBoxL10n.pick("Atrás", "Back", useEnglish: !spanish))
                         Button(action: onFinish) {
                             HStack(spacing: 9) {
-                                Text(spanish ? "Continuar · Elegir experiencia" :
-                                     "Continue · Choose experience")
+                                Text(BloomBoxL10n.pick("Continuar · Elegir experiencia", "Continue · Choose experience", useEnglish: !spanish))
                                 Image(systemName: "arrow.right")
                             }
                             .font(.system(size: 15, weight: .bold, design: .rounded))
@@ -168,7 +164,7 @@ struct BloomBoxWizardThemeChoiceView: View {
                                 .font(.system(size: 19, weight: .heavy, design: .rounded))
                                 .foregroundStyle(ink)
                             if defaultTheme {
-                                Text(spanish ? "Predeterminado" : "Default")
+                                Text(BloomBoxL10n.pick("Predeterminado", "Default", useEnglish: !spanish))
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(tint)
                                     .padding(.horizontal, 7)

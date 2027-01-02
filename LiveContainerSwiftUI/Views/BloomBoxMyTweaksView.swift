@@ -1,5 +1,6 @@
 import SwiftUI
 import CryptoKit
+import UniformTypeIdentifiers
 
 // Legacy LiveContainer file-management adapter. This screen belongs alongside
 // the native tweak folder tools, not in the host-independent BloomBox UI layer.
@@ -90,6 +91,19 @@ enum BloomBoxInstalledTweaks {
             }
             throw error
         }
+    }
+
+    /// Accept exactly one reviewed artifact, without modifying a guest or its receipts.
+    static func keepReviewed(_ review: BloomDebInspector.Review, name: String,
+                             catalogue: [BloomBoxTweakEntry]) throws {
+        let normalized = name.lowercased()
+        guard isValidName(name), review.components.contains(where: { $0.name == name }),
+              normalFile(review.folder.appendingPathComponent(name)),
+              !catalogue.contains(where: { $0.assetName.lowercased() == normalized }),
+              !readAssociations().keys.contains(where: { $0.lowercased() == normalized }),
+              !readVersions().keys.contains(where: { $0.lowercased() == normalized })
+        else { throw BloomDebInspector.Problem.conflict }
+        try review.keep(name, in: library)
     }
 
     static func appID(_ app: LCAppModel) -> String {
@@ -461,10 +475,15 @@ struct BloomBoxMyTweaksView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Mis tweaks").font(.largeTitle.bold())
-                    Text("\(installed.count) tweaks · \(String(format: "%.1f", Double(installed.reduce(Int64(0)) { $0 + $1.bytes }) / 1_000_000)) MB en total")
+                    Text(BloomBoxL10n.t("Mis tweaks")).font(.largeTitle.bold())
+                    let megabytes = String(format: "%.1f", Double(installed.reduce(Int64(0)) { $0 + $1.bytes }) / 1_000_000)
+                    let count = installed.count
+                    Text(BloomBoxL10n.isEnglish
+                         ? "\(count) \(count == 1 ? "tweak" : "tweaks") · \(megabytes) MB total"
+                         : "\(count) tweaks · \(megabytes) MB en total")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
+                BloomDebImportButton(catalogue: catalog.entries, didKeep: reload)
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Buscar por nombre o nivel", text: $search)
@@ -481,7 +500,7 @@ struct BloomBoxMyTweaksView: View {
                     VStack(spacing: 15) {
                         Image(systemName: "puzzlepiece.extension").font(.system(size: 40))
                             .foregroundStyle(.secondary)
-                        Text(installed.isEmpty ? "Aún no tienes tweaks descargados" : "Ningún tweak coincide con la búsqueda")
+                        Text(BloomBoxL10n.t(installed.isEmpty ? "Aún no tienes tweaks descargados" : "Ningún tweak coincide con la búsqueda"))
                             .font(.headline).multilineTextAlignment(.center)
                         if installed.isEmpty {
                             Button("Ir a TweakStore") { showStore = true }
@@ -502,7 +521,7 @@ struct BloomBoxMyTweaksView: View {
                                         .background(tweak.tint, in: RoundedRectangle(cornerRadius: 16))
                                     Text(tweak.name).font(.headline).foregroundStyle(.primary)
                                         .lineLimit(2)
-                                    Text("Aplicado a \(tweak.linkedAppIDs.count) apps")
+                                    Text(BloomBoxL10n.isEnglish ? "Applied to \(appCountLabel(tweak.linkedAppIDs.count))" : "Aplicado a \(tweak.linkedAppIDs.count) apps")
                                         .font(.caption).foregroundStyle(.secondary)
                                     if tweak.updateAvailable {
                                         Text("Actualización")
@@ -510,7 +529,7 @@ struct BloomBoxMyTweaksView: View {
                                     }
                                     Spacer(minLength: 0)
                                     HStack {
-                                        Text("Nivel \(tweak.level)")
+                                        Text(BloomBoxL10n.isEnglish ? "Level \(tweak.level)" : "Nivel \(tweak.level)")
                                             .font(.caption2.bold())
                                             .foregroundStyle(tweak.tint)
                                         Spacer()
@@ -524,7 +543,7 @@ struct BloomBoxMyTweaksView: View {
                                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("\(tweak.name), nivel \(tweak.level), aplicado a \(tweak.linkedAppIDs.count) apps")
+                            .accessibilityLabel(BloomBoxL10n.isEnglish ? "\(tweak.name), level \(tweak.level), applied to \(appCountLabel(tweak.linkedAppIDs.count))" : "\(tweak.name), nivel \(tweak.level), aplicado a \(tweak.linkedAppIDs.count) apps")
                         }
                     }
                 }
@@ -532,7 +551,7 @@ struct BloomBoxMyTweaksView: View {
             .padding(18)
         }
         .background(BloomBoxProfileThemeBackdrop())
-        .navigationTitle("Mis tweaks")
+        .navigationTitle(BloomBoxL10n.t("Mis tweaks"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)
         .task { await catalog.refreshIfNeeded(); reload() }
@@ -545,6 +564,116 @@ struct BloomBoxMyTweaksView: View {
         .sheet(isPresented: $showStore, onDismiss: reload) {
             BloomBoxTweakStore(apps: apps, focusedApp: nil)
                 .environmentObject(sharedModel)
+        }
+    }
+}
+
+private struct BloomDebImportButton: View {
+    let catalogue: [BloomBoxTweakEntry]
+    let didKeep: () -> Void
+    @State private var picking = false
+    @State private var review: BloomDebInspector.Review?
+    @State private var worker: Task<BloomDebInspector.Review, Error>?
+    @State private var message: String?
+    @State private var chosen = ""
+
+    var body: some View {
+        HStack {
+            Button { picking = true } label: {
+                Label(BloomBoxL10n.t("Importar .deb"), systemImage: "shippingbox")
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(worker != nil)
+            .accessibilityIdentifier("bloombox.my-tweaks.deb")
+            if worker != nil {
+                ProgressView()
+                Button(BloomBoxL10n.t("Cancelar")) { worker?.cancel() }
+            }
+        }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: "deb") ?? .data]) { result in
+            do { inspect(try result.get()) }
+            catch { if (error as NSError).code != NSUserCancelledError { message = error.localizedDescription } }
+        }
+        .sheet(item: $review) { package in
+            NavigationView {
+                Form {
+                    Section {
+                        Text(verbatim: package.package).font(.headline)
+                        Text(verbatim: package.version + " · " + package.architecture)
+                        if let deps = package.dependencies {
+                            Text(BloomBoxL10n.t("Dependencias declaradas"))
+                            Text(verbatim: deps).font(.caption)
+                        }
+                    }
+                    Section {
+                        ForEach(package.components) { item in
+                            Button {
+                                chosen = item.name
+                            } label: {
+                                HStack {
+                                    Image(systemName: chosen == item.name ? "checkmark.circle.fill" : "circle")
+                                    Text(verbatim: item.name)
+                                    Spacer()
+                                    Text(ByteCountFormatter.string(fromByteCount: Int64(item.size), countStyle: .file))
+                                        .font(.caption)
+                                }
+                            }
+                        }
+                    }
+                    Section {
+                        Text(BloomBoxL10n.t("Origen sin verificar. Solo se guardará el componente elegido, inactivo. No se instalarán dependencias ni se aplicarán filtros."))
+                            .font(.footnote)
+                        Button(BloomBoxL10n.t("Guardar en Mis tweaks")) {
+                            do {
+                                try BloomBoxInstalledTweaks.keepReviewed(package, name: chosen, catalogue: catalogue)
+                                review = nil
+                                didKeep()
+                            } catch {
+                                review = nil
+                                message = BloomBoxL10n.t("No se guardó el componente. Comprueba el nombre y el espacio disponible.")
+                            }
+                        }.disabled(chosen.isEmpty)
+                        .accessibilityIdentifier("bloombox.my-tweaks.keep")
+                    }
+                }
+                .navigationTitle(BloomBoxL10n.t("Revisar paquete"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(BloomBoxL10n.t("Cancelar")) { review = nil }
+                    }
+                }
+            }.navigationViewStyle(.stack)
+        }
+        .alert(BloomBoxL10n.t("Importar .deb"), isPresented: Binding(
+            get: { message != nil }, set: { if !$0 { message = nil } }
+        )) {
+            Button("OK") { message = nil }
+        } message: { Text(message ?? "") }
+        .onDisappear { worker?.cancel() }
+    }
+
+    private func inspect(_ file: URL) {
+        guard worker == nil else { return }
+        chosen = ""
+        let task = Task.detached(priority: .userInitiated) {
+            let scoped = file.startAccessingSecurityScopedResource()
+            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+            return try BloomDebInspector.inspect(file)
+        }
+        worker = task
+        Task {
+            defer { worker = nil }
+            do {
+                let result = try await task.value
+                if !task.isCancelled { review = result }
+            } catch is CancellationError {
+                return
+            } catch BloomDebInspector.Problem.limit {
+                message = BloomBoxL10n.t("El paquete supera los límites de tamaño o cantidad de archivos.")
+            } catch {
+                message = BloomBoxL10n.t("Paquete no compatible o inseguro. Solo se admiten bibliotecas y frameworks simples de iOS arm64 sin scripts ni enlaces.")
+            }
         }
     }
 }
@@ -568,7 +697,7 @@ private struct BloomBoxMyTweakDetail: View {
     private var activeNames: String {
         let names = apps.filter { tweak.linkedAppIDs.contains(BloomBoxInstalledTweaks.appID($0)) }
             .map(\.displayName)
-        return names.isEmpty ? "ninguna app" : names.joined(separator: ", ")
+        return names.isEmpty ? BloomBoxL10n.t("ninguna app") : names.joined(separator: ", ")
     }
 
     var body: some View {
@@ -582,12 +711,12 @@ private struct BloomBoxMyTweakDetail: View {
                             .background(tweak.tint, in: RoundedRectangle(cornerRadius: 19))
                         VStack(alignment: .leading, spacing: 5) {
                             Text(tweak.name).font(.title2.bold())
-                            Text("Nivel \(tweak.level)")
+                            Text(BloomBoxL10n.isEnglish ? "Level \(tweak.level)" : "Nivel \(tweak.level)")
                                 .font(.caption.bold()).foregroundStyle(tweak.tint)
                         }
                     }
                     Text(tweak.description).foregroundStyle(.secondary)
-                    Text("Versión: \(tweak.version) · \(String(format: "%.1f", Double(tweak.bytes) / 1_000_000)) MB")
+                    Text(BloomBoxL10n.t("Versión") + ": \(tweak.version) · \(String(format: "%.1f", Double(tweak.bytes) / 1_000_000)) MB")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("Aplicar a aplicaciones").font(.headline).padding(.top, 8)
                     VStack(spacing: 0) {
@@ -614,7 +743,7 @@ private struct BloomBoxMyTweakDetail: View {
                                     Spacer(minLength: 5)
                                     Circle().fill(enabled ? Color.green : Color.red)
                                         .frame(width: 9, height: 9)
-                                    Text(enabled ? "Activo" : "Inactivo")
+                                    Text(BloomBoxL10n.t(enabled ? "Activo" : "Inactivo"))
                                         .font(.caption.bold())
                                         .foregroundStyle(enabled ? .green : .red)
                                 }
@@ -630,7 +759,7 @@ private struct BloomBoxMyTweakDetail: View {
                     Text("Los cambios se aplican juntos al tocar Listo. Cierra las apps que vayas a modificar.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if let status {
-                        Label(status, systemImage: "checkmark.circle.fill")
+                        Label(BloomBoxL10n.t(status), systemImage: "checkmark.circle.fill")
                             .font(.footnote).foregroundStyle(.green)
                     }
                     if busy { ProgressView("Aplicando cambios…") }
@@ -689,22 +818,28 @@ private struct BloomBoxMyTweakDetail: View {
             } message: {
                 Text("Este parche puede modificar el comportamiento de la aplicación. ¿Quieres activarlo?")
             }
-            .confirmationDialog("Eliminar \(tweak.name)", isPresented: $showDelete, titleVisibility: .visible) {
+            .confirmationDialog(BloomBoxL10n.isEnglish ? "Delete \(tweak.name)" : "Eliminar \(tweak.name)", isPresented: $showDelete, titleVisibility: .visible) {
                 Button("Eliminar tweak y sus archivos", role: .destructive) {
                     Task { await delete() }
                 }
                 Button("Cancelar", role: .cancel) { }
             } message: {
-                Text(tweak.linkedAppIDs.isEmpty
+                if BloomBoxL10n.isEnglish {
+                    Text(tweak.linkedAppIDs.isEmpty
+                         ? "This tweak is not applied to any apps. Delete it?"
+                         : "Remove this tweak from \(activeNames) and delete the downloaded file?")
+                } else {
+                    Text(tweak.linkedAppIDs.isEmpty
                      ? "Este tweak no está aplicado a ninguna app. ¿Seguro deseas borrarlo?"
                      : "Está aplicado en \(activeNames). ¿Seguro deseas borrarlo? Se quitará de esas apps y se borrará el archivo descargado.")
+                }
             }
             .alert("No se pudo completar", isPresented: Binding(
                 get: { error != nil }, set: { if !$0 { error = nil } }
             )) {
                 Button("Aceptar", role: .cancel) { error = nil }
             } message: {
-                Text(error ?? "")
+                Text(BloomBoxL10n.t(error ?? ""))
             }
             .onAppear { draft = tweak.linkedAppIDs }
         }
@@ -731,7 +866,7 @@ private struct BloomBoxMyTweakDetail: View {
             let latest = BloomBoxInstalledTweaks.list(apps: apps, catalogue: BloomBoxTweakCatalog.shared.entries)
                 .first(where: { $0.id == tweak.id }) ?? tweak
             let count = try await BloomBoxInstalledTweaks.reapply(latest, apps: apps, sharedModel: sharedModel)
-            status = "Tweak reaplicado en \(count) apps. Reinicia las apps afectadas."
+            status = BloomBoxL10n.isEnglish ? "Tweak reapplied to \(appCountLabel(count)). Restart the affected apps." : "Tweak reaplicado en \(count) apps. Reinicia las apps afectadas."
             didChange()
         } catch { self.error = error.localizedDescription; didChange() }
     }
@@ -758,4 +893,9 @@ private struct BloomBoxMyTweakDetail: View {
             dismiss()
         } catch { self.error = error.localizedDescription; didChange() }
     }
+}
+
+
+private func appCountLabel(_ count: Int) -> String {
+    count == 1 ? "1 app" : "\(count) apps"
 }

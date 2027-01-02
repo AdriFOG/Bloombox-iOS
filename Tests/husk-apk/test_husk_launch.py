@@ -49,7 +49,7 @@ husk_menu = home.split("@ViewBuilder private func huskMenu", 1)[1]
 uninstall_action = husk_menu.split('case "uninstall":', 1)[1].split("default:", 1)[0]
 assert 'Button(role: .destructive)' in uninstall_action
 assert "pendingHuskUninstall = game" in uninstall_action
-assert 'Label(englishUI ? "Uninstall app" : "Desinstalar app", systemImage: "trash")' in uninstall_action
+assert 'Label(BloomBoxL10n.pick("Desinstalar app", "Uninstall app", useEnglish: englishUI), systemImage: "trash")' in uninstall_action
 assert "private func uninstallHuskGame(_ game: HuskGame)" in home
 uninstall = home.split("private func uninstallHuskGame(", 1)[1].split("@ViewBuilder private func huskMenu", 1)[0]
 for guardrail in ("!host.isAppRunning", "huskLaunchingKey == nil", "huskStartingGame == nil",

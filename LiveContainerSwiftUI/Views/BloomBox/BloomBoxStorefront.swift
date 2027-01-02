@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 private func storeLocalized(_ spanish: String, _ english: String) -> String {
-    BloomBoxL10n.isEnglish ? english : spanish
+    BloomBoxL10n.pick(spanish, english, useEnglish: BloomBoxL10n.isEnglish)
 }
 
 private extension BBStoreFilter {
@@ -53,6 +53,7 @@ struct BBStorePalette {
 struct BBStoreSave: View {
     let id: String
     var installationStyle = false
+    var coverStyle = false
     @AppStorage("BloomBox.Store.Favorites.v1") private var data = Data()
     private var favorites: Set<String> { BBStoreFavorites.read(data) }
 
@@ -61,6 +62,13 @@ struct BBStoreSave: View {
         Button {
             data = BBStoreFavorites.toggle(id, in: data)
         } label: {
+            if coverStyle {
+                Image(systemName: saved ? "heart.fill" : "heart")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(saved ? Color(red: 1, green: 0.44, blue: 0.55) : .white)
+                    .frame(width: 48, height: 48)
+                    .background(.black.opacity(0.40), in: Circle())
+            } else {
             Label(saved ? storeLocalized(installationStyle ? "Guardado" : "Guardada", "Saved") : storeLocalized("Guardar", "Save"),
                   systemImage: saved ? "heart.fill" : "heart")
                 .font(.subheadline.bold()).padding(.horizontal, 12).frame(minHeight: 46)
@@ -68,8 +76,11 @@ struct BBStoreSave: View {
                     if installationStyle { RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.08)) }
                     else { RoundedRectangle(cornerRadius: 14).fill(.regularMaterial) }
                 }
+            }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(saved ? storeLocalized("Quitar de favoritos", "Remove from favorites") : storeLocalized("Guardar", "Save"))
+        .accessibilityValue(saved ? storeLocalized("Guardado", "Saved") : "")
         .accessibilityIdentifier("store.favorite")
     }
 }
@@ -85,6 +96,7 @@ struct BloomBoxAppStore: View {
     let embedded: Bool
     var minimalInset: CGFloat = 0
     let openSources: () -> Void
+    var externalDirectory: (() -> AnyView)? = nil
     @AppStorage(BBStoreVisibility.bloomKey) private var bloomPreference = true
     @ObservedObject private var builtInGate = BBBuiltInStoreGate.shared
     private var bloomEnabled: Bool { bloomPreference && builtInGate.allows(.bloomBox) }
@@ -93,12 +105,18 @@ struct BloomBoxAppStore: View {
         if let focusedListingID, bloomEnabled {
             curated(.init(focusedListingID: focusedListingID, openSources: openSources))
         } else {
-            BBStoreFront(curated: curated, embedded: embedded, minimalInset: minimalInset, openSources: openSources)
+            BBStoreFront(curated: curated, embedded: embedded, minimalInset: minimalInset, openSources: openSources, externalDirectory: externalDirectory)
         }
     }
 }
 
 struct BBStoreManagement: View {
+    let openSources: () -> Void
+
+    init(openSources: @escaping () -> Void) {
+        self.openSources = openSources
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @ObservedObject private var catalog = BloomBoxAppCatalog.shared
@@ -115,6 +133,8 @@ struct BBStoreManagement: View {
     @State private var communityRevision = 0
     @State private var snapshot = BBStoreRepository.Snapshot(rows: [], state: .unavailable)
     @State private var refreshing = false
+    @State private var unavailable = [UUID]()
+    @State private var inventoryFailed = false
     @State private var removeCandidate: BBSubscription?
     @State private var removingCatalog = false
     @State private var removeFailed = false
@@ -165,8 +185,13 @@ struct BBStoreManagement: View {
         }
         .task { snapshot = await BBStoreRepository.shared.offline() }
         .task(id: communityRevision) {
-            let stores = await BBCommunityCache.shared.list()
-            if !Task.isCancelled { communityStores = stores }
+            do {
+                let result = try await BBCommunityCache.shared.snapshot()
+                guard !Task.isCancelled else { return }
+                communityStores = result.items
+                unavailable = result.unavailable
+                inventoryFailed = false
+            } catch { if !Task.isCancelled { inventoryFailed = true } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
             communityRevision += 1
@@ -188,6 +213,13 @@ struct BBStoreManagement: View {
                  id: "accretion") {
                 builtinIcon("A", color: .blue)
             }.disabled(!accretionAvailable || !externalAccepted)
+            if inventoryFailed {
+                Button(communityText("Reintentar lectura de catálogos", "Retry reading catalogs",
+                                     portuguese: "Tentar ler os catálogos novamente")) { communityRevision += 1 }
+            }
+            ForEach(unavailable, id: \.self) { id in
+                BBUnavailableStoreRow(id: id) { communityRevision += 1 }
+            }
             ForEach(communityStores) { item in
                 let origin = item.source?.host ?? storeLocalized("Local", "Local")
                 card(item.catalog.name,
@@ -284,6 +316,18 @@ struct BBStoreManagement: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
+            Button {
+                dismiss()
+                openSources()
+            } label: {
+                Label(communityText("Fuentes iOS disponibles", "Available iOS sources", portuguese: "Fontes iOS disponíveis"),
+                      systemImage: "plus.rectangle.on.rectangle")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(palette.panel, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("store.manage.externalSources")
             Button(action: refresh) {
                 Group {
                     if refreshing { ProgressView() }
@@ -358,6 +402,7 @@ private struct BBStoreFront: View {
     let embedded: Bool
     let minimalInset: CGFloat
     let openSources: () -> Void
+    var externalDirectory: (() -> AnyView)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -394,6 +439,7 @@ private struct BBStoreFront: View {
     @AppStorage(BBStoreVisibility.pausedKey) private var legacyPaused = Data()
     @AppStorage(BBStoreVisibility.homeOverridesKey) private var homeOverrides = Data()
     @State private var community = false
+    @State private var openSourcesAfterCommunity = false
     @State private var creatingStore = false
     @State private var storeActions = false
     @State private var nextStoreAction: StoreAction?
@@ -407,18 +453,20 @@ private struct BBStoreFront: View {
     @State private var romSelection: BBROMSearchResult?
     @State private var approvedCommunityKeys: Set<String> = []
     @State private var approvedSearchStores: [BBVerifiedDirectory.Store] = []
-    @State private var previewSearchCatalogs: [String: BBSubscription] = [:]
+    @State private var previewSearchCatalogs: [String: BBPreviewLease] = [:]
+    @State private var previewIncomplete = false
+    @State private var previewRetry = 0
     @State private var previewSearchSelection: SearchPreview?
     @State private var previewSearchLimit = 6
     @State private var previewSearchLoading = false
 
-    private struct SearchPreview: Identifiable {
+    private struct SearchPreview: Identifiable, Sendable {
         let source: BBVerifiedDirectory.Store
         let row: BBCommunityListing
         var id: String { source.catalogKey + ":" + row.entry.id }
     }
 
-    private enum UnifiedResult: Identifiable {
+    private enum UnifiedResult: Identifiable, Sendable {
         case builtIn(BBStoreRecord), community(BBCommunityListing), rom(BBROMSearchResult), preview(SearchPreview)
         var id: String {
             switch self {
@@ -448,7 +496,11 @@ private struct BBStoreFront: View {
     }
 
     private var searchPreviewTaskID: [String] {
-        Array(unaddedSearchStores.prefix(previewSearchLimit)).map(\.catalogKey)
+        previewBatch.map(\.catalogKey)
+    }
+
+    private var previewBatch: [BBVerifiedDirectory.Store] {
+        Array(unaddedSearchStores.dropFirst(max(0, previewSearchLimit - 6)).prefix(6))
     }
 
 
@@ -492,7 +544,7 @@ private struct BBStoreFront: View {
     private var discovery: Bool { filter == .all && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var transition: Animation? { reduceMotion ? nil : .easeOut(duration: 0.3) }
 
-    private struct Search: Equatable {
+    private struct Search: Equatable, Sendable {
         let text: String
         let filter: BBStoreFilter
         let reverse: Bool
@@ -523,8 +575,13 @@ private struct BBStoreFront: View {
             .sheet(isPresented: $storeActions, onDismiss: openStoreAction) {
                 storeActionSheet.preferredColorScheme(customScheme)
             }
-            .sheet(isPresented: $community) {
-                if externalAccepted { BBCommunityView().preferredColorScheme(customScheme) }
+            .sheet(isPresented: $community, onDismiss: finishCommunityRoute) {
+                if externalAccepted {
+                    BBCommunityView(openExternalSources: {
+                        openSourcesAfterCommunity = true
+                        community = false
+                    }, externalDirectory: externalDirectory).preferredColorScheme(customScheme)
+                }
             }
             .sheet(isPresented: $creatingStore) { BBStoreStudio().preferredColorScheme(customScheme) }
             .sheet(isPresented: $externalNotice, onDismiss: finishExternalNotice) {
@@ -548,6 +605,7 @@ private struct BBStoreFront: View {
             }
             .onChange(of: externalAccepted) { accepted in
                 if !accepted {
+                    openSourcesAfterCommunity = false
                     community = false; communitySelection = nil; romSelection = nil; addedStoreSelection = nil; approvedCommunityKeys = []
                     approvedSearchStores = []; previewSearchCatalogs = [:]; previewSearchSelection = nil
                 }
@@ -614,9 +672,17 @@ private struct BBStoreFront: View {
             }
             .task(id: minimalTabVisible ? search : nil) {
                 let request = search
-                guard minimalTabVisible, appliedSearch != request else { return }
+                guard minimalTabVisible, appliedSearch != request || searching else { return }
                 await runSearch(request)
             }
+    }
+
+    private func finishCommunityRoute() {
+        let shouldOpen = openSourcesAfterCommunity
+        openSourcesAfterCommunity = false
+        guard shouldOpen, externalAccepted else { return }
+        if !embedded { dismiss() }
+        openSources()
     }
 
     private func openStoreAction() {
@@ -743,10 +809,10 @@ private struct BBStoreFront: View {
         if !request.text.isEmpty { try? await Task.sleep(nanoseconds: 140_000_000) }
         guard !Task.isCancelled else { return }
         let current = index
-        let found = await Task.detached(priority: .userInitiated) {
+        guard let found = try? await BBStoreWork.run(priority: .userInitiated, {
             current.results(request.text, filter: request.filter,
                             favorites: BBStoreFavorites.read(request.favorites), reverse: request.reverse)
-        }.value
+        }) else { return }
         guard !Task.isCancelled, minimalTabVisible, request == search else { return }
         appliedSearch = request
         results = found
@@ -756,6 +822,7 @@ private struct BBStoreFront: View {
 
     private var storeWithROMSearch: some View {
         store
+            .task(id: catalogQuery) { await refreshMatches() }
             .sheet(item: $romSelection) { result in
                 if enabledCommunityStores.contains(where: { $0.id == result.item.id }) {
                     BBCommunityDetail(item: result.item, focusedEntryID: result.entry.id,
@@ -781,10 +848,15 @@ private struct BBStoreFront: View {
             .onChange(of: hasSearchText) { searching in
                 if !searching { previewSearchLimit = 6 }
             }
-            .task(id: minimalTabVisible ? searchPreviewTaskID : nil) {
-                guard minimalTabVisible else { return }
+            .task(id: minimalTabVisible ? searchPreviewTaskID + [String(previewRetry)] : nil) {
+                guard minimalTabVisible else { clearSearchPreviews(); return }
+                if previewSearchLimit > 6 && previewBatch.isEmpty {
+                    previewSearchLimit = 6
+                    return
+                }
                 await loadSearchPreviews()
             }
+            .onDisappear { clearSearchPreviews() }
             .sheet(item: $previewSearchSelection) { hit in
                 if externalAccepted && approvedCommunityKeys.contains(hit.source.catalogKey) {
                     BBCommunityDetail(item: hit.row.store, focusedEntryID: hit.row.entry.id,
@@ -803,21 +875,38 @@ private struct BBStoreFront: View {
         if let hit = previewSearchSelection, !keys.contains(hit.source.catalogKey) { previewSearchSelection = nil }
     }
 
+    @MainActor private func clearSearchPreviews() {
+        previewSearchCatalogs.removeAll()
+        previewSearchLoading = false
+        previewIncomplete = false
+        matches = nil
+    }
+
     @MainActor private func loadSearchPreviews() async {
         // New batches are user-initiated; never refetch every earlier store on "more".
-        let sources = Array(unaddedSearchStores.dropFirst(max(0, previewSearchLimit - 6)).prefix(6))
+        let sources = previewBatch
+        let keys = Set(searchPreviewTaskID)
+        if previewSearchCatalogs.keys.contains(where: { !keys.contains($0) }) { matches = nil }
+        previewSearchCatalogs = previewSearchCatalogs.filter { keys.contains($0.key) }
+        previewIncomplete = false
         guard !sources.isEmpty else { previewSearchLoading = false; return }
         previewSearchLoading = true
         defer { if !Task.isCancelled { previewSearchLoading = false } }
         for source in sources {
             guard !Task.isCancelled, externalAccepted else { return }
-            if let cached = previewSearchCatalogs[source.catalogKey],
+            if let cached = previewSearchCatalogs[source.catalogKey]?.item,
                Date().timeIntervalSince(cached.saved) < 300 { continue }
             // Only load a bounded batch while searching. Additional batches require a tap.
             guard let item = try? await BBVerifiedDirectory.shared.catalog(source, preview: previewSearchLimit == 6),
                   !Task.isCancelled, externalAccepted, approvedCommunityKeys.contains(source.catalogKey)
-            else { continue }
-            previewSearchCatalogs[source.catalogKey] = item
+            else {
+                if !Task.isCancelled { previewIncomplete = true }
+                continue
+            }
+            guard searchPreviewTaskID.contains(source.catalogKey) else { return }
+            previewSearchCatalogs[source.catalogKey] = nil
+            guard let lease = BBPreviewLease(item) else { previewIncomplete = true; continue }
+            previewSearchCatalogs[source.catalogKey] = lease
         }
     }
 
@@ -836,8 +925,10 @@ private struct BBStoreFront: View {
     }
 
     private var store: some View {
-        let communityRows = hasSearchText && filter == .all ? BBCommunityListing.matching(enabledCommunityStores, query: query, reverse: reverse) : []
-        let romRows = hasSearchText && searchingROMs ? BBROMSearchResult.matching(query, activeStores: enabledCommunityStores) : []
+        var previous = matches?.key
+        previous?.pageSize = limit
+        let current = previous == catalogQuery ? matches : nil
+        let communityRows = current?.favorites ?? []
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
@@ -847,7 +938,7 @@ private struct BBStoreFront: View {
                     sources
                     chips
                     if hasSearchText {
-                        unifiedSearch(communityRows, roms: romRows)
+                        unifiedSearch(current?.rows ?? [], total: current?.total ?? 0, loading: current == nil)
                     } else if discovery {
                         BBVerifiedHomeHighlights(hiddenCatalogs: hiddenRadarHighlightKeys) { id in
                             AnyView(curated(.init(focusedListingID: id, openSources: openSources))
@@ -855,17 +946,26 @@ private struct BBStoreFront: View {
                         }
                         if externalAccepted && !addedStoreShelfItems.isEmpty { addedStoresShelf }
                     }
+                    if !hasSearchText && filter == .favorites && !communityRows.isEmpty {
+                        ForEach(communityRows.prefix(limit)) { row in
+                            Button { communitySelection = row } label: { BBCommunityListingLabel(row: row) }
+                        }
+                        if (current?.total ?? 0) > limit {
+                            Button(storeLocalized("Ver más resultados", "Show more results")) { limit += 48 }
+                                .frame(minHeight: 44)
+                        }
+                    }
                     if discovery && (bloomEnabled || accretionEnabled) {
                         hero { withAnimation(transition) { proxy.scrollTo("store.grid", anchor: .top) } }
                         if bloomEnabled && !highlights.isEmpty { featured }
                     }
                     if !hasSearchText && (bloomEnabled || accretionEnabled) {
                         gridHeader.id("store.grid")
-                        VStack(spacing: 12) { grid() }
+                        VStack(spacing: 12) { grid(hasCommunityFavorites: filter == .favorites && !communityRows.isEmpty) }
                             .id(filter)
                             .transition(.opacity)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: filter)
-                    } else if !hasSearchText {
+                    } else if !hasSearchText && communityRows.isEmpty {
                         Text(enabledCommunityStores.isEmpty ?
                              storeLocalized("Activa un catálogo en Mis catálogos para ver sus apps.",
                                             "Enable a catalog in My catalogs to see its apps.") :
@@ -983,7 +1083,7 @@ private struct BBStoreFront: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                if accretionEnabled { Text("\(index.externalCount) apps").font(.subheadline.bold()) }
+                if accretionEnabled { Text(BloomBoxL10n.isEnglish && index.externalCount == 1 ? "1 app" : "\(index.externalCount) apps").font(.subheadline.bold()) }
                 Text(status).font(.caption).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
@@ -1138,30 +1238,109 @@ private struct BBStoreFront: View {
         }.accessibilityIdentifier("store.myStores")
     }
 
-    private func unifiedSearch(_ community: [BBCommunityListing], roms: [BBROMSearchResult]) -> some View {
-        let previews: [UnifiedResult] = unaddedSearchStores.prefix(previewSearchLimit).flatMap { source -> [UnifiedResult] in
-            guard let item = previewSearchCatalogs[source.catalogKey] else { return [] }
-            let rows: [BBCommunityListing]
-            if item.catalog.isROMStore {
-                rows = BBROMSearchResult.matching(query, activeStores: [item]).map {
-                    BBCommunityListing(store: $0.item, entry: $0.entry)
+    // Keep the interactive search and favorites paths off the UI thread.
+    // Never display a snapshot after its source, approval, filters or consent change.
+    private struct CatalogQuery: Equatable, Sendable {
+        let search: Search
+        let enabled: [UUID]
+        let saved: [Date]
+        let previews: [String]
+        let previewIDs: [UUID]
+        var pageSize: Int
+        let applied: Search?
+        let searching, bloom, accretion, accepted: Bool
+    }
+    private struct CatalogMatches: Sendable {
+        let key: CatalogQuery
+        let total: Int
+        let favorites: [BBCommunityListing]
+        let rows: [UnifiedResult]
+    }
+    @State private var matches: CatalogMatches?
+    private var catalogQuery: CatalogQuery? {
+        guard minimalTabVisible, hasSearchText || filter == .favorites else { return nil }
+        let stores = enabledCommunityStores
+        let keys = searchPreviewTaskID
+        return CatalogQuery(search: search, enabled: stores.map(\.id), saved: stores.map(\.saved),
+                            previews: keys, previewIDs: keys.compactMap { previewSearchCatalogs[$0]?.item.id }, pageSize: limit,
+                            applied: appliedSearch, searching: searching, bloom: bloomEnabled,
+                            accretion: accretionEnabled, accepted: externalAccepted)
+    }
+
+    @MainActor private func refreshMatches() async {
+        guard let request = catalogQuery else { matches = nil; return }
+        guard !request.searching, request.applied == request.search else { return }
+        let enabledCommunityStores = self.enabledCommunityStores
+        let previews = previewBatch
+        let leases = previewSearchCatalogs
+        let visibleResults = self.visibleResults
+        let hasSearchText = self.hasSearchText
+        let searchingROMs = self.searchingROMs
+        let next = try? await BBStoreWork.run(priority: .userInitiated) { () throws -> CatalogMatches in
+            let query = request.search.text
+            let filter = request.search.filter
+            let favoriteIDs = BBStoreFavorites.read(request.search.favorites)
+            var prefix = BBSearchPrefix(limit: request.pageSize, reverse: request.search.reverse)
+            var stores = [UUID: BBSubscription]()
+            var origins = [UUID: BBVerifiedDirectory.Store]()
+            func add(_ store: BBSubscription, _ offset: Int) {
+                let entry = store.catalog.apps[offset]
+                let id: String
+                if let origin = origins[store.id] {
+                    id = "preview:" + origin.catalogKey + ":" + entry.id
+                } else {
+                    id = (store.catalog.isROMStore ? "rom:" : "community:") + store.id.uuidString + ":" + entry.id
+                    if filter == .favorites && !favoriteIDs.contains(id) { return }
                 }
-            } else {
-                rows = BBCommunityListing.matching([item], query: query)
+                prefix.add(.init(id: id, title: entry.name, source: store.id, offset: offset))
             }
-            return rows.map { UnifiedResult.preview(SearchPreview(source: source, row: $0)) }
+            for item in enabledCommunityStores { stores[item.id] = item }
+            if (filter == .favorites && !favoriteIDs.isEmpty) || (hasSearchText && filter == .all) {
+                BBCommunityListing.matching(enabledCommunityStores, query: query, visit: add)
+            }
+            if hasSearchText {
+                if searchingROMs {
+                    BBROMSearchResult.matching(query, activeStores: enabledCommunityStores, visit: add)
+                }
+                for source in previews {
+                    try Task.checkCancellation()
+                    guard let item = leases[source.catalogKey]?.item else { continue }
+                    stores[item.id] = item
+                    origins[item.id] = source
+                    if item.catalog.isROMStore {
+                        BBROMSearchResult.matching(query, activeStores: [item], visit: add)
+                    } else {
+                        BBCommunityListing.matching([item], query: query, visit: add)
+                    }
+                }
+                for (offset, item) in visibleResults.enumerated() {
+                    try Task.checkCancellation()
+                    prefix.add(.init(id: "builtin:" + item.id, title: item.title, source: nil, offset: offset))
+                }
+            }
+            var rows = [UnifiedResult]()
+            var favorites = [BBCommunityListing]()
+            for hit in try prefix.ordered() {
+                try Task.checkCancellation()
+                guard let id = hit.source else { rows.append(.builtIn(visibleResults[hit.offset])); continue }
+                guard let store = stores[id] else { continue }
+                let row = BBCommunityListing(store: store, entry: store.catalog.apps[hit.offset])
+                if !hasSearchText { favorites.append(row) }
+                else if let origin = origins[id] { rows.append(.preview(SearchPreview(source: origin, row: row))) }
+                else if store.catalog.isROMStore, let rom = BBROMSearchResult.row(store, offset: hit.offset) {
+                    rows.append(.rom(rom))
+                } else { rows.append(.community(row)) }
+            }
+            return CatalogMatches(key: request, total: prefix.total, favorites: favorites, rows: rows)
         }
-        // During the index debounce don't mix the previous query's hits into this query.
-        let builtIn = searching ? [] : visibleResults.map(UnifiedResult.builtIn)
-        let added = community.map(UnifiedResult.community) + roms.map(UnifiedResult.rom)
-        let results = (builtIn + added + previews).sorted { lhs, rhs in
-            let order = lhs.title.localizedStandardCompare(rhs.title)
-            if order == .orderedSame { return lhs.id < rhs.id }
-            return reverse ? order == .orderedDescending : order == .orderedAscending
-        }
+        guard !Task.isCancelled, request == catalogQuery else { return }
+        matches = next
+    }
+
+    private func unifiedSearch(_ results: [UnifiedResult], total: Int, loading: Bool) -> some View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(storeLocalized("Resultados", "Results") + " · " + String(results.count)).font(.title3.bold())
+                Text(storeLocalized("Resultados", "Results") + " · " + String(total)).font(.title3.bold())
                 Spacer()
                 Button { reverse.toggle() } label: {
                     Label(reverse ? "Z–A" : "A–Z", systemImage: "arrow.up.arrow.down")
@@ -1189,31 +1368,50 @@ private struct BBStoreFront: View {
                     }
                 }
             }
-            if searching || previewSearchLoading { ProgressView().frame(maxWidth: .infinity) }
-            if !searching && !previewSearchLoading && results.isEmpty {
+            if loading || searching || previewSearchLoading { ProgressView().frame(maxWidth: .infinity) }
+            if !loading && !searching && !previewSearchLoading && results.isEmpty {
                 Text(storeLocalized("Sin resultados en los catálogos cargados.", "No results in the loaded catalogs."))
                     .foregroundStyle(.secondary).padding(.vertical, 14)
             }
-            if results.count > limit {
+            if total > limit {
                 Button { limit += 48 } label: {
                     Text(storeLocalized("Ver más resultados", "Show more results")).font(.subheadline.bold())
                 }
             }
+            if previewIncomplete && !previewSearchLoading {
+                Button(communityText("Reintentar tiendas pendientes", "Retry missing stores",
+                                     portuguese: "Tentar lojas pendentes novamente")) { previewRetry += 1 }
+            }
+            if unaddedSearchStores.count > 6, !previewBatch.isEmpty {
+                let first = previewSearchLimit - 5
+                let last = first + previewBatch.count - 1
+                Text(communityText("Tiendas en vista previa", "Stores in preview", portuguese: "Lojas em prévia")
+                     + " · " + String(first) + "–" + String(last) + " / " + String(unaddedSearchStores.count))
+                    .font(.caption)
+            }
+            if previewSearchLimit > 6 {
+                Button(communityText("Tiendas anteriores", "Previous stores", portuguese: "Lojas anteriores")) {
+                    previewSearchLimit -= 6
+                    limit = 48
+                }
+            }
             if unaddedSearchStores.count > previewSearchLimit {
-                Button { previewSearchLimit += 6 } label: {
+                Button { previewSearchLimit += 6; limit = 48 } label: {
                     Text(storeLocalized("Buscar en más tiendas aprobadas", "Search more approved stores")).font(.subheadline.bold())
                 }.disabled(previewSearchLoading)
             }
         }.accessibilityIdentifier("store.unifiedSearch")
     }
 
-    @ViewBuilder private func grid() -> some View {
+    @ViewBuilder private func grid(hasCommunityFavorites: Bool = false) -> some View {
         let rows = visibleResults
         if searching || (accretionEnabled && loading && rows.isEmpty) {
             ProgressView().frame(maxWidth: .infinity)
         } else if rows.isEmpty {
-            Text(storeLocalized("Sin resultados. Prueba otra categoría.", "No results. Try another category."))
-                .foregroundStyle(.secondary).padding(.vertical, 20)
+            if !hasCommunityFavorites {
+                Text(storeLocalized("Sin resultados. Prueba otra categoría.", "No results. Try another category."))
+                    .foregroundStyle(.secondary).padding(.vertical, 20)
+            }
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 134, maximum: 218), spacing: 12)], spacing: 12) {
                 ForEach(rows.prefix(limit)) { item in
@@ -1267,8 +1465,8 @@ struct BBExternalDetails: View {
     }
 
     private var warning: String {
-        storeLocalized("Accretion · Origen externo sin verificar. BloomBox no revisó el código ni se hace responsable del funcionamiento. Una app no confiable puede poner en riesgo tus datos.",
-                       "Accretion · Unverified external source. BloomBox has not reviewed the code and takes no responsibility for its operation. Untrusted apps can put your data at risk.")
+        storeLocalized("Origen externo sin verificar. BloomBox no revisó el código ni se hace responsable del funcionamiento. Una app no confiable puede poner en riesgo tus datos.",
+                       "Unverified external source. BloomBox has not reviewed the code and takes no responsibility for its operation. Untrusted apps can put your data at risk.")
     }
 
     @MainActor private func proceed(_ target: URL) async {
@@ -1307,7 +1505,6 @@ struct BBExternalDetails: View {
     @State private var originSelection: String?
     @State private var detailBackdrop = BBInstallationArtworkColor.fallback
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.bbMiniImport) private var miniImporter
     @State private var miniRequest: BBMiniDownloadRequest?
     @State private var confirm = false
@@ -1316,25 +1513,37 @@ struct BBExternalDetails: View {
 
     private func close() { if let closeSheet { closeSheet() } else { dismiss() } }
 
+    private var browserAction: (() -> Void)? {
+        guard allowed, miniImporter != nil, item.origin?.host != nil else { return nil }
+        return {
+            requestedInstall = false
+            confirm = true
+        }
+    }
+
     var body: some View {
         BBInstallationPresentation(title: item.title, author: item.author, iconURL: item.icon,
-                                   close: close, onBackdropChange: { detailBackdrop = $0 }) {
+                                   close: close, onBackdropChange: { detailBackdrop = $0 },
+                                   appHeader: BBAppDetailHeader(category: item.categoryName, version: item.version ?? "—",
+                                       status: storeLocalized("Sin probar", "Untested"),
+                                       source: storeLocalized("Externo", "External"), favoriteID: allowed ? item.id : nil,
+                                       openDownload: browserAction, downloadBusy: checking || miniRequest != nil)) {
+                if allowed, let target = item.origin, let host = target.host,
+                   miniImporter != nil && BBPublicFetch.valid(target) && item.publisherDigest != "invalid" {
+                    BBInstallSlide(domain: host, installationStyle: true, detailStyle: true, busy: checking || miniRequest != nil) {
+                        requestedInstall = true
+                        confirm = true
+                    }
+                    .disabled(checking)
+                }
                 BBInstallationOrigin(name: "Accretion", subtitle: storeLocalized("Tienda externa", "External store") +
                                      (sourceCount.map { " · \($0) apps" } ?? ""),
-                                     canOpen: offersOriginNavigation && allowed, action: { originPresented = true }) {
+                                     canOpen: offersOriginNavigation && allowed, action: { originPresented = true }, appDetailStyle: true) {
                     Image(systemName: "square.stack.3d.up.fill")
                 }.accessibilityIdentifier("store.external.origin")
-                HStack(alignment: .top, spacing: 8) {
-                    BBInstallationChip(value: item.version ?? "—", label: storeLocalized("Versión", "Version"))
-                    BBInstallationChip(value: item.categoryName, label: storeLocalized("Categoría", "Category"))
-                    BBInstallationChip(value: storeLocalized("Sin probar", "Untested"), label: storeLocalized("Estado", "Status"))
-                }
-                if allowed { externalActions }
-                if !allowed || item.origin?.host == nil {
-                    Label(warning, systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote).foregroundStyle(Color.orange).padding(14)
-                        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
-                }
+                if allowed, let host = item.origin?.host { BBAppDetailDomain(host: host) }
+                BBAppDetailWarning(message: warning)
+                if allowed { externalReviewActions }
                 if allowed && !item.screenshots.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: 12) {
@@ -1394,53 +1603,20 @@ struct BBExternalDetails: View {
         }
     }
 
-    @ViewBuilder private var externalActions: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            if let target = item.origin, let host = target.host {
-                Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote).foregroundStyle(Color.orange)
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
-                if miniImporter != nil && BBPublicFetch.valid(target) && item.publisherDigest != "invalid" {
-                    BBInstallSlide(domain: host, installationStyle: true, busy: checking || miniRequest != nil) {
-                        requestedInstall = true
-                        confirm = true
-                    }
-                    .disabled(checking)
-                }
-                if miniImporter != nil {
-                    HStack {
-                        BBStoreSave(id: item.id, installationStyle: true)
-                        Spacer()
-                        Button {
-                            requestedInstall = false
-                            confirm = true
-                        } label: {
-                            Label(storeLocalized("Ver descarga", "View download"), systemImage: "arrow.up.right")
-                                .font(.subheadline.bold()).frame(minHeight: 44)
-                        }
-                        .disabled(checking)
-                        .accessibilityIdentifier("store.external.confirm")
-                    }
-                    if approved == nil && BBPackage.isReviewCandidate(target) {
-                        DisclosureGroup(storeLocalized("Solo revisar sin instalar", "Review without installing")) {
-                            BBPackageReview(target: target, source: "Accretion", expectedBundle: item.bundle,
-                                            publisherHash: item.publisherDigest, snapshotID: item.id, builtInSource: .accretion)
-                        }.font(.caption)
-                    }
-                }
-            } else { BBStoreSave(id: item.id, installationStyle: true) }
-            if failed || item.origin == nil {
-                Text(storeLocalized("Enlace de origen no disponible.", "Source link unavailable."))
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
+    @ViewBuilder private var externalReviewActions: some View {
+        if let target = item.origin, target.host != nil, miniImporter != nil,
+           approved == nil && BBPackage.isReviewCandidate(target) {
+            DisclosureGroup(storeLocalized("Solo revisar sin instalar", "Review without installing")) {
+                BBPackageReview(target: target, source: "Accretion", expectedBundle: item.bundle,
+                                publisherHash: item.publisherDigest, snapshotID: item.id, builtInSource: .accretion)
+            }.font(.caption)
+        }
+        if failed || item.origin == nil {
+            Text(storeLocalized("Enlace de origen no disponible.", "Source link unavailable."))
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 
-    private func metric(_ value: String, _ label: String) -> some View {
-        BBStoreDetailMetric(value: value, label: label, palette: palette)
-    }
 }
 
 struct BBStoreDetailMetric: View {
@@ -1754,6 +1930,67 @@ private enum BBInstallationArtworkColor {
         return cache
     }()
 
+    private static let accentCache: NSCache<NSObject, UIColor> = {
+        let cache = NSCache<NSObject, UIColor>()
+        cache.countLimit = 128
+        return cache
+    }()
+
+    static func accent(for image: UIImage?, key: NSObject) -> UIColor {
+        if let cached = accentCache.object(forKey: key) { return cached }
+        guard let image = image?.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return fallback }
+        let side = 32
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drew = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side,
+                bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
+                bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.interpolationQuality = .medium
+            context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(side), height: CGFloat(side)))
+            return true
+        }
+        guard drew else { return fallback }
+        var weight = 0.0, red = 0.0, green = 0.0, blue = 0.0
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let alpha = Double(pixels[index + 3])
+            guard alpha >= 128 else { continue }
+            let r = min(1, Double(pixels[index]) / alpha)
+            let g = min(1, Double(pixels[index + 1]) / alpha)
+            let b = min(1, Double(pixels[index + 2]) / alpha)
+            let high = max(r, max(g, b)), low = min(r, min(g, b))
+            let chroma = high - low
+            guard chroma >= 0.12, high >= 0.12 else { continue }
+            let relevance = chroma * chroma * chroma * alpha / 255
+            weight += relevance
+            red += r * relevance; green += g * relevance; blue += b * relevance
+        }
+        guard weight > 0 else {
+            accentCache.setObject(fallback, forKey: key)
+            return fallback
+        }
+        let r = red / weight, g = green / weight, b = blue / weight
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        func contrasts(_ scale: Double) -> Bool {
+            let luminance = 0.2126 * linear(r * scale) + 0.7152 * linear(g * scale) + 0.0722 * linear(b * scale)
+            return 1.05 / (luminance + 0.05) >= 4.5
+        }
+        var scale = 1.0
+        if !contrasts(scale) {
+            var low = 0.0, high = 1.0
+            for _ in 0..<16 {
+                let middle = (low + high) / 2
+                if contrasts(middle) { low = middle } else { high = middle }
+            }
+            scale = low
+        }
+        let color = UIColor(red: CGFloat(r * scale), green: CGFloat(g * scale), blue: CGFloat(b * scale), alpha: 1)
+        accentCache.setObject(color, forKey: key)
+        return color
+    }
+
     static func color(for image: UIImage?, key: NSObject) -> UIColor {
         if let hit = cache.object(forKey: key) { return hit }
         guard let cg = image?.cgImage else { return fallback }
@@ -1824,12 +2061,18 @@ struct BBInstallationOrigin<Icon: View>: View {
     let subtitle: String
     let canOpen: Bool
     let action: () -> Void
+    var appDetailStyle = false
     @ViewBuilder let icon: () -> Icon
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                icon().frame(width: 42, height: 42)
-                    .background(Color.white.opacity(0.08), in: Circle())
+                Group {
+                    if appDetailStyle { Image(systemName: "square.stack.3d.up").font(.system(size: 20)) }
+                    else { icon() }
+                }
+                    .frame(width: appDetailStyle ? 40 : 42, height: appDetailStyle ? 40 : 42)
+                    .background(Color.white.opacity(appDetailStyle ? 0.12 : 0.08), in: Circle())
+                    .accessibilityHidden(true)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.headline)
@@ -1837,13 +2080,66 @@ struct BBInstallationOrigin<Icon: View>: View {
                 }
                 Spacer()
                 if canOpen {
-                    Text(storeLocalized("Catálogo", "Catalog")).font(.caption.weight(.medium))
+                    Text(storeLocalized("Catálogo", "Catalog"))
+                        .font((appDetailStyle ? Font.subheadline : .caption).weight(.medium))
                     Image(systemName: "chevron.right").font(.caption.bold())
                 }
             }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 20))
+            .padding(.horizontal, appDetailStyle ? 12 : 14)
+            .padding(.vertical, appDetailStyle ? 8 : 14)
+            .frame(maxWidth: .infinity, minHeight: appDetailStyle ? 64 : nil, alignment: .leading)
+            .background(appDetailStyle ? Color.black.opacity(0.38) : Color.white.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: appDetailStyle ? 22 : 20))
+            .overlay {
+                if appDetailStyle {
+                    RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.08)).allowsHitTesting(false)
+                }
+            }
         }.disabled(!canOpen).buttonStyle(.plain)
+    }
+}
+
+// App-only storefront layout. ROMs keep their existing presentation.
+struct BBAppDetailHeader {
+    let category: String
+    let version: String
+    let status: String
+    let source: String
+    var favoriteID: String? = nil
+    var openDownload: (() -> Void)? = nil
+    var downloadBusy = false
+}
+
+private struct BBAppDetailSheetCorners: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(UIBezierPath(roundedRect: rect, byRoundingCorners: [.topLeft, .topRight],
+                          cornerRadii: CGSize(width: 32, height: 32)).cgPath)
+    }
+}
+
+struct BBAppDetailDomain: View {
+    let host: String
+    var body: some View {
+        Label(host, systemImage: "link")
+            .font(.subheadline)
+            .foregroundStyle(Color(white: 0.75))
+            .frame(minHeight: 24)
+            .padding(.leading, 8)
+            .textSelection(.enabled)
+    }
+}
+
+struct BBAppDetailWarning: View {
+    let message: String
+    var body: some View {
+        Label(message, systemImage: "exclamationmark.triangle")
+            .font(.footnote)
+            .foregroundStyle(Color(red: 240.0 / 255, green: 162.0 / 255, blue: 74.0 / 255))
+            .padding(.vertical, 12).padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(red: 38.0 / 255, green: 26.0 / 255, blue: 12.0 / 255),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .accessibilityElement(children: .combine)
     }
 }
 
@@ -1855,10 +2151,12 @@ struct BBInstallationPresentation<Content: View>: View {
     var fallbackSymbol = "app.dashed"
     let close: () -> Void
     var onBackdropChange: ((UIColor) -> Void)? = nil
+    var appHeader: BBAppDetailHeader? = nil
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var artwork: UIImage?
     @State private var backdrop = BBInstallationArtworkColor.fallback
+    @State private var accent = BBInstallationArtworkColor.fallback
 
     private var heroTint: Color {
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
@@ -1871,7 +2169,7 @@ struct BBInstallationPresentation<Content: View>: View {
         return (iconURL?.absoluteString ?? "missing") as NSString
     }
 
-    var body: some View {
+    private var legacyDetail: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 BBInstallationHeading(title: title, close: close)
@@ -1894,11 +2192,161 @@ struct BBInstallationPresentation<Content: View>: View {
                 content()
             }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
         }
+    }
+
+    private func appDetail(_ header: BBAppDetailHeader) -> some View {
+        ScrollView {
+            VStack(spacing: -40) {
+                appCover(header)
+                VStack(alignment: .leading, spacing: 14) {
+                    appTitle(header.category)
+                    HStack(alignment: .top, spacing: 8) {
+                        appMetric(header.version, storeLocalized("Versión", "Version"), "tag")
+                        appMetric(header.status, storeLocalized("Estado", "Status"), "shield")
+                        appMetric(header.source, storeLocalized("Origen", "Source"), "globe")
+                    }
+                    .padding(.horizontal, 6)
+                    content()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 26).padding(.bottom, 28)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    let shape = BBAppDetailSheetCorners()
+                    shape.fill(LinearGradient(stops: [
+                        .init(color: sheetTint, location: 0),
+                        .init(color: Self.sheetBase, location: 0.62),
+                        .init(color: Self.sheetBase, location: 1)
+                    ], startPoint: .top, endPoint: .bottom))
+                    .overlay(alignment: .top) {
+                        shape.stroke(Color.white.opacity(0.14), lineWidth: 2)
+                            .mask(alignment: .top) {
+                                LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 35).frame(maxHeight: .infinity, alignment: .top)
+                            }
+                            .clipShape(shape)
+                    }
+                }
+                .overlay(alignment: .top) {
+                    Capsule().fill(Color.white.opacity(0.55)).frame(width: 56, height: 4)
+                        .padding(.top, 8).accessibilityHidden(true).allowsHitTesting(false)
+                }
+                .zIndex(1)
+            }
+        }
+    }
+
+    private static var sheetBase: Color { Color(red: 11.0 / 255, green: 9.0 / 255, blue: 9.0 / 255) }
+
+    private var sheetTint: Color {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard accent.getRed(&r, green: &g, blue: &b, alpha: &a) else { return Self.sheetBase }
+        return Color(red: Double(r) * 0.62 + (11.0 / 255) * 0.38,
+                     green: Double(g) * 0.62 + (9.0 / 255) * 0.38,
+                     blue: Double(b) * 0.62 + (9.0 / 255) * 0.38)
+    }
+
+    private func appCover(_ header: BBAppDetailHeader) -> some View {
+        GeometryReader { proxy in
+            let artSize = max(720, proxy.size.width)
+            let tint = Color(uiColor: accent)
+            ZStack(alignment: .top) {
+                Self.sheetBase
+                if let artwork {
+                    Image(uiImage: artwork).resizable().scaledToFill()
+                        .frame(width: artSize, height: artSize)
+                        .clipped().saturation(1.1).blur(radius: 8)
+                        .position(x: proxy.size.width / 2, y: 185)
+                        .accessibilityHidden(true)
+                }
+                LinearGradient(stops: [.init(color: tint.opacity(0.60), location: 0),
+                                       .init(color: tint.opacity(0.42), location: 0.55),
+                                       .init(color: tint.opacity(0.75), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 140)
+                Group {
+                    if let artwork { Image(uiImage: artwork).resizable().scaledToFill() }
+                    else { Image(systemName: fallbackSymbol).resizable().scaledToFit().padding(38) }
+                }
+                .frame(width: 168, height: 168)
+                .background(tint, in: RoundedRectangle(cornerRadius: 38, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
+                .shadow(color: .black.opacity(0.55), radius: 28, x: 0, y: 14)
+                .position(x: proxy.size.width / 2, y: 190)
+                .accessibilityHidden(true)
+                HStack(spacing: 8) {
+                    coverButton("chevron.left", storeLocalized("Volver", "Back"), action: close)
+                    Spacer()
+                    if let open = header.openDownload {
+                        coverButton("arrow.up.right", storeLocalized("Ver descarga en el navegador", "View download in browser"), action: open)
+                            .disabled(header.downloadBusy)
+                            .accessibilityIdentifier("store.detail.browser")
+                    }
+                    if let id = header.favoriteID {
+                        BBStoreSave(id: id, installationStyle: true, coverStyle: true)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 24)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+        }
+        .frame(height: 420)
+    }
+
+    private func coverButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 20, weight: .semibold))
+                .frame(width: 48, height: 48)
+                .background(.black.opacity(0.40), in: Circle())
+        }
+        .accessibilityLabel(label)
+    }
+
+    private func appTitle(_ category: String) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(author.isEmpty ? storeLocalized("Desarrollador desconocido", "Unknown developer") : author)
+                    .font(.subheadline).foregroundStyle(Color(white: 0.77))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            Text(category).font(.system(size: 14)).lineLimit(2)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
+                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.35)) }
+        }
+        .padding(.horizontal, 6)
+    }
+
+    private func appMetric(_ value: String, _ label: String, _ symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(value, systemImage: symbol).font(.system(size: 16, weight: .medium))
+                .lineLimit(2).minimumScaleFactor(0.8)
+            Text(label).font(.footnote).foregroundStyle(Color(white: 0.75))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    var body: some View {
+        Group {
+            if let appHeader { appDetail(appHeader).environment(\.colorScheme, .dark) }
+            else { legacyDetail }
+        }
         .foregroundStyle(.white).buttonStyle(.plain).tint(.white)
         .background {
+            if appHeader != nil { Self.sheetBase.ignoresSafeArea() }
+            else {
             LinearGradient(stops: [.init(color: Color(uiColor: backdrop), location: 0),
                                    .init(color: .black, location: 0.65)],
                            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            }
         }
         .preferredColorScheme(.dark)
         .presentationDragIndicator(.hidden)
@@ -1912,7 +2360,11 @@ struct BBInstallationPresentation<Content: View>: View {
             guard !Task.isCancelled else { return }
             artwork = loaded
             let color = BBInstallationArtworkColor.color(for: loaded, key: artworkKey)
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { backdrop = color }
+            let nextAccent = appHeader == nil ? nil : BBInstallationArtworkColor.accent(for: loaded, key: artworkKey)
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) {
+                backdrop = color
+                if let nextAccent { accent = nextAccent }
+            }
             onBackdropChange?(color)
         }
     }

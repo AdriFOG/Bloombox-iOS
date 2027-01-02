@@ -25,7 +25,7 @@ struct BloomBoxWizardWelcomeView: View {
     private var isSpanish: Bool {
         switch selected {
         case .spanish: return true
-        case .english: return false
+        case .english, .brazilian: return false
         case .automatic: return (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("es")
         }
     }
@@ -64,7 +64,10 @@ struct BloomBoxWizardWelcomeView: View {
 
                     VStack(spacing: 15) {
                         ZStack {
-                            if showEnglishGreeting {
+                            if BloomBoxL10n.isBrazilianPortuguese {
+                                Text(verbatim: "Boas-vindas")
+                                    .lineLimit(1).minimumScaleFactor(0.75)
+                            } else if showEnglishGreeting {
                                 Text("Welcome")
                                     .id("welcome")
                                     .transition(.opacity.combined(with: .offset(y: -9)))
@@ -80,7 +83,7 @@ struct BloomBoxWizardWelcomeView: View {
                         .frame(height: 73)
                         .accessibilityIdentifier("bloombox.wizard.greeting")
 
-                        Text(isSpanish ? "Un espacio hecho para ti." : "A space made for you.")
+                        Text(BloomBoxL10n.pick("Un espacio hecho para ti.", "A space made for you.", useEnglish: !isSpanish))
                             .font(.system(size: 16, weight: .medium, design: .rounded))
                             .foregroundStyle(mainInk.opacity(0.57))
                             .multilineTextAlignment(.center)
@@ -91,13 +94,13 @@ struct BloomBoxWizardWelcomeView: View {
                     Spacer(minLength: 35)
 
                     VStack(spacing: 18) {
-                        Text(isSpanish ? "ELIGE TU IDIOMA" : "CHOOSE YOUR LANGUAGE")
+                        Text(BloomBoxL10n.pick("ELIGE TU IDIOMA", "CHOOSE YOUR LANGUAGE", useEnglish: !isSpanish))
                             .font(.system(size: 11, weight: .bold, design: .rounded))
                             .foregroundStyle(mainInk.opacity(0.46))
 
                         languageWheel
 
-                        Text(isSpanish ? "Desliza para cambiarlo" : "Swipe to change")
+                        Text(BloomBoxL10n.pick("Desliza para cambiarlo", "Swipe to change", useEnglish: !isSpanish))
                             .font(.system(size: 12, weight: .medium, design: .rounded))
                             .foregroundStyle(mainInk.opacity(0.43))
                     }
@@ -108,7 +111,7 @@ struct BloomBoxWizardWelcomeView: View {
                     VStack(spacing: 14) {
                         Button(action: onFinish) {
                             HStack(spacing: 10) {
-                                Text(isSpanish ? "Continuar" : "Continue")
+                                Text(BloomBoxL10n.pick("Continuar", "Continue", useEnglish: !isSpanish))
                                 Image(systemName: "arrow.right")
                                     .font(.system(size: 14, weight: .bold))
                             }
@@ -126,14 +129,13 @@ struct BloomBoxWizardWelcomeView: View {
                         .accessibilityIdentifier("bloombox.wizard.continue")
 
                         if isPreview {
-                            Button(isSpanish ? "Cerrar prueba" : "Close preview", action: onClosePreview)
+                            Button(BloomBoxL10n.pick("Cerrar prueba", "Close preview", useEnglish: !isSpanish), action: onClosePreview)
                                 .font(.system(size: 13, weight: .medium, design: .rounded))
                                 .foregroundStyle(mainInk.opacity(0.65))
                                 .frame(minHeight: 30)
                                 .accessibilityIdentifier("bloombox.wizard.preview.close")
                         } else {
-                            Text(isSpanish ? "Podrás cambiar el idioma después en Experimentos."
-                                           : "You can change your language later in Experiments.")
+                            Text(BloomBoxL10n.pick("Podrás cambiar el idioma después en Experimentos.", "You can change your language later in Experiments.", useEnglish: !isSpanish))
                                 .font(.system(size: 11, weight: .regular, design: .rounded))
                                 .foregroundStyle(mainInk.opacity(0.48))
                                 .multilineTextAlignment(.center)
@@ -193,7 +195,8 @@ struct BloomBoxWizardWelcomeView: View {
         Button {
             select(language)
         } label: {
-            Text(language.title)
+            Text(verbatim: language.title)
+                .lineLimit(1).minimumScaleFactor(0.8)
                 .font(.system(size: offset == 0 ? 23 : 18,
                               weight: offset == 0 ? .heavy : .medium,
                               design: .rounded))
@@ -228,12 +231,14 @@ private enum BloomBoxWizardLanguage: String, CaseIterable {
     case english = "en"
     case automatic = "system"
     case spanish = "es"
+    case brazilian = "pt-BR"
 
     var title: String {
         switch self {
         case .english: return "English"
-        case .automatic: return "Automático"
+        case .automatic: return BloomBoxL10n.pick("Automático", "Automatic", useEnglish: BloomBoxL10n.isEnglish)
         case .spanish: return "Español"
+        case .brazilian: return "Português (Brasil)"
         }
     }
 }

@@ -39,7 +39,7 @@ adapter = (views / 'BloomBoxAdapters/BloomBoxLauncherStoreAdapter.swift').read_t
 assert 'embeddedInMinimal: true' in adapter and 'modules(sharedModel, layout.dock + 15)' in home and 'BBStoreManagement()' in home
 assert 'disabled(index == 1)' not in home and 'openTool("install")' in home
 assert 'let create: () -> Void' in home.split('private struct MinimalDock: View')[1]
-assert '"minimal.createStore", english ? "Create store" : "Crear tienda", create' in home and 'create: { creatingStore = true }' in home
+assert '"minimal.createStore", BloomBoxL10n.pick("Crear tienda", "Create store", useEnglish: english), create' in home and 'create: { creatingStore = true }' in home
 assert '.sheet(isPresented: $creatingStore) { BBStoreStudio() }' in home
 studio = (ui / "BloomBoxStoreStudio.swift").read_text()
 assert 'BBStoreEditor(record: editing,' in studio and 'BBStoreDraftLibrary.shared.save(snapshot)' in studio
@@ -109,7 +109,7 @@ for height in (548, 647, 759, 818, 932):
             rows.add(int((grid + 13) // 90))
             previous = grid
         assert {1, 2, 3} <= rows
-assert 'BloomBoxGameBoxNewsView()' in feed and 'BloomBoxRemoteNewsSection()' in news
+assert 'BloomBoxGameBoxNewsView(cacheFirst: true)' in feed and 'BloomBoxRemoteNewsSection(cacheFirst: cacheFirst)' in news
 assert 'recommendations(communityPicks)' in feed and 'BloomBoxMinimalRecommendations(apps: apps, community: community)' in adapter
 shelf = store.split('struct BloomBoxMinimalRecommendations')[1]
 assert 'catalog.$listings' in shelf and 'ports.$iosPorts' in shelf
@@ -371,3 +371,52 @@ assert 'openGameBox: openGameBox, manage: manage' in (ui / "BloomBoxHomeScreen.s
 assert 'openTool: openTool, openGameBox: openGameBox,' in adapter
 assert 'openGameBox: { liveBoardMode = "gamebox" }' in launcher
 print("PASS: split search, decorative motion limits and native GameBox route")
+
+# The lock shares the drawer's animated progress, not its inventory cache.
+assert "BloomBoxPrivateAppsAccessButton(" not in home
+assert "MinimalDockDrawerSurface(progress: state.progress" in home
+assert "if drawerOpen { privateAction() }" in home and "else { setMenu(!plusMenu) }" in home
+assert "private let cycle = 1.8" in home and "private let cycles = 3" in home
+assert ".task(id: animate && !reduceMotion)" in home
+grid = home.split("private func drawerGrid", 1)[1].split("private func romGridTile", 1)[0]
+assert grid.index("if privateGridVisible") < grid.index("MinimalPrivateGrid(")
+assert ".asymmetric(insertion: .opacity, removal: .identity)" in grid
+private_grid = home.split("private struct MinimalPrivateGrid", 1)[1].split("private final class MinimalGridIndex", 1)[0]
+assert "access.apps.filter" in private_grid and "app.icon(dark)" in private_grid
+assert "icon: { dark in AnyView(LiveBoardIconImage(app: app, dark: dark)) }" in (ui / "BloomBoxHomeScreen.swift").read_text()
+assert "app.launch()" in private_grid and "gridIndex.snapshot" not in private_grid
+assert "guard !open else { return }\n        privateDrawer.lock()" in home
+print("PASS: Minimal private drawer and bounded Dock lock motion contracts")
+
+# Cold startup remains local, bounded and unrelated to the drawer gesture.
+assert "MinimalColdStart.claim()" in home and "guard firstStart && !reduceMotion" in home
+assert "MinimalColdStartSweep(surface:" in home and ".allowsHitTesting(false).accessibilityHidden(true)" in home
+assert "content.modifier(BloomBoxAliveEntrance(" in motion
+tile_reveal = motion.split("struct MinimalDrawerTileReveal:", 1)[1].split("private struct MinimalRevealingTile:", 1)[0]
+assert "@Environment(\\.accessibilityReduceMotion) private var reduceMotion" in tile_reveal
+assert "if coldSweep && !draggingDrawer" in home
+assert "endColdSweep()\n                    drawerCleanup?.cancel()" in home
+assert "if open { endColdSweep() }" in home
+assert "prewarmDrawerIcons" not in home and "warmIcon:" not in adapter
+assert "draggingDrawer || drawerIconSettleDelay != 0 || !homeVisualsActive" in home
+visuals = (ui / "BloomBoxLauncherVisuals.swift").read_text()
+icon_store = (ui / "BloomBoxIconStore.swift").read_text()
+customization = (ui / "BloomBoxAppCustomization.swift").read_text()
+assert ".task(id: minimalLoadsPaused ? nil : key)" in visuals
+assert visuals.index("catch { return }", visuals.index("slot % 8")) < visuals.index("ResolvedIcon(key: key, image: LiveBoardIconStore.image(app, dark: darkIcon))")
+assert "cacheOnly: true" in visuals
+assert icon_store.index("guard !cacheOnly") < icon_store.index("UIImage.generateIcon")
+assert customization.index("guard !cacheOnly") < customization.index("UIImage(contentsOfFile")
+news_refresh = news.split("private func refresh() async", 1)[1].split("private struct BloomBoxRemoteNewsImage", 1)[0]
+assert news_refresh.index("cachedPosts(source: source)") < news_refresh.index("3_000_000_000") < news_refresh.index("URLSession.shared.data")
+assert news_refresh.index("lastCheckedRevision = nil") < news_refresh.index("cachedPosts(source: source)") < news_refresh.index("guard !cacheFirst || lastCheckedRevision != revision")
+assert "if hasDisplayedSource && !posts.isEmpty" in news
+assert "cacheFirst && !posts.isEmpty && !manual" in news_refresh
+assert "if next != posts" in news_refresh and "guard !next.isEmpty else { return }" in news_refresh
+assert news_refresh.index("guard !next.isEmpty else { return }") < news_refresh.index("if !usedFallback { lastCheckedRevision = revision }")
+assert "lastCheckedRevision =" not in news_refresh.split("} catch {")[-1]
+assert "revision == refreshRevision, source == activeFeed" in news_refresh
+assert "if !usedFallback { await loader.storePosts(data, source: source) }" in news_refresh
+assert "private var feedVisible: Bool { !cacheFirst || (tabVisible && scenePhase == .active) }" in news
+assert "else if mediaVisible" in news and ".task(id: mediaVisible ? url : nil)" in news
+print("PASS: startup sweep dismissal, deferred icon misses and source-scoped News cache")

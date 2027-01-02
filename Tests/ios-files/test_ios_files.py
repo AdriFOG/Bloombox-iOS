@@ -27,7 +27,7 @@ for token in (
 assert 'BloomBoxProfileContainerAdapter.containerForLaunch' not in files
 assert '.sheet(isPresented: $newsFilesPresented) {\n            BloomBoxFilesHubView()' in home
 assert '.sheet(isPresented: $androidFilesPresented) { BloomBoxFilesHubView() }' in home
-assert 'if key == Self.androidFilesKey { return englishUI ? "Files" : "Archivos" }' in home
+assert 'if key == Self.androidFilesKey { return BloomBoxL10n.pick("Archivos", "Files", useEnglish: englishUI) }' in home
 assert 'Color(red: 0.10, green: 0.11, blue: 0.22).opacity(0.97)' not in profile
 assert '.background(.ultraThinMaterial,' in profile
 print("PASS: glass profiles and selectable iOS/Android Files with scoped editing")

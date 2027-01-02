@@ -89,3 +89,58 @@ for key in (
     assert key in HOME, f"Saved preferences changed unexpectedly: {key}"
 
 print("Home guest adapter boundary passed; persisted preferences remain compatible.")
+
+# Keep owner authentication and exact hidden guest identity across the adapter boundary.
+private = HOME.split("private func openPrivateApps()", 1)[1].split("private var launcherContent:", 1)[0]
+assert "context.canEvaluatePolicy(.deviceOwnerAuthentication" in private
+assert "try await context.evaluatePolicy(.deviceOwnerAuthentication" in private
+assert "privateAppsAuthentication === context" in private and "privateAppsAuthentication?.invalidate()" in private
+selected = private.split("private func openSelectedPrivateApp()", 1)[1]
+assert "privateAppsScenePhase == .active && UIApplication.shared.applicationState == .active" in private
+assert "sharedModel.hiddenApps.contains { $0 === app }" in private
+assert private.index("try await context.evaluatePolicy(.deviceOwnerAuthentication") < private.index("privateAppsAwaitingForeground = PrivateAppsSession(")
+resume = private.split("private func resumePrivateAppsIfActive(allowInline: Bool = false)", 1)[1]
+handoff = private.split("private func finishInlinePrivateAppsUnlock", 1)[1].split("private func resumePrivateAppsIfActive", 1)[0]
+assert "privateAppsScenePhase = phase" in HOME
+assert "UIApplication.didEnterBackgroundNotification" in HOME
+assert "privateAppsAwaitingForeground?.id == pending.id" in handoff
+assert "ProcessInfo.processInfo.systemUptime <= pending.resumeBy" in handoff
+assert "if wasActive && activeNow" in handoff
+assert "resumePrivateAppsIfActive(allowInline: true)" in handoff
+assert "guard !session.inline || allowInline else { return }" in resume
+assert resume.index("guard privateAppsIsForeground") < resume.index("privateAppsSession = session")
+assert "onDismiss: privateAppsDidDismiss" in HOME
+assert selected.index("selection.sheetDismissed") < selected.index("pendingPrivateApp = nil")
+assert selected.index("pendingPrivateApp = nil") < selected.index("performGuest(.open(")
+assert selected.index("isCurrentPrivateAppsSession(selection.session)") < selected.index("performGuest(.open(")
+assert selected.index("app.appInfo.isHidden, isInstalledHiddenApp(app)") < selected.index("performGuest(.open(")
+assert selected.index("ProcessInfo.processInfo.systemUptime <= selection.resumeBy") < selected.index("performGuest(.open(")
+close = private.split("private func closePrivateApps()", 1)[1].split("private var privateAppsIsForeground", 1)[0]
+assert "privateAppsAwaitingForeground = nil" in close and "pendingPrivateApp = nil" in close
+assert "if phase == .background || (phase != .active && privateAppsInlineSession != nil)" in HOME
+assert "UIApplication.willResignActiveNotification" in HOME
+assert "privateAppsInlineSession = nil" in close
+assert "if session.inline {" in resume
+assert resume.index("guard isCurrentPrivateAppsSession(session)") < resume.index("privateAppsInlineSession = session")
+inline = HOME.split("private var minimalPrivateDrawerAccess:", 1)[1].split("private var launcherContent:", 1)[0]
+assert "apps: permitted ? sharedModel.hiddenApps.filter { $0.appInfo.isHidden }.map" in inline
+assert "} : []," in inline
+assert inline.count("privateAppsInlineSession?.id == session.id") == 2
+assert inline.count("app.appInfo.isHidden, isInstalledHiddenApp(app)") == 2
+assert "id: ObjectIdentifier(app)" in inline
+assert "let preparing = privateAppsAwaitingForeground.map" in inline
+assert "$0.inline && isCurrentPrivateAppsSession($0)" in inline
+minimal = (ROOT / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxMinimalView.swift").read_text()
+assert "privateDrawerVisible && privateDrawer.preparing" in minimal
+assert "else if privateGridPreparing" in minimal and "ProgressView(privateGridPreparingLabel)" in minimal
+assert inline.index("privateAppsInlineSession?.id == session.id") < inline.index("performGuest(.open(")
+assert inline.index("app.appInfo.isHidden, isInstalledHiddenApp(app)") < inline.index("performGuest(.open(")
+assert ".onChange(of: themeActiveID) { _ in closePrivateApps() }" in HOME
+sheet = HOME.split("private struct BloomBoxPrivateAppsSheet", 1)[1].split("private struct BloomBoxOpenPrivateAppsKey", 1)[0]
+assert sheet.index("if scenePhase == .active") < sheet.index("LiveBoardIconImage(app: app, dark: darkIcons)")
+assert "minHeight: 44" in sheet and ".contentShape(Rectangle())" in sheet and ".contextMenu" in sheet
+assert 'Label(app.appInfo.displayName(), systemImage: "app")' not in sheet
+assert "performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)" in selected
+assert "!guest.isRunning && !guest.isSigning" in HOME and "&& deviceAuthenticationAvailable" in HOME
+assert "isRunning: app.isAppRunning" in GUEST and "isSigning: app.isSigningInProgress" in GUEST
+print("PASS: owner authentication, hidden guest identity, no JIT and privacy editing gates")

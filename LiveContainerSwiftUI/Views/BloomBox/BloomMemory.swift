@@ -176,7 +176,7 @@ final class BloomMemory: @unchecked Sendable {
             }
         }
         let footprint = status == KERN_SUCCESS ? String(info.phys_footprint / UInt64(mib)) : "—"
-        if Locale.preferredLanguages.first?.hasPrefix("es") == true {
+        if BloomBoxL10n.isSpanish {
             return "BloomPerformance · BloomMemory\nRAM \(footprint) MiB · límite sugerido \(cache.totalCostLimit / mib) MiB\nReusos \(hits) · sin caché \(misses) · precargas \(warmed)\nAvisos \(warnings) · aperturas \(launches) · temporales \(removed)"
         }
         return "BloomPerformance · BloomMemory\nRAM \(footprint) MiB · cache target \(cache.totalCostLimit / mib) MiB\nhits \(hits) · misses \(misses) · prefetch \(warmed)\nwarnings \(warnings) · launches \(launches) · tmp \(removed)"

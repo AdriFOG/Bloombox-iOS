@@ -60,6 +60,9 @@ struct LCMultitaskSettingView: View {
                     }
                     Toggle("Menú circular a pantalla completa", isOn: $immersiveRadialMenu)
                     if immersiveRadialMenu {
+                        NavigationLink { BloomBoxClassicBarSettings() } label: {
+                            Label(BloomBoxL10n.t("Barrita clásica"), systemImage: "capsule")
+                        }
                         Text("Mantén presionada la barrita y arrástrala a cualquier borde; recordará su posición. Tócala para abrir Inicio, tamaño y apps. Los botones salen hacia el centro y desaparecen al tocar fuera o tras 5 segundos.")
                             .font(.footnote)
                             .foregroundColor(.secondary)

@@ -18,6 +18,8 @@ struct BloomBoxMediaBridgeSnapshot: Decodable, Equatable {
     let volumeTicket: String?
     let volumeAckID: String?
     let pauseDiagnostic: GameBoxPauseDiagnostic?
+    // Optional explicit V2 capabilities. Only legacy YouTube tickets imply play/pause.
+    let supportedActions: [String]?
 
     var valid: Bool {
         version == 1 && !title.isEmpty &&
@@ -118,13 +120,25 @@ extension BloomBoxMediaBridgeSnapshot {
     }
 
     func action(at now: Date) -> String? {
-        guard source == GameBoxMusicSource.youtube.rawValue,
-              let ticket, UUID(uuidString: ticket) != nil else { return nil }
-        switch playback(at: now) {
-        case .playing: return "pause"
-        case .paused: return "play"
-        default: return nil
+        let verb = playback(at: now) == .playing ? "pause" : "play"
+        return supports(verb, at: now) ? verb : nil
+    }
+
+    func supports(_ verb: String, at now: Date) -> Bool {
+        guard valid, isFresh(at: now), let ticket, UUID(uuidString: ticket) != nil else { return false }
+        let state = playback(at: now)
+        switch verb {
+        case "pause": guard state == .playing && pauseDiagnostic == nil else { return false }
+        case "play": guard state == .paused && pauseDiagnostic == nil else { return false }
+        case "next": guard state == .playing || state == .paused else { return false }
+        default: return false
         }
+        if let supportedActions { return supportedActions.contains(verb) }
+        return source == GameBoxMusicSource.youtube.rawValue && verb != "next"
+    }
+
+    func allows(_ verb: String, after command: GameBoxMusicCommand?, at now: Date) -> Bool {
+        supports(verb, at: now) && command?.status(self, at: now) != .pending && command?.ticket != ticket
     }
 }
 
@@ -205,13 +219,27 @@ struct GameBoxMusicBridge {
         if value { try Data().write(to: marker, options: .atomic) }
     }
 
-    func send(_ action: String, ticket: String, at now: Date) throws {
-        guard let latest = snapshot, latest.ticket == ticket, latest.action(at: now) == action,
-              command?.status(latest, at: now) != .pending else { return }
+    /// Read the mailbox again at tap time. Heartbeats may rotate tickets while
+    /// the same track is on screen. Never redirect an action to another track.
+    @discardableResult
+    func submit(_ action: String, displayed: BloomBoxMediaBridgeSnapshot, at now: Date) throws -> Bool {
+        guard displayed.supports(action, at: now), let latest = snapshot,
+              latest.source == displayed.source, latest.title == displayed.title,
+              latest.artist == displayed.artist, latest.duration == displayed.duration,
+              latest.playback(at: now) == displayed.playback(at: now),
+              let ticket = latest.ticket else { return false }
+        return try send(action, ticket: ticket, at: now)
+    }
+
+    @discardableResult
+    func send(_ action: String, ticket: String, at now: Date) throws -> Bool {
+        guard let latest = snapshot, latest.ticket == ticket,
+              latest.allows(action, after: command, at: now) else { return false }
         let next = GameBoxMusicCommand(id: UUID().uuidString, issuedAt: now, ticket: ticket, action: action)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         try encoder.encode(next).write(to: request, options: .atomic)
+        return true
     }
 }
 

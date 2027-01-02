@@ -145,6 +145,10 @@ static BloomSignNativeHost *active = nil;
 }
 
 - (void)requestBloomSignAuthentication:(NSString *)prompt reply:(void (^)(NSString *))reply {
+    [self presentBloomSignPrompt:prompt reply:reply remaining:6];
+}
+
+- (void)presentBloomSignPrompt:(NSString *)prompt reply:(void (^)(NSString *))reply remaining:(NSUInteger)remaining {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self.done || !self.sent || self.authReply || (![self.operation isEqualToString:@"account-login"] && ![self.operation hasPrefix:@"certificate-file:"]) ||
             UIApplication.sharedApplication.applicationState != UIApplicationStateActive || prompt.length > 20000) { reply(nil); return; }
@@ -163,6 +167,14 @@ static BloomSignNativeHost *active = nil;
             }
         }
         while (presenter.presentedViewController) presenter = presenter.presentedViewController;
+        // A reply can arrive before the previous alert has finished dismissing.
+        // Defer only local presentation. Never repeat a reply or an engine call.
+        if (remaining && [presenter isKindOfClass:UIAlertController.class]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                [self presentBloomSignPrompt:prompt reply:reply remaining:remaining - 1];
+            });
+            return;
+        }
         if (!presenter.view.window || [presenter isKindOfClass:UIAlertController.class]) { reply(nil); return; }
         BOOL creds = [kind isEqualToString:@"credentials"], code = [kind isEqualToString:@"code"];
         BOOL certImport = [kind isEqualToString:@"certificate-import-password"], certExport = [kind isEqualToString:@"certificate-export-password"];
@@ -171,7 +183,21 @@ static BloomSignNativeHost *active = nil;
         BOOL choice = [@[@"team", @"delivery", @"certificate"] containsObject:kind];
         NSString *title = creds ? @"BloomSign · Cuenta Apple" : code ? @"BloomSign · Verificación de Apple" : @"BloomSign";
         NSString *message = nil;
-        if ([kind isEqualToString:@"repair"]) message = @"Apple requiere reparar tu cuenta. Completa la verificación en los ajustes de Apple y vuelve a intentar.";
+        BOOL reauth = [kind isEqualToString:@"login-reauth"];
+        BOOL notice = reauth || [kind isEqualToString:@"login-notice"];
+        BOOL options = [kind isEqualToString:@"login-options"];
+        if (options) {
+            if (labels.count < 2 || labels.count > 4 || ![self.operation isEqualToString:@"account-login"]) { reply(nil); return; }
+            title = @"Anisette";
+            message = labels.firstObject;
+            labels = [labels subarrayWithRange:NSMakeRange(1, labels.count - 1)];
+            choice = YES;
+        }
+        else if (notice) {
+            if (labels.count != 1 || ![self.operation isEqualToString:@"account-login"]) { reply(nil); return; }
+            message = labels.firstObject;
+        }
+        else if ([kind isEqualToString:@"repair"]) message = @"Apple requiere reparar tu cuenta. Completa la verificación en los ajustes de Apple y vuelve a intentar.";
         else if ([kind isEqualToString:@"resign"]) message = @"La firma de BloomBox necesita revisión. Usa el actualizador original antes de continuar.";
         else if (certPassword) message = certExport ? @"Elige una contraseña nueva de al menos 12 caracteres para proteger el archivo exportado. / Choose a new password of at least 12 characters." : @"Introduce la contraseña de tu certificado. Si no tiene, deja el campo vacío. / Enter your certificate password.";
         else if (!creds && !code && !choice) { reply(nil); return; }
@@ -179,7 +205,14 @@ static BloomSignNativeHost *active = nil;
         self.authAlert = alert;
         self.authReply = reply;
         __weak typeof(self) weakSelf = self;
-        if (creds || code || certPassword) {
+        if (notice) {
+            NSString *lang = NSLocale.preferredLanguages.firstObject;
+            NSString *actionTitle = !reauth ? @"OK" : [lang hasPrefix:@"es"] ? @"Iniciar sesión" :
+                [lang hasPrefix:@"pt"] ? @"Iniciar sessão" : @"Sign in";
+            [alert addAction:[UIAlertAction actionWithTitle:actionTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                [weakSelf finishAuthPrompt:@[@"confirm"]];
+            }]];
+        } else if (creds || code || certPassword) {
             [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
                 field.placeholder = certPassword ? @"Contraseña del certificado / Certificate password" : creds ? @"Apple ID" : @"Código de 6 dígitos / 6-digit code";
                 field.secureTextEntry = certPassword;
@@ -207,9 +240,13 @@ static BloomSignNativeHost *active = nil;
                 }]];
             }
         }
-        [alert addAction:[UIAlertAction actionWithTitle:@"Cancelar / Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
-            [weakSelf finishAuthPrompt:nil];
-        }]];
+        if (!notice || reauth) {
+            NSString *lang = NSLocale.preferredLanguages.firstObject;
+            NSString *cancel = !reauth && !options ? @"Cancelar / Cancel" : ([lang hasPrefix:@"pt"] || [lang hasPrefix:@"es"]) ? @"Cancelar" : @"Cancel";
+            [alert addAction:[UIAlertAction actionWithTitle:cancel style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+                [weakSelf finishAuthPrompt:nil];
+            }]];
+        }
         [presenter presentViewController:alert animated:YES completion:nil];
     });
 }

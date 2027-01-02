@@ -4,6 +4,14 @@ import SwiftUI
 struct BloomBoxExpiryReminderSettings: View {
     @ObservedObject private var center = ManzanaExpiryReminderCenter.shared
 
+    private var displayStatus: String {
+        let prefix = "No se pudo programar la Isla Dinámica: "
+        if BloomBoxL10n.isEnglish, center.status.hasPrefix(prefix) {
+            return "Could not schedule Dynamic Island: " + String(center.status.dropFirst(prefix.count))
+        }
+        return BloomBoxL10n.t(center.status)
+    }
+
     var body: some View {
         Form {
             Section {
@@ -35,7 +43,7 @@ struct BloomBoxExpiryReminderSettings: View {
                     }
                 }
 
-                Text(center.demoMessage)
+                Text(BloomBoxL10n.t(center.demoMessage))
                     .font(.footnote)
                     .textSelection(.enabled)
                 Text("La prueba crea un contador real de tres minutos, independiente de las fechas de SideStore. No cambia la caducidad de ninguna app.")
@@ -50,9 +58,9 @@ struct BloomBoxExpiryReminderSettings: View {
                 } else {
                     Text("No se han detectado fechas todavía.").foregroundStyle(.secondary)
                 }
-                Text(center.status).font(.footnote).textSelection(.enabled)
+                Text(displayStatus).font(.footnote).textSelection(.enabled)
                 if let last = center.snapshotDate {
-                    Text("Datos de SideStore actualizados: \(last.formatted(date: .abbreviated, time: .shortened))")
+                    Text(BloomBoxL10n.t("Datos de SideStore actualizados") + ": \(last.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Button("Actualizar fechas y recordatorios") {

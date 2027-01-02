@@ -24,7 +24,7 @@ else:
     raise AssertionError('tampered fixture was accepted')
 # Compile the actual Foundation model without requiring the Apple CryptoKit/UI SDK.
 s = src.read_text()
-parts = []
+parts = ['enum BBStoreDraft {\n' + s[s.index('    static let filename = "bloombox-store.json"'):s.index('    var additionalFilename:')] + '}\n']
 for start, end in [('    struct Store:', '    struct HomePick:'),
                    ('    struct HomePick:', '    struct HomeTarget:'),
                    ('    private struct Directory:', '    private struct GitHubIdentity:'),
@@ -33,7 +33,7 @@ for start, end in [('    struct Store:', '    struct HomePick:'),
 swift.write_text('import Foundation\nenum Invalid: Error { case directory }\n' + ''.join(parts) + '''
 let original = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
 func read(_ data: Data) throws -> [Int64] {
-    try JSONDecoder().decode(Directory.self, from: data).approved().map(\\.id)
+    try JSONDecoder().decode(Directory.self, from: data).approved().map(\\.repoID)
 }
 let good = try read(original)
 precondition(good == [31, 32])

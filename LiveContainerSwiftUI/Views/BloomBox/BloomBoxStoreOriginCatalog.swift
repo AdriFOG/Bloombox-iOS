@@ -183,7 +183,7 @@ struct BBStoreOriginCatalog<StoreIcon: View, AppIcon: View>: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(store.name).font(.system(size: storeNameSize, weight: .medium))
                     .fixedSize(horizontal: false, vertical: true)
-                Text("\(store.provenance) · \(count) apps")
+                Text(BloomBoxL10n.isEnglish && count == 1 ? "\(store.provenance) · 1 app" : "\(store.provenance) · \(count) apps")
                     .font(.system(size: subtitleSize)).foregroundStyle(Color.white.opacity(0.60))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("originCatalog.resultCount")

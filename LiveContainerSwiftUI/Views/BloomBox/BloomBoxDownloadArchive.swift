@@ -64,7 +64,8 @@ enum BBDownloadArchive {
 
         deinit { try? FileManager.default.removeItem(at: folder) }
 
-        func review<T>(_ package: Package, check: (URL, BBMiniDownloadKind) throws -> T) throws -> T {
+        func review<T>(_ package: Package, allowed: @Sendable () async -> Bool,
+                       check: (URL, BBMiniDownloadKind) throws -> T) async throws -> T {
             guard candidates.contains(where: { $0.url == package.url && $0.kind == package.kind }) else {
                 throw Problem.unsafe
             }
@@ -76,7 +77,7 @@ enum BBDownloadArchive {
                 if error is CancellationError { reason = .cancelled }
                 else if let issue = error as? Problem { reason = issue }
                 else { reason = .invalidPackage }
-                throw preserve(original, name: original.lastPathComponent, documents: documents, problem: reason)
+                throw await preserve(original, name: original.lastPathComponent, documents: documents, problem: reason, allowed: allowed)
             }
         }
     }
@@ -84,7 +85,8 @@ enum BBDownloadArchive {
     private static let fm = FileManager.default
 
     static func stageApps(_ file: URL, kind: BBMiniDownloadKind, allowsAPK: Bool,
-                          documents: URL, limits: Limits = Limits(), filename: String? = nil) throws -> Apps {
+                          documents: URL, limits: Limits = Limits(), filename: String? = nil,
+                          allowed: @Sendable () async -> Bool) async throws -> Apps {
         guard kind.isArchive else { throw Problem.unsafe }
         let folder = fm.temporaryDirectory.appendingPathComponent("BBAppArchive-" + UUID().uuidString, isDirectory: true)
         let name = filename ?? "Download." + kind.rawValue
@@ -103,14 +105,14 @@ enum BBDownloadArchive {
             guard !extraction.packages.isEmpty else { throw Problem.noPackage }
             return Apps(extraction.packages.sorted { $0.id < $1.id }, folder: folder, original: original, documents: documents)
         } catch {
-            let failure = preserve(moved ? original : file, name: name, documents: documents, problem: problem(error))
+            let failure = await preserve(moved ? original : file, name: name, documents: documents, problem: problem(error), allowed: allowed)
             if created { try? fm.removeItem(at: folder) }
             throw failure
         }
     }
 
     static func publishROM(_ file: URL, filename: String, console: String, store: BloomBoxFileStore,
-                           limits: Limits = Limits(), allowed: () -> Bool) throws -> URL {
+                           limits: Limits = Limits(), allowed: @Sendable () async -> Bool) async throws -> URL {
         let ext = (filename as NSString).pathExtension.lowercased()
         let title = (filename as NSString).deletingPathExtension
         guard let kind = BBMiniDownloadKind(rawValue: ext), kind.isArchive,
@@ -118,18 +120,18 @@ enum BBDownloadArchive {
         let staging = file.deletingLastPathComponent().appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? fm.removeItem(at: staging) }
         do {
-            guard allowed() else { throw CancellationError() }
+            guard await allowed() else { throw CancellationError() }
             let result = try extract(file, kind: kind, into: staging, appsOnly: false, allowsAPK: false, limits: limits)
             try Task.checkCancellation()
-            guard allowed() else { throw CancellationError() }
+            guard await allowed() else { throw CancellationError() }
             let folder = try store.romFolder(console: console)
             // A single wrapper already represents the game. Flat or multi-root
             // archives get a wrapper so no loose assets enter the console folder.
             let source = result.wrapper.map { staging.appendingPathComponent($0, isDirectory: true) } ?? staging
-            return try publish(source, in: folder, documents: store.root, name: title, directory: true, allowed: allowed)
+            return try await publish(source, in: folder, documents: store.root, name: title, directory: true, allowed: allowed)
         } catch {
-            guard allowed() else { throw CancellationError() }
-            throw preserve(file, name: filename, documents: store.root, problem: problem(error))
+            guard await allowed() else { throw CancellationError() }
+            throw await preserve(file, name: filename, documents: store.root, problem: problem(error), allowed: allowed)
         }
     }
 
@@ -140,13 +142,14 @@ enum BBDownloadArchive {
     }
 
     // Failure recovery moves the completed original without another large copy.
-    private static func preserve(_ file: URL, name: String, documents: URL, problem: Problem) -> Failure {
-        let target = try? publish(file, in: documents, documents: documents, name: name, directory: false, allowed: { true })
+    private static func preserve(_ file: URL, name: String, documents: URL, problem: Problem,
+                                 allowed: @Sendable () async -> Bool) async -> Failure {
+        let target = try? await publish(file, in: documents, documents: documents, name: name, directory: false, allowed: allowed)
         return Failure(problem: problem, saved: target.map { "BloomBox / " + $0.lastPathComponent })
     }
 
     private static func publish(_ file: URL, in folder: URL, documents: URL, name: String,
-                                directory: Bool, allowed: () -> Bool) throws -> URL {
+                                directory: Bool, allowed: @Sendable () async -> Bool) async throws -> URL {
         let root = documents.resolvingSymlinksInPath().standardizedFileURL
         let components = try BloomBoxHuskPathPolicy.relativeComponents(of: folder, under: root)
         let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
@@ -166,7 +169,8 @@ enum BBDownloadArchive {
             let leaf = stem + (number == 1 ? "" : " (" + String(number) + ")") + suffix
             guard validComponent(leaf), !leaf.hasPrefix(".") else { throw Problem.unsafe }
             if directory { try Task.checkCancellation() }
-            guard allowed() else { throw CancellationError() }
+            guard await allowed() else { throw CancellationError() }
+            if directory { try Task.checkCancellation() }
             if BBPublishDownload(file.path, fd, leaf) == 0 {
                 return folder.appendingPathComponent(leaf, isDirectory: directory)
             }

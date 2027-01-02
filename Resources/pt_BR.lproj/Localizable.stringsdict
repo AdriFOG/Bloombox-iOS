@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>lc.appList.appCounter %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld Aplicativo no Total</string>
+			<key>other</key>
+			<string>%lld Aplicativos no Total</string>
+		</dict>
+	</dict>
+	<key>lc.settings.cleanDataFolderConfirm %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Deseja apagar a pasta de dados %lld inutilizada?</string>
+			<key>other</key>
+			<string>Deseja apagar as pastas de dados %lld inutilizadas?</string>
+		</dict>
+	</dict>
+	<key>lc.settings.moveDanglingFolderComplete %lld %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@arg1@ e %#@arg2@ foram movidos.</string>
+		<key>arg1</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld pasta de dados</string>
+			<key>other</key>
+			<string>%lld pastas de dados</string>
+		</dict>
+		<key>arg2</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld pasta de ajustes</string>
+			<key>other</key>
+			<string>%lld pastas de ajustes</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

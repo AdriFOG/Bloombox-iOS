@@ -70,6 +70,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         switch preferredLanguage {
         case "en": return Locale(identifier: "en")
         case "es": return Locale(identifier: "es_MX")
+        case "pt-BR": return Locale(identifier: "pt_BR")
         default: return Locale(identifier: Locale.preferredLanguages.first ?? "en")
         }
     }

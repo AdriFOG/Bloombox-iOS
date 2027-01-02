@@ -8,5 +8,5 @@ extension Color {
 }
 
 func downloadText(_ es: String, _ en: String) -> String {
-    BloomBoxL10n.isEnglish ? en : es
+    BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish)
 }

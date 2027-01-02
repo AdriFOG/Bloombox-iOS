@@ -40,6 +40,25 @@ final class MusicUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["mailbox"].label, verb)
     }
 
+    func testAdvertisedQueueAndMetadataOnly() {
+        for mode in ["queue", "metadata"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["playing", mode]
+            app.launch()
+            app.buttons["gamebox.music.open"].tap()
+            XCTAssertTrue(app.staticTexts["Fixture song"].waitForExistence(timeout: 8))
+            if mode == "queue" {
+                app.buttons["Next"].tap()
+                XCTAssertTrue(app.staticTexts["Confirmed by player"].waitForExistence(timeout: 6))
+            } else {
+                XCTAssertTrue(app.staticTexts["Metadata only · controls unavailable"].exists)
+                XCTAssertFalse(app.buttons["Next"].exists)
+                XCTAssertFalse(app.buttons["Pause"].exists)
+            }
+            app.terminate()
+        }
+    }
+
     func testPauseFromMusicButton() {
         checkCommand(initial: "playing", button: "Pause", next: "Resume", verb: "pause")
     }

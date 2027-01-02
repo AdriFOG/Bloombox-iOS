@@ -20,7 +20,18 @@ assert "passwordStatus == errSecItemNotFound" in util
 assert 'kSecAttrService as String: "com.kdt.livecontainer"' in util
 assert "!(appInfo is BuiltInSideStoreAppInfo)" in model
 assert model.index("LCUtils.bloomBoxImportBundledJITLessCertificate()") < model.index("try await signApp(force: false)")
-assert "guard ready else" in model
+assert "if !ready {" in model
+assert "delegate?.showJITLessRepairAlert()" in model
+assert "guard confirmed else { return }" in model
+assert "bloomBoxImportBundledJITLessCertificate(replaceExisting: true)" in model
+assert model.index("guard recovered else") < model.index("try await signApp(force: false)")
+for alert_path in ("LiveContainerSwiftUI/Views/AppList/LCAppListView.swift",
+                   "LiveContainerSwiftUI/Views/LCTabView.swift"):
+    alert = read(alert_path)
+    assert "bloomBoxIsJITLessCertificateError(errorInfo)" in alert
+    assert "Button(LCUtils.bloomBoxJITLessRepairLabel)" in alert
+    assert "bloomBoxImportBundledJITLessCertificate(replaceExisting: true)" in alert
+    assert "bloomBoxJITLessRepairResult(success)" in alert
 assert "UserDefaults.sideStoreExist() || store == .AltStore || store == .SideStore" in settings
 assert "guard let confirmed = await certificateImportFromBuiltInSideStoreAlert.open(), confirmed else { return }" in settings
 assert "if !isPreview, #available(iOS 26.0, *)" in account

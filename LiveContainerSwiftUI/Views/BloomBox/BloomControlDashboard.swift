@@ -37,9 +37,9 @@ struct BloomControlDashboard: View {
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var path: Connection = .checking
     @State private var jitActive = false
-    @AppStorage("BloomBoxJITMainEnabled", store: LCUtils.appGroupUserDefault)
+    @AppStorage("BloomBoxJITMainEnabled", store: LiveContainerPreferencesAdapter.defaults)
     private var mainJITEnabled = true
-    @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault)
+    @AppStorage("LCJITEnablerType", store: LiveContainerPreferencesAdapter.defaults)
     private var jitProvider = JITEnablerType.SideJITServer.rawValue
     @State private var protection = Protection.none
     @State private var lastStorageKey: [String] = []
@@ -62,7 +62,7 @@ struct BloomControlDashboard: View {
     private var motion: Bool { foreground && !reduceMotion && !lowPower }
     private var ink: Color { scheme == .dark ? .white : Color(red: 0.10, green: 0.08, blue: 0.17) }
     private var secondary: Color { ink.opacity(scheme == .dark ? 0.76 : 0.72) }
-    private func tr(_ es: String, _ en: String) -> String { english ? en : es }
+    private func tr(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: english) }
 
     var body: some View {
         ScrollView {
@@ -89,6 +89,22 @@ struct BloomControlDashboard: View {
                          status: protectionText)
                 }
                 specialTile
+                NavigationLink(destination: detail(.bloomMetal)) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "viewfinder").font(.title).frame(width: 62, height: 60)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("BloomMetal").font(.headline)
+                            Text(tr("Filtros y laboratorio MetalFX", "Filters and MetalFX lab"))
+                                .font(.footnote).foregroundStyle(secondary)
+                        }
+                        Spacer(minLength: 2)
+                        arrow
+                    }
+                    .modifier(BloomControlGlass(accent: .mint, lit: false))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bloombox.modules.bloomMetal")
                 settingsTile
             }
             .padding(.horizontal, 16)
@@ -155,7 +171,7 @@ struct BloomControlDashboard: View {
                 .foregroundStyle(ink)
                 .accessibilityLabel(tr("Opciones de Módulos", "Module options"))
             }
-            Label(tr("6 herramientas", "6 tools"), systemImage: "square.grid.2x2")
+            Label(tr("7 herramientas", "7 tools"), systemImage: "square.grid.2x2")
                 .font(.caption.weight(.semibold)).foregroundStyle(secondary)
         }
     }
@@ -309,15 +325,9 @@ struct BloomControlDashboard: View {
                   "On in \(protection.enabled) of \(protection.total)")
     }
 
-    private var inspectableApps: [LCAppModel] {
-        shared.apps + (shared.isHiddenAppUnlocked ? shared.hiddenApps : [])
-    }
     private var inventoryKey: [String] {
         // Include only visible app/container identities, not names or file paths.
-        [shared.isHiddenAppUnlocked ? "unlocked" : "locked"] +
-        inspectableApps.map { app in
-            app.bundleIdentifier + ":" + app.uiContainers.map(\.folderName).sorted().joined(separator: ",")
-        }.sorted()
+        LiveContainerHomeAdapter.dashboardInventoryKey(shared)
     }
     private struct StorageRefreshKey: Equatable { let visible: Bool; let installed: [String] }
 
@@ -341,17 +351,14 @@ struct BloomControlDashboard: View {
         // and historical logs are not evidence that JIT is currently active.
         // With TXM, the debugger flag alone does not prove executable
         // memory is ready. This dashboard does not infer a guest's state.
-        guard !LCUtils.isTXMScriptRequired() else { jitActive = false; return }
+        guard !LiveContainerHomeAdapter.hostNeedsTXMScript else { jitActive = false; return }
         var flags: UInt32 = 0
         let result = csops(getpid(), 0, &flags, MemoryLayout<UInt32>.size)
         jitActive = result == 0 && (flags & UInt32(CS_DEBUGGED)) != 0
     }
     private func readProtection() {
-        var ids = Set<String>()
-        let containers = inspectableApps.flatMap(\.uiContainers).filter {
-            ids.insert($0.folderName).inserted
-        }
-        protection = Protection(enabled: containers.filter(\.containerGuardEnabled).count, total: containers.count)
+        let counts = LiveContainerHomeAdapter.dashboardProtection(shared)
+        protection = Protection(enabled: counts.enabled, total: counts.total)
     }
     private func observeNetwork() async {
         path = .checking

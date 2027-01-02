@@ -2,6 +2,7 @@ import SwiftUI
 import CryptoKit
 import PhotosUI
 import UniformTypeIdentifiers
+import LocalAuthentication
 
 struct BloomBoxHomeScreen: View {
     @AppStorage(BloomBoxLaunchPreferences.primaryKey, store: LiveContainerPreferencesAdapter.defaults)
@@ -9,7 +10,8 @@ struct BloomBoxHomeScreen: View {
     @AppStorage(BloomBoxLaunchPreferences.homeAppearanceKey, store: LiveContainerPreferencesAdapter.defaults)
     private var iosHomeStyles = Data()
     private var iosHomeAppearance: BloomBoxLaunchPreferences.HomeAppearance {
-        BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles)[themeActiveID] ?? .init()
+        let old = LiveContainerPreferencesAdapter.defaults.data(forKey: BloomBoxLaunchPreferences.LegacyWidgets.key)
+        return BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles, legacy: old)[themeActiveID] ?? .init()
     }
     private var homeTopBarStyle: String {
         launcherPreference == "ios" && iosHomeAppearance.novaTopBar ? "nova" : launcherPreference
@@ -42,13 +44,33 @@ struct BloomBoxHomeScreen: View {
     @Environment(\.bloomBoxROMTiles) private var romTiles
     @ObservedObject private var appCustomization = LiveBoardAppCustomization.shared
     @State private var appearanceApp: LiveBoardAppearanceSelection?
+    @State private var privateAppsSession: PrivateAppsSession?
+    private struct PrivateAppsSession: Identifiable {
+        let id = UUID()
+        let profileID: String
+        let launcher: String
+        let inline: Bool
+        let resumeBy: TimeInterval
+    }
+    private struct PrivateAppSelection {
+        let app: LCAppModel
+        let session: PrivateAppsSession
+        let resumeBy: TimeInterval
+        var sheetDismissed = false
+    }
+    // The authentication callback can outlive the View value that started it.
+    // Read the latest scene phase from persistent state, not that old snapshot.
+    @State private var privateAppsScenePhase: ScenePhase = .inactive
+    @State private var privateAppsAwaitingForeground: PrivateAppsSession?
+    @State private var privateAppsInlineSession: PrivateAppsSession?
+    @State private var privateAppsAuthentication: LAContext?
+    @State private var privateAppsError: String?
+    @State private var pendingPrivateApp: PrivateAppSelection?
     private struct DockShortcutSelection: Identifiable {
         let id: String
     }
     @State private var dockShortcutSelection: DockShortcutSelection?
     @State private var dockShortcutQuery = ""
-    private static let dockSearchBarHeight: CGFloat = 44
-    private static let dockSearchGap: CGFloat = 8
     @State private var jitSetup = false
     @State private var tweakStorePresented = false
     @State private var myTweaksPresented = false
@@ -377,10 +399,7 @@ struct BloomBoxHomeScreen: View {
         (try? JSONDecoder().decode([String].self, from: Data(libraryRecentsJSON.utf8))) ?? []
     }
     private var favoriteKeys: [String] { BloomBoxHomeAppPolicy.favorites(from: favorites) }
-    private var wallpaperURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("LiveBoard", isDirectory: true).appendingPathComponent("wallpaper.jpg")
-    }
+    private var wallpaperURL: URL { BloomBoxHomeWallpaper.url }
 
     private var newsGameNames: [String: String] {
         var result: [String: String] = [:]
@@ -415,12 +434,11 @@ struct BloomBoxHomeScreen: View {
             gameBoxShortcutY = min(0.78, max(0.16, (startY + delta.height) / max(1, height)))
         })
         .contextMenu {
-            Button(englishUI ? "Hide GameBox button" : "Ocultar botón GameBox",
+            Button(BloomBoxL10n.pick("Ocultar botón GameBox", "Hide GameBox button", useEnglish: englishUI),
                    systemImage: "eye.slash") { showGameBoxShortcut = false }
         }
         .accessibilityIdentifier("bloombox.home.gamebox.shortcut")
-        .accessibilityLabel(englishUI ? "Open GameBox, drag to move" :
-                            "Abrir GameBox, arrastra para mover")
+        .accessibilityLabel(BloomBoxL10n.pick("Abrir GameBox, arrastra para mover", "Open GameBox, drag to move", useEnglish: englishUI))
     }
 
     private var sharedNewsPage: some View {
@@ -449,6 +467,63 @@ struct BloomBoxHomeScreen: View {
     // path, without starting desktop layout reconciliation or desktop gestures.
     var body: some View {
         launcherContent
+        .environment(\.bloomBoxOpenPrivateApps, openPrivateApps)
+        .sheet(item: $privateAppsSession, onDismiss: privateAppsDidDismiss) { session in
+            BloomBoxPrivateAppsSheet(
+                english: englishUI,
+                darkIcons: darkIcons,
+                close: closePrivateApps,
+                select: { app in
+                    guard privateAppsSession?.id == session.id,
+                          privateAppsIsForeground, isCurrentPrivateAppsSession(session),
+                          app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
+                    pendingPrivateApp = PrivateAppSelection(
+                        app: app, session: session,
+                        resumeBy: ProcessInfo.processInfo.systemUptime + 3
+                    )
+                    privateAppsSession = nil
+                },
+                unhide: { app in
+                    guard privateAppsSession?.id == session.id,
+                          privateAppsIsForeground, isCurrentPrivateAppsSession(session),
+                          app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
+                    await app.toggleHidden()
+                }
+            )
+            .environmentObject(sharedModel)
+        }
+        .alert(BloomBoxL10n.pick("Acceso privado", "Private access", useEnglish: englishUI), isPresented: Binding(
+            get: { privateAppsError != nil },
+            set: { if !$0 { privateAppsError = nil } }
+        )) {
+            Button(BloomBoxL10n.pick("Aceptar", "OK", useEnglish: englishUI), role: .cancel) { privateAppsError = nil }
+        } message: {
+            Text(privateAppsError ?? "")
+        }
+        .onAppear { privateAppsScenePhase = scenePhase }
+        .task(id: privateAppsAwaitingForeground?.id) {
+            guard let pending = privateAppsAwaitingForeground, pending.inline else { return }
+            await finishInlinePrivateAppsUnlock(pending)
+        }
+        .onChange(of: scenePhase) { phase in
+            privateAppsScenePhase = phase
+            if phase == .background || (phase != .active && privateAppsInlineSession != nil) {
+                closePrivateApps()
+            }
+            if phase == .active { resumePrivateAppsIfActive() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            if privateAppsInlineSession != nil { closePrivateApps() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            closePrivateApps()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            resumePrivateAppsIfActive()
+        }
+        .onChange(of: themeActiveID) { _ in closePrivateApps() }
+        .onChange(of: launcherPreference) { _ in closePrivateApps() }
+        .onDisappear { closePrivateApps() }
         .confirmationDialog("Desinstalar aplicación", isPresented: Binding(
             get: { pendingUninstall != nil },
             set: { if !$0 { pendingUninstall = nil } }
@@ -474,17 +549,17 @@ struct BloomBoxHomeScreen: View {
                 Text("Se quitará la app de LiveContainer y del escritorio de BloomBox. Sus carpetas de datos se conservarán. Esta acción no se puede deshacer.")
             }
         }
-        .confirmationDialog(englishUI ? "Uninstall Android app" : "Desinstalar app Android", isPresented: Binding(
+        .confirmationDialog(BloomBoxL10n.pick("Desinstalar app Android", "Uninstall Android app", useEnglish: englishUI), isPresented: Binding(
             get: { pendingHuskUninstall != nil },
             set: { if !$0 { pendingHuskUninstall = nil } }
         ), titleVisibility: .visible) {
             if let game = pendingHuskUninstall {
-                Button(englishUI ? "Uninstall \\(game.title)" : "Desinstalar \\(game.title)", role: .destructive) {
+                Button(englishUI ? "Uninstall \(game.title)" : "Desinstalar \(game.title)", role: .destructive) {
                     pendingHuskUninstall = nil
                     uninstallHuskGame(game)
                 }
             }
-            Button(englishUI ? "Cancel" : "Cancelar", role: .cancel) {
+            Button(BloomBoxL10n.pick("Cancelar", "Cancel", useEnglish: englishUI), role: .cancel) {
                 pendingHuskUninstall = nil
             }
         } message: {
@@ -505,7 +580,7 @@ struct BloomBoxHomeScreen: View {
             .sheet(item: $orientationGame) { game in
                 VStack(spacing: 18) {
                     Text(game.title).font(.headline)
-                    Text(englishUI ? "Launch orientation" : "Orientación al abrir")
+                    Text(BloomBoxL10n.pick("Orientación al abrir", "Launch orientation", useEnglish: englishUI))
                     ForEach(["portrait", "landscape", "hybrid"], id: \.self) { mode in
                         if mode != "hybrid" || !askForThisLaunch {
                             Button(orientationTitle(mode)) {
@@ -515,12 +590,180 @@ struct BloomBoxHomeScreen: View {
                             }.buttonStyle(.bordered)
                         }
                     }
-                    Button(englishUI ? "Cancel" : "Cancelar") { orientationGame = nil }
+                    Button(BloomBoxL10n.pick("Cancelar", "Cancel", useEnglish: englishUI)) { orientationGame = nil }
                 }.padding()
             }
             .alert("Husk", isPresented: Binding(get: { huskError != nil }, set: { if !$0 { huskError = nil } })) {
                 Button("OK") { huskError = nil }
             } message: { Text(huskError ?? "") }
+    }
+
+    @MainActor private func openPrivateApps() {
+        authenticatePrivateApps(inline: false)
+    }
+
+    @MainActor private func authenticatePrivateApps(inline: Bool) {
+        guard privateAppsAuthentication == nil, privateAppsSession == nil, privateAppsInlineSession == nil,
+              !inline || minimalTools != nil,
+              privateAppsIsForeground, !installInProgress else { return }
+        // A fresh unlock explicitly supersedes unfinished work from the old sheet.
+        privateAppsAwaitingForeground = nil
+        pendingPrivateApp = nil
+        let profileID = themeActiveID
+        let launcher = launcherPreference
+        let context = LAContext()
+        var error: NSError?
+        // Require device-owner authentication every time this private sheet opens.
+        // Unlike the classic list's helper, never accept an unset device passcode.
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            privateAppsError = englishUI
+                ? "Set a device passcode to open private apps."
+                : "Configura un código en el iPhone para abrir las apps privadas."
+            return
+        }
+        privateAppsAuthentication = context
+        Task { @MainActor in
+            defer {
+                if privateAppsAuthentication === context { privateAppsAuthentication = nil }
+            }
+            do {
+                let reason = BloomBoxL10n.pick("Abre tus apps ocultas en BloomBox.", "Open your hidden apps in BloomBox.", useEnglish: englishUI)
+                guard try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason),
+                      privateAppsAuthentication === context else { return }
+                privateAppsAwaitingForeground = PrivateAppsSession(
+                    profileID: profileID, launcher: launcher, inline: inline,
+                    resumeBy: ProcessInfo.processInfo.systemUptime + 3
+                )
+                resumePrivateAppsIfActive()
+            } catch let error as LAError {
+                guard privateAppsAuthentication === context else { return }
+                switch error.code {
+                case .userCancel, .appCancel, .systemCancel: break
+                default:
+                    privateAppsError = BloomBoxL10n.pick("No se pudo verificar tu identidad.", "Could not verify your identity.", useEnglish: englishUI)
+                }
+            } catch {
+                guard privateAppsAuthentication === context else { return }
+                privateAppsError = BloomBoxL10n.pick("No se pudo verificar tu identidad.", "Could not verify your identity.", useEnglish: englishUI)
+            }
+        }
+    }
+
+    @MainActor private func closePrivateApps() {
+        privateAppsAuthentication?.invalidate()
+        privateAppsAuthentication = nil
+        privateAppsAwaitingForeground = nil
+        pendingPrivateApp = nil
+        privateAppsInlineSession = nil
+        privateAppsSession = nil
+    }
+
+    @MainActor private var privateAppsIsForeground: Bool {
+        privateAppsScenePhase == .active && UIApplication.shared.applicationState == .active
+    }
+
+    private func isCurrentPrivateAppsSession(_ session: PrivateAppsSession) -> Bool {
+        session.profileID == themeActiveID && session.launcher == launcherPreference
+    }
+
+    private func isInstalledHiddenApp(_ app: LCAppModel) -> Bool {
+        sharedModel.hiddenApps.contains { $0 === app }
+    }
+
+    @MainActor private func finishInlinePrivateAppsUnlock(_ pending: PrivateAppsSession) async {
+        // LocalAuthentication may finish before the system prompt and its two
+        // activation notifications settle. Wait for two foreground samples.
+        var wasActive = false
+        while !Task.isCancelled {
+            do { try await Task.sleep(nanoseconds: 90_000_000) } catch { return }
+            guard !Task.isCancelled, privateAppsAwaitingForeground?.id == pending.id,
+                  isCurrentPrivateAppsSession(pending), !installInProgress else { return }
+            guard ProcessInfo.processInfo.systemUptime <= pending.resumeBy else {
+                privateAppsAwaitingForeground = nil
+                if privateAppsIsForeground {
+                    privateAppsError = BloomBoxL10n.pick(
+                        "No se abrió el acceso privado. Toca el candado para intentar de nuevo.",
+                        "Private access did not open. Tap the lock to try again.", useEnglish: englishUI)
+                }
+                return
+            }
+            let activeNow = privateAppsIsForeground
+            if wasActive && activeNow {
+                resumePrivateAppsIfActive(allowInline: true)
+                return
+            }
+            wasActive = activeNow
+        }
+    }
+
+    @MainActor private func resumePrivateAppsIfActive(allowInline: Bool = false) {
+        guard privateAppsIsForeground else { return }
+        if let session = privateAppsAwaitingForeground {
+            guard !session.inline || allowInline else { return }
+            privateAppsAwaitingForeground = nil
+            guard isCurrentPrivateAppsSession(session), privateAppsSession == nil,
+                  !installInProgress,
+                  ProcessInfo.processInfo.systemUptime <= session.resumeBy else { return }
+            if session.inline {
+                guard minimalTools != nil else { return }
+                privateAppsInlineSession = session
+            } else {
+                privateAppsSession = session
+            }
+        }
+        openSelectedPrivateApp()
+    }
+
+    @MainActor private func privateAppsDidDismiss() {
+        // Manual dismissal never stages a selection. Only launch after the
+        // system sheet has finished closing and the launcher is active again.
+        pendingPrivateApp?.sheetDismissed = true
+        openSelectedPrivateApp()
+    }
+
+    @MainActor private func openSelectedPrivateApp() {
+        guard privateAppsIsForeground, privateAppsSession == nil,
+              let selection = pendingPrivateApp, selection.sheetDismissed else { return }
+        pendingPrivateApp = nil
+        let app = selection.app
+        guard isCurrentPrivateAppsSession(selection.session), !installInProgress,
+              ProcessInfo.processInfo.systemUptime <= selection.resumeBy,
+              app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
+        performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)
+    }
+
+    @MainActor private var minimalPrivateDrawerAccess: MinimalPrivateDrawerAccess {
+        let session = privateAppsInlineSession
+        let permitted = privateAppsIsForeground && !installInProgress &&
+            session.map { isCurrentPrivateAppsSession($0) } == true
+        // UI-only indication: never expose any private app data while waiting.
+        let preparing = privateAppsAwaitingForeground.map {
+            $0.inline && isCurrentPrivateAppsSession($0)
+        } == true && !installInProgress
+        return MinimalPrivateDrawerAccess(
+            unlocked: permitted,
+            preparing: preparing,
+            apps: permitted ? sharedModel.hiddenApps.filter { $0.appInfo.isHidden }.map { app in
+                MinimalPrivateDrawerApp(
+                    id: ObjectIdentifier(app), displayName: app.displayName,
+                    icon: { dark in AnyView(LiveBoardIconImage(app: app, dark: dark)) },
+                    launch: {
+                        guard let session, privateAppsInlineSession?.id == session.id,
+                              privateAppsIsForeground, !installInProgress, isCurrentPrivateAppsSession(session),
+                              app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
+                        closePrivateApps()
+                        performGuest(.open(key: LiveContainerHomeAdapter.key(app), jit: false), selected: app)
+                    },
+                    unhide: {
+                        guard let session, privateAppsInlineSession?.id == session.id,
+                              privateAppsIsForeground, !installInProgress, isCurrentPrivateAppsSession(session),
+                              app.appInfo.isHidden, isInstalledHiddenApp(app) else { return }
+                        await app.toggleHidden()
+                    })
+            } : [],
+            unlock: { authenticatePrivateApps(inline: true) },
+            lock: closePrivateApps
+        )
     }
 
     @ViewBuilder private var launcherContent: some View {
@@ -537,6 +780,7 @@ struct BloomBoxHomeScreen: View {
                                     launchLibraryKey(key)
                                 })
                 .environment(\.minimalInstallVisible, installInProgress)
+                .environment(\.minimalPrivateDrawerAccess, minimalPrivateDrawerAccess)
                 .allowsHitTesting(!installInProgress && huskStartingGame == nil)
                 .accessibilityHidden(installInProgress)
                 .overlay { huskProgress }
@@ -592,7 +836,7 @@ struct BloomBoxHomeScreen: View {
                         .font(.subheadline).multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                     if huskJITGateActive {
-                        Text(englishUI ? "This screen will close when JIT is confirmed." : "Esta pantalla se cerrará al confirmar JIT.")
+                        Text(BloomBoxL10n.pick("Esta pantalla se cerrará al confirmar JIT.", "This screen will close when JIT is confirmed.", useEnglish: englishUI))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -609,41 +853,45 @@ struct BloomBoxHomeScreen: View {
     }
 
     @ViewBuilder
-    private func standardDesktop(size: CGSize) -> some View {
-        let showsSearchBar = launcherPreference == "ios" && iosHomeAppearance.novaSearchBar
-        let reserve: CGFloat = (largeIcons ? 178 : 164)
-            + (showsSearchBar ? Self.dockSearchBarHeight + Self.dockSearchGap : 0)
-        background
-            .blur(radius: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0))
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: page == libraryPageIndex)
+    private func standardDesktop(size: CGSize, safe: EdgeInsets) -> some View {
+        let style = launcherPreference == "ios" ? iosHomeAppearance : .init()
+        if style.usesDockStrip {
+            GeometryReader { full in
+                let bottom = max(safe.bottom, full.size.height - size.height)
+                let edges = EdgeInsets(top: 0, leading: safe.leading, bottom: bottom,
+                                       trailing: safe.trailing)
+                desktopPages(size: size, style: style, edges: edges)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            }
+            .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+        } else {
+            desktopPages(size: size, style: style, edges: EdgeInsets())
+        }
+    }
+
+    private func desktopPages(size: CGSize, style: BloomBoxLaunchPreferences.HomeAppearance,
+                              edges: EdgeInsets) -> some View {
         // Dock belongs to each Home page, not a floating overlay.
         // Swiping to News or App Library moves the Dock away with Home.
         TabView(selection: $page) {
             sharedNewsPage
+                .padding(edges)
                 .tag(0)
             ForEach(visiblePageIndices, id: \.self) { index in
-                ZStack(alignment: .bottom) {
-                    // Reserve the real height of page controls + Dock. Negative
-                    // Dock padding used to push its glass outside its layout.
-                    homePage(index,
-                             width: size.width,
-                             height: max(400, size.height - reserve))
-                        .padding(.bottom, reserve)
-                    VStack(spacing: 0) {
-                        pageControl
-                            .padding(.bottom, 12)
-                        dock(width: size.width, homePageIndex: index)
-                            .padding(.horizontal, 12)
-                        if showsSearchBar {
-                            dockSearchBar
-                                .padding(.horizontal, 16)
-                                .padding(.top, Self.dockSearchGap)
-                                .disabled(editing)
-                        }
-                    }
-                    .padding(.bottom, 4)
+                BloomBoxHomeComposition(style: pageAppearance(style, index: index), profile: themeActiveID, height: size.height,
+                    dockInsets: edges, largeIcons: largeIcons, editing: editing,
+                    active: page == index + 1 && !pageManager && !searching && openFolder == nil,
+                    movePinnedWeather: { movePinnedWeatherToGrid(on: index) },
+                    search: { beginSearch() }) { available in
+                    homePage(index, width: size.width, height: available)
+                } navigation: {
+                    pageControl(style: style)
+                } dock: {
+                    dock(width: size.width, homePageIndex: index, style: style).padding(.horizontal, 12)
+                } shortcut: {
+                    dockShortcutButton
                 }
-                .frame(width: size.width, height: size.height)
+                .frame(width: size.width + edges.leading + edges.trailing, height: size.height + edges.bottom)
                 .environment(\.liveBoardPageVisible, page == index + 1 && !pageManager && openFolder == nil && !searching)
                 .tag(index + 1)
             }
@@ -651,9 +899,9 @@ struct BloomBoxHomeScreen: View {
                 if iosHomeAppearance.novaDrawer { novaStyleLibrary(width: size.width) }
                 else { appLibrary(width: size.width) }
             }
+            .padding(edges)
             .tag(libraryPageIndex)
         }
-        .frame(width: size.width, height: size.height)
         .tabViewStyle(.page(indexDisplayMode: .never))
         .blur(radius: openFolder == nil ? 0 : 18)
         .blur(radius: searching ? 14 : 0)
@@ -661,9 +909,18 @@ struct BloomBoxHomeScreen: View {
         .accessibilityHidden(searching || installInProgress || huskStartingGame != nil)
     }
 
-    private func desktopCanvas(size: CGSize) -> some View {
+    private func pageAppearance(_ style: BloomBoxLaunchPreferences.HomeAppearance, index: Int)
+        -> BloomBoxLaunchPreferences.HomeAppearance {
+        guard style.widgets.showsWeather,
+              placedWidgets[index, default: []].contains(where: { $0.kind == "weather" }) else { return style }
+        var visible = style
+        visible.widgets.showsWeather = false
+        return visible
+    }
+
+    private func desktopCanvas(size: CGSize, safe: EdgeInsets) -> some View {
         ZStack(alignment: .top) {
-            standardDesktop(size: size)
+            standardDesktop(size: size, safe: safe)
             if installInProgress {
                 BloomBoxHomeInstallationNotice(progress: installProgress,
                                                 completed: installCompleted,
@@ -714,10 +971,20 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    private func desktopViewport(size: CGSize) -> some View {
-        desktopCanvas(size: size)
+    private func desktopViewport(size: CGSize, safe: EdgeInsets) -> some View {
+        let appearance = launcherPreference == "ios" ? iosHomeAppearance : .init()
+        return desktopCanvas(size: size, safe: safe)
             .foregroundColor(.white)
             .frame(width: size.width, height: size.height)
+            .backgroundPreferenceValue(BloomBoxDockStripBounds.self) { bounds in
+                // Outside the fixed viewport and TabView, with exactly the same
+                // physical edges as the wallpaper, including the home indicator.
+                BloomBoxDockBackdrop(wallpaper: wallpaperContent(paused: pageManager),
+                    style: appearance, bounds: bounds,
+                    wallpaperBlur: openFolder != nil ? 24 : ((searching || page == libraryPageIndex) ? 14 : 0),
+                    libraryVisible: page == libraryPageIndex, animate: !reduceMotion)
+                    .ignoresSafeArea()
+            }
             .coordinateSpace(name: "bloombox.alive.viewport")
             .onPreferenceChange(BloomBoxAliveIconFrames.self) { frames in
                 let viewport = CGRect(origin: .zero, size: size)
@@ -737,6 +1004,14 @@ struct BloomBoxHomeScreen: View {
                 guard !searching, !editing, !installInProgress, huskStartingGame == nil,
                       openFolder == nil, page > 0, page < libraryPageIndex,
                       abs(value.translation.height) > abs(value.translation.width) * 1.4 else { return }
+                let profileStyle = launcherPreference == "ios" ? iosHomeAppearance : .init()
+                let style = pageAppearance(profileStyle, index: page - 1)
+                if style.scrollsGrid(height: size.height, large: largeIcons, editing: editing) {
+                    // Vertical drags in the scrolling icon grid belong to the scroll view.
+                    let end = size.height - style.footerHeight(large: largeIcons)
+                    if end - style.topHeight < BloomBoxLaunchPreferences.HomeAppearance.shortGridHeight ||
+                        (value.startLocation.y >= style.topHeight && value.startLocation.y < end) { return }
+                }
                 if value.translation.height > 65 { beginSearch() }
                 else if iosHomeAppearance.novaDrawer && value.translation.height < -65 {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
@@ -746,8 +1021,8 @@ struct BloomBoxHomeScreen: View {
             })
     }
 
-    private func desktopInteraction(size: CGSize) -> some View {
-        desktopViewport(size: size)
+    private func desktopInteraction(size: CGSize, safe: EdgeInsets) -> some View {
+        desktopViewport(size: size, safe: safe)
             .onChange(of: scenePhase) { phase in
                 stopAlivePlayfulness()
                 if phase == .active { ramPlus.refresh(); refreshHuskGames() }
@@ -769,8 +1044,8 @@ struct BloomBoxHomeScreen: View {
             }
     }
 
-    private func desktopLibrary(size: CGSize) -> some View {
-        desktopInteraction(size: size)
+    private func desktopLibrary(size: CGSize, safe: EdgeInsets) -> some View {
+        desktopInteraction(size: size, safe: safe)
             .onReceive(NotificationCenter.default.publisher(for:
                 Notification.Name("BloomBoxNewInstallGiftCreated"))) { notification in
                 refreshNewInstallGift(notification)
@@ -791,8 +1066,6 @@ struct BloomBoxHomeScreen: View {
             .sheet(isPresented: $themesPresented) {
                 BloomBoxThemeStoreView(onApply: { data in
                     try applyImportedTheme(data)
-                }, onSaveCurrent: {
-                    try currentThemeData()
                 })
             }
     }
@@ -867,8 +1140,8 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    private func desktopLifecycle(size: CGSize) -> some View {
-        desktopLibrary(size: size)
+    private func desktopLifecycle(size: CGSize, safe: EdgeInsets) -> some View {
+        desktopLibrary(size: size, safe: safe)
             .onAppear(perform: desktopDidAppear)
             .task { await desktopStartupNotices() }
             .task(id: scenePhase) { await desktopIdleLoop() }
@@ -1015,7 +1288,7 @@ struct BloomBoxHomeScreen: View {
 
     private var desktopGeometry: some View {
         GeometryReader { geometry in
-            desktopLifecycle(size: geometry.size)
+            desktopLifecycle(size: geometry.size, safe: geometry.safeAreaInsets)
         }
     }
 
@@ -1223,7 +1496,7 @@ struct BloomBoxHomeScreen: View {
                 BloomBoxMyTweaksView()
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button(englishUI ? "Done" : "Listo") { myTweaksPresented = false }
+                            Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: englishUI)) { myTweaksPresented = false }
                         }
                     }
             }
@@ -1266,7 +1539,7 @@ struct BloomBoxHomeScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(englishUI ? "Done" : "Listo") { newsRAMPresented = false }
+                        Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: englishUI)) { newsRAMPresented = false }
                     }
                 }
             }
@@ -1371,10 +1644,10 @@ struct BloomBoxHomeScreen: View {
                 }
             }
         }
-        .confirmationDialog(englishUI ? "Choose wallpaper" : "Elegir fondo de pantalla", isPresented: $choosingWallpaperSource, titleVisibility: .visible) {
-            Button(englishUI ? "Photos" : "Fotos") { choosingWallpaper = true }
-            Button(englishUI ? "Files" : "Archivos") { choosingMotionWallpaper = true }
-            Button(englishUI ? "Cancel" : "Cancelar", role: .cancel) {}
+        .confirmationDialog(BloomBoxL10n.pick("Elegir fondo de pantalla", "Choose wallpaper", useEnglish: englishUI), isPresented: $choosingWallpaperSource, titleVisibility: .visible) {
+            Button(BloomBoxL10n.pick("Fotos", "Photos", useEnglish: englishUI)) { choosingWallpaper = true }
+            Button(BloomBoxL10n.pick("Archivos", "Files", useEnglish: englishUI)) { choosingMotionWallpaper = true }
+            Button(BloomBoxL10n.pick("Cancelar", "Cancel", useEnglish: englishUI), role: .cancel) {}
         }
         .fileImporter(isPresented: $choosingMotionWallpaper, allowedContentTypes: [.image, .movie]) { result in
             switch result {
@@ -1388,7 +1661,7 @@ struct BloomBoxHomeScreen: View {
             BloomBoxMediaPhotosPicker { data, picked in
                 choosingWallpaper = false
                 guard let data else {
-                    if picked { wallpaperError = englishUI ? "Unable to load image." : "No se pudo cargar la imagen." }
+                    if picked { wallpaperError = BloomBoxL10n.pick("No se pudo cargar la imagen.", "Unable to load image.", useEnglish: englishUI) }
                     return
                 }
                 prepareWallpaper(afterPhotoPicker: true) { try BloomBoxWallpaperCandidate.fromData(data) }
@@ -1447,7 +1720,7 @@ struct BloomBoxHomeScreen: View {
                                     set: { if !$0 { appTweakError = nil } })) {
             Button("Aceptar") { appTweakError = nil }
         } message: {
-            Text(appTweakError ?? "")
+            Text(BloomBoxL10n.t(appTweakError ?? ""))
         }
     }
 
@@ -1490,27 +1763,14 @@ struct BloomBoxHomeScreen: View {
         if old != name { BloomBoxMotionMedia.remove(old) }
     }
 
-    private var background: some View { wallpaperBackground(paused: pageManager) }
-
     private func wallpaperBackground(paused: Bool) -> some View {
-        GeometryReader { geometry in
-            ZStack {
-                Color.black
-                if wallpaperStyle == "motion", let url = BloomBoxMotionMedia.url(motionWallpaper) {
-                    BloomBoxAnimatedWallpaper(url: url, fit: wallpaperFit,
-                        paused: pauseWallpaper || reduceMotion || paused || customizing || wallpaperPreview != nil)
-                        .id(motionWallpaper)
-                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                } else if wallpaperStyle == "photo", let wallpaper {
-                    Image(uiImage: wallpaper).resizable().aspectRatio(contentMode: wallpaperFit ? .fit : .fill)
-                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                }
-                // New installs have no packaged stock wallpaper. Previously
-                // saved red/blue presets fall back to neutral black without
-                // deleting user data; photo/GIF/video remain supported.
-                Color.black.opacity(wallpaperDim)
-            }
-        }.ignoresSafeArea()
+        wallpaperContent(paused: paused).ignoresSafeArea()
+    }
+
+    private func wallpaperContent(paused: Bool) -> BloomBoxHomeWallpaper {
+        BloomBoxHomeWallpaper(style: wallpaperStyle, motion: motionWallpaper, image: wallpaper,
+                              fit: wallpaperFit, dim: wallpaperDim,
+                              paused: pauseWallpaper || reduceMotion || paused || customizing || wallpaperPreview != nil)
     }
 
     /// Native Home page management shows the wallpaper once, behind floating
@@ -1529,7 +1789,7 @@ struct BloomBoxHomeScreen: View {
         return appKeys.map { key in
             BloomBoxAppLibraryPolicy.Entry(
                 key: key,
-                name: BloomBoxL10n.t(title(key, appsByKey: appsByKey)),
+                name: title(key, appsByKey: appsByKey),
                 bundleID: appsByKey[key]?.bundleIdentifier ?? "",
                 isBuiltIn: builtIns.contains(key)
             )
@@ -1570,10 +1830,10 @@ struct BloomBoxHomeScreen: View {
                 } label: {
                     Image(systemName: "chevron.backward").frame(minWidth: 44, minHeight: 44)
                 }
-                .accessibilityLabel(englishUI ? "Back to Home" : "Volver al inicio")
+                .accessibilityLabel(BloomBoxL10n.pick("Volver al inicio", "Back to Home", useEnglish: englishUI))
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
-                    TextField(englishUI ? "Search apps" : "Buscar apps", text: $libraryQuery)
+                    TextField(BloomBoxL10n.pick("Buscar apps", "Search apps", useEnglish: englishUI), text: $libraryQuery)
                         .textInputAutocapitalization(.never)
                         .disableAutocorrection(true)
                         .focused($librarySearchFocused)
@@ -1582,7 +1842,7 @@ struct BloomBoxHomeScreen: View {
                         Button { libraryQuery = "" } label: {
                             Image(systemName: "xmark.circle.fill").frame(minWidth: 44, minHeight: 44)
                         }
-                        .accessibilityLabel(englishUI ? "Clear search" : "Borrar búsqueda")
+                        .accessibilityLabel(BloomBoxL10n.pick("Borrar búsqueda", "Clear search", useEnglish: englishUI))
                     }
                 }
                 .padding(.horizontal, 12)
@@ -1591,18 +1851,20 @@ struct BloomBoxHomeScreen: View {
                 Button(action: openInstall) {
                     Image(systemName: "plus").frame(minWidth: 44, minHeight: 44)
                 }
-                .accessibilityLabel(englishUI ? "Install app" : "Instalar app")
+                .accessibilityLabel(BloomBoxL10n.pick("Instalar app", "Install app", useEnglish: englishUI))
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 10)
             .padding(.top, 12)
+            BloomBoxPrivateAppsAccessButton(english: englishUI)
+                .padding(.horizontal, 14)
             if entries.isEmpty {
-                Text(englishUI ? "No matching apps" : "No se encontraron aplicaciones")
+                Text(BloomBoxL10n.pick("No se encontraron aplicaciones", "No matching apps", useEnglish: englishUI))
                     .foregroundStyle(.secondary)
                     .frame(maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 20) {
+                    BloomBoxHomeDrawerGrid(style: iosHomeAppearance) {
                         ForEach(entries, id: \.self) { key in
                             libraryLaunchIcon(key, size: iconSize, label: true)
                                 .frame(maxWidth: .infinity, minHeight: iconSize + 24, alignment: .top)
@@ -1647,8 +1909,9 @@ struct BloomBoxHomeScreen: View {
                 .padding(.horizontal, 22)
                 .padding(.top, 20)
                 if libraryQuery.isEmpty {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 2),
-                              alignment: .center, spacing: 26) {
+                    BloomBoxPrivateAppsAccessButton(english: englishUI)
+                        .padding(.horizontal, 22)
+                    BloomBoxHomeDrawerGrid(style: iosHomeAppearance) {
                         ForEach(librarySections) { section in
                             VStack(spacing: 9) {
                                 librarySectionTile(section)
@@ -1676,7 +1939,7 @@ struct BloomBoxHomeScreen: View {
                                 HStack(spacing: 14) {
                                     miniatureIcon(key, size: 43)
                                         .bloomBoxTourAnchor(key)
-                                    Text(BloomBoxL10n.t(title(key)))
+                                    Text(title(key))
                                         .font(.system(size: 17))
                                     Spacer()
                                 }
@@ -1758,7 +2021,7 @@ struct BloomBoxHomeScreen: View {
                     .frame(width: size, height: size)
                     .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
                 if label {
-                    Text(BloomBoxL10n.t(title(key)))
+                    Text(title(key))
                         .font(.system(size: 12))
                         .lineLimit(1)
                         .foregroundStyle(.white)
@@ -1776,7 +2039,7 @@ struct BloomBoxHomeScreen: View {
         }
         .modifier(BloomBoxROMTileDrag(key: key))
         .bloomBoxTourAnchor(key)
-        .accessibilityLabel(BloomBoxL10n.isEnglish ? "Open \(BloomBoxL10n.t(title(key)))" : "Abrir \(title(key))")
+        .accessibilityLabel(BloomBoxL10n.isEnglish ? "Open \(title(key))" : "Abrir \(title(key))")
     }
 
 
@@ -1806,9 +2069,9 @@ struct BloomBoxHomeScreen: View {
     private func orientationKey(_ game: HuskGame) -> String { "BloomBoxOrientation/" + game.key }
     private func orientationTitle(_ mode: String) -> String {
         switch mode {
-        case "portrait": return englishUI ? "Portrait" : "Vertical"
-        case "landscape": return englishUI ? "Landscape" : "Horizontal"
-        default: return englishUI ? "Hybrid · ask every time" : "Híbrido · preguntar siempre"
+        case "portrait": return BloomBoxL10n.pick("Vertical", "Portrait", useEnglish: englishUI)
+        case "landscape": return BloomBoxL10n.pick("Horizontal", "Landscape", useEnglish: englishUI)
+        default: return BloomBoxL10n.pick("Híbrido · preguntar siempre", "Hybrid · ask every time", useEnglish: englishUI)
         }
     }
     // The JIT helper may be waiting for a breakpoint from the game. Wait for
@@ -1826,9 +2089,7 @@ struct BloomBoxHomeScreen: View {
             if let attempt {
                 switch attempt.status {
                 case "debugger_attached", "awaiting_guest", "completed":
-                    huskStartingNote = englishUI
-                        ? "Debugger connected. Starting the game…"
-                        : "Depurador conectado. Abriendo el juego…"
+                    huskStartingNote = BloomBoxL10n.pick("Depurador conectado. Abriendo el juego…", "Debugger connected. Starting the game…", useEnglish: englishUI)
                     return true
                 case "failed", "interrupted", "timed_out_attached":
                     throw englishUI
@@ -1861,7 +2122,7 @@ struct BloomBoxHomeScreen: View {
             if let attempt {
                 switch attempt.status {
                 case "jit_ready", "completed":
-                    huskStartingNote = englishUI ? "JIT confirmed. Opening your game…" : "JIT confirmado. Abriendo tu juego…"
+                    huskStartingNote = BloomBoxL10n.pick("JIT confirmado. Abriendo tu juego…", "JIT confirmed. Opening your game…", useEnglish: englishUI)
                     return
                 case "failed", "interrupted", "timed_out_attached":
                     throw englishUI
@@ -1917,7 +2178,7 @@ struct BloomBoxHomeScreen: View {
             let started = Date()
             huskStartingGame = game
             huskJITGateActive = false
-            huskStartingNote = englishUI ? "Preparing Husk…" : "Preparando Husk…"
+            huskStartingNote = BloomBoxL10n.pick("Preparando Husk…", "Preparing Husk…", useEnglish: englishUI)
             do {
                 // Husk reads its own settings.json; the enclosing BloomBox scene
                 // needs the same mask or its portrait lock wins on iPhone.
@@ -1961,7 +2222,7 @@ struct BloomBoxHomeScreen: View {
                     }
                 } else if stagedJIT, #available(iOS 16.1, *) {
                     BloomBoxNikaidoRuntime.prepareAndroid(container: game.containerFolder, gameKey: game.key)
-                    huskStartingNote = englishUI ? "Starting the JIT debugger…" : "Activando el depurador JIT…"
+                    huskStartingNote = BloomBoxL10n.pick("Activando el depurador JIT…", "Starting the JIT debugger…", useEnglish: englishUI)
                     // Start Husk WITHOUT the game link so the debugger can
                     // attach first. Then forward the link on the first attach
                     // marker: some Husk JIT scripts finish only after gameplay.
@@ -1990,7 +2251,7 @@ struct BloomBoxHomeScreen: View {
                     }
                     // Husk can finish its executable-memory handshake before the
                     // debugger session ends. Only that real signal clears the UI.
-                    huskStartingNote = englishUI ? "Waiting for JIT confirmation…" : "Esperando confirmación de JIT…"
+                    huskStartingNote = BloomBoxL10n.pick("Esperando confirmación de JIT…", "Waiting for JIT confirmation…", useEnglish: englishUI)
                     try await waitForHuskJITReady(appName: host.appInfo.displayName(), startedAt: started)
                 } else {
                     // External JIT providers do not offer a reliable local
@@ -2068,7 +2329,7 @@ struct BloomBoxHomeScreen: View {
             reconcile()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
-            huskError = (englishUI ? "Uninstall failed: " : "No se pudo desinstalar: ")
+            huskError = (BloomBoxL10n.pick("No se pudo desinstalar: ", "Uninstall failed: ", useEnglish: englishUI))
                 + error.localizedDescription
             refreshHuskGames()
         }
@@ -2078,7 +2339,7 @@ struct BloomBoxHomeScreen: View {
         ForEach(BloomBoxContextMenuPreferences.read(contextMenuOrder, nova: false).visible, id: \.self) { item in
             switch item {
             case "orientation":
-                Menu(englishUI ? "Orientation" : "Orientación", systemImage: "rotate.right") {
+                Menu(BloomBoxL10n.pick("Orientación", "Orientation", useEnglish: englishUI), systemImage: "rotate.right") {
                     ForEach(["portrait", "landscape", "hybrid"], id: \.self) { mode in
                         Button { UserDefaults.standard.set(mode, forKey: orientationKey(game)) } label: {
                             if UserDefaults.standard.string(forKey: orientationKey(game)) == mode {
@@ -2090,7 +2351,7 @@ struct BloomBoxHomeScreen: View {
             case "uninstall":
                 Button(role: .destructive) {
                     pendingHuskUninstall = game
-                } label: { Label(englishUI ? "Uninstall app" : "Desinstalar app", systemImage: "trash") }
+                } label: { Label(BloomBoxL10n.pick("Desinstalar app", "Uninstall app", useEnglish: englishUI), systemImage: "trash") }
             default:
                 if !minimal { placementMenuItem(item, key: game.key) }
             }
@@ -2402,6 +2663,23 @@ struct BloomBoxHomeScreen: View {
         savePlacedWidgets(all)
         placedWidgetsMigrated = true
     }
+    private func movePinnedWeatherToGrid(on index: Int) {
+        guard editing, launcherPreference == "ios", page == index + 1 else { return }
+        var styles = BloomBoxLaunchPreferences.HomeAppearance.load(LiveContainerPreferencesAdapter.defaults)
+        guard var style = styles[themeActiveID], style.widgets.showsWeather,
+              !widgets(on: index).contains(where: { $0.kind == "weather" }) else { return }
+        style.widgets.showsWeather = false
+        styles[themeActiveID] = style
+        guard let updatedAppearance = BloomBoxLaunchPreferences.HomeAppearance.write(styles) else { return }
+
+        let existing = Set(placedWidgets.values.joined().filter { $0.kind == "weather" }.map { $0.id })
+        addPlacedWidget("weather")
+        // Do not remove the pinned indicator if the placement failed.
+        guard let added = widgets(on: page - 1).first(where: { $0.kind == "weather" && !existing.contains($0.id) }) else { return }
+        iosHomeStyles = updatedAppearance
+        selectedWidgetID = added.id
+    }
+
     private func addPlacedWidget(_ kind: String, columns: Int = 2, rows: Int = 2, clockStyle: String? = nil) {
         guard page > 0, layout.pages.indices.contains(page - 1) else { return }
         var all = placedWidgets
@@ -2422,6 +2700,7 @@ struct BloomBoxHomeScreen: View {
         var widget = BloomBoxPlacedWidget(kind: kind, slot: slot,
                                          columns: columns, rows: rows)
         widget.clockStyle = clockStyle
+        if kind == "weather" { widget.glass = false }
         all[target, default: []].append(widget)
         savePlacedWidgets(all)
         moveIconsOutOfWidgetArea()
@@ -2593,6 +2872,24 @@ struct BloomBoxHomeScreen: View {
                     }
                 }
                 Section("Añade tantos como quieras") {
+                    Button { addPlacedWidget("weather"); showWidgetGallery = false } label: {
+                        Label {
+                            Text(BloomBoxL10n.t("Clima"))
+                        } icon: {
+                            if let image = BloomBoxWeatherIcon.cloudy.image {
+                                Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
+                                    .frame(width: 24, height: 24)
+                            }
+                        }
+                    }.accessibilityIdentifier("bloombox.widgets.add.weather")
+                    if iosHomeAppearance.city.isEmpty {
+                        NavigationLink {
+                            BloomBoxIPhoneAppearanceView()
+                        } label: {
+                            Text(BloomBoxL10n.homePhraseUI(
+                                "Configurar ciudad del clima", "Set weather city", "Configurar cidade do clima"))
+                        }
+                    }
                     Button { addPlacedWidget("notes"); showWidgetGallery = false } label: {
                         Label("Notas", systemImage: "note.text")
                     }
@@ -2621,41 +2918,10 @@ struct BloomBoxHomeScreen: View {
         alivePlayfulActive = false
     }
 
-    private func currentThemeData() throws -> Data {
-        // Export only presentation settings, never installed app data, credentials or private files.
-        let defaults = LiveContainerPreferencesAdapter.defaults
-        let keys = ["LiveBoardHomeLayout", "LiveBoardHiddenPages", "BloomBoxPlacedWidgetsV2",
-                    "ManzanaPageWidgets", "LiveBoardLargeIcons", "darkModeIcon",
-                    "LiveBoardWallpaperStyle", "LiveBoardWallpaperFit", "LiveBoardWallpaperDim",
-                    "ManzanaIconStyle", "BloomBoxAliveEnabled", "BloomBoxAliveIdleEnabled"]
-        var settings: [String: Any] = [:]
-        for key in keys {
-            if let value = defaults.object(forKey: key) { settings[key] = value }
-        }
-        var media: [String: String] = [:]
-        for widget in placedWidgets.values.flatMap({ $0 }) {
-            guard let name = widget.mediaName,
-                  let url = BloomBoxWidgetMedia.url(for: name),
-                  let bytes = try? Data(contentsOf: url) else { continue }
-            media[name] = bytes.base64EncodedString()
-        }
-        if let wallpaper = try? Data(contentsOf: wallpaperURL) {
-            media["wallpaper.jpg"] = wallpaper.base64EncodedString()
-        }
-        if let url = BloomBoxMotionMedia.url(motionWallpaper),
-           let bytes = try? Data(contentsOf: url) {
-            media["motion-wallpaper"] = bytes.base64EncodedString()
-            settings["ManzanaMotionWallpaper"] = motionWallpaper
-        }
-        settings["BloomBoxWidgetMissingAppFallbacks"] = widgetFallbacksJSON
-        settings["BloomBoxLivingWidgetSettings"] = livingWidgetSettingsJSON
-        try BloomBoxThemePackage.addHomeAppearance(to: &settings, style: iosHomeAppearance,
-                                                   profileID: themeActiveID, defaults: defaults)
-        let payload: [String: Any] = ["format": "bbtheme", "version": 2,
-                                      "mediaBase64": media,
-                                      "exportedAt": ISO8601DateFormatter().string(from: Date()),
-                                      "settings": settings]
-        return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+    private func currentThemeData(localRecovery: Bool = false) throws -> Data {
+        try BloomBoxThemePackage.capture(defaults: LiveContainerPreferencesAdapter.defaults,
+                                          profileID: themeActiveID, wallpaperURL: wallpaperURL,
+                                          localRecovery: localRecovery)
     }
 
     private func exportCurrentTheme() {
@@ -2665,7 +2931,7 @@ struct BloomBoxHomeScreen: View {
             try data.write(to: url, options: .atomic)
             themeExportURL = url
         } catch {
-            themeExportError = "No se pudo exportar el tema: \(error.localizedDescription)"
+            themeExportError = BloomBoxL10n.t("No se pudo exportar el tema") + ": \(error.localizedDescription)"
         }
     }
 
@@ -2673,6 +2939,7 @@ struct BloomBoxHomeScreen: View {
         // Read imported values synchronously before widget reflow/first render.
         // @AppStorage also observes them on subsequent updates.
         let defaults = LiveContainerPreferencesAdapter.defaults
+        iosHomeStyles = defaults.data(forKey: BloomBoxLaunchPreferences.homeAppearanceKey) ?? Data()
         placedWidgetsJSON = defaults.string(forKey: "BloomBoxPlacedWidgetsV2") ?? "{}"
         livingWidgetSettingsJSON = defaults.string(forKey: "BloomBoxLivingWidgetSettings") ?? "{}"
         widgetFallbacksJSON = defaults.string(forKey: "BloomBoxWidgetMissingAppFallbacks") ?? "{}"
@@ -2684,8 +2951,8 @@ struct BloomBoxHomeScreen: View {
     private func applyImportedTheme(_ data: Data) throws {
         // Validate and save a recovery copy before applying any new visual settings.
         _ = try BloomBoxThemePackage.read(data)
-        let old = try currentThemeData()
-        _ = try BloomBoxThemeLibrary.save(old, named: "Recovery")
+        let old = try currentThemeData(localRecovery: true)
+        _ = try BloomBoxThemeLibrary.save(old, named: "Recovery", recovery: true)
         let newLayout = try BloomBoxThemePackage.apply(
             data, defaults: LiveContainerPreferencesAdapter.defaults,
             currentLayout: layout, appKeys: appKeys, favorites: favoriteKeys,
@@ -2694,7 +2961,7 @@ struct BloomBoxHomeScreen: View {
         savedLayout = newLayout.encoded
         syncImportedThemePreferences()
         wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
-        page = 1
+        page = homeNavigation.firstVisiblePage
         selectedWidgetID = nil
         finishEditing()
     }
@@ -2856,24 +3123,39 @@ struct BloomBoxHomeScreen: View {
             ? accent : nil
         let delay = Double(widget.slot % 4) * 0.145
             + Double(widget.slot / 4) * 0.026
-        return BloomBoxGridWidgetView(widget: widget, width: w, height: h,
-                                      active: page == index + 1,
-                                      clockAccentColor: pixelAccent)
-            .allowsHitTesting(false)
+        let refreshesWeather = widget.kind == "weather" && !editing && widget.tapActionKey == nil
+        return Group {
+            if widget.kind == "weather" {
+                BloomBoxHomeWeatherBadge(style: iosHomeAppearance, profile: themeActiveID,
+                    active: page == index + 1 && !editing && !searching && openFolder == nil,
+                    preview: false, placed: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background {
+                        if widget.glass { RoundedRectangle(cornerRadius: 19).fill(.ultraThinMaterial) }
+                    }
+            } else {
+                BloomBoxGridWidgetView(widget: widget, width: w, height: h,
+                                       active: page == index + 1, clockAccentColor: pixelAccent)
+            }
+        }
+            .allowsHitTesting(refreshesWeather)
             .frame(width: w, height: h)
             .overlay {
-                // SwiftUI owns input, independently of transparent GIF pixels.
-                Rectangle().fill(Color.clear).contentShape(Rectangle())
-                    .onTapGesture {
-                        if selectedWidgetID != widget.id { selectedWidgetID = widget.id }
-                        if !editing, widget.tapActionKey != nil {
-                            runWidgetTapAction(widget)
-                        } else if !editing && widget.kind == "media" && widget.mediaName == nil {
-                            requestWidgetMedia(for: widget.id)
-                        } else if !editing {
-                            enterEditMode()
+                // Weather owns its refresh button while browsing. Editing and
+                // explicit shortcuts use the same surface as the other widgets.
+                if !refreshesWeather {
+                    Rectangle().fill(Color.clear).contentShape(Rectangle())
+                        .onTapGesture {
+                            if selectedWidgetID != widget.id { selectedWidgetID = widget.id }
+                            if !editing, widget.tapActionKey != nil {
+                                runWidgetTapAction(widget)
+                            } else if !editing && widget.kind == "media" && widget.mediaName == nil {
+                                requestWidgetMedia(for: widget.id)
+                            } else if !editing {
+                                enterEditMode()
+                            }
                         }
-                    }
+                }
             }
             .overlay {
                 if editing {
@@ -2998,7 +3280,7 @@ struct BloomBoxHomeScreen: View {
                 Button {
                     updateWidget(widget.id) { $0.tapActionKey = Self.portStoreKey }
                 } label: { Label("ApkStore", systemImage: "gamecontroller.fill") }
-                Button(englishUI ? "Android Files" : "Archivos Android",
+                Button(BloomBoxL10n.pick("Archivos Android", "Android Files", useEnglish: englishUI),
                        systemImage: "folder.badge.gearshape") {
                     updateWidget(widget.id) { $0.tapActionKey = Self.androidFilesKey }
                 }
@@ -3039,7 +3321,7 @@ struct BloomBoxHomeScreen: View {
                 ForEach(appKeys.filter { appMap[$0] != nil }.sorted {
                     title($0).localizedCaseInsensitiveCompare(title($1)) == .orderedAscending
                 }, id: \.self) { key in
-                    Button(BloomBoxL10n.t(title(key))) {
+                    Button(title(key)) {
                         updateWidget(widget.id) { $0.tapActionKey = key }
                     }
                 }
@@ -3293,7 +3575,7 @@ struct BloomBoxHomeScreen: View {
                 .offset(x: -7, y: -8)
                 .zIndex(2)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.7).combined(with: .opacity))
-                .accessibilityLabel(BloomBoxL10n.isEnglish ? "Remove options for \(BloomBoxL10n.t(title(key, appsByKey: models)))" : "Opciones para quitar \(title(key, appsByKey: models))")
+                .accessibilityLabel(BloomBoxL10n.isEnglish ? "Remove options for \(title(key, appsByKey: models))" : "Opciones para quitar \(title(key, appsByKey: models))")
             }
         }
         .onDrag { NSItemProvider(object: key as NSString) }
@@ -3351,7 +3633,7 @@ struct BloomBoxHomeScreen: View {
                 .modifier(LiveBoardEditWobble(active: editing && !reduceMotion,
                          phase: isSideStore ? 0.7 : 2.1))
                 if showLabel {
-                    Text(BloomBoxL10n.t(title(key)))
+                    Text(title(key))
                         .font(.system(size: 12))
                         .lineLimit(1)
                         .foregroundStyle(.white)
@@ -3363,7 +3645,7 @@ struct BloomBoxHomeScreen: View {
         .buttonStyle(LiveBoardHomePressStyle(reduceMotion: reduceMotion))
         .contextMenu { placementMenu(key) }
         .bloomBoxTourAnchor(key)
-        .accessibilityLabel(BloomBoxL10n.t(isThemes ? "Temas" : title(key)))
+        .accessibilityLabel(isThemes ? BloomBoxL10n.t("Temas") : title(key))
     }
 
     @ViewBuilder private func placementMenu(_ key: String) -> some View {
@@ -3377,19 +3659,19 @@ struct BloomBoxHomeScreen: View {
         case "edit":
             Button {
                 enterEditMode()
-            } label: { Label(englishUI ? "Edit Home Screen" : "Editar pantalla de inicio", systemImage: "square.grid.3x3") }
+            } label: { Label(BloomBoxL10n.pick("Editar pantalla de inicio", "Edit Home Screen", useEnglish: englishUI), systemImage: "square.grid.3x3") }
         case "dock":
             if layout.dock.contains(key) {
                 Button {
                     layout.place(key, on: max(0, page - 1)); reconcile()
-                } label: { Label(englishUI ? "Remove from Dock" : "Mover al escritorio", systemImage: "rectangle.bottomthird.inset.filled") }
+                } label: { Label(BloomBoxL10n.pick("Mover al escritorio", "Remove from Dock", useEnglish: englishUI), systemImage: "rectangle.bottomthird.inset.filled") }
             } else if layout.dock.count < 4 {
                 Button {
                     layout.putInDock(key); reconcile()
-                } label: { Label(englishUI ? "Add to Dock" : "Añadir al Dock", systemImage: "rectangle.bottomthird.inset.filled") }
+                } label: { Label(BloomBoxL10n.pick("Añadir al Dock", "Add to Dock", useEnglish: englishUI), systemImage: "rectangle.bottomthird.inset.filled") }
             }
         case "page":
-            Menu(englishUI ? "Move to page" : "Mover a página", systemImage: "rectangle.on.rectangle") {
+            Menu(BloomBoxL10n.pick("Mover a página", "Move to page", useEnglish: englishUI), systemImage: "rectangle.on.rectangle") {
                 ForEach(layout.pages.indices, id: \.self) { index in
                     Button(englishUI ? "Page \(index + 1)" : "Página \(index + 1)") {
                         layout.place(key, on: index); page = index + 1; reconcile()
@@ -3397,11 +3679,11 @@ struct BloomBoxHomeScreen: View {
                 }
             }
         case "folder":
-            Menu(englishUI ? "Folder" : "Carpeta", systemImage: "folder") {
+            Menu(BloomBoxL10n.pick("Carpeta", "Folder", useEnglish: englishUI), systemImage: "folder") {
                 Button {
                     newFolderApp = key
                     folderName = "BloomBox"
-                } label: { Label(englishUI ? "New Folder" : "Nueva carpeta", systemImage: "folder.badge.plus") }
+                } label: { Label(BloomBoxL10n.pick("Nueva carpeta", "New Folder", useEnglish: englishUI), systemImage: "folder.badge.plus") }
                 ForEach(layout.folders) { folder in
                     Button {
                         layout.put(key, in: folder.id)
@@ -3412,7 +3694,7 @@ struct BloomBoxHomeScreen: View {
                     Button {
                         layout.place(key, on: max(0, page - 1))
                         reconcile()
-                    } label: { Label(englishUI ? "Move Out of Folder" : "Sacar de carpeta", systemImage: "folder.badge.minus") }
+                    } label: { Label(BloomBoxL10n.pick("Sacar de carpeta", "Move Out of Folder", useEnglish: englishUI), systemImage: "folder.badge.minus") }
                 }
             }
         default: EmptyView()
@@ -3508,9 +3790,10 @@ struct BloomBoxHomeScreen: View {
         )
         return Group {
             BloomBoxHomeContextMenu(state: menuState, actions: actions)
+            BloomBoxGuestPrivacyMenu(app: app, english: englishUI)
             if let shortcut, BBGuestShortcut.eligible(app) {
                 Button { shortcut(app) } label: {
-                    Label(englishUI ? "Add to iPhone Home Screen" : "Añadir al inicio del iPhone", systemImage: "plus.app")
+                    Label(BloomBoxL10n.homePhraseUI("Añadir al inicio del iPhone", "Add to iPhone Home Screen", "Adicionar à Tela de Início do iPhone"), systemImage: "plus.app")
                 }
             }
         }
@@ -3541,11 +3824,11 @@ struct BloomBoxHomeScreen: View {
         }
     }
 
-    private func dock(width: CGFloat, homePageIndex: Int) -> some View {
+    private func dock(width: CGFloat, homePageIndex: Int,
+                      style: BloomBoxLaunchPreferences.HomeAppearance) -> some View {
         let models = appMap
         let panelWidth = max(240, width - 24)
-        let novaStyle = iosHomeAppearance.novaDock
-        let panelHeight: CGFloat = novaStyle ? (largeIcons ? 82 : 68) : (largeIcons ? 112 : 102)
+        let panelHeight = style.dockHeight(large: largeIcons)
         let cellWidth = (panelWidth - 16) / 4
         let icons = HStack(spacing: 0) {
             ForEach(0..<4, id: \.self) { slot in
@@ -3572,12 +3855,7 @@ struct BloomBoxHomeScreen: View {
                 .accessibilityIdentifier("home.dock.slot.\(slot)")
             }
         }
-        .padding(.horizontal, 8)
-        .frame(width: panelWidth, height: panelHeight)
-        return Group {
-            if novaStyle { icons }
-            else { icons.bloomBoxHomeDockGlass(radius: 33) }
-        }
+        return BloomBoxHomeDockSurface(style: style, large: largeIcons, width: panelWidth) { icons }
         .contentShape(RoundedRectangle(cornerRadius: 33))
         .bloomBoxTourAnchor("dock")
         .accessibilityIdentifier("home.dock")
@@ -3589,49 +3867,33 @@ struct BloomBoxHomeScreen: View {
         return key
     }
 
-    private var dockSearchBar: some View {
+    private var dockShortcutButton: some View {
         let shortcutKey = dockShortcutKey
-        return HStack(spacing: 0) {
-            Button { beginSearch() } label: {
-                HStack {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 19, weight: .semibold))
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, 15)
-                .frame(maxWidth: .infinity, minHeight: Self.dockSearchBarHeight)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(englishUI ? "Search apps" : "Buscar apps")
-            .accessibilityIdentifier("bloombox.ios.dockSearch.search")
+        return Group {
             Button {
                 if let shortcutKey { launchLibraryKey(shortcutKey) }
                 else { presentDockShortcutPicker() }
             } label: {
                 Image(systemName: "star.fill")
                     .font(.system(size: 20, weight: .semibold))
-                    .frame(width: 52, height: Self.dockSearchBarHeight)
+                    .frame(width: 52, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(shortcutKey.map { title($0) }
-                                ?? (englishUI ? "Choose shortcut app" : "Elegir app de acceso rápido"))
+                                ?? (BloomBoxL10n.pick("Elegir app de acceso rápido", "Choose shortcut app", useEnglish: englishUI)))
             .accessibilityIdentifier("bloombox.ios.dockSearch.shortcut")
             .contextMenu {
                 Button { presentDockShortcutPicker() } label: {
-                    Label(englishUI ? "Change shortcut" : "Cambiar acceso rápido", systemImage: "star")
+                    Label(BloomBoxL10n.pick("Cambiar acceso rápido", "Change shortcut", useEnglish: englishUI), systemImage: "star")
                 }
                 if shortcutKey != nil {
                     Button(role: .destructive) { setDockShortcut(nil, profileID: themeActiveID) } label: {
-                        Label(englishUI ? "Remove shortcut" : "Quitar acceso rápido", systemImage: "xmark")
+                        Label(BloomBoxL10n.pick("Quitar acceso rápido", "Remove shortcut", useEnglish: englishUI), systemImage: "xmark")
                     }
                 }
             }
         }
-        .foregroundStyle(Color.black)
-        .background(Color.white, in: Capsule())
-        .accessibilityIdentifier("bloombox.ios.dockSearch")
     }
 
     private func presentDockShortcutPicker() {
@@ -3641,7 +3903,7 @@ struct BloomBoxHomeScreen: View {
 
     private func setDockShortcut(_ key: String?, profileID: String) {
         guard profileID == themeActiveID, launcherPreference == "ios" else { return }
-        var styles = BloomBoxLaunchPreferences.HomeAppearance.read(iosHomeStyles)
+        var styles = BloomBoxLaunchPreferences.HomeAppearance.load(LiveContainerPreferencesAdapter.defaults)
         guard var style = styles[profileID], style.novaSearchBar else { return }
         if let key, layout.hidden.contains(key) || !appKeys.contains(key) { return }
         style.novaSearchShortcut = key
@@ -3663,11 +3925,11 @@ struct BloomBoxHomeScreen: View {
                         setDockShortcut(nil, profileID: profileID)
                         dockShortcutSelection = nil
                     } label: {
-                        Label(englishUI ? "Remove shortcut" : "Quitar acceso rápido", systemImage: "xmark")
+                        Label(BloomBoxL10n.pick("Quitar acceso rápido", "Remove shortcut", useEnglish: englishUI), systemImage: "xmark")
                     }
                 }
                 if keys.isEmpty {
-                    Text(englishUI ? "No apps found" : "No se encontraron apps")
+                    Text(BloomBoxL10n.pick("No se encontraron apps", "No apps found", useEnglish: englishUI))
                         .foregroundStyle(.secondary)
                 }
                 ForEach(keys, id: \.self) { key in
@@ -3683,26 +3945,35 @@ struct BloomBoxHomeScreen: View {
                     }
                 }
             }
-            .searchable(text: $dockShortcutQuery, prompt: englishUI ? "Search apps" : "Buscar apps")
-            .navigationTitle(englishUI ? "Dock shortcut" : "Acceso rápido del Dock")
+            .searchable(text: $dockShortcutQuery, prompt: BloomBoxL10n.pick("Buscar apps", "Search apps", useEnglish: englishUI))
+            .navigationTitle(BloomBoxL10n.pick("Acceso rápido del Dock", "Dock shortcut", useEnglish: englishUI))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(englishUI ? "Cancel" : "Cancelar") { dockShortcutSelection = nil }
+                    Button(BloomBoxL10n.pick("Cancelar", "Cancel", useEnglish: englishUI)) { dockShortcutSelection = nil }
                 }
             }
         }
     }
 
-    private var pageControl: some View {
-        HStack(spacing: 5) {
-            Button { page = 1 } label: { Image(systemName: "house.fill").frame(width: 32, height: 32) }
-                .accessibilityLabel(englishUI ? "Home Screen" : "Pantalla de inicio")
-            Button { beginSearch() } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 32)
-            }.accessibilityLabel("Search")
-            Rectangle().fill(.white.opacity(0.22)).frame(width: 0.5, height: 12).padding(.trailing, 3)
+    private func pageControl(style: BloomBoxLaunchPreferences.HomeAppearance) -> some View {
+        let simple = style.navigationStyle == .simple
+        return HStack(spacing: simple ? 0 : 5) {
+            Button { page = homeNavigation.firstVisiblePage } label: {
+                Image(systemName: simple ? "house" : "house.fill")
+                    .frame(width: simple ? 44 : 32, height: simple ? 44 : 32)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(BloomBoxL10n.homePhraseUI("Pantalla de inicio", "Home Screen", "Tela de Início"))
+            if !style.novaSearchBar {
+                Button { beginSearch() } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .semibold)).frame(width: simple ? 44 : 28, height: simple ? 44 : 32).contentShape(Rectangle())
+                }.accessibilityLabel(BloomBoxL10n.t("Buscar apps"))
+            }
+            if !simple {
+                Rectangle().fill(.white.opacity(0.22)).frame(width: 0.5, height: 12).padding(.trailing, 3)
+            }
             ForEach([0] + visiblePageIndices.map { $0 + 1 }, id: \.self) { index in
                 Button {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
@@ -3711,11 +3982,13 @@ struct BloomBoxHomeScreen: View {
                 } label: {
                     Circle().fill(.white.opacity(page == index ? 1 : 0.35))
                         .frame(width: 6, height: 6)
-                        .frame(width: 27, height: 40)
+                        .frame(minWidth: simple ? 6 : 27, maxWidth: simple ? 44 : 27,
+                               minHeight: simple ? 44 : 40, maxHeight: simple ? 44 : 40)
                         .contentShape(Rectangle())
                 }
+                .accessibilityAddTraits(page == index ? .isSelected : [])
                 .bloomBoxTourAnchor(index == 0 ? "news" : "page-\(index)")
-                .accessibilityLabel(index == 0 ? "Widgets" : (englishUI ? "Page \(index)" : "Página \(index)"))
+                .accessibilityLabel(index == 0 ? BloomBoxL10n.homePhraseUI("Noticias", "News", "Notícias") : (englishUI ? "Page \(index)" : "Página \(index)"))
                 // Do not attach a drop target to navigation buttons; it can
                 // consume taps. Use the widget's "Mover a página" menu instead.
             }
@@ -3724,10 +3997,10 @@ struct BloomBoxHomeScreen: View {
                     page = libraryPageIndex
                 }
             } label: {
-                Image(systemName: "square.grid.2x2.fill")
+                Image(systemName: simple ? "square.grid.2x2" : "square.grid.2x2.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(page == libraryPageIndex ? 1 : 0.55))
-                    .frame(width: 21, height: 32)
+                    .frame(width: simple ? 44 : 21, height: simple ? 44 : 32).contentShape(Rectangle())
             }
             .bloomBoxTourAnchor("library")
             .accessibilityLabel(BloomBoxL10n.t("Biblioteca de apps"))
@@ -3735,19 +4008,18 @@ struct BloomBoxHomeScreen: View {
                 Button { pageManager = true } label: {
                     Image(systemName: "rectangle.stack")
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 24, height: 32)
-                }.accessibilityLabel("Gestionar páginas")
+                        .frame(width: simple ? 44 : 24, height: simple ? 44 : 32).contentShape(Rectangle())
+                }.accessibilityLabel(BloomBoxL10n.homePhraseUI("Gestionar páginas", "Manage pages", "Gerenciar páginas"))
                 Button { addPage() } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 24, height: 32)
-                }.accessibilityLabel("Añadir página")
+                        .frame(width: simple ? 44 : 24, height: simple ? 44 : 32).contentShape(Rectangle())
+                }.accessibilityLabel(BloomBoxL10n.homePhraseUI("Añadir página", "Add page", "Adicionar página"))
             }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
-        .frame(height: 40)
-        .liveBoardGlass(radius: 16, interactive: false)
+        .frame(height: simple ? 44 : 40)
         .blur(radius: openFolder == nil ? 0 : 18)
         .accessibilityIdentifier("home.pages")
     }
@@ -3869,9 +4141,9 @@ struct BloomBoxHomeScreen: View {
                 VStack(alignment: .leading, spacing: 19) {
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 7) {
-                            Text(englishUI ? "Make it yours" : "A tu estilo")
+                            Text(BloomBoxL10n.pick("A tu estilo", "Make it yours", useEnglish: englishUI))
                                 .font(.system(size: 29, weight: .bold, design: .rounded))
-                            Text(englishUI ? "Your Home Screen, your way." : "Personaliza tu escritorio a tu gusto.")
+                            Text(BloomBoxL10n.pick("Personaliza tu escritorio a tu gusto.", "Your Home Screen, your way.", useEnglish: englishUI))
                                 .font(.subheadline)
                                 .foregroundStyle(.white.opacity(0.67))
                         }
@@ -3882,18 +4154,18 @@ struct BloomBoxHomeScreen: View {
                                 .frame(width: 34, height: 34)
                                 .background(.white.opacity(0.12), in: Circle())
                         }
-                        .accessibilityLabel(englishUI ? "Close" : "Cerrar")
+                        .accessibilityLabel(BloomBoxL10n.pick("Cerrar", "Close", useEnglish: englishUI))
                     }
                     .padding(.top, 25)
 
-                    Text(englishUI ? "What would you like to change?" : "¿Qué quieres cambiar?")
+                    Text(BloomBoxL10n.pick("¿Qué quieres cambiar?", "What would you like to change?", useEnglish: englishUI))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white.opacity(0.72))
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 13) {
                             desktopHubTile(
-                                englishUI ? "Wallpaper" : "Fondos",
+                                BloomBoxL10n.pick("Fondos", "Wallpaper", useEnglish: englishUI),
                                 symbol: "photo.on.rectangle.angled",
                                 tint: Color(red: 1, green: 0.60, blue: 0.76),
                                 action: .customize
@@ -3905,13 +4177,13 @@ struct BloomBoxHomeScreen: View {
                                 action: .widgets
                             )
                             desktopHubTile(
-                                englishUI ? "Pages" : "Páginas",
+                                BloomBoxL10n.pick("Páginas", "Pages", useEnglish: englishUI),
                                 symbol: "square.on.square",
                                 tint: Color(red: 0.78, green: 0.69, blue: 1),
                                 action: .pages
                             )
                             desktopHubTile(
-                                englishUI ? "Icons" : "Iconos",
+                                BloomBoxL10n.pick("Iconos", "Icons", useEnglish: englishUI),
                                 symbol: "app.fill",
                                 tint: Color(red: 0.98, green: 0.84, blue: 0.49),
                                 action: .icons
@@ -3925,7 +4197,7 @@ struct BloomBoxHomeScreen: View {
                     Button { requestDesktopAction(.edit) } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "pencil")
-                            Text(englishUI ? "Edit Home Screen" : "Editar escritorio")
+                            Text(BloomBoxL10n.pick("Editar escritorio", "Edit Home Screen", useEnglish: englishUI))
                                 .fontWeight(.semibold)
                             Spacer()
                             Image(systemName: "arrow.up.right")
@@ -3945,7 +4217,7 @@ struct BloomBoxHomeScreen: View {
 
                     Button { requestDesktopAction(.interface) } label: {
                         HStack {
-                            Label(englishUI ? "Interface options" : "Opciones de interfaz",
+                            Label(BloomBoxL10n.pick("Opciones de interfaz", "Interface options", useEnglish: englishUI),
                                   systemImage: "slider.horizontal.3")
                             Spacer()
                             Image(systemName: "chevron.right")
@@ -4061,13 +4333,18 @@ struct BloomBoxHomeScreen: View {
     private var customizeSheet: some View {
         NavigationView {
             Form {
+                NavigationLink {
+                    BloomBoxIPhoneAppearanceView()
+                } label: {
+                    Label(BloomBoxL10n.t("Apariencia del iPhone"), systemImage: "iphone")
+                }
                 Section("Wallpaper") {
-                    Button(englishUI ? "Choose wallpaper" : "Elegir fondo de pantalla") {
+                    Button(BloomBoxL10n.pick("Elegir fondo de pantalla", "Choose wallpaper", useEnglish: englishUI)) {
                         customizing = false
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { choosingWallpaperSource = true }
                     }
                     .disabled(importingMotionWallpaper)
-                    Button(englishUI ? "Choose video (Photos)" : "Elegir video (Fotos)") {
+                    Button(BloomBoxL10n.pick("Elegir video (Fotos)", "Choose video (Photos)", useEnglish: englishUI)) {
                         customizing = false
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { choosingMotionWallpaperPhotos = true }
                     }
@@ -4122,7 +4399,7 @@ struct BloomBoxHomeScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 Section("Home Screen") {
-                    Toggle(englishUI ? "Show floating GameBox button" : "Mostrar botón flotante de GameBox",
+                    Toggle(BloomBoxL10n.pick("Mostrar botón flotante de GameBox", "Show floating GameBox button", useEnglish: englishUI),
                            isOn: $showGameBoxShortcut)
                     Button("Edit Home Screen") { customizing = false; editing = true }
                     Button("Add Page") { addPage(); customizing = false; editing = true }
@@ -4279,13 +4556,13 @@ struct BloomBoxHomeScreen: View {
         if let rom = romTiles.games.first(where: { BloomBoxROMTiles.key($0) == key }) { return rom.title }
         if key == Self.sideStoreKey { return "SideStore" }
         if let game = huskGames.first(where: { $0.key == key }) { return game.title }
-        if key == Self.installKey { return "Instalar app" }
+        if key == Self.installKey { return BloomBoxL10n.t("Instalar app") }
         if key == Self.tweakStoreKey { return "Tweak Store" }
         if key == Self.appStoreKey { return "App Store" }
         if key == Self.portStoreKey { return "ApkStore" }
-        if key == Self.androidFilesKey { return englishUI ? "Files" : "Archivos" }
-        if key == Self.modulesKey { return "Módulos" }
-        if key == Self.themesKey { return "Temas" }
+        if key == Self.androidFilesKey { return BloomBoxL10n.pick("Archivos", "Files", useEnglish: englishUI) }
+        if key == Self.modulesKey { return BloomBoxL10n.t("Módulos") }
+        if key == Self.themesKey { return BloomBoxL10n.t("Temas") }
         if let folder = layout.folders.first(where: { $0.id == key }) { return folder.name }
         return (appsByKey ?? appMap)[key]
             .map { LiveContainerHomeAdapter.displayName($0, using: appCustomization) } ?? "App"
@@ -4464,5 +4741,169 @@ private struct BloomBoxROMTileDrag: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if key.hasPrefix("rom-easyrpg/") || key.hasPrefix("rom-retroarch/") { content }
         else { content.onDrag { NSItemProvider(object: key as NSString) } }
+    }
+}
+
+// Observe the presented sheet's lifecycle, not the launcher's scene phase
+// during the Face ID dismissal and modal presentation transition.
+private struct BloomBoxPrivateAppsSheet: View {
+    @EnvironmentObject private var sharedModel: SharedModel
+    @Environment(\.scenePhase) private var scenePhase
+
+    let english: Bool
+    let darkIcons: Bool
+    let close: @MainActor () -> Void
+    let select: @MainActor (LCAppModel) -> Void
+    let unhide: @MainActor (LCAppModel) async -> Void
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if scenePhase == .active {
+                    let hidden = sharedModel.hiddenApps.filter { $0.appInfo.isHidden }
+                    if hidden.isEmpty {
+                        Text(BloomBoxL10n.pick("No hay apps ocultas.", "No hidden apps.", useEnglish: english))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        List(hidden, id: \.self) { app in
+                            Button { select(app) } label: {
+                                HStack(spacing: 12) {
+                                    LiveBoardIconImage(app: app, dark: darkIcons)
+                                        .frame(width: 38, height: 38)
+                                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                        .accessibilityHidden(true)
+                                    Text(app.appInfo.displayName())
+                                        .foregroundStyle(.primary)
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "arrow.up.right")
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityHidden(true)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .accessibilityHint(Text(BloomBoxL10n.pick("Abrir app", "Open app", useEnglish: english)))
+                            .contextMenu {
+                                Button {
+                                    Task { @MainActor in
+                                        guard scenePhase == .active else { return }
+                                        await unhide(app)
+                                    }
+                                } label: {
+                                    Label(BloomBoxL10n.pick("Mostrar app", "Unhide app", useEnglish: english), systemImage: "eye")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Never show private artwork while the scene is inactive.
+                    ProgressView().accessibilityHidden(true)
+                }
+            }
+            .navigationTitle(BloomBoxL10n.pick("Apps ocultas", "Hidden apps", useEnglish: english))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: english)) { close() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { close() }
+        }
+    }
+}
+
+private struct BloomBoxOpenPrivateAppsKey: EnvironmentKey {
+    static let defaultValue: () -> Void = {}
+}
+
+extension EnvironmentValues {
+    var bloomBoxOpenPrivateApps: () -> Void {
+        get { self[BloomBoxOpenPrivateAppsKey.self] }
+        set { self[BloomBoxOpenPrivateAppsKey.self] = newValue }
+    }
+}
+
+struct BloomBoxPrivateAppsAccessButton: View {
+    @Environment(\.bloomBoxOpenPrivateApps) private var open
+    let english: Bool
+
+    var body: some View {
+        // Always the same control: no badges or visibility tied to hidden inventory.
+        Button(action: open) {
+            Label(BloomBoxL10n.pick("Acceso privado", "Private access", useEnglish: english), systemImage: "lock")
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("bloombox.privateApps.access")
+    }
+}
+
+private struct BloomBoxGameBoxPrivacyGuestKey: EnvironmentKey {
+    static let defaultValue: (String) -> LCAppModel? = { _ in nil }
+}
+
+extension EnvironmentValues {
+    var bloomBoxGameBoxPrivacyGuest: (String) -> LCAppModel? {
+        get { self[BloomBoxGameBoxPrivacyGuestKey.self] }
+        set { self[BloomBoxGameBoxPrivacyGuestKey.self] = newValue }
+    }
+}
+
+struct BloomBoxGuestPrivacyMenu: View {
+    @ObservedObject var app: LCAppModel
+    let english: Bool
+
+    private var deviceAuthenticationAvailable: Bool {
+        LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+    }
+
+    private var canEdit: Bool {
+        let guest = LiveContainerHomeAdapter.snapshot(app, displayName: app.displayName)
+        return !guest.isEmbeddedSigner && !app.appInfo.isHidden && !guest.isRunning && !guest.isSigning
+            && deviceAuthenticationAvailable
+    }
+
+    var body: some View {
+        if !LiveContainerHomeAdapter.isEmbeddedSigner(app) && !app.appInfo.isHidden {
+            let locked = app.appInfo.isLocked
+            Button {
+                Task { @MainActor in
+                    guard canEdit, app.appInfo.isLocked == locked else { return }
+                    await app.setLocked(newLockState: !locked)
+                    if app.uiIsLocked != app.appInfo.isLocked {
+                        app.uiIsLocked = app.appInfo.isLocked
+                    }
+                }
+            } label: {
+                Label(locked
+                    ? (BloomBoxL10n.pick("Quitar bloqueo", "Remove lock", useEnglish: english))
+                    : (BloomBoxL10n.pick("Bloquear app", "Lock app", useEnglish: english)),
+                    systemImage: locked ? "lock.open" : "lock")
+            }
+            .disabled(!canEdit)
+            Button {
+                Task { @MainActor in
+                    guard canEdit else { return }
+                    if !app.appInfo.isLocked {
+                        await app.setLocked(newLockState: true)
+                        guard app.appInfo.isLocked else { return }
+                        app.uiIsLocked = true
+                    }
+                    guard canEdit, app.appInfo.isLocked else { return }
+                    await app.toggleHidden()
+                }
+            } label: {
+                Label(locked
+                    ? (BloomBoxL10n.pick("Ocultar en BloomBox", "Hide in BloomBox", useEnglish: english))
+                    : (BloomBoxL10n.pick("Bloquear y ocultar en BloomBox", "Lock and hide in BloomBox", useEnglish: english)),
+                    systemImage: "eye.slash")
+            }
+            .disabled(!canEdit)
+        }
     }
 }

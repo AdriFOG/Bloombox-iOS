@@ -6,10 +6,18 @@ import CoreImage
     private static let icons = BloomMemory.shared
     private static let backgrounds = BloomMemory.shared
     private static let context = CIContext(options: [.cacheIntermediates: false])
-    static func image(_ app: LCAppModel, dark: Bool) -> UIImage? {
-        if let custom = BloomBoxAppCustomization.shared.image(app) { return custom }
-        let key = (String(describing: ObjectIdentifier(app.appInfo)) + app.appInfo.bundlePath() + (dark ? ":dark" : ":light")) as NSString
+    static func identity(_ app: LCAppModel, dark: Bool) -> String {
+        String(describing: ObjectIdentifier(app.appInfo)) + app.appInfo.bundlePath() + (dark ? ":dark" : ":light")
+    }
+
+    static func image(_ app: LCAppModel, dark: Bool, cacheOnly: Bool = false) -> UIImage? {
+        let customizations = BloomBoxAppCustomization.shared
+        if let custom = customizations.image(app, cacheOnly: cacheOnly) { return custom }
+        // Don't flash the stock icon when the custom artwork is only on disk.
+        if cacheOnly, customizations.iconCacheIdentifier(app) != "original" { return nil }
+        let key = identity(app, dark: dark) as NSString
         if let image = icons.object(forKey: key) { return image }
+        guard !cacheOnly else { return nil }
         guard let image = UIImage.generateIcon(forBundleURL: URL(fileURLWithPath: app.appInfo.bundlePath()), style: dark ? .Dark : .Light, hasBorder: false) else { return nil }
         let cleaned = BloomBoxIconEdges.clean(image)
         icons.setObject(cleaned, forKey: key)

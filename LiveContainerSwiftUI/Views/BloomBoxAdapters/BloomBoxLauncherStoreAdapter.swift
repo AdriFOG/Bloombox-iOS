@@ -1,12 +1,21 @@
 import SwiftUI
 
+extension BBStoreManagement {
+    @MainActor init() {
+        self.init(openSources: {
+            DataManager.shared.model.selectedTab = .sources
+        })
+    }
+}
+
 extension BloomBoxAppStore {
     init(apps: [LCAppModel], focusedListingID: String? = nil, embedded: Bool = false,
          minimalInset: CGFloat = 0, openSources: @escaping () -> Void) {
         self.init(curated: { route in
             AnyView(BloomBoxCuratedCollection(apps: apps, focusedListingID: route.focusedListingID,
                                                openSources: route.openSources))
-        }, focusedListingID: focusedListingID, embedded: embedded, minimalInset: minimalInset, openSources: openSources)
+        }, focusedListingID: focusedListingID, embedded: embedded, minimalInset: minimalInset, openSources: openSources,
+                    externalDirectory: { AnyView(BBCommunityIOSSourceSection()) })
     }
 }
 

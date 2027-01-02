@@ -54,12 +54,11 @@ struct BloomBoxWizardHighlightsView: View {
                 Spacer(minLength: 3)
 
                 VStack(spacing: 9) {
-                    Text(spanish ? "Todo en un solo lugar" : "Everything in one place")
+                    Text(BloomBoxL10n.pick("Todo en un solo lugar", "Everything in one place", useEnglish: !spanish))
                         .font(.system(size: 30, weight: .heavy, design: .rounded))
                         .foregroundStyle(ink)
                         .multilineTextAlignment(.center)
-                    Text(spanish ? "Estas son algunas de las cosas que hacen especial a BloomBox."
-                                 : "Here's what makes BloomBox yours.")
+                    Text(BloomBoxL10n.pick("Estas son algunas de las cosas que hacen especial a BloomBox.", "Here's what makes BloomBox yours.", useEnglish: !spanish))
                         .font(.system(size: 14, design: .rounded))
                         .foregroundStyle(ink.opacity(0.61))
                         .multilineTextAlignment(.center)
@@ -68,27 +67,24 @@ struct BloomBoxWizardHighlightsView: View {
 
                 VStack(spacing: 12) {
                     featureCard(symbol: "square.grid.2x2.fill",
-                                title: spanish ? "Tu escritorio" : "Your home",
-                                detail: spanish ? "Widgets vivos, temas y fondos animados" : "Living widgets, themes and animated wallpapers",
+                                title: BloomBoxL10n.pick("Tu escritorio", "Your home", useEnglish: !spanish),
+                                detail: BloomBoxL10n.pick("Widgets vivos, temas y fondos animados", "Living widgets, themes and animated wallpapers", useEnglish: !spanish),
                                 color: accent, index: 0)
                     featureCard(symbol: "gamecontroller.fill",
                                 title: "GameBox",
-                                detail: spanish ? "Tus juegos, controles y portadas" : "Games, controllers and artwork",
+                                detail: BloomBoxL10n.pick("Tus juegos, controles y portadas", "Games, controllers and artwork", useEnglish: !spanish),
                                 color: Color(red: 0.31, green: 0.65, blue: 0.90), index: 1)
                     featureCard(symbol: "cpu.fill",
                                 title: "RAM+",
-                                detail: spanish ? "Permiso de memoria ampliada para apps compatibles"
-                                                : "Increased memory limit for compatible apps",
+                                detail: BloomBoxL10n.pick("Permiso de memoria ampliada para apps compatibles", "Increased memory limit for compatible apps", useEnglish: !spanish),
                                 color: Color(red: 0.65, green: 0.44, blue: 0.91), index: 2)
                     featureCard(symbol: "bolt.fill",
                                 title: "JIT",
-                                detail: spanish ? "Acelera apps compatibles cuando se activa"
-                                                : "Unlocks JIT for supported apps when enabled",
+                                detail: BloomBoxL10n.pick("Acelera apps compatibles cuando se activa", "Unlocks JIT for supported apps when enabled", useEnglish: !spanish),
                                 color: Color(red: 0.97, green: 0.64, blue: 0.22), index: 3)
                     featureCard(symbol: "person.2.fill",
-                                title: spanish ? "Tus perfiles" : "Your profiles",
-                                detail: spanish ? "Un espacio de datos distinto por persona"
-                                                : "Separate app data for each person",
+                                title: BloomBoxL10n.pick("Tus perfiles", "Your profiles", useEnglish: !spanish),
+                                detail: BloomBoxL10n.pick("Un espacio de datos distinto por persona", "Separate app data for each person", useEnglish: !spanish),
                                 color: Color(red: 0.32, green: 0.72, blue: 0.60), index: 4)
                 }
                 .padding(.horizontal, 25)
@@ -103,11 +99,11 @@ struct BloomBoxWizardHighlightsView: View {
                             .frame(width: 60, height: 54)
                             .background(ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
                     }
-                    .accessibilityLabel(spanish ? "Atrás" : "Back")
+                    .accessibilityLabel(BloomBoxL10n.pick("Atrás", "Back", useEnglish: !spanish))
 
                     Button(action: onNext) {
                         HStack(spacing: 9) {
-                            Text(spanish ? "Preparar mi iPhone" : "Set up my iPhone")
+                            Text(BloomBoxL10n.pick("Preparar mi iPhone", "Set up my iPhone", useEnglish: !spanish))
                             Image(systemName: "arrow.right")
                         }
                         .font(.system(size: 16, weight: .bold, design: .rounded))
@@ -229,12 +225,10 @@ struct BloomBoxWizardValidationView: View {
                             .frame(width: 85, height: 85)
                             .background(accent.opacity(0.13), in: Circle())
 
-                        Text(spanish ? "Prepara BloomBox" : "Prepare BloomBox")
+                        Text(BloomBoxL10n.pick("Prepara BloomBox", "Prepare BloomBox", useEnglish: !spanish))
                             .font(.system(size: 29, weight: .heavy, design: .rounded))
                             .foregroundStyle(ink)
-                        Text(spanish
-                             ? "Dos funciones importantes. Revisaremos qué está listo y te ayudaremos con lo que falte."
-                             : "Two important features. We'll check what's ready and help you set up the rest.")
+                        Text(BloomBoxL10n.pick("Dos funciones importantes. Revisaremos qué está listo y te ayudaremos con lo que falte.", "Two important features. We'll check what's ready and help you set up the rest.", useEnglish: !spanish))
                             .font(.system(size: 14, design: .rounded))
                             .foregroundStyle(ink.opacity(0.63))
                             .multilineTextAlignment(.center)
@@ -243,17 +237,14 @@ struct BloomBoxWizardValidationView: View {
 
                     statusCard(
                         symbol: "cpu.fill", title: "RAM+",
-                        description: spanish
-                            ? "Aumenta el límite de memoria que iOS permite a las apps compatibles."
-                            : "Raises iOS memory limits for compatible apps.",
+                        description: BloomBoxL10n.pick("Aumenta el límite de memoria que iOS permite a las apps compatibles.", "Raises iOS memory limits for compatible apps.", useEnglish: !spanish),
                         status: ramVerified
-                            ? (spanish ? "Permiso confirmado en esta instalación"
-                                       : "Permission confirmed in this installation")
-                            : (spanish ? ram.status : "Permission not confirmed"),
+                            ? (BloomBoxL10n.pick("Permiso confirmado en esta instalación", "Permission confirmed in this installation", useEnglish: !spanish))
+                            : (BloomBoxL10n.isBrazilianPortuguese ? "Permissão não confirmada" : spanish ? ram.status : "Permission not confirmed"),
                         good: ramVerified,
                         buttonTitle: ramVerified
-                            ? (spanish ? "Ver detalles" : "View details")
-                            : (spanish ? "Configurar RAM+" : "Set up RAM+"),
+                            ? (BloomBoxL10n.pick("Ver detalles", "View details", useEnglish: !spanish))
+                            : (BloomBoxL10n.pick("Configurar RAM+", "Set up RAM+", useEnglish: !spanish)),
                         tint: Color(red: 0.68, green: 0.49, blue: 0.96)
                     ) {
                         if !isPreview { showRAM = true }
@@ -261,32 +252,25 @@ struct BloomBoxWizardValidationView: View {
 
                     statusCard(
                         symbol: "bolt.shield.fill", title: "JIT",
-                        description: spanish
-                            ? "Permite iniciar con JIT las apps compatibles cuando lo necesitan."
-                            : "Enables JIT when compatible guest apps need it.",
+                        description: BloomBoxL10n.pick("Permite iniciar con JIT las apps compatibles cuando lo necesitan.", "Enables JIT when compatible guest apps need it.", useEnglish: !spanish),
                         status: jitConfigured
-                            ? (spanish ? "Emparejado: falta confirmar JIT al abrir una app"
-                                       : "Paired: confirm JIT on a guest launch")
-                            : (spanish ? "Configuración o emparejamiento pendiente"
-                                       : "Setup or pairing needed"),
+                            ? (BloomBoxL10n.pick("Emparejado: falta confirmar JIT al abrir una app", "Paired: confirm JIT on a guest launch", useEnglish: !spanish))
+                            : (BloomBoxL10n.pick("Configuración o emparejamiento pendiente", "Setup or pairing needed", useEnglish: !spanish)),
                         good: jitConfigured,
-                        buttonTitle: spanish ? "Configurar JIT" : "Set up JIT",
+                        buttonTitle: BloomBoxL10n.pick("Configurar JIT", "Set up JIT", useEnglish: !spanish),
                         tint: Color(red: 0.99, green: 0.67, blue: 0.28)
                     ) {
                         if !isPreview { showJIT = true }
                     }
 
-                    Label(spanish
-                          ? "JIT requiere Modo desarrollador y LocalDevVPN. Tener el emparejamiento guardado no garantiza una activación correcta."
-                          : "JIT needs Developer Mode and LocalDevVPN. Saved pairing does not guarantee a successful JIT launch.",
+                    Label(BloomBoxL10n.pick("JIT requiere Modo desarrollador y LocalDevVPN. Tener el emparejamiento guardado no garantiza una activación correcta.", "JIT needs Developer Mode and LocalDevVPN. Saved pairing does not guarantee a successful JIT launch.", useEnglish: !spanish),
                           systemImage: "info.circle")
                         .font(.system(size: 12, design: .rounded))
                         .foregroundStyle(ink.opacity(0.63))
                         .fixedSize(horizontal: false, vertical: true)
 
                     if isPreview {
-                        Label(spanish ? "Simulación: no solicitaremos permisos ni modificaremos perfiles."
-                                      : "Preview: no permission requests or profile changes.",
+                        Label(BloomBoxL10n.pick("Simulación: no solicitaremos permisos ni modificaremos perfiles.", "Preview: no permission requests or profile changes.", useEnglish: !spanish),
                               systemImage: "eye")
                             .font(.system(size: 12, design: .rounded))
                             .foregroundStyle(ink.opacity(0.68))
@@ -300,13 +284,13 @@ struct BloomBoxWizardValidationView: View {
                                 .frame(width: 60, height: 56)
                                 .background(ink.opacity(0.09), in: RoundedRectangle(cornerRadius: 18))
                         }
-                        .accessibilityLabel(spanish ? "Atrás" : "Back")
+                        .accessibilityLabel(BloomBoxL10n.pick("Atrás", "Back", useEnglish: !spanish))
 
                         Button(action: onFinish) {
                             HStack(spacing: 8) {
                                 Text(isPreview
-                                     ? (spanish ? "Cerrar prueba" : "Close preview")
-                                     : (spanish ? "Empezar a usar BloomBox" : "Start using BloomBox"))
+                                     ? (BloomBoxL10n.pick("Cerrar prueba", "Close preview", useEnglish: !spanish))
+                                     : (BloomBoxL10n.pick("Empezar a usar BloomBox", "Start using BloomBox", useEnglish: !spanish)))
                                 Image(systemName: "arrow.right")
                             }
                             .font(.system(size: 15, weight: .bold, design: .rounded))
@@ -320,9 +304,7 @@ struct BloomBoxWizardValidationView: View {
                     .buttonStyle(.plain)
 
                     if !isPreview && (!ramVerified || !jitConfigured) {
-                        Text(spanish
-                             ? "Puedes terminar la configuración después en Módulos. Nunca desinstales BloomBox para activar RAM+."
-                             : "You can finish setup later in Modules. Never uninstall BloomBox to enable RAM+.")
+                        Text(BloomBoxL10n.pick("Puedes terminar la configuración después en Módulos. Nunca desinstales BloomBox para activar RAM+.", "You can finish setup later in Modules. Never uninstall BloomBox to enable RAM+.", useEnglish: !spanish))
                             .font(.system(size: 11, design: .rounded))
                             .foregroundStyle(ink.opacity(0.57))
                             .multilineTextAlignment(.center)
@@ -348,7 +330,7 @@ struct BloomBoxWizardValidationView: View {
                 .navigationTitle("RAM+")
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(spanish ? "Listo" : "Done") { showRAM = false }
+                        Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: !spanish)) { showRAM = false }
                     }
                 }
             }

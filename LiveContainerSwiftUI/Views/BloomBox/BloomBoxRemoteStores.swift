@@ -239,7 +239,7 @@ final class BloomBoxTweakCatalog: ObservableObject {
         } catch {
             // Keep the previously verified catalog for offline launches.
             refreshedAt = Date()
-            lastError = error.localizedDescription
+            lastError = BloomBoxL10n.t(error.localizedDescription)
         }
     }
 
@@ -519,7 +519,7 @@ struct BloomBoxTweakStore: View {
                             .font(.footnote).foregroundStyle(.green)
                     }
                     if let errorText {
-                        Label(errorText, systemImage: "exclamationmark.triangle.fill")
+                        Label(BloomBoxL10n.t(errorText), systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote).foregroundStyle(.red)
                     }
                     Picker("Tienda", selection: $selectedSection) {
@@ -670,7 +670,7 @@ struct BloomBoxTweakStore: View {
                                 Button("Activar para esta app") {
                                     match.app.uiDontInjectTweakLoader = false
                                     match.app.uiDontLoadTweakLoader = false
-                                    notice = "Cargador habilitado. Reinicia \(match.app.displayName)."
+                                    notice = (BloomBoxL10n.isEnglish ? "Loader enabled. Restart \(match.app.displayName)." : "Cargador habilitado. Reinicia \(match.app.displayName).")
                                 }.buttonStyle(.borderedProminent)
                             } else {
                                 Button {
@@ -755,7 +755,7 @@ struct BloomBoxTweakStore: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             guard url.lastPathComponent == match.entry.assetName else {
-                throw "Selecciona el archivo original \(match.entry.assetName)."
+                throw (BloomBoxL10n.isEnglish ? "Select the original file, \(match.entry.assetName)." : "Selecciona el archivo original \(match.entry.assetName).")
             }
             // A selected file may reside on a slow provider. Stop one byte past
             // the existing validation ceiling, even if the provider misreports size.
@@ -835,9 +835,9 @@ struct BloomBoxTweakStore: View {
                 // An archive failure must be visible, not silently hidden.
                 do {
                     try BloomBoxInstalledTweaks.recordInstalled(entry, from: dest, for: app)
-                    notice = "\(entry.name) v\(entry.version) instalado para \(app.displayName). Reinicia la app."
+                    notice = (BloomBoxL10n.isEnglish ? "Installed \(entry.name) v\(entry.version) for \(app.displayName). Restart the app." : "\(entry.name) v\(entry.version) instalado para \(app.displayName). Reinicia la app.")
                 } catch {
-                    notice = "\(entry.name) instalado para \(app.displayName). No se pudo guardar una copia para Mis tweaks: \(error.localizedDescription)"
+                    notice = (BloomBoxL10n.isEnglish ? "Installed \(entry.name) for \(app.displayName). Could not save a copy in My tweaks: \(BloomBoxL10n.t(error.localizedDescription))" : "\(entry.name) instalado para \(app.displayName). No se pudo guardar una copia para Mis tweaks: \(error.localizedDescription)")
                 }
             } catch {
                 // No active guest points to the staged directory on failure.
@@ -1068,7 +1068,7 @@ final class BloomBoxAppCatalog: ObservableObject {
         } catch {
             // Keep the last verified catalogue. Do not throttle the next retry
             // after a network failure; the user may have just reconnected.
-            lastError = error.localizedDescription
+            lastError = BloomBoxL10n.t(error.localizedDescription)
         }
     }
 }
@@ -1375,7 +1375,7 @@ struct BloomBoxCuratedCollection: View {
         })
     }
 
-    @ViewBuilder private func curatedActions(_ item: BloomBoxAppListing) -> some View {
+    @ViewBuilder private func curatedActions(_ item: BloomBoxAppListing, detailStyle: Bool = false) -> some View {
         if !builtInGate.allows(.bloomBox) {
             Label(englishUI ? "Catalog paused" : "Catálogo en pausa", systemImage: "pause.circle")
                 .font(.footnote).foregroundStyle(.secondary)
@@ -1383,14 +1383,20 @@ struct BloomBoxCuratedCollection: View {
             Label(englishUI ? "Detected in BloomBox" : "Detectada en BloomBox", systemImage: "checkmark.circle")
                 .font(.footnote).foregroundStyle(.green)
         } else if miniImporter != nil, let target = Self.curatedTarget(item), let host = target.host {
-            Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary)
+            if !detailStyle {
+                Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary)
+            }
             Text(item.verifiedGuestIPA == nil
                  ? (englishUI ? "The original download will open in BloomBox. Compatibility is not verified." :
                                 "Se abrirá la descarga original en BloomBox. La compatibilidad no está verificada.")
                  : (englishUI ? "Guest IPA · SHA-256 required. Integrity does not guarantee safety." :
                                 "IPA invitada · SHA-256 obligatorio. La integridad no garantiza su seguridad."))
                 .font(.footnote).foregroundStyle(.secondary)
-            BBInstallSlide(domain: host, installationStyle: focusedListingID != nil, busy: miniRequest != nil) { openCuratedDownload(item) }
+            if !detailStyle {
+                BBInstallSlide(domain: host, installationStyle: focusedListingID != nil, busy: miniRequest != nil) {
+                    openCuratedDownload(item)
+                }
+            }
             if item.verifiedGuestIPA == nil, BBPackage.isReviewCandidate(target) {
                 DisclosureGroup(englishUI ? "Review without installing" : "Solo revisar sin instalar") {
                     BBPackageReview(target: target, source: "BloomBox", expectedBundle: item.bundleID,
@@ -1416,30 +1422,29 @@ struct BloomBoxCuratedCollection: View {
     }
 
     private func curatedDetail(_ item: BloomBoxAppListing) -> some View {
-        BBInstallationPresentation(title: item.name, author: item.creator,
-                                   iconURL: detailArtwork, close: closeDetail, onBackdropChange: { detailBackdrop = $0 }) {
-            BBInstallationOrigin(name: "BloomBox Store",
-                                 subtitle: (englishUI ? "BloomBox catalog" : "Catálogo BloomBox") + " · \(catalog.listings.count) apps",
-                                 canOpen: offersOriginNavigation && builtInGate.allows(.bloomBox), action: { originPresented = true }) {
-                Image(systemName: "shippingbox.fill")
-            }
-            HStack(alignment: .top, spacing: 8) {
-                BBInstallationChip(value: item.currentOfficialRelease ?? "—", label: englishUI ? "Version" : "Versión")
-                BBInstallationChip(value: item.categoryTitle, label: englishUI ? "Category" : "Categoría")
-                BBInstallationChip(value: installed(item) ? (englishUI ? "Installed" : "Instalada") :
-                                    (englishUI ? "Catalog" : "Catálogo"), label: englishUI ? "Status" : "Estado")
-            }
-            VStack(alignment: .leading, spacing: 9) { curatedActions(item) }
-            HStack {
-                BBStoreSave(id: "bloom:" + item.id, installationStyle: true)
-                Spacer()
-                if builtInGate.allows(.bloomBox), miniImporter != nil, Self.curatedTarget(item) != nil {
-                    Button { openCuratedDownload(item) } label: {
-                        Label(englishUI ? "View download" : "Ver descarga", systemImage: "arrow.up.right")
-                            .font(.subheadline.bold()).frame(minHeight: 44)
-                    }
+        let target = Self.curatedTarget(item)
+        let canOpenDownload = builtInGate.allows(.bloomBox) && miniImporter != nil && target != nil
+        let openDownload: (() -> Void)? = canOpenDownload ? { openCuratedDownload(item) } : nil
+        return BBInstallationPresentation(title: item.name, author: item.creator,
+                                   iconURL: detailArtwork, close: closeDetail, onBackdropChange: { detailBackdrop = $0 },
+                                   appHeader: BBAppDetailHeader(category: item.categoryTitle, version: item.currentOfficialRelease ?? "—",
+                                       status: installed(item) ? (englishUI ? "Installed" : "Instalada") :
+                                           (englishUI ? "Catalog" : "Catálogo"), source: "BloomBox",
+                                       favoriteID: "bloom:" + item.id, openDownload: openDownload,
+                                       downloadBusy: miniRequest != nil)) {
+            if canOpenDownload, !installed(item), let host = target?.host {
+                BBInstallSlide(domain: host, installationStyle: true, detailStyle: true, busy: miniRequest != nil) {
+                    openCuratedDownload(item)
                 }
             }
+            BBInstallationOrigin(name: "BloomBox Store",
+                                 subtitle: (englishUI ? "BloomBox catalog" : "Catálogo BloomBox") + " · \(catalog.listings.count) apps",
+                                 canOpen: offersOriginNavigation && builtInGate.allows(.bloomBox),
+                                 action: { originPresented = true }, appDetailStyle: true) {
+                Image(systemName: "shippingbox.fill")
+            }
+            if canOpenDownload, !installed(item), let host = target?.host { BBAppDetailDomain(host: host) }
+            VStack(alignment: .leading, spacing: 9) { curatedActions(item, detailStyle: true) }
             Text(englishUI ? "About this app" : "Acerca de esta app").font(.headline)
             Text(item.localizedDescription(english: englishUI))
                 .font(.subheadline).lineSpacing(4).foregroundStyle(.secondary)

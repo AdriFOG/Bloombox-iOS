@@ -126,7 +126,7 @@ struct BloomBoxActiveProfileIntro: View {
                 .shadow(color: accent.opacity(0.30), radius: 12)
             if showName || reduceMotion {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(spanish ? "Bienvenido" : "Welcome")
+                    Text(BloomBoxL10n.pick("Bienvenido", "Welcome", useEnglish: !spanish))
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
                     Text(profile.name)
@@ -146,7 +146,7 @@ struct BloomBoxActiveProfileIntro: View {
         .shadow(color: accent.opacity(0.16), radius: 17, y: 5)
         .opacity(visible ? 1 : 0)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((spanish ? "Perfil activo: " : "Active profile: ") + profile.name)
+        .accessibilityLabel((BloomBoxL10n.pick("Perfil activo: ", "Active profile: ", useEnglish: !spanish)) + profile.name)
         .allowsHitTesting(false)
         .task {
             if !reduceMotion {
@@ -209,7 +209,7 @@ struct BloomBoxProfileSwitcherWidget: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Label(spanish ? "Perfiles" : "Profiles", systemImage: "person.crop.circle")
+                Label(BloomBoxL10n.pick("Perfiles", "Profiles", useEnglish: !spanish), systemImage: "person.crop.circle")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                 Spacer()
@@ -219,7 +219,7 @@ struct BloomBoxProfileSwitcherWidget: View {
                         .frame(width: 29, height: 25)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(spanish ? "Administrar perfiles" : "Manage profiles")
+                .accessibilityLabel(BloomBoxL10n.pick("Administrar perfiles", "Manage profiles", useEnglish: !spanish))
                 .accessibilityIdentifier("bloombox.news.profiles.manage")
             }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -237,7 +237,7 @@ struct BloomBoxProfileSwitcherWidget: View {
                                         .frame(width: 45, height: 45)
                                         .overlay(Circle().strokeBorder(
                                             Color.primary.opacity(0.25), lineWidth: 3))
-                                    Text(spanish ? "Nuevo" : "New")
+                                    Text(BloomBoxL10n.pick("Nuevo", "New", useEnglish: !spanish))
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -272,7 +272,7 @@ struct BloomBoxProfileSwitcherWidget: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer()
-                Text(spanish ? "Perfil activo" : "Active profile")
+                Text(BloomBoxL10n.pick("Perfil activo", "Active profile", useEnglish: !spanish))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(tint)
             }
@@ -292,7 +292,7 @@ struct BloomBoxProfileSwitcherWidget: View {
                 BloomBoxProfileManagementView()
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button(spanish ? "Listo" : "Done") {
+                            Button(BloomBoxL10n.pick("Listo", "Done", useEnglish: !spanish)) {
                                 showManage = false
                             }
                         }

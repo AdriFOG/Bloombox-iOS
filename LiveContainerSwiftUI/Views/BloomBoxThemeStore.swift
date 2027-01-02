@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import ImageIO
+import AVFoundation
 import CryptoKit
 
 private struct BloomBoxThemeStoreShare: UIViewControllerRepresentable {
@@ -9,6 +10,27 @@ private struct BloomBoxThemeStoreShare: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: [url], applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// Keep original files intact. Decline export of an asset with location tags.
+private enum BloomBoxThemeMedia {
+    static func includesLocation(_ bytes: Data, url: URL) throws -> Bool {
+        if ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) {
+            let movie = AVURLAsset(url: url)
+            return movie.commonMetadata.contains { $0.commonKey == .commonKeyLocation }
+        }
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              CGImageSourceGetCount(source) > 0 else {
+            throw BloomBoxThemePackage.ThemeError.invalid("Invalid theme image.")
+        }
+        let tags = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
+        if tags?[kCGImagePropertyGPSDictionary as String] != nil { return true }
+        if let iptc = tags?[kCGImagePropertyIPTCDictionary as String] as? [String: Any] {
+            return ["City", "SubLocation", "CountryPrimaryLocationName", "ProvinceState"]
+                .contains { iptc[$0] != nil }
+        }
+        return false
+    }
 }
 
 /// Theme files contain presentation settings and user-supplied pictures only.
@@ -25,50 +47,215 @@ enum BloomBoxThemePackage {
 
     private static let portableHomeKey = "BloomBoxPortableHomeAppearanceV1"
 
-    // A single theme, not the per-profile preferences dictionaries.
+    // An allowlist, deliberately separate from profile storage and its city and shortcut.
     private struct PortableHome: Codable {
         let novaDock: Bool
         let novaDrawer: Bool
         let novaTopBar: Bool
         let novaSearchBar: Bool
-        var cherryBloom: BloomBoxCherryBloomPreferences
+        var bar: BloomBoxLaunchPreferences.BarContent?
+        var position: BloomBoxLaunchPreferences.BarPosition?
+        var weather: Bool?
+        var date: Bool?
+        var message: Bool?
+        var greeting: String?
+        var greetingPosition: BloomBoxLaunchPreferences.GreetingPosition?
+        var greetingInterval: Int?
+        var extraGreetings: [String]?
+        var dockStyle: BloomBoxLaunchPreferences.DockStyle?
+        var gaussianDock: Bool?
+        var dockBlur: Double?
+        var dockOpacity: Double?
+        var dockTintRGB: UInt32?
+        var navigationStyle: String?
+        var mediaBar: Bool?
+        var mediaPosition: BloomBoxLaunchPreferences.BarPosition?
+        var cherryBloom: BloomBoxLaunchPreferences.LegacyWidgets?
     }
 
-    static func addHomeAppearance(to settings: inout [String: Any],
-                                  style: BloomBoxLaunchPreferences.HomeAppearance,
-                                  profileID: String, defaults: UserDefaults) throws {
-        var cherry = BloomBoxCherryBloomPreferences.forProfile(profileID, defaults: defaults)
-        cherry.greeting = String(cherry.greeting.prefix(BloomBoxCherryBloomPreferences.greetingLimit))
-        let value = PortableHome(novaDock: style.novaDock, novaDrawer: style.novaDrawer,
-                                 novaTopBar: style.novaTopBar, novaSearchBar: style.novaSearchBar,
-                                 cherryBloom: cherry)
-        settings[portableHomeKey] = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+    static func capture(defaults: UserDefaults, profileID: String, wallpaperURL: URL,
+                        includeGreeting: Bool = false, localRecovery: Bool = false) throws -> Data {
+        let style = BloomBoxLaunchPreferences.HomeAppearance.load(defaults)[profileID] ?? .init()
+        let widgets = style.widgets
+        let includePhrases = includeGreeting && widgets.showsGreeting
+        let greeting = includePhrases ? BloomBoxLaunchPreferences.HomeWidgets.boundedGreeting(widgets.greeting) : nil
+        let extras = includePhrases ? Array((widgets.extraGreetings ?? [])
+            .prefix(BloomBoxLaunchPreferences.HomeWidgets.extraGreetingLimit))
+            .map(BloomBoxLaunchPreferences.HomeWidgets.boundedGreeting) : nil
+        let home = PortableHome(novaDock: style.novaDock, novaDrawer: style.novaDrawer,
+                                novaTopBar: style.novaTopBar, novaSearchBar: style.novaSearchBar,
+                                bar: style.bar, position: style.barPosition, weather: widgets.showsWeather,
+                                date: widgets.showsDate, message: widgets.showsGreeting, greeting: greeting,
+                                greetingPosition: widgets.greetingPosition?.clamped,
+                                greetingInterval: widgets.greetingInterval == nil ? nil : widgets.rotation,
+                                extraGreetings: extras,
+                                // Previous readers understand the translucent backing.
+                                dockStyle: style.dockStyle == .gaussian ? .translucent : style.dockStyle,
+                                gaussianDock: style.dockStyle == .gaussian, dockBlur: style.dockBlur,
+                                dockOpacity: style.dockOpacity,
+                                dockTintRGB: style.dockTintRGB,
+                                navigationStyle: style.navigationStyle.rawValue,
+                                mediaBar: style.mediaBar, mediaPosition: style.mediaPosition)
+        var settings: [String: Any] = [
+            portableHomeKey: String(decoding: try JSONEncoder().encode(home), as: UTF8.self),
+            "LiveBoardWallpaperStyle": defaults.string(forKey: "LiveBoardWallpaperStyle") ?? "black",
+            "LiveBoardWallpaperFit": defaults.bool(forKey: "LiveBoardWallpaperFit"),
+            "LiveBoardWallpaperDim": defaults.object(forKey: "LiveBoardWallpaperDim") as? Double ?? 0.1,
+            "LiveBoardHiddenPages": defaults.string(forKey: "LiveBoardHiddenPages") ?? "[]",
+            "LiveBoardLargeIcons": defaults.bool(forKey: "LiveBoardLargeIcons")
+        ]
+        for key in ["darkModeIcon", "ManzanaIconStyle", "BloomBoxAliveEnabled", "BloomBoxAliveIdleEnabled",
+                    "BloomBoxWidgetMissingAppFallbacks", "BloomBoxLivingWidgetSettings"] {
+            settings[key] = defaults.object(forKey: key)
+        }
+        if let raw = defaults.string(forKey: "LiveBoardHomeLayout"), !raw.isEmpty {
+            var layout = try JSONDecoder().decode(LiveBoardHomeLayout.self, from: Data(raw.utf8))
+            layout.hidden = []
+            layout.aliases = [:]
+            settings["LiveBoardHomeLayout"] = layout.encoded
+        }
+        let rawWidgets = defaults.string(forKey: "BloomBoxPlacedWidgetsV2") ?? "{}"
+        let pages = try JSONDecoder().decode([Int: [BloomBoxPlacedWidget]].self, from: Data(rawWidgets.utf8))
+        var media: [String: String] = [:]
+        var total = 0
+        func add(_ url: URL, as name: String) throws {
+            guard media[name] == nil else { return }
+            let properties = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+            guard properties.isRegularFile == true, properties.isSymbolicLink != true,
+                  let count = properties.fileSize, count > 0, count <= (maxBytes * 3 / 4) - total else {
+                throw ThemeError.invalid("Unsupported theme media or theme too large.")
+            }
+            let bytes = try Data(contentsOf: url)
+            guard bytes.count == count else { throw ThemeError.invalid("Theme media changed.") }
+            if !localRecovery {
+                // Also check embedded XMP and QuickTime keys before sharing the original bytes.
+                let tagged = ["GPSLatitude", "GPSLongitude", "com.apple.quicktime.location", "location.ISO6709"]
+                    .contains { bytes.range(of: Data($0.utf8)) != nil }
+                let legacyLocation = bytes.range(of: Data([0xa9, 0x78, 0x79, 0x7a])) != nil
+                guard !tagged, !legacyLocation, try !BloomBoxThemeMedia.includesLocation(bytes, url: url) else {
+                    throw ThemeError.invalid(BloomBoxL10n.t("Una imagen o vídeo contiene datos de ubicación. Elige una copia sin ubicación antes de guardar o exportar el tema."))
+                }
+            }
+            total += count
+            media[name] = bytes.base64EncodedString()
+        }
+        let portablePages = try pages.mapValues { items in
+            try items.map { original -> BloomBoxPlacedWidget in
+                var item = original
+                item.tapActionKey = nil
+                if let name = item.mediaName, let file = BloomBoxWidgetMedia.url(for: name) {
+                    try add(file, as: name)
+                }
+                return item
+            }
+        }
+        settings["BloomBoxPlacedWidgetsV2"] = String(decoding: try JSONEncoder().encode(portablePages), as: UTF8.self)
+        switch settings["LiveBoardWallpaperStyle"] as? String {
+        case "photo": try add(wallpaperURL, as: "wallpaper.jpg")
+        case "motion":
+            guard let name = defaults.string(forKey: "ManzanaMotionWallpaper"),
+                  let url = BloomBoxMotionMedia.url(name) else { throw ThemeError.invalid("Missing wallpaper.") }
+            try add(url, as: "motion-wallpaper")
+            settings["ManzanaMotionWallpaper"] = name
+        default: break
+        }
+        let payload: [String: Any] = ["format": "bbtheme", "version": 2, "mediaBase64": media,
+                                      "exportedAt": ISO8601DateFormatter().string(from: Date()), "settings": settings]
+        let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys, .withoutEscapingSlashes])
+        _ = try read(data)
+        return data
     }
 
     private static func portableHome(in settings: [String: Any]) throws -> PortableHome? {
         guard let raw = settings[portableHomeKey] else { return nil }
         guard let text = raw as? String, text.utf8.count <= 4096,
-              var home = try? JSONDecoder().decode(PortableHome.self, from: Data(text.utf8)) else {
+              let home = try? JSONDecoder().decode(PortableHome.self, from: Data(text.utf8)) else {
             throw ThemeError.invalid("Invalid iPhone appearance settings in theme.")
         }
-        home.cherryBloom.greeting = String(home.cherryBloom.greeting.prefix(BloomBoxCherryBloomPreferences.greetingLimit))
         return home
     }
 
-    private static func profileAppearanceUpdate(_ home: PortableHome, profileID: String,
-                                                defaults: UserDefaults) throws -> (Data, Data) {
-        let key = BloomBoxLaunchPreferences.homeAppearanceKey
-        var styles = BloomBoxLaunchPreferences.HomeAppearance.read(defaults.data(forKey: key) ?? Data())
+    private static func profileAppearanceUpdate(_ home: PortableHome?, profileID: String,
+                                                defaults: UserDefaults) throws -> Data {
+        var styles = BloomBoxLaunchPreferences.HomeAppearance.load(defaults)
         var style = styles[profileID] ?? .init()
-        style.novaDock = home.novaDock
+        // A new desktop must not inherit the previous theme's visible extras.
+        // Keep local phrases, timing, city and shortcut saved while hidden.
+        style.widgets.showsWeather = false
+        style.widgets.showsDate = false
+        style.widgets.showsGreeting = false
+        // Full themes replace visible controls; old packages use the original glass bar.
+        style.navigationStyle = home?.navigationStyle.flatMap {
+            BloomBoxLaunchPreferences.HomeNavigationStyle(rawValue: $0)
+        } ?? .glass
+        style.dockBlur = BloomBoxLaunchPreferences.HomeAppearance.clampedDockBlur(
+            home?.dockBlur ?? BloomBoxLaunchPreferences.HomeAppearance.defaultDockBlur)
+        guard let home else {
+            // Older full themes (including the bundled presets) have a
+            // layout but no portable appearance block.
+            style.mediaBar = false
+            style.novaSearchBar = false
+            if style.usesDockStrip { style.dockStyle = .glass }
+            styles[profileID] = style
+            return try JSONEncoder().encode(styles)
+        }
+
+        style.dockStyle = home.dockStyle ?? (home.novaDock ? .compact : .glass)
+        if style.dockStyle == .translucent && home.gaussianDock == true { style.dockStyle = .gaussian }
+        if style.usesDockStrip { style.dockOpacity = BloomBoxLaunchPreferences.HomeAppearance.defaultDockOpacity }
+        if let opacity = home.dockOpacity {
+            style.dockOpacity = BloomBoxLaunchPreferences.HomeAppearance.clampedDockOpacity(opacity)
+        }
+        if home.dockStyle != nil {
+            style.dockTintRGB = BloomBoxLaunchPreferences.HomeAppearance.validatedDockTint(home.dockTintRGB)
+        }
         style.novaDrawer = home.novaDrawer
         style.novaTopBar = home.novaTopBar
-        style.novaSearchBar = home.novaSearchBar
-        styles[profileID] = style  // Keep the device's chosen app shortcut.
-        let cherryKey = BloomBoxCherryBloomPreferences.storageKey
-        var cherry = BloomBoxCherryBloomPreferences.profiles(in: defaults.data(forKey: cherryKey) ?? Data())
-        cherry[profileID] = home.cherryBloom
-        return (try JSONEncoder().encode(styles), try JSONEncoder().encode(cherry))
+        style.barPosition = home.position ?? .bottom
+        if let mediaBar = home.mediaBar {
+            style.novaSearchBar = home.novaSearchBar
+            style.mediaBar = mediaBar
+            style.mediaPosition = home.mediaPosition ?? style.barPosition
+        } else {
+            style.bar = home.bar ?? (home.novaSearchBar ? .search : .none)
+        }
+        if let old = home.cherryBloom, home.bar == nil {
+            // 5.0 wrote a stock illustration into every export, even when unused.
+            if !old.isStockExample {
+                let legacy = old.widgets
+                style.widgets.showsWeather = legacy.showsWeather
+                style.widgets.showsDate = legacy.showsDate
+                if legacy.showsGreeting && !legacy.phrases.isEmpty {
+                    style.widgets.showsGreeting = true
+                    style.widgets.greeting = legacy.greeting
+                    style.widgets.extraGreetings = nil
+                    style.widgets.greetingInterval = nil
+                }
+                if old.showsPlayer { style.mediaBar = true }
+            }
+        } else {
+            style.widgets.showsWeather = home.weather ?? false
+            style.widgets.showsDate = home.date ?? false
+            if let position = home.greetingPosition { style.widgets.greetingPosition = position.clamped }
+            // An appearance-only theme cannot reveal or rotate saved local text.
+            // Only apply visibility and timing together with actual shared phrases.
+            if home.message == true {
+                typealias Widgets = BloomBoxLaunchPreferences.HomeWidgets
+                let text = Widgets.boundedGreeting(home.greeting ?? "")
+                let extras = (home.extraGreetings ?? []).prefix(Widgets.extraGreetingLimit)
+                    .map(Widgets.boundedGreeting)
+                if ([text] + extras).contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                    style.widgets.showsGreeting = true
+                    style.widgets.greeting = text
+                    style.widgets.extraGreetings = extras.isEmpty ? nil : extras
+                    style.widgets.greetingInterval = home.greetingInterval.flatMap {
+                        Widgets.rotationOptions.contains($0) ? $0 : nil
+                    }
+                }
+            }
+        }
+        styles[profileID] = style
+        return try JSONEncoder().encode(styles)
     }
 
     static func read(_ data: Data) throws -> (settings: [String: Any], media: [String: Data]) {
@@ -80,6 +267,21 @@ enum BloomBoxThemePackage {
               let strings = root["mediaBase64"] as? [String: String],
               strings.count <= 150 else {
             throw ThemeError.invalid("Invalid BloomBox theme (v2) or file exceeds 90 MB.")
+        }
+        // Reject non-property-list values before any import, media write or recovery change.
+        let textKeys = ["LiveBoardHiddenPages", "ManzanaPageWidgets", "LiveBoardWallpaperStyle",
+                        "ManzanaIconStyle", "BloomBoxLivingWidgetSettings", "BloomBoxWidgetMissingAppFallbacks",
+                        "LiveBoardHomeLayout", "BloomBoxPlacedWidgetsV2", "ManzanaMotionWallpaper"]
+        let flagKeys = ["LiveBoardLargeIcons", "darkModeIcon", "LiveBoardWallpaperFit",
+                        "BloomBoxAliveEnabled", "BloomBoxAliveIdleEnabled"]
+        guard textKeys.allSatisfy({ settings[$0] == nil || settings[$0] is String }),
+              flagKeys.allSatisfy({ settings[$0] == nil || settings[$0] is Bool }) else {
+            throw ThemeError.invalid("Invalid theme settings.")
+        }
+        if let dim = settings["LiveBoardWallpaperDim"] {
+            guard let number = dim as? NSNumber, (0...1).contains(number.doubleValue) else {
+                throw ThemeError.invalid("Invalid wallpaper dimming.")
+            }
         }
         let permittedKeys: Set<String> = [
             "wallpaper.jpg", "motion-wallpaper"
@@ -103,9 +305,12 @@ enum BloomBoxThemePackage {
         let payload = try read(data)
         let settings = payload.settings
         let target = profileID ?? defaults.string(forKey: BloomBoxProfileStore.activeKey) ?? BloomBoxUserProfile.primaryID
-        let appearance = try portableHome(in: settings).map {
-            try profileAppearanceUpdate($0, profileID: target, defaults: defaults)
-        }
+        let home = try portableHome(in: settings)
+        let replacesDesktop = home != nil || settings["LiveBoardHomeLayout"] != nil
+        // A wallpaper-only package leaves the current Home controls alone.
+        let appearance: Data? = replacesDesktop
+            ? try profileAppearanceUpdate(home, profileID: target, defaults: defaults)
+            : nil
         var mediaFiles: [String: String] = [:]
         var created: [URL] = []
         let fileManager = FileManager.default
@@ -119,6 +324,9 @@ enum BloomBoxThemePackage {
                 throw ThemeError.invalid("This theme has an invalid desktop layout.")
             }
             newLayout = layout
+            // A theme cannot reveal hidden apps or replace local aliases.
+            newLayout.hidden = currentLayout.hidden
+            newLayout.aliases = currentLayout.aliases
         }
         newLayout.reconcile(appKeys, favorites: favorites)
 
@@ -233,8 +441,7 @@ enum BloomBoxThemePackage {
         defaults.set(newLayout.encoded, forKey: "LiveBoardHomeLayout")
         defaults.set(newMotion, forKey: "ManzanaMotionWallpaper")
         if let appearance {
-            defaults.set(appearance.0, forKey: BloomBoxLaunchPreferences.homeAppearanceKey)
-            defaults.set(appearance.1, forKey: BloomBoxCherryBloomPreferences.storageKey)
+            defaults.set(appearance, forKey: BloomBoxLaunchPreferences.homeAppearanceKey)
         }
         return newLayout
     }
@@ -246,14 +453,16 @@ enum BloomBoxThemeLibrary {
             .appendingPathComponent("BloomBox/ThemeLibrary", isDirectory: true)
     }
 
-    static func save(_ data: Data, named name: String) throws -> URL {
+    static func save(_ data: Data, named name: String, recovery: Bool = false) throws -> URL {
         let payload = try BloomBoxThemePackage.read(data)
         let folder = directory
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let safe = String(name.prefix(45))
             .replacingOccurrences(of: "[^a-zA-Z0-9 _-]", with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let file = folder.appendingPathComponent((safe.isEmpty ? "Theme" : safe)
+        // A user-chosen name can never be swept up by automatic backup retention.
+        let title = recovery ? "Recovery" : (safe.hasPrefix("Recovery") ? "My " + safe : safe)
+        let file = folder.appendingPathComponent((title.isEmpty ? "Theme" : title)
              + "-" + String(UUID().uuidString.prefix(8)) + ".bbtheme")
         try data.write(to: file, options: .atomic)
         // Small still-image preview, never run or decode full animated GIF frames.
@@ -269,7 +478,7 @@ enum BloomBoxThemeLibrary {
             try? thumbnail.write(to: file.deletingPathExtension().appendingPathExtension("jpg"),
                                  options: .atomic)
         }
-        if name == "Recovery" {
+        if recovery {
             // Keep only the three most recent recovery copies to avoid storage growth.
             let backups = all().filter {
                 $0.deletingPathExtension().lastPathComponent.hasPrefix("Recovery-")
@@ -332,10 +541,76 @@ private struct BloomBoxOnlineTheme: Decodable, Identifiable {
     let previewURL: String?
 }
 
+struct BloomBoxThemeActions: View {
+    var onSaved: () -> Void = {}
+    @AppStorage(BloomBoxProfileStore.activeKey, store: LiveContainerPreferencesAdapter.defaults)
+    private var profileID = BloomBoxUserProfile.primaryID
+    @State private var includeGreeting = false
+    @State private var name = ""
+    @State private var share: URL?
+    @State private var notice: String?
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField(BloomBoxL10n.t("Nombre del tema"), text: $name).textFieldStyle(.roundedBorder)
+            Toggle(BloomBoxL10n.t("Incluir mi mensaje personal esta vez"), isOn: $includeGreeting)
+            Text(BloomBoxL10n.t("Incluye el fondo y las imágenes de widgets. No incluye la ciudad ni el historial."))
+                .font(.caption).foregroundStyle(.secondary)
+            Button { save(export: false) } label: {
+                Label(BloomBoxL10n.t("Guardar como tema"), systemImage: "bookmark.fill")
+            }.buttonStyle(.borderedProminent).accessibilityIdentifier("bloombox.theme.save")
+            Button { save(export: true) } label: {
+                Label(BloomBoxL10n.t("Exportar .bbtheme"), systemImage: "square.and.arrow.up")
+            }.buttonStyle(.bordered).accessibilityIdentifier("bloombox.theme.export")
+            if busy { ProgressView() }
+        }
+        .disabled(busy)
+        .onChange(of: profileID) { _ in includeGreeting = false; name = "" }
+        .sheet(isPresented: Binding(get: { share != nil }, set: { show in
+            if !show, let file = share { try? FileManager.default.removeItem(at: file); share = nil }
+        })) {
+            if let share { BloomBoxThemeStoreShare(url: share) }
+        }
+        .alert("BloomBox", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("OK") { notice = nil }
+        } message: { Text(notice ?? "") }
+    }
+
+    private func save(export: Bool) {
+        let id = profileID
+        let wallpaperURL = BloomBoxHomeWallpaper.url
+        let include = includeGreeting
+        let title = name.isEmpty ? "My Desktop" : String(name.prefix(45))
+        includeGreeting = false
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let url = try await Task.detached(priority: .userInitiated) {
+                    let data = try BloomBoxThemePackage.capture(defaults: LiveContainerPreferencesAdapter.defaults,
+                        profileID: id, wallpaperURL: wallpaperURL, includeGreeting: include)
+                    if !export {
+                        return try BloomBoxThemeLibrary.save(data, named: title, recovery: false)
+                    }
+                    let file = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("BloomBox-" + UUID().uuidString + ".bbtheme")
+                    try data.write(to: file, options: .atomic)
+                    return file
+                }.value
+                guard profileID == id else {
+                    if export { try? FileManager.default.removeItem(at: url) }
+                    return
+                }
+                if export { share = url }
+                else { onSaved(); notice = BloomBoxL10n.t("Guardado en Mis temas.") }
+            } catch { notice = error.localizedDescription }
+        }
+    }
+}
+
 struct BloomBoxThemeStoreView: View {
     let onApply: (Data) throws -> Void
-    let onSaveCurrent: () throws -> Data
-    @State private var shareURL: URL?
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage("BloomBoxPreferredLanguage", store: LCUtils.appGroupUserDefault)
@@ -353,7 +628,7 @@ struct BloomBoxThemeStoreView: View {
          (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("en"))
     }
     private func t(_ english: String, _ spanish: String) -> String {
-        englishUI ? english : spanish
+        BloomBoxL10n.pick(spanish, english, useEnglish: englishUI)
     }
     @State private var library: [URL] = []
     @State private var online: [BloomBoxOnlineTheme] = []
@@ -385,26 +660,9 @@ struct BloomBoxThemeStoreView: View {
                             .font(.system(size: 27, weight: .bold, design: .rounded))
                         Text(t("Make your desktop your own. Import, preview, share and apply .bbtheme files.", "Personaliza tu escritorio. Importa, previsualiza, comparte y aplica temas .bbtheme."))
                             .font(.subheadline).foregroundStyle(.secondary)
-                        HStack {
-                            Button(t("Import .bbtheme", "Importar .bbtheme"), systemImage: "square.and.arrow.down") { importing = true }
-                                .buttonStyle(.borderedProminent)
-                            Button(t("Export Current", "Exportar actual"), systemImage: "square.and.arrow.up") {
-                                do {
-                                    let url = FileManager.default.temporaryDirectory
-                                        .appendingPathComponent("BloomBox-Theme.bbtheme")
-                                    try onSaveCurrent().write(to: url, options: .atomic)
-                                    shareURL = url
-                                } catch { message = error.localizedDescription }
-                            }
-                                .buttonStyle(.bordered)
-                        }
-                        Button(t("Save My Desktop to Library", "Guardar mi escritorio"), systemImage: "bookmark.fill") {
-                            do {
-                                _ = try BloomBoxThemeLibrary.save(onSaveCurrent(), named: "My Desktop")
-                                refresh()
-                                notice = "Your desktop was saved in My Themes."
-                            } catch { message = error.localizedDescription }
-                        }.font(.subheadline)
+                        Button(t("Import .bbtheme", "Importar .bbtheme"), systemImage: "square.and.arrow.down") { importing = true }
+                            .buttonStyle(.borderedProminent)
+                        BloomBoxThemeActions(onSaved: refresh)
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -546,12 +804,6 @@ struct BloomBoxThemeStoreView: View {
         .navigationViewStyle(.stack)
         .tint(favoriteAccent)
         .preferredColorScheme(.dark)
-        .sheet(isPresented: Binding(
-            get: { shareURL != nil },
-            set: { if !$0 { shareURL = nil } }
-        )) {
-            if let shareURL { BloomBoxThemeStoreShare(url: shareURL) }
-        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
             switch result {
             case .success(let url):

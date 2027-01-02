@@ -1,4 +1,4 @@
-"""5.0 app-detail presentation contracts; no claim of on-device rendering."""
+"""5.1 app-detail presentation contracts; no claim of on-device rendering."""
 from pathlib import Path
 import subprocess, tempfile, os, shutil
 root = Path(__file__).resolve().parents[2]
@@ -12,7 +12,14 @@ for text in (store, community, native):
     assert "BBStoreOriginCatalog(store:" in text
     assert "originSelection = nil" in text
     assert "offersOriginNavigation: false" in text
-assert "if !item.catalog.isROMStore, let focusedEntryID" in community
+focused = community.split("if let focusedEntryID,", 1)[1].split("LazyVStack", 1)[0]
+assert "item.catalog.apps.first(where: { $0.id == focusedEntryID })" in focused
+assert focused.index("if item.catalog.isROMStore {") < focused.index("romDetail(entry)") < focused.index("} else {") < focused.index("BBCommunityListingSheet(")
+assert 'if let appHeader { appDetail(appHeader)' in store and 'else { legacyDetail }' in store
+detail = store.split("private func appDetail(_ header:", 1)[1].split("private func appTitle", 1)[0]
+for token in ("appCover(header)", "appMetric(header.version", "appMetric(header.status", "appMetric(header.source",
+              ".frame(width: 168, height: 168)", ".frame(height: 420)", "BBAppDetailSheetCorners()"):
+    assert token in detail, token
 assert "reviewActions: radarStore == nil ? nil : AnyView(radarPreviewActions)" in community
 assert "BBCommunityDetail(item: row.store, focusedEntryID: row.entry.id" in community
 for token in ["frame(width: 100, height: 100)", "frame(height: 190)", "cornerRadius: 26", "cornerRadius: 22",

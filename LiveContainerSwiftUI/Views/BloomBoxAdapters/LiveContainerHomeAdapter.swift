@@ -6,6 +6,27 @@ import UIKit
 /// Move this adapter with upstream changes; do not copy LC internals into UI.
 @MainActor
 enum LiveContainerHomeAdapter {
+    static var hostNeedsTXMScript: Bool { LCUtils.isTXMScriptRequired() }
+
+    private static func dashboardApps(_ shared: SharedModel) -> [LCAppModel] {
+        shared.apps + (shared.isHiddenAppUnlocked ? shared.hiddenApps : [])
+    }
+
+    static func dashboardInventoryKey(_ shared: SharedModel) -> [String] {
+        [shared.isHiddenAppUnlocked ? "unlocked" : "locked"] +
+        dashboardApps(shared).map { app in
+            app.bundleIdentifier + ":" + app.uiContainers.map(\.folderName).sorted().joined(separator: ",")
+        }.sorted()
+    }
+
+    static func dashboardProtection(_ shared: SharedModel) -> (enabled: Int, total: Int) {
+        var ids = Set<String>()
+        let containers = dashboardApps(shared).flatMap(\.uiContainers).filter {
+            ids.insert($0.folderName).inserted
+        }
+        return (containers.filter(\.containerGuardEnabled).count, containers.count)
+    }
+
     static func isEmbeddedSigner(_ app: LCAppModel) -> Bool {
         app.appInfo is BuiltInSideStoreAppInfo
     }

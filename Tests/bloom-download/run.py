@@ -58,7 +58,9 @@ if sys.platform == "linux":
         "true else { throw Failure.response }\n"
         "                let raw = String(String.UnicodeScalarView(buffer[..<end.lowerBound].map { Unicode.Scalar($0) }))")
 source = "\n".join([
-    (here / "Fixtures.swift").read_text(), "extension BBPublicFetch {",
+    (here / "Fixtures.swift").read_text(),
+    part(read("DownloadUI/StoreIconView"), "enum BloomDownloadArtwork", "@MainActor"),
+    "extension BBPublicFetch {",
     part(fetch, "    enum Failure", "    static func valid("),
     part(fetch, "    static func spaceFits", "    struct Reader"), reader, "}",
     "func resolveDriveURL" + read("BloomBoxStoreIndex").split("func resolveDriveURL", 1)[1],

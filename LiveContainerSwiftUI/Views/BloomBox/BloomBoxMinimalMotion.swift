@@ -157,6 +157,7 @@ struct MinimalEntrance: ViewModifier {
 }
 
 struct MinimalDrawerTileReveal: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let index: Int
     let entered: Bool
     let tileHeight: CGFloat
@@ -167,8 +168,10 @@ struct MinimalDrawerTileReveal: ViewModifier {
         if index < 4 {
             // The first row never reveals progressively. Keep its initial stagger
             // and let the parent scale the row without observing each drag sample.
-            content.modifier(MinimalEntrance(entered: entered,
-                delay: 0.09 + Double(index % 4) * MinimalMotion.iconStagger, distance: 7))
+            content.modifier(BloomBoxAliveEntrance(
+                entranceEnabled: !reduceMotion, revealed: entered || reduceMotion,
+                delay: 0.04 + Double(index % 4) * MinimalMotion.iconStagger,
+                playfulStyle: nil, playfulActive: false))
         } else {
             content.modifier(MinimalRevealingTile(index: index, tileHeight: tileHeight,
                 rowSpacing: rowSpacing, topInset: topInset))

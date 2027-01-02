@@ -86,6 +86,32 @@ assert recovery.count('action: "app-refresh-host"') == 2
 assert 'canRetryApp(error, bundle: bundle, expiration: expiration)' in recovery
 assert 'canRetryBatch(error, baseline: originalSnapshot)' in signing_adapter
 assert 'let originalSnapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps()' in signing_adapter
+batch = signing_adapter.split("static func renewDirectly(", 1)[1].split("static func openRenewal(", 1)[0]
+repair = batch.index("try await BloomSignVPNRecovery.repairConnection()")
+assert "canRetryBatch(error, baseline: originalSnapshot)" in batch[:repair]
+after = batch[repair:]
+assert after.index("try Task.checkCancellation()") < after.index("canRetryBatch(error, baseline: originalSnapshot)") < after.index("try await BloomSignSourceAdapter.refresh(progress: progress)")
+assert "UIApplication.shared.applicationState == .active" in after
 assert "BloomSignVPNRecovery.renewHost(" in signing_adapter
 assert "BloomSignVPNRecovery.renewApp(" in account_view
 print("PASS: typed VPN failure triggers one safe automatic renewal retry")
+
+# Opt-in native companion renewal must remain outside the frozen signer and use the
+# existing validated per-app refresh, never batch-refresh all or issue a host request.
+contracts = (ROOT / "LiveContainerSwiftUI/Views/BloomBox/BloomBoxIntegrationContracts.swift").read_text()
+assert 'static let appRenewalKey = "BloomBoxAutoRenewAppsV1"' in contracts
+assert 'selected.contains($0.id)' in contracts
+assert 'app.isActive && app.id != currentHostID && BloomSignAppAction.permits(app.id)' in contracts
+assert 'needsRenewal($0.expiration, now: now)' in contracts
+assert 'BloomBoxAutomaticPolicy.dueApps' in renew
+assert 'selectedApps.contains(candidate.id)' in renew
+assert 'BloomSignEmbeddedStatusAdapter.readPublishedApps()' in renew
+assert 'shouldAttempt(candidate.id)' in renew
+assert 'BloomSignVPNRecovery.renewApp(id: id, bundle: app.id, expiration: app.expiration)' in renew
+assert 'updated.map { $0.isActive && $0.expiration > app.expiration }' in renew
+assert renew.index('await renewCompanion(app)') < renew.index('await renewHost(bundle:')
+assert 'cancelUnexpectedPrompts(id)' in renew
+assert 'Toggle(isOn: app.id == hostID ? $automaticHostRenewal : Binding(' in account_view
+assert 'autoRenewal.setAutomaticRenewal($0, for: app)' in account_view
+assert 'if dashboard && app.isActive && BloomSignSourceAdapter.available' in account_view
+print("PASS: per-app opt-in, foreground guards, cooldown, exact target and verified renewal.")

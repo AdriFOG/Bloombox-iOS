@@ -9,9 +9,11 @@ protocol LCAppModelDelegate {
     func jitLaunch(withScript script: String, appName: String, classicMode: UInt) async
     func jitLaunch(withPID pid: Int, withScript script: String?, appName: String) async
     func showRunWhenMultitaskAlert() async -> Bool?
+    @MainActor func showJITLessRepairAlert() async -> Bool?
 }
 
 extension LCAppModelDelegate {
+    @MainActor func showJITLessRepairAlert() async -> Bool? { nil }
     @MainActor func approveEmulatorLaunch(app: LCAppModel, forceJIT: Bool?) async -> Bool { true }
     @MainActor func didFailToLaunchSideStore(_ message: String) {
         NSLog("[BloomBox] SideStore launch failed: %@", message)
@@ -302,9 +304,22 @@ class LCAppModel: ObservableObject, Hashable {
             let ready = await MainActor.run {
                 LCUtils.bloomBoxImportBundledJITLessCertificate()
             }
-            guard ready else {
-                let message = await MainActor.run { LCUtils.bloomBoxJITLessSetupMessage }
-                throw message
+            if !ready {
+                guard let confirmed = await delegate?.showJITLessRepairAlert() else {
+                    let message = await MainActor.run { LCUtils.bloomBoxJITLessSetupMessage }
+                    throw message
+                }
+                guard confirmed else { return }
+                // No launch state has been written yet. The explicit action
+                // uses the same team-validated importer as Security settings.
+                let recovered = await MainActor.run {
+                    LCUtils.bloomBoxImportBundledJITLessCertificate(replaceExisting: true)
+                }
+                guard recovered else {
+                    let message = await MainActor.run { LCUtils.bloomBoxJITLessRepairResult(false) }
+                    throw message
+                }
+                guard !isDataBackupInProgress, !isAppRunning, !Task.isCancelled else { return }
             }
         }
 #endif

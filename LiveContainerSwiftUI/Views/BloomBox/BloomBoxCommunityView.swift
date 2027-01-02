@@ -3,7 +3,11 @@ import UIKit
 import UniformTypeIdentifiers
 
 func communityText(_ spanish: String, _ english: String) -> String {
-    BloomBoxL10n.isEnglish ? english : spanish
+    BloomBoxL10n.pick(spanish, english, useEnglish: BloomBoxL10n.isEnglish)
+}
+
+func communityText(_ spanish: String, _ english: String, portuguese: String) -> String {
+    BloomBoxL10n.isBrazilianPortuguese ? portuguese : communityText(spanish, english)
 }
 
 struct BBCommunityRoundControl: View {
@@ -43,7 +47,55 @@ struct BBCommunityRoundControl: View {
         "This removes the catalog from this device. Installed apps, downloaded ROMs, and drafts will not be deleted.")
 }
 
+struct BBUnavailableStoreRow: View {
+    let id: UUID
+    let reload: () -> Void
+    @State private var confirm = false
+    @State private var failed = false
+    @State private var removing = false
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(communityText("Catálogo no disponible. Revisa el espacio o elimina la copia dañada.",
+                               "Catalog unavailable. Check storage or remove the damaged copy.",
+                               portuguese: "Catálogo indisponível. Confira o espaço ou remova a cópia danificada."))
+            Text(verbatim: id.uuidString).font(.caption)
+            Button(communityText("Reintentar", "Retry", portuguese: "Tentar novamente"), action: reload)
+                .buttonStyle(.borderless)
+            Button(communityText("Quitar tienda", "Remove store", portuguese: "Remover loja"), role: .destructive) {
+                confirm = true
+            }.buttonStyle(.borderless)
+        }
+        .disabled(removing)
+        .alert(communityText("¿Quitar esta copia?", "Remove this copy?", portuguese: "Remover esta cópia?"),
+               isPresented: $confirm) {
+            Button(communityText("Quitar", "Remove", portuguese: "Remover"), role: .destructive) {
+                removing = true
+                Task { @MainActor in
+                    defer { removing = false }
+                    do { try await BBCommunityRemoval.remove(id); reload() }
+                    catch { failed = true }
+                }
+            }
+            Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
+        } message: { Text(id.uuidString + "\n\n" + BBCommunityRemoval.warning) }
+        .alert(communityText("No se pudo quitar la tienda", "Could not remove store", portuguese: "Não foi possível remover a loja"),
+               isPresented: $failed) { Button("OK") {} }
+    }
+}
+
 struct BBCommunityView: View {
+    // The native host owns the separate AltStore source browser.
+    // Portable community views only emit a navigation intent.
+    let openExternalSources: (() -> Void)?
+    let externalDirectory: (() -> AnyView)?
+    init(openExternalSources: (() -> Void)? = nil, externalDirectory: (() -> AnyView)? = nil) {
+        self.openExternalSources = openExternalSources
+        self.externalDirectory = externalDirectory
+    }
+    @AppStorage(BBStoreVisibility.bloomKey) private var builtinBloom = true
+    @AppStorage(BBStoreVisibility.accretionHomeKey) private var builtinAccretion = true
+    @ObservedObject private var builtinGate = BBBuiltInStoreGate.shared
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
     @AppStorage(BBStoreVisibility.pausedKey) private var pausedStores = Data()
@@ -52,6 +104,7 @@ struct BBCommunityView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
     @State private var items: [BBSubscription] = []
+    @State private var unavailable: [UUID] = []
     @State private var recommendedStores: [BBVerifiedDirectory.Store] = []
     @State private var address = ""
     @State private var files = false
@@ -83,10 +136,60 @@ struct BBCommunityView: View {
                         .listRowSeparator(.hidden)
                         .disabled(busy || draft != nil)
                 } footer: {
-                    Label(communityText("Fuentes independientes sin verificar. Solo fichas y páginas originales. Hasta 100 fichas y 256 KiB por catálogo.",
-                                        "Independent, unverified sources. Listings and original pages only. Up to 100 listings and 256 KiB per catalog."),
+                    Label(communityText("Fuentes sin verificar. JSON hasta 100 fichas y 256 KiB. BloomStore hasta 10 000 fichas y 16 MiB.",
+                                        "Unverified sources. JSON up to 100 listings and 256 KiB. BloomStore up to 10,000 listings and 16 MiB.",
+                                        portuguese: "Fontes não verificadas. JSON até 100 itens e 256 KiB. BloomStore até 10.000 itens e 16 MiB."),
                           systemImage: "exclamationmark.triangle")
                         .textCase(nil)
+                }
+                Section {
+                    Toggle(isOn: Binding(get: { builtinGate.allows(.bloomBox) && builtinBloom },
+                                         set: { builtinBloom = $0 })) {
+                        Label("BloomBox Store", systemImage: "shippingbox.fill")
+                    }.disabled(!builtinGate.allows(.bloomBox))
+                    Toggle(isOn: Binding(get: { externalAccepted && builtinGate.allows(.accretion) && builtinAccretion },
+                                         set: { builtinAccretion = $0 })) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Label("Accretion", systemImage: "link")
+                            Text(communityText("Sin verificar", "Unverified", portuguese: "Não verificada"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.disabled(!externalAccepted || !builtinGate.allows(.accretion))
+                } header: {
+                    Text(communityText("Catálogos integrados", "Built-in catalogs", portuguese: "Catálogos integrados"))
+                }
+                if let externalDirectory { externalDirectory() }
+                if let openExternalSources {
+                    Section {
+                        Button(action: openExternalSources) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "link.badge.plus")
+                                    .font(.title2)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(communityText("Fuentes iOS disponibles", "Available iOS sources",
+                                                       portuguese: "Fontes iOS disponíveis")).font(.headline)
+                                    Text(communityText("Ver catálogos externos disponibles para añadir",
+                                                       "Browse external catalogs available to add",
+                                                       portuguese: "Ver catálogos externos disponíveis para adicionar"))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .disabled(busy || draft != nil)
+                        .accessibilityIdentifier("store.community.externalSources")
+                    } header: {
+                        Text(communityText("Catálogos externos", "External catalogs",
+                                           portuguese: "Catálogos externos"))
+                    } footer: {
+                        Text(communityText("Son fuentes independientes sin verificar. Añádelas individualmente.",
+                                           "Independent, unverified sources. Add them individually.",
+                                           portuguese: "Fontes independentes não verificadas. Adicione-as individualmente."))
+                    }
                 }
                 BBVerifiedDirectorySection(stores: recommendedStores)
                 if busy {
@@ -97,16 +200,46 @@ struct BBCommunityView: View {
                 }
                 if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
                 if let draft {
+                    let isNew = !items.contains { $0.id == draft.id }
                     Section {
                         info(draft)
+                        if let archive = draft.catalog.archive {
+                            Text("BloomStore · " + communityText("Revisión", "Revision", portuguese: "Revisão") + " " + String(archive.revision))
+                            if let source = draft.source { Text(verbatim: source.absoluteString).font(.caption) }
+                        }
                         Text(domains(draft)).font(.caption).textSelection(.enabled)
-                        Button(communityText("Guardar en este dispositivo", "Save on this device")) {
+                        if isNew {
+                            Text(communityText("Al guardar, esta tienda aparecerá en Inicio y Tiendas. No se instalará nada.",
+                                               "Saving this store will show it in Home and Stores. Nothing will be installed.",
+                                               portuguese: "Ao salvar, esta loja aparecerá no Início e em Lojas. Nada será instalado."))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        let migrating = draft.migrationDigest != nil
+                        if migrating {
+                            Text(communityText("Reemplazará el JSON local. Se conservan favoritos y visibilidad. El archivo original no cambia.",
+                                               "Replaces the local JSON. Favorites and visibility are kept. The original file is unchanged.",
+                                               portuguese: "Substitui o JSON local e mantém favoritos e visibilidade. O arquivo original não muda."))
+                        }
+                        Button(migrating ? communityText("Confirmar migración", "Confirm migration", portuguese: "Confirmar migração")
+                               : isNew ? communityText("Guardar y activar", "Save and enable", portuguese: "Salvar e ativar")
+                               : communityText("Guardar cambios", "Save changes", portuguese: "Salvar alterações")) {
                             run {
-                                try await cache.save(draft)
-                                items = await cache.list()
+                                try Task.checkCancellation()
+                                guard externalAccepted else { throw BBPublicFetch.Failure.origin }
+                                if migrating { try await cache.save(draft, reviewedMigration: true) }
+                                else { try await cache.save(draft, activateNew: isNew) }
+                                try await reloadInventory()
                                 NotificationCenter.default.post(name: .bloomBoxCommunitySubscriptionsChanged, object: nil)
                                 self.draft = nil
+                                guard items.contains(where: { $0.id == draft.id }) else { message = inventoryError; return }
                                 address = ""
+                                if isNew, let saved = items.first(where: { $0.id == draft.id }),
+                                   BBStoreVisibility.onHome(saved, overrides: BBStoreVisibility.overrides(homeOverrides),
+                                                            legacyPaused: BBStoreVisibility.paused(pausedStores)) {
+                                    message = communityText("Tienda añadida y activada. Puedes desactivarla en Mis catálogos.",
+                                                            "Store added and enabled. You can turn it off in My catalogs.",
+                                                            portuguese: "Loja adicionada e ativada. Você pode desativá-la em Meus catálogos.")
+                                }
                             }
                         }
                         Button(communityText("Cancelar", "Cancel"), role: .cancel) { self.draft = nil }
@@ -115,6 +248,11 @@ struct BBCommunityView: View {
                     }.disabled(busy)
                 }
                 Section {
+                    ForEach(unavailable, id: \.self) { id in
+                        BBUnavailableStoreRow(id: id) {
+                            run { try await reloadInventory() }
+                        }
+                    }
                     ForEach(items) { item in
                         VStack(alignment: .leading, spacing: 4) {
                             if BBStoreVisibility.onHome(item, overrides: BBStoreVisibility.overrides(homeOverrides),
@@ -157,14 +295,15 @@ struct BBCommunityView: View {
                 else { Rectangle().fill(.ultraThinMaterial).ignoresSafeArea() }
             }
             .navigationBarHidden(true)
-            .fileImporter(isPresented: $files, allowedContentTypes: [.json]) { result in
+            .fileImporter(isPresented: $files, allowedContentTypes: [.json, .bloomStoreCatalog]) { result in
                 guard case .success(let file) = result else { return }
                 run {
-                    let candidate = try await Task.detached(priority: .utility) {
+                    let local = items.filter { $0.source == nil }
+                    let candidate = try await BBStoreWork.run(priority: .utility) {
                         let access = file.startAccessingSecurityScopedResource()
                         defer { if access { file.stopAccessingSecurityScopedResource() } }
-                        return try BBSubscription(source: nil, data: BBCommunityCatalog.read(file))
-                    }.value
+                        return try BBSubscription.localCopy(file, existing: local)
+                    }
                     try Task.checkCancellation()
                     draft = candidate
                 }
@@ -172,8 +311,13 @@ struct BBCommunityView: View {
             .confirmationDialog(communityText("¿Consultar este catálogo externo?", "Fetch this external catalog?"),
                 isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }),
                 titleVisibility: .visible, presenting: request) { url in
-                Button(communityText("Consultar JSON", "Fetch JSON")) {
-                    run { draft = try await cache.fetch(url, previous: previous) }
+                Button(communityText("Consultar catálogo", "Fetch catalog", portuguese: "Consultar catálogo")) {
+                    run {
+                        let candidate = try await cache.fetch(url, previous: previous)
+                        try Task.checkCancellation()
+                        guard externalAccepted else { return }
+                        draft = candidate
+                    }
                 }
                 Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
             } message: { url in Text(url.absoluteString) }
@@ -183,7 +327,7 @@ struct BBCommunityView: View {
                 Button(communityText("Quitar", "Remove"), role: .destructive) {
                     run {
                         try await BBCommunityRemoval.remove(item.id)
-                        items = await cache.list()
+                        try await reloadInventory()
                     }
                 }
                 Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
@@ -195,11 +339,11 @@ struct BBCommunityView: View {
             Task { @MainActor in recommendedStores = await BBVerifiedDirectory.shared.cached() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .bloomBoxCommunitySubscriptionsChanged)) { _ in
-            Task { @MainActor in items = await cache.list() }
+            Task { @MainActor in run { try await reloadInventory() } }
         }
         .task {
             guard externalAccepted else { dismiss(); return }
-            items = await cache.list()
+            do { try await reloadInventory() } catch { message = inventoryError }
             recommendedStores = await BBVerifiedDirectory.shared.cached()
             guard !Task.isCancelled, externalAccepted else { return }
             // Always recheck the published directory when opening Stores;
@@ -212,11 +356,24 @@ struct BBCommunityView: View {
         .onDisappear { job?.cancel() }
     }
 
+    private var inventoryError: String {
+        communityText("No se pudo abrir el catálogo. Revisa el espacio o elimina la copia dañada.",
+                      "Could not open the catalog. Check storage or remove the damaged copy.",
+                      portuguese: "Não foi possível abrir o catálogo. Confira o espaço ou remova a cópia danificada.")
+    }
+
+    @MainActor private func reloadInventory() async throws {
+        let snapshot = try await cache.snapshot()
+        try Task.checkCancellation()
+        items = snapshot.items
+        unavailable = snapshot.unavailable
+    }
+
     private var addStoreCard: some View {
         VStack(alignment: .leading, spacing: 11) {
             Text(communityText("Añadir tienda", "Add store")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
-            TextField(communityText("Enlace de tu catálogo JSON", "Link to your JSON catalog"), text: $address)
-                .accessibilityLabel(communityText("URL HTTPS del JSON", "HTTPS catalog URL"))
+            TextField(communityText("Enlace JSON o .bstore", "JSON or .bstore link", portuguese: "Link JSON ou .bstore"), text: $address)
+                .accessibilityLabel(communityText("URL HTTPS del catálogo", "HTTPS catalog URL", portuguese: "URL HTTPS do catálogo"))
                 .autocapitalization(.none).disableAutocorrection(true).keyboardType(.URL)
                 .padding(.horizontal, 14).frame(minHeight: 45)
                 .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
@@ -225,8 +382,9 @@ struct BBCommunityView: View {
                 previous = nil
                 do { request = try BBCommunityCatalog.link(address, feed: true) }
                 catch {
-                    message = communityText("Usa una URL HTTPS pública que termine en .json, sin parámetros.",
-                                            "Use a public HTTPS URL ending in .json without query parameters.")
+                    message = communityText("Usa un enlace HTTPS público .json o .bstore sin parámetros.",
+                                            "Use a public HTTPS .json or .bstore link without parameters.",
+                                            portuguese: "Use um link HTTPS público .json ou .bstore sem parâmetros.")
                 }
             } label: {
                 Text(communityText("Revisar origen", "Review source")).font(.headline)
@@ -257,14 +415,24 @@ struct BBCommunityView: View {
                     message = communityText("Espera un minuto antes de volver a consultar.", "Wait a minute before refreshing.")
                 } else {
                     message = communityText("No se pudo importar o actualizar. Revisa la red, el formato y los límites. Se conserva la última copia válida.",
-                                            "Import or refresh failed. Check connectivity, format and limits. The last valid copy is retained.")
+                                            "Import or refresh failed. Check connectivity, format and limits. The last valid copy is retained.",
+                                            portuguese: "Falha ao importar ou atualizar. Confira a rede, o formato e os limites. A última cópia válida foi mantida.")
                 }
             }
         }
     }
 
     private func domains(_ draft: BBSubscription) -> String {
-        Set(draft.catalog.apps.compactMap { $0.page.host }).sorted().joined(separator: " · ")
+        var hosts = Set(draft.catalog.apps.compactMap { $0.page.host })
+        if let design = draft.catalog.design {
+            for app in design.apps {
+                if let raw = app.romURL, let host = URL(string: raw)?.host { hosts.insert(host) }
+            }
+            for link in design.creatorLinks ?? [] {
+                if let host = URL(string: link.address)?.host { hosts.insert(host) }
+            }
+        }
+        return hosts.sorted().joined(separator: " · ")
     }
 
     @ViewBuilder private var panel: some View {
@@ -364,7 +532,6 @@ struct BBCommunityListingSheet: View {
     var closeSheet: (() -> Void)? = nil
     var reviewActions: AnyView? = nil
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.bbMiniImport) private var miniImporter
     @State private var miniRequest: BBMiniDownloadRequest?
     @State private var confirm = false
@@ -377,44 +544,72 @@ struct BBCommunityListingSheet: View {
     @AppStorage(BBExternalStoreConsent.key) private var externalVersion = 0
     private var externalAccepted: Bool { BBExternalStoreConsent.accepted(externalVersion) }
 
-    private var palette: BBStorePalette { BBStorePalette(dark: true) }
     private var warning: String {
         communityText("Tienda externa sin revisar. BloomBox no ha revisado esta app.",
                       "Unreviewed external store. BloomBox has not reviewed this app.")
     }
 
+    private var detailWarning: String {
+        communityText("Origen externo sin verificar. BloomBox no revisó el código ni se hace responsable del funcionamiento. Una app no confiable puede poner en riesgo tus datos.",
+                      "Unverified external source. BloomBox has not reviewed the code and takes no responsibility for its operation. Untrusted apps can put your data at risk.")
+    }
+
+    private var browserAction: (() -> Void)? {
+        guard row.downloadPage?.host != nil else { return nil }
+        return { requestDownload() }
+    }
+
+    private func requestDownload() {
+        failed = false
+        confirm = true
+    }
+
     private func close() { if let closeSheet { closeSheet() } else { dismiss() } }
 
     var body: some View {
+        let category = row.store.catalog.design?.categories.first(where: { $0.id == row.designApp?.category })?.name
+            ?? communityText("Sin categoría", "Uncategorized")
         BBInstallationPresentation(title: row.entry.name, author: row.store.catalog.author,
                                    iconData: row.designApp?.iconJPEG,
-                                   fallbackSymbol: row.designApp?.icon.rawValue ?? "cube.fill", close: close, onBackdropChange: { detailBackdrop = $0 }) {
+                                   fallbackSymbol: row.designApp?.icon.rawValue ?? "cube.fill", close: close,
+                                   onBackdropChange: { detailBackdrop = $0 },
+                                   appHeader: BBAppDetailHeader(category: category, version: row.entry.version,
+                                       status: communityText("Sin revisar", "Unreviewed"),
+                                       source: communityText("Externo", "External"), favoriteID: "community:" + row.id,
+                                       openDownload: browserAction, downloadBusy: pending != nil || miniRequest != nil)) {
+                if let host = row.downloadPage?.host, miniImporter != nil && externalAccepted {
+                    BBInstallSlide(domain: host, installationStyle: true, detailStyle: true,
+                                   busy: pending != nil || miniRequest != nil, action: requestDownload)
+                }
                 BBInstallationOrigin(name: row.store.catalog.name,
                                      subtitle: communityText("Tienda externa", "External store") + " · \(row.store.catalog.apps.count) apps",
-                                     canOpen: externalAccepted && offersOriginNavigation, action: showOrigin) {
+                                     canOpen: externalAccepted && offersOriginNavigation, action: showOrigin, appDetailStyle: true) {
                     BBCommunityStoreIcon(design: row.store.catalog.design, size: 42)
                 }.accessibilityIdentifier("store.community.app.openOrigin")
-                HStack(alignment: .top, spacing: 8) {
-                    BBInstallationChip(value: row.entry.version, label: communityText("Versión", "Version"))
-                    BBInstallationChip(value: row.store.catalog.design?.categories.first(where: { $0.id == row.designApp?.category })?.name ?? communityText("Sin categoría", "Uncategorized"),
-                                       label: communityText("Categoría", "Category"))
-                    BBInstallationChip(value: communityText("Sin revisar", "Unreviewed"), label: communityText("Estado", "Status"))
-                }
-                if let host = row.downloadPage?.host {
-                    Label(host, systemImage: "globe").font(.subheadline).foregroundStyle(.secondary)
-                }
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote).foregroundStyle(Color.orange).padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
+                if let host = row.downloadPage?.host { BBAppDetailDomain(host: host) }
+                BBAppDetailWarning(message: detailWarning)
                 if let reviewActions { reviewActions }
-                downloadAction
+                if failed {
+                    Text(communityText("No se pudo abrir la página.", "Could not open this page.")).font(.footnote)
+                }
+                if row.downloadPage?.host == nil {
+                    Text(communityText("Enlace de descarga no disponible.", "Download link unavailable."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Text(communityText("Acerca de esta app", "About this app")).font(.headline)
                 Text(verbatim: row.summary ?? communityText("Sin descripción", "No description"))
                     .font(.subheadline).lineSpacing(4).foregroundStyle(.secondary)
         }
 
         .accessibilityIdentifier("store.community.app." + row.id)
+        .confirmationDialog(communityText("¿Abrir descarga en BloomBox?", "Open download in BloomBox?"),
+                            isPresented: $confirm, titleVisibility: .visible, presenting: row.downloadPage) { page in
+            Button(communityText("Abrir mininavegador", "Open mini browser")) { pending = page }
+            Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
+        } message: { page in
+            Text(verbatim: page.absoluteString + "\n" + warning + " " +
+                communityText("Revisa el origen antes de descargar.", "Check the source before downloading."))
+        }
         .bbMiniDownload($miniRequest) { close() }
         .sheet(item: $originStore, onDismiss: { originSelection = nil }) { store in
             if externalAccepted {
@@ -423,13 +618,13 @@ struct BBCommunityListingSheet: View {
                     BBStoreOriginCatalog(store: BBOriginCatalogStore(id: store.id.uuidString, name: store.catalog.name,
                         provenance: communityText("Tienda externa sin verificar", "Unverified external store"), warning: warning),
                         items: store.catalog.apps.map { entry in
-                            let app = store.catalog.design?.apps.first { $0.id == entry.id }
+                            let app = store.catalog.metadata(entry.id)
                             let category = store.catalog.design?.categories.first { $0.id == app?.category }?.name
                             return BBOriginCatalogItem(id: entry.id, name: entry.name,
                                 category: category ?? communityText("Sin categoría", "Uncategorized"))
                         }, backdrop: detailBackdrop, onBack: { originStore = nil }, onSelect: { originSelection = $0 },
                         storeIcon: { BBCommunityStoreIcon(design: store.catalog.design, size: 42) },
-                        appIcon: { item in BBCommunityAppIcon(app: store.catalog.design?.apps.first { $0.id == item.id }, size: 48) })
+                        appIcon: { item in BBCommunityAppIcon(app: store.catalog.listing(item.id), size: 48) })
                 } detail: {
                     if let id = originSelection, let entry = store.catalog.apps.first(where: { $0.id == id }) {
                     BBCommunityListingSheet(row: BBCommunityListing(store: store, entry: entry),
@@ -448,6 +643,7 @@ struct BBCommunityListingSheet: View {
         .task(id: pending) {
             guard externalAccepted, let page = pending else { return }
             defer { pending = nil }
+            guard await row.store.permitsTransfer(preview: radarStore) else { failed = true; return }
             let valid = await Task.detached(priority: .utility) {
                 (try? BBPublicFetch.address(page.host ?? "")) != nil
             }.value
@@ -456,7 +652,10 @@ struct BBCommunityListingSheet: View {
             guard miniImporter != nil, BBPublicFetch.validWebPage(page) else { failed = true; return }
             miniRequest = .init(page: page, name: row.entry.name,
                                 directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil,
-                                artwork: row.designApp?.iconJPEG.map { .storeImage($0) })
+                                artwork: row.designApp?.iconJPEG.map { .storeImage($0) },
+                                stillAllowed: { [store = row.store, preview = radarStore] in
+                                    await store.permitsTransfer(preview: preview)
+                                })
         }
     }
 
@@ -483,62 +682,35 @@ struct BBCommunityListingSheet: View {
         }
     }
 
-    @ViewBuilder private var downloadAction: some View {
-        if let page = row.downloadPage, let host = page.host {
-            if miniImporter != nil && externalAccepted {
-                BBInstallSlide(domain: host, installationStyle: true, busy: pending != nil || miniRequest != nil) {
-                    failed = false
-                    confirm = true
-                }
-            }
-            Button {
-                failed = false
-                confirm = true
-            } label: {
-                VStack(spacing: 3) {
-                    Label(communityText("Ver descarga", "View download"), systemImage: "arrow.up.right")
-                        .font(.subheadline.bold())
-                    Text(verbatim: host).font(.caption).lineLimit(1)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .foregroundColor(palette.background)
-                .background(palette.ink, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(pending != nil)
-            .accessibilityIdentifier("store.community.app.download")
-            .confirmationDialog(communityText("¿Abrir descarga en BloomBox?", "Open download in BloomBox?"),
-                                isPresented: $confirm, titleVisibility: .visible) {
-                Button(communityText("Abrir mininavegador", "Open mini browser")) { pending = page }
-                Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
-            } message: {
-                Text(verbatim: page.absoluteString + "\n" + warning + " " +
-                    communityText("Revisa el origen antes de descargar.",
-                                  "Check the source before downloading."))
-            }
-            if failed {
-                Text(communityText("No se pudo abrir la página.", "Could not open this page.")).font(.footnote)
-            }
-        } else {
-            Text(communityText("Enlace de descarga no disponible.", "Download link unavailable."))
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-    }
 }
 
-struct BBROMSearchResult: Identifiable {
+struct BBROMSearchResult: Identifiable, Sendable {
     let item: BBSubscription
     let entry: BBCommunityCatalog.Entry
     let console: BBStoreDraft.Category
     var id: String { item.id.uuidString + ":" + entry.id }
 
     static func matching(_ query: String, activeStores: [BBSubscription]) -> [Self] {
-        let terms = query.split(whereSeparator: \.isWhitespace)
         var matches: [Self] = []
+        matching(query, activeStores: activeStores) { item, offset in
+            if let result = Self.row(item, offset: offset) { matches.append(result) }
+        }
+        return matches
+    }
+
+    static func row(_ item: BBSubscription, offset: Int) -> Self? {
+        guard let design = item.catalog.design,
+              let console = design.categories.first(where: { $0.id == design.apps[offset].category }) else { return nil }
+        return Self(item: item, entry: item.catalog.apps[offset], console: console)
+    }
+
+    static func matching(_ query: String, activeStores: [BBSubscription], visit: (BBSubscription, Int) -> Void) {
+        let terms = query.split(whereSeparator: \.isWhitespace)
         for item in activeStores {
             guard item.catalog.isROMStore, let design = item.catalog.design else { continue }
-            for (entry, app) in zip(item.catalog.apps, design.apps) {
+            for (offset, entry) in item.catalog.apps.enumerated() {
+                if Task.isCancelled { return }
+                let app = design.apps[offset]
                 guard let console = design.categories.first(where: { $0.id == app.category }) else { continue }
                 let suffix = design.directROM(app, console: console)?.pathExtension ?? ""
                 let fields = [entry.name, entry.description, console.name, console.id,
@@ -546,11 +718,10 @@ struct BBROMSearchResult: Identifiable {
                 if terms.allSatisfy({ term in
                     fields.contains { $0.range(of: String(term), options: [.caseInsensitive, .diacriticInsensitive]) != nil }
                 }) {
-                    matches.append(Self(item: item, entry: entry, console: console))
+                    visit(item, offset)
                 }
             }
         }
-        return matches
     }
 }
 
@@ -633,7 +804,12 @@ struct BBCommunityDetail: View {
                     romListings(design.categories)
                 } else {
                     Text("Apps").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    ForEach(item.catalog.apps) { entry in appCard(entry) }
+                    if let archive = item.catalog.archive {
+                        BBArchiveRows(catalog: item.catalog, category: nil, total: item.catalog.apps.count) { appCard($0) }
+                            .id(archive.digest)
+                    } else {
+                        ForEach(item.catalog.apps) { entry in appCard(entry) }
+                    }
                 }
             }.padding(16)
         }
@@ -661,7 +837,7 @@ struct BBCommunityDetail: View {
         }
         .task(id: radarStore?.catalogKey) {
             guard let radarStore, externalAccepted else { return }
-            radarSaved = await BBCommunityCache.shared.list().contains { $0.source == radarStore.catalogURL }
+            radarSaved = await BBCommunityCache.shared.list().contains { $0.radarOrigin?.catalogKey == radarStore.catalogKey }
         }
         .task(id: savingRadar) {
             guard savingRadar, let radarStore else { return }
@@ -677,12 +853,13 @@ struct BBCommunityDetail: View {
         }
         .confirmationDialog(communityText("¿Añadir esta tienda?", "Add this store?"),
                             isPresented: $confirmRadarSave, titleVisibility: .visible) {
-            Button(communityText("Guardar catálogo", "Save catalog")) { savingRadar = true }
+            Button(communityText("Guardar y activar", "Save and enable", portuguese: "Salvar e ativar")) { savingRadar = true }
             Button(communityText("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
             Text("\(item.catalog.name) · \(radarStore?.repository ?? "")\n" +
-                 communityText("Se guardará el catálogo en Mis tiendas. No se instala nada ni se activa en Inicio.",
-                               "This saves the catalog to My Stores. Nothing is installed or enabled on Home."))
+                 communityText("Se guardará y activará el catálogo en Inicio y Tiendas. No se instalará nada.",
+                               "This saves and enables the catalog in Home and Stores. Nothing will be installed.",
+                               portuguese: "O catálogo será salvo e ativado no Início e em Lojas. Nada será instalado."))
         }
         .confirmationDialog(communityText("¿Abrir en el navegador?", "Open in browser?"),
             isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
@@ -770,27 +947,35 @@ struct BBCommunityDetail: View {
         .accessibilityIdentifier("store.community.rom.console")
         ForEach(available.filter { console == nil || $0.id == console }) { group in
             Text(group.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            ForEach(item.catalog.entries(in: group)) { entry in
-                let app = item.catalog.design?.apps.first { $0.id == entry.id }
-                Button { selectedROM = entry } label: {
-                    HStack(spacing: 12) {
-                        BBCommunityAppIcon(app: app, size: 52)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: entry.name).font(.headline)
-                            Text(verbatim: entry.description).font(.subheadline)
-                                .foregroundStyle(.secondary).lineLimit(3)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true)
-                    }
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .background { glass }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("store.community.rom.open." + entry.id)
+            if let archive = item.catalog.archive {
+                BBArchiveRows(catalog: item.catalog, category: group.id,
+                              total: item.catalog.entries(in: group).count) { romRow($0) }
+                    .id(archive.digest + group.id)
+            } else {
+                ForEach(item.catalog.entries(in: group)) { entry in romRow(entry) }
             }
         }
+    }
+
+    private func romRow(_ entry: BBCommunityCatalog.Entry) -> some View {
+        let app = item.catalog.listing(entry.id)
+        return Button { selectedROM = entry } label: {
+            HStack(spacing: 12) {
+                BBCommunityAppIcon(app: app, size: 52)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: entry.name).font(.headline)
+                    Text(verbatim: entry.description).font(.subheadline)
+                        .foregroundStyle(.secondary).lineLimit(3)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background { glass }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("store.community.rom.open." + entry.id)
     }
 
     @ViewBuilder private var glass: some View {
@@ -834,7 +1019,7 @@ struct BBCommunityDetail: View {
 
     private func romDetail(_ entry: BBCommunityCatalog.Entry) -> some View {
         let design = item.catalog.design
-        let app = design?.apps.first { $0.id == entry.id }
+        let app = item.catalog.listing(entry.id)
         let console = design?.categories.first { $0.id == app?.category }
         let download = app.flatMap { app in console.flatMap { design?.romDownloadSource(app, console: $0) } }
         let secondary = app?.romURL.flatMap { try? BBCommunityCatalog.link($0, feed: false) }
@@ -863,7 +1048,7 @@ struct BBCommunityDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
             if let console, let download {
-                BBRomDownloadButton(subscription: item, radarStore: radarStore ?? item.radarOrigin,
+                BBRomDownloadButton(subscription: item, radarStore: radarStore,
                                     url: download, console: console, title: entry.name,
                                     artwork: app?.iconJPEG ?? design?.iconJPEG)
             }
@@ -883,7 +1068,7 @@ struct BBCommunityDetail: View {
 
     private func appCard(_ entry: BBCommunityCatalog.Entry) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let design = item.catalog.design, let app = design.apps.first(where: { $0.id == entry.id }) {
+            if let design = item.catalog.design, let app = item.catalog.listing(entry.id) {
                 BBCommunityCard(app: app, design: design, prominent: true)
             } else {
                 Text(entry.name + " · " + entry.version).font(.headline)
@@ -893,9 +1078,17 @@ struct BBCommunityDetail: View {
                 let row = BBCommunityListing(store: item, entry: entry)
                 guard externalAccepted, miniImporter != nil, let page = row.downloadPage,
                       BBPublicFetch.validWebPage(page) else { failed = true; return }
-                miniRequest = .init(page: page, name: entry.name,
-                                    directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil,
-                                    artwork: row.designApp?.iconJPEG.map { .storeImage($0) })
+                checking = true
+                Task { @MainActor in
+                    defer { checking = false }
+                    guard await item.permitsTransfer(preview: radarStore), externalAccepted else { failed = true; return }
+                    miniRequest = .init(page: page, name: entry.name,
+                                        directKind: BBPublicFetch.valid(page) ? BBMiniDownloadKind.infer(url: page) : nil,
+                                        artwork: row.designApp?.iconJPEG.map { .storeImage($0) },
+                                        stillAllowed: { [store = item, preview = radarStore] in
+                                            await store.permitsTransfer(preview: preview)
+                                        })
+                }
             } label: {
                 VStack(spacing: 3) {
                     Text(communityText("Ver descarga en BloomBox", "View download in BloomBox"))
@@ -992,7 +1185,7 @@ private struct BBROMDownload {
 
     @MainActor func run(_ job: BloomDownload) async throws -> BloomDownload.Phase {
         guard Self.consent, BloomBoxProfileStore.active.id == job.profile else { throw BBPublicFetch.Failure.origin }
-        if let radarStore {
+        if let radarStore = radarStore ?? subscription.radarOrigin {
             // Reconfirm the exact signed preview or the saved subscription.
             let current = try await BBVerifiedDirectory.shared.catalog(radarStore, preview: false)
             guard current.source == subscription.source, current.data == subscription.data else {
@@ -1006,14 +1199,23 @@ private struct BBROMDownload {
         }
         try Task.checkCancellation()
         guard Self.consent, BloomBoxProfileStore.active.id == job.profile else { throw BBPublicFetch.Failure.origin }
+        guard await subscription.permitsTransfer(preview: radarStore),
+              Self.consent, BloomBoxProfileStore.active.id == job.profile else { throw BBPublicFetch.Failure.origin }
         let progress = job.progress()
         let saved = try await BBPublicFetch.downloadROM(url, console: console) { received, total in
             progress(received, total)
         } publishArchive: { file, name, folder in
-            try BBDownloadArchive.publishROM(file, filename: name, console: folder,
-                                            store: BloomBoxFileStore.romDocuments()) { Self.consent }
+            try await BBDownloadArchive.publishROM(file, filename: name, console: folder,
+                                                   store: BloomBoxFileStore.romDocuments()) {
+                guard await subscription.permitsTransfer(preview: radarStore) else { return false }
+                return await MainActor.run { Self.consent && BloomBoxProfileStore.active.id == job.profile }
+            }
         } willImport: {
             await job.checking(importing: true)
+            guard await subscription.permitsTransfer(preview: radarStore),
+                  await MainActor.run(body: { BloomBoxProfileStore.active.id == job.profile }) else {
+                throw BBPublicFetch.Failure.origin
+            }
         }
         return await Self.finish(saved, documents: LCPath.docPath, title: title, artwork: artwork)
     }
@@ -1407,6 +1609,44 @@ private struct BBVerifiedDirectoryLink: View {
             selected = item
         } catch {
             if !Task.isCancelled && allowed { failed = true }
+        }
+    }
+}
+
+private struct BBArchiveRows<Row: View>: View {
+    let catalog: BBCommunityCatalog
+    let category: String?
+    let total: Int
+    let row: (BBCommunityCatalog.Entry) -> Row
+    @State private var entries = [BBCommunityCatalog.Entry]()
+    @State private var load = true
+    @State private var failed = false
+
+    var body: some View {
+        ForEach(entries) { entry in row(entry) }
+        if failed {
+            Text(communityText("No se pudo leer el catálogo. Vuelve a abrirlo.",
+                               "Could not read the catalog. Reopen it.",
+                               portuguese: "Não foi possível ler o catálogo. Abra-o novamente."))
+        } else if entries.count < total && !load {
+            Button(communityText("Cargar más fichas", "Load more listings", portuguese: "Carregar mais itens")) {
+                load = true
+            }.frame(minHeight: 44)
+        } else if entries.count < total {
+            ProgressView()
+                .accessibilityLabel(communityText("Cargando fichas", "Loading listings", portuguese: "Carregando itens"))
+                .task(id: entries.count) {
+                    let offset = entries.count
+                    let snapshot = catalog
+                    let filter = category
+                    do {
+                        let page = try await BBStoreWork.run(priority: .userInitiated) {
+                            try snapshot.page(offset: offset, category: filter)
+                        }
+                        guard !Task.isCancelled, entries.count == offset else { return }
+                        if page.isEmpty { failed = true } else { entries += page; load = false }
+                    } catch { if !Task.isCancelled { failed = true } }
+                }
         }
     }
 }

@@ -515,7 +515,7 @@ struct BloomBoxRAMPlusView: View {
                 DisclosureGroup("Alternativa manual con GetMoreRam") {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Si la integración experimental no funciona, usa la misma cuenta Apple en GetMoreRam, selecciona este App ID y pulsa Add Increased Memory Limit. Después reinstala desde SideStore.")
-                        Text(Bundle.main.bundleIdentifier ?? "Identificador no disponible")
+                        Text(Bundle.main.bundleIdentifier ?? BloomBoxL10n.t("Identificador no disponible"))
                             .font(.caption.monospaced()).textSelection(.enabled)
                         Button("Copiar identificador") { UIPasteboard.general.string = Bundle.main.bundleIdentifier }
                         Link("GetMoreRam · instrucciones e instalación", destination: URL(string: "https://github.com/hugeBlack/GetMoreRam")!)
@@ -524,10 +524,10 @@ struct BloomBoxRAMPlusView: View {
                 Button("Comprobar de nuevo") { ram.refresh() }
                     .buttonStyle(.bordered)
                 if let date = ram.checkedAt {
-                    Text("Última comprobación: \(date.formatted(date: .omitted, time: .standard))")
+                    Text(BloomBoxL10n.t("Última comprobación") + ": \(date.formatted(date: .omitted, time: .standard))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Text("Memoria disponible para el proceso ahora: \(ByteCountFormatter.string(fromByteCount: Int64(clamping: ram.available), countStyle: .memory)). Cambia con el uso; no demuestra por sí sola que RAM+ esté activa ni añade RAM física.")
+                Text((BloomBoxL10n.isEnglish ? "Memory currently available to the process: \(ByteCountFormatter.string(fromByteCount: Int64(clamping: ram.available), countStyle: .memory)). This varies with usage and does not confirm that RAM+ is active. RAM+ does not add physical memory." : "Memoria disponible para el proceso ahora: \(ByteCountFormatter.string(fromByteCount: Int64(clamping: ram.available), countStyle: .memory)). Cambia con el uso; no demuestra por sí sola que RAM+ esté activa ni añade RAM física."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(20)
@@ -592,14 +592,14 @@ struct BloomBoxRAMPlusView: View {
                 .font(.system(size: 32))
                 .foregroundStyle(active ? Color.green : (processing ? Color.orange : Color.gray))
             VStack(alignment: .leading, spacing: 5) {
-                Text(active ? "Estado actual: RAM+ verificada" :
-                     (processing ? "Estado actual: en proceso" : "Estado actual: listo para activar"))
+                Text(BloomBoxL10n.t(active ? "Estado actual: RAM+ verificada" :
+                     (processing ? "Estado actual: en proceso" : "Estado actual: listo para activar")))
                     .font(.subheadline.bold())
                 Text(BloomBoxL10n.t(ram.status))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text(active ? "La firma y el perfil de esta instalación confirman RAM+." :
-                     "RAM+ no aumenta la RAM física; iOS comprueba el permiso después de firmar e instalar.")
+                Text(BloomBoxL10n.t(active ? "La firma y el perfil de esta instalación confirman RAM+." :
+                     "RAM+ no aumenta la RAM física; iOS comprueba el permiso después de firmar e instalar."))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -613,10 +613,10 @@ struct BloomBoxRAMPlusView: View {
     }
 
     private var consoleLines: [String] {
-        var lines = ["[BloomBox] Diagnóstico RAM+ (datos reales)"]
+        var lines = [BloomBoxL10n.t("[BloomBox] Diagnóstico RAM+ (datos reales)")]
         func validationLine(_ title: String, _ state: Bool?) -> String {
-            "[\(state == true ? "OK" : (state == false ? "WARN" : "INFO"))] \(title): " +
-            (state == true ? "sí" : (state == false ? "no" : "sin confirmar"))
+            "[\(state == true ? "OK" : (state == false ? "WARN" : "INFO"))] \(BloomBoxL10n.t(title)): " +
+            BloomBoxL10n.t(state == true ? "sí" : (state == false ? "no" : "sin confirmar"))
         }
         lines.append(validationLine("Permiso de BloomBox", ram.validation.runtimeGranted))
         lines.append(validationLine("Perfil con RAM+", ram.validation.profileGranted))
@@ -624,21 +624,21 @@ struct BloomBoxRAMPlusView: View {
         lines.append(validationLine("Identidad de la app", ram.validation.profileMatches))
         lines.append(validationLine("Firma de LiveProcess", ram.extensionSigned))
         if !ram.activationStatus.isEmpty {
-            lines.append("[INFO] Solicitud Apple: \(ram.activationStatus)")
+            lines.append("[INFO] " + BloomBoxL10n.t("Solicitud Apple") + ": \(ram.activationStatus)")
         }
         if !ram.activationMessage.isEmpty {
-            lines.append("[INFO] \(ram.activationMessage)")
+            lines.append("[INFO] " + BloomBoxL10n.t(ram.activationMessage))
         }
         if !ram.reinstallStage.isEmpty {
-            lines.append("[INFO] Reinstalación: \(ram.reinstallStage)")
+            lines.append("[INFO] " + BloomBoxL10n.t("Reinstalación") + ": \(ram.reinstallStage)")
             if !ram.reinstallMessage.isEmpty {
-                lines.append("[INFO] \(ram.reinstallMessage)")
+                lines.append("[INFO] " + BloomBoxL10n.t(ram.reinstallMessage))
             }
         }
         lines.append(contentsOf: externalInstallLogs)
-        lines.append(ram.validation.confirmed
+        lines.append(BloomBoxL10n.t(ram.validation.confirmed
             ? "[OK] RAM+ verificada en esta instalación"
-            : "[INFO] RAM+ aún no confirmada en esta instalación")
+            : "[INFO] RAM+ aún no confirmada en esta instalación"))
         return lines
     }
 
@@ -754,7 +754,7 @@ struct BloomBoxRAMPlusView: View {
                 .foregroundStyle(value == true ? Color.green : Color.orange)
             Text(title)
             Spacer()
-            Text(value.map { $0 ? "Sí" : "No" } ?? "Sin confirmar").font(.caption)
+            Text(BloomBoxL10n.t(value.map { $0 ? "Sí" : "No" } ?? "Sin confirmar")).font(.caption)
         }.font(.footnote)
     }
 }

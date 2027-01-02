@@ -206,13 +206,12 @@ static void SSInstallVersionWindow(UIWindowScene *windowScene)
 // The original authentication flow remains entirely in SideStore. This panel
 // only performs the same public metadata request as Remote Server Sync.
 // No access to account text fields, Apple login requests, Keychain or ADI.
-#import "BloomBoxAnisettePolicy.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
 
-static NSString *BBAnisetteText(NSString *es, NSString *en) {
-    NSString *language = NSBundle.mainBundle.preferredLocalizations.firstObject ?: NSLocale.preferredLanguages.firstObject;
-    return [language.lowercaseString hasPrefix:@"es"] ? es : en;
+static NSString *BBAnisetteText(NSString *es, NSString *en, NSString *pt) {
+    NSString *language = NSLocale.preferredLanguages.firstObject;
+    return [language hasPrefix:@"es"] ? es : [language hasPrefix:@"pt"] ? pt : en;
 }
 
 static UIButton *BBFindSignInButton(UIView *view, UIViewController *controller) {
@@ -228,38 +227,15 @@ static UIButton *BBFindSignInButton(UIView *view, UIViewController *controller) 
     return nil;
 }
 
-static BOOL BBAnisetteInstallerSeeded(void) {
-    const char *home = getenv("LC_HOME_PATH");
-    if (!home || !home[0]) return NO;
-    NSString *root = [NSString stringWithUTF8String:home];
-    if (!root.isAbsolutePath) return NO;
-    NSString *marker = [root stringByAppendingPathComponent:@"Library/Application Support/BloomBoxInstallerPairingHandoff-v1"];
-    // Existence only. Do not read the pairing file.
-    return [NSFileManager.defaultManager fileExistsAtPath:marker];
-}
-
-static BOOL BBAnisetteMacServerIsActive(void) {
-    NSURL *docs = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
-    NSURL *catalog = [docs URLByAppendingPathComponent:@"anisette-servers.json"];
-    if (!catalog) return NO;
-    NSNumber *size = nil;
-    if (![catalog getResourceValue:&size forKey:NSURLFileSizeKey error:nil] || size.unsignedLongLongValue > 1024 * 1024) return NO;
-    NSData *data = [NSData dataWithContentsOfURL:catalog];
-    if (!data) return NO;
-    return BBAnisetteCatalogContainsMacServer([NSJSONSerialization JSONObjectWithData:data options:0 error:nil]);
-}
-
-@interface BBAnisetteLoginPanel : NSObject <NSURLSessionTaskDelegate>
+@interface BBAnisetteLoginPanel : NSObject
 @property(nonatomic, weak) UIViewController *controller;
 @property(nonatomic, weak) UIButton *signInButton;
 @property(nonatomic, strong) UIButton *repairButton;
 @property(nonatomic, strong) UILabel *statusLabel;
 @property(nonatomic, strong) UIActivityIndicatorView *spinner;
 @property(nonatomic, assign) BOOL busy;
-@property(nonatomic, assign) BOOL manual;
-@property(nonatomic, assign) BOOL autoAttempted;
 - (void)startManualRepair;
-- (void)startSync:(BOOL)manual;
+- (void)startSync;
 @end
 
 @implementation BBAnisetteLoginPanel
@@ -281,108 +257,49 @@ static BOOL BBAnisetteMacServerIsActive(void) {
 - (void)startManualRepair {
     if (self.busy) return;
     if ([self authenticationBusy]) {
-        self.statusLabel.text = BBAnisetteText(@"Termina el inicio de sesión antes de reparar.", @"Finish signing in before repairing.");
+        self.statusLabel.text = BBAnisetteText(@"Termina el inicio de sesión antes de reparar.", @"Finish signing in before repairing.", @"Conclua o início de sessão antes de reparar.");
         return;
     }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:BBAnisetteText(@"Reparar conexión", @"Repair connection")
-        message:BBAnisetteText(@"Se sincronizará la configuración pública de jkcoxson (Mac). No se borrarán tu certificado, tus credenciales ni el pairing. Si persiste el error, usa Reset adi.pb en los ajustes de SideStore.", @"Sync public configuration from jkcoxson (Mac). Your certificate, credentials and pairing will not be deleted. If the error persists, use Reset adi.pb in SideStore settings.")
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:BBAnisetteText(@"Reparar conexión", @"Repair connection", @"Reparar conexão")
+        message:BBAnisetteText(@"Sincronizar solo la configuración pública del servidor seleccionado.",
+                               @"Sync only the selected server’s public configuration.",
+                               @"Sincronizar apenas a configuração pública do servidor selecionado.")
         preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:BBAnisetteText(@"Cancelar", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:BBAnisetteText(@"Cancelar", @"Cancel", @"Cancelar") style:UIAlertActionStyleCancel handler:nil]];
     __weak BBAnisetteLoginPanel *weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:BBAnisetteText(@"Sincronizar", @"Sync") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        [weakSelf startSync:YES];
+    [alert addAction:[UIAlertAction actionWithTitle:BBAnisetteText(@"Sincronizar", @"Sync", @"Sincronizar") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf startSync];
     }]];
     [self.controller presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)applyOverrides:(NSDictionary *)overrides remainingChecks:(NSUInteger)remaining {
-    if (!self.controller.viewIfLoaded.window || [self authenticationBusy]) {
-        [self finish:NO message:BBAnisetteText(@"Sin cambios. Vuelve a intentar la reparación.", @"No changes. Try repair again.")];
-        return;
-    }
-    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-    if (!self.manual && !BBAnisetteShouldAutoSync(prefs.dictionaryRepresentation, BBAnisetteInstallerSeeded())) {
-        [self finish:NO message:BBAnisetteText(@"Configuración existente conservada.", @"Existing configuration preserved.")];
-        return;
-    }
-    if (!BBAnisetteMacServerIsActive()) {
-        // The original login controller populates the official catalog
-        // asynchronously. Never overwrite its catalog or unhide servers.
-        if (remaining > 0) {
-            __weak BBAnisetteLoginPanel *weakSelf = self;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [weakSelf applyOverrides:overrides remainingChecks:remaining - 1];
-            });
-        } else {
-            [self finish:NO message:BBAnisetteText(@"Servidor no disponible en la lista activa. Revisa Anisette Servers y reintenta.", @"Server unavailable in the active list. Check Anisette Servers and retry.")];
-        }
-        return;
-    }
-    // The native AnisetteConfigManager resolves these preferences before its
-    // saved JSON file. Apply only after response and catalog validation.
-    [overrides enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *value, BOOL *stop) {
-        [prefs setObject:value forKey:key];
-    }];
-    [prefs setBool:NO forKey:@"useOnDeviceAnisette"];
-    [prefs setBool:YES forKey:@"disableAnisetteRotation"];
-    [prefs setObject:BBAnisetteMacServer forKey:@"menuAnisetteURL"];
-    [prefs setBool:YES forKey:BBAnisetteSyncKey];
-    [self finish:YES message:self.manual ?
-        BBAnisetteText(@"Anisette sincronizado. Si falla, usa Reset adi.pb (Keep Headers).", @"Anisette synced. If sign-in fails, use Reset adi.pb (Keep Headers).") :
-        BBAnisetteText(@"Anisette sincronizado · Inicia sesión", @"Anisette synced · Sign in")];
-}
-
-- (void)startSync:(BOOL)manual {
+- (void)startSync {
     if (self.busy || [self authenticationBusy]) return;
-    self.manual = manual;
-    self.autoAttempted = YES;
+    NSString *unchanged = BBAnisetteText(@"Sin cambios confirmados. Revisa el servidor y la conexión.",
+                                        @"No confirmed change. Check the server and connection.",
+                                        @"Nenhuma alteração confirmada. Verifique o servidor e a conexão.");
+    Class engine = NSClassFromString(@"BBLoginManualSync");
+    SEL sync = NSSelectorFromString(@"runWithCheck:completion:");
+    if (![engine respondsToSelector:sync]) { [self finish:NO message:unchanged]; return; }
     self.busy = YES;
     self.repairButton.enabled = NO;
-    self.statusLabel.textColor = [UIColor colorWithWhite:1 alpha:0.85];
-    self.statusLabel.text = BBAnisetteText(@"Sincronizando Anisette…", @"Syncing Anisette…");
+    self.statusLabel.text = BBAnisetteText(@"Sincronizando Anisette…", @"Syncing Anisette…", @"Sincronizando Anisette…");
     [self.spinner startAnimating];
-
-    NSURLSessionConfiguration *configuration = NSURLSessionConfiguration.ephemeralSessionConfiguration;
-    configuration.HTTPCookieStorage = nil;
-    configuration.URLCredentialStorage = nil;
-    configuration.HTTPShouldSetCookies = NO;
-    configuration.URLCache = nil;
-    configuration.timeoutIntervalForRequest = 10;
-    configuration.timeoutIntervalForResource = 15;
-    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:nil];
-    NSURL *url = [NSURL URLWithString:[BBAnisetteMacServer stringByAppendingString:@"/v3/client_info"]];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.HTTPMethod = @"GET";
-    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
     __weak BBAnisetteLoginPanel *weakSelf = self;
-    NSURLSessionDataTask *task = [session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        NSHTTPURLResponse *http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
-        NSDictionary *overrides = nil;
-        if (!error && http.statusCode == 200 && data.length > 0 && data.length <= 32768 &&
-            [response.URL.absoluteString isEqualToString:url.absoluteString]) {
-            overrides = BBAnisetteOverrides([NSJSONSerialization JSONObjectWithData:data options:0 error:nil]);
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            BBAnisetteLoginPanel *panel = weakSelf;
-            if (!panel) return;
-            if (overrides) [panel applyOverrides:overrides remainingChecks:10];
-            else [panel finish:NO message:BBAnisetteText(@"No se pudo sincronizar. Se conservó la configuración anterior.", @"Sync failed. Previous configuration preserved.")];
-        });
-        [session finishTasksAndInvalidate];
-    }];
-    [task resume];
-}
-
-- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
-    willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
-    completionHandler:(void (^)(NSURLRequest *))completionHandler {
-    completionHandler(nil);
+    void (*run)(id, SEL, BOOL (^)(void), void (^)(BOOL)) =
+        (void (*)(id, SEL, BOOL (^)(void), void (^)(BOOL)))objc_msgSend;
+    run(engine, sync, ^BOOL{
+        BBAnisetteLoginPanel *panel = weakSelf;
+        return panel.controller.viewIfLoaded.window != nil && ![panel authenticationBusy];
+    }, ^(BOOL changed) {
+        [weakSelf finish:changed message:changed ?
+            BBAnisetteText(@"Configuración actualizada.", @"Configuration updated.", @"Configuração atualizada.") : unchanged];
+    });
 }
 @end
 
 static char BBAnisettePanelKey;
 static void (*BBAuthOriginalViewDidLoad)(UIViewController *, SEL);
-static void (*BBAuthOriginalViewDidAppear)(UIViewController *, SEL, BOOL);
 static void (*BBAuthOriginalAuthenticate)(UIViewController *, SEL);
 
 static void BBAuthViewDidLoad(UIViewController *controller, SEL cmd) {
@@ -405,7 +322,7 @@ static void BBAuthViewDidLoad(UIViewController *controller, SEL cmd) {
     panel.signInButton = signIn;
     panel.repairButton = [UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
-    config.title = BBAnisetteText(@"Reparar conexión", @"Repair connection");
+    config.title = BBAnisetteText(@"Reparar conexión", @"Repair connection", @"Reparar conexão");
     config.image = [UIImage systemImageNamed:@"arrow.clockwise"];
     config.imagePadding = 7;
     config.baseForegroundColor = UIColor.whiteColor;
@@ -433,19 +350,7 @@ static void BBAuthViewDidLoad(UIViewController *controller, SEL cmd) {
     [parent insertArrangedSubview:stack atIndex:index + 1];
     [parent setCustomSpacing:8 afterView:signIn];
     objc_setAssociatedObject(controller, &BBAnisettePanelKey, panel, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
-    BOOL configured = [prefs boolForKey:BBAnisetteSyncKey] ||
-        [[prefs stringForKey:@"menuAnisetteURL"] isEqualToString:BBAnisetteMacServer];
-    panel.statusLabel.text = configured ? BBAnisetteText(@"Configuración guardada", @"Configuration saved") :
-        BBAnisetteText(@"Ayuda de conexión de SideStore", @"SideStore connection help");
-}
-
-static void BBAuthViewDidAppear(UIViewController *controller, SEL cmd, BOOL animated) {
-    BBAuthOriginalViewDidAppear(controller, cmd, animated);
-    BBAnisetteLoginPanel *panel = objc_getAssociatedObject(controller, &BBAnisettePanelKey);
-    if (panel && !panel.autoAttempted &&
-        BBAnisetteShouldAutoSync(NSUserDefaults.standardUserDefaults.dictionaryRepresentation, BBAnisetteInstallerSeeded()))
-        [panel startSync:NO];
+    panel.statusLabel.text = BBAnisetteText(@"Ayuda de conexión de SideStore", @"SideStore connection help", @"Ajuda de conexão do SideStore");
 }
 
 static void BBAuthAuthenticate(UIViewController *controller, SEL cmd) {
@@ -472,7 +377,6 @@ static void BBInstallAnisetteLoginHook(void) {
     SEL auth = NSSelectorFromString(@"authenticate");
     if (!class_getInstanceMethod(cls, auth)) return;
     BBAuthOriginalAuthenticate = (void (*)(UIViewController *, SEL))BBInstallAuthMethod(cls, auth, (IMP)BBAuthAuthenticate);
-    BBAuthOriginalViewDidAppear = (void (*)(UIViewController *, SEL, BOOL))BBInstallAuthMethod(cls, @selector(viewDidAppear:), (IMP)BBAuthViewDidAppear);
     BBAuthOriginalViewDidLoad = (void (*)(UIViewController *, SEL))BBInstallAuthMethod(cls, @selector(viewDidLoad), (IMP)BBAuthViewDidLoad);
 }
 

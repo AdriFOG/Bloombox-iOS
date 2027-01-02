@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>lc.appList.appCounter %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld App en total</string>
+			<key>other</key>
+			<string>%lld Apps en total</string>
+		</dict>
+	</dict>
+	<key>lc.settings.cleanDataFolderConfirm %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>¿Quieres eliminar %lld carpeta de datos sin usar?</string>
+			<key>other</key>
+			<string>¿Quieres eliminar %lld carpetas de datos sin usar?</string>
+		</dict>
+	</dict>
+	<key>lc.settings.moveDanglingFolderComplete %lld %lld</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Se movieron %#@arg1@ y %#@arg2@.</string>
+		<key>arg1</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld carpeta de datos</string>
+			<key>other</key>
+			<string>%lld carpetas de datos</string>
+		</dict>
+		<key>arg2</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Carpeta de ajustes %lld</string>
+			<key>other</key>
+			<string>%lld carpetas de ajustes</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

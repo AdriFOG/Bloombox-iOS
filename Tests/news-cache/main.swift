@@ -31,3 +31,41 @@ check(!fm.fileExists(atPath: oldest.path) && !fm.fileExists(atPath: second.path)
 check(fm.fileExists(atPath: latest.path) && fm.fileExists(atPath: unrelated.path),
       "Pinned news image and unrelated media should survive")
 print("BloomBox News GIF cache: HTTPS validation, eviction, pinned asset and unrelated files passed.")
+
+check(BloomBoxNewsCachePolicy.feedLanguage(preferred: "pt-BR", system: "es-MX") == "pt-BR",
+      "The explicit Brazilian Portuguese choice overrides the device language")
+check(BloomBoxNewsCachePolicy.feedLanguage(preferred: "system", system: "pt_BR") == "pt-BR",
+      "System Brazilian Portuguese loads the Brazilian edition")
+check(BloomBoxNewsCachePolicy.feedLanguage(preferred: "en", system: "pt-BR") == "en",
+      "An explicit English choice still loads the English edition")
+check(BloomBoxNewsCachePolicy.feedLanguage(preferred: "es", system: "en-US") == "es",
+      "The Spanish edition remains selectable")
+
+let feeds = folder.appendingPathComponent("feeds", isDirectory: true)
+let key1 = String(repeating: "a", count: 64)
+let key2 = String(repeating: "b", count: 64)
+let sample = Data(#"{"posts":[{"id":"notice","title":"Title","text":"Text"}]}"#.utf8)
+try BloomBoxNewsCachePolicy.storeFeed(sample, in: feeds, key: key1)
+let restored = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: key1)
+let other = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: key2)
+check(restored == sample && other == nil, "Feed data is reusable and isolated by source")
+try BloomBoxNewsCachePolicy.storeFeed(Data(repeating: 1, count: BloomBoxNewsCachePolicy.maxFeedBytes + 1), in: feeds, key: key1)
+let afterOversize = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: key1)
+check(afterOversize == sample, "An oversize response must not replace a good cache")
+try BloomBoxNewsCachePolicy.storeFeed(sample, in: feeds, key: "../not-a-key")
+let invalid = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: "../not-a-key")
+check(invalid == nil, "The cache only accepts canonical local names")
+for index in 0..<12 {
+    let suffix = String(index, radix: 16)
+    let key = String(repeating: "0", count: 64 - suffix.count) + suffix
+    check(key.utf8.count == 64, "Each test feed has a canonical key")
+    try BloomBoxNewsCachePolicy.storeFeed(sample, in: feeds, key: key)
+    let justStored = try BloomBoxNewsCachePolicy.readFeed(in: feeds, key: key)
+    check(justStored == sample, "Eviction always preserves the newly written feed")
+    let files = try fm.contentsOfDirectory(atPath: feeds.path)
+    check(files.count == min(index + 2, BloomBoxNewsCachePolicy.maxFeedFiles),
+          "Feed eviction preserves the expected number of canonical files")
+}
+let savedFeeds = try fm.contentsOfDirectory(atPath: feeds.path)
+check(savedFeeds.count == BloomBoxNewsCachePolicy.maxFeedFiles, "The feed file count stays bounded")
+print("BloomBox News feed cache: reuse, source isolation, size and eviction passed.")

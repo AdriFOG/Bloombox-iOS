@@ -215,9 +215,14 @@ enum BloomSignVPNRecovery {
                 id: id, action: "app-refresh", target: bundle, progress: progress
             )
         } catch {
-            guard canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
+            guard !Task.isCancelled, UIApplication.shared.applicationState == .active,
+                  canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
             onRepair?()
             try await repairConnection()
+            // The signer may publish a different inventory during configuration.
+            try Task.checkCancellation()
+            guard UIApplication.shared.applicationState == .active,
+                  canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
             // Exactly one second attempt; never recurse on a second failure.
             _ = try await BloomSignSourceAdapter.manage(
                 id: id, action: "app-refresh", target: bundle, progress: progress
@@ -234,9 +239,15 @@ enum BloomSignVPNRecovery {
                 id: id, action: "app-refresh-host", target: bundle
             )
         } catch {
-            guard canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
+            guard !Task.isCancelled, UIApplication.shared.applicationState == .active,
+                  canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
             onRepair?()
             try await repairConnection()
+            // The signer may publish a different inventory during configuration.
+            try Task.checkCancellation()
+            guard UIApplication.shared.applicationState == .active,
+                  canRetryApp(error, bundle: bundle, expiration: expiration) else { throw error }
+            guard BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.renewalKey) else { throw error }
             // The host is refreshed only once more, using the exact bundle ID.
             _ = try await BloomSignSourceAdapter.manage(
                 id: id, action: "app-refresh-host", target: bundle
@@ -277,10 +288,17 @@ enum BloomSignRenewalAdapter {
             }
             // BloomSign publishes its actual dates even after batch failure.
             // Retry only if the failure is VPN-specific and NO app was renewed.
-            guard BloomSignVPNRecovery.canRetryBatch(error, baseline: originalSnapshot) else {
+            guard !Task.isCancelled, UIApplication.shared.applicationState == .active,
+                  BloomSignVPNRecovery.canRetryBatch(error, baseline: originalSnapshot) else {
                 throw error
             }
             try await BloomSignVPNRecovery.repairConnection()
+            try Task.checkCancellation()
+            // Configuration can change the published list while the task is suspended.
+            guard UIApplication.shared.applicationState == .active,
+                  BloomSignVPNRecovery.canRetryBatch(error, baseline: originalSnapshot) else {
+                throw error
+            }
             try await BloomSignSourceAdapter.refresh(progress: progress)
             // Second failure propagates without another repair or retry.
         }
@@ -644,7 +662,60 @@ final class BloomBoxAutoRenewal: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var running = false
     private let attemptKey = "BloomBoxAutoRenewLastAttempt"
+    private let appAttemptsKey = "BloomBoxAutoRenewAppAttemptsV1"
     private let defaults = UserDefaults.standard
+    @Published private(set) var selectedApps = BloomBoxAutomaticPolicy.selectedApps()
+
+    func setAutomaticRenewal(_ enabled: Bool, for app: BloomSignPublishedApp) {
+        guard !running, let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
+              let current = snapshot.apps.first(where: { $0.id == app.id }),
+              BloomBoxAutomaticPolicy.canAutomaticallyRenew(current,
+                  currentHostID: BloomBoxAutomaticPolicy.host(in: snapshot, currentBundle: Bundle.main.bundleIdentifier)?.id)
+        else { return }
+        var selection = selectedApps
+        if enabled {
+            guard selection.count < 500 || selection.contains(app.id) else { return }
+            selection.insert(app.id)
+        } else { selection.remove(app.id) }
+        defaults.set(selection.sorted(), forKey: BloomBoxAutomaticPolicy.appRenewalKey)
+        selectedApps = selection
+    }
+
+    private func canStart() -> Bool {
+        UIApplication.shared.applicationState == .active &&
+        BloomSignSourceAdapter.available && !BloomSignSourceAdapter.operationInProgress &&
+        Self.tunnelPresent && BloomSignPreferencesAdapter.pairingStatus().signer &&
+        BloomSignPreferencesAdapter.status(.localVPN).value
+    }
+
+    private func shouldAttempt(_ id: String, now: Date = Date()) -> Bool {
+        let last = (defaults.dictionary(forKey: appAttemptsKey)?[id] as? Date) ?? .distantPast
+        return now.timeIntervalSince(last) >= 3600
+    }
+
+    private func recordAttempt(_ id: String, now: Date = Date()) {
+        var attempts = (defaults.dictionary(forKey: appAttemptsKey) ?? [:]).filter {
+            guard let date = $0.value as? Date else { return false }
+            return now.timeIntervalSince(date) < 3600
+        }
+        attempts[id] = now
+        defaults.set(attempts, forKey: appAttemptsKey)
+    }
+
+    private func text(_ es: String, _ en: String, _ pt: String) -> String {
+        BloomBoxL10n.isBrazilianPortuguese ? pt : (BloomBoxL10n.isEnglish ? en : es)
+    }
+
+    private func cancelUnexpectedPrompts(_ id: UUID) -> Task<Void, Never> {
+        Task { @MainActor in
+            while !Task.isCancelled {
+                if let prompt = BloomSignSourceAdapter.installPrompt(id: id), prompt.accepts("cancel") {
+                    try? BloomSignSourceAdapter.answer(prompt, choice: "cancel")
+                }
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+            }
+        }
+    }
 
     static var tunnelPresent: Bool {
         var head: UnsafeMutablePointer<ifaddrs>?
@@ -663,30 +734,72 @@ final class BloomBoxAutoRenewal: ObservableObject {
     }
 
     func check() async {
-        guard !running, BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.renewalKey),
-              UIApplication.shared.applicationState == .active,
-              BloomSignSourceAdapter.available, !BloomSignSourceAdapter.operationInProgress,
-              Self.tunnelPresent, BloomSignPreferencesAdapter.pairingStatus().signer,
-              BloomSignPreferencesAdapter.status(.localVPN).value,
-              let bundle = Bundle.main.bundleIdentifier,
-              let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
-              let likelyHost = BloomBoxAutomaticPolicy.host(in: snapshot, currentBundle: bundle),
-              BloomBoxAutomaticPolicy.needsRenewal(likelyHost.expiration),
-              Date().timeIntervalSince(defaults.object(forKey: attemptKey) as? Date ?? .distantPast) >= 3600 else { return }
+        guard !running, canStart(), let bundle = Bundle.main.bundleIdentifier,
+              let snapshot = BloomSignEmbeddedStatusAdapter.readPublishedApps() else { return }
+        let hostID = BloomBoxAutomaticPolicy.host(in: snapshot, currentBundle: bundle)?.id
+        let due = BloomBoxAutomaticPolicy.dueApps(in: snapshot, selected: selectedApps, currentHostID: hostID)
+            .filter { shouldAttempt($0.id) }
+        let hostDue = BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.renewalKey) &&
+            BloomBoxAutomaticPolicy.host(in: snapshot, currentBundle: bundle)
+                .map { BloomBoxAutomaticPolicy.needsRenewal($0.expiration) } == true &&
+            Date().timeIntervalSince(defaults.object(forKey: attemptKey) as? Date ?? .distantPast) >= 3600
+        guard !due.isEmpty || hostDue else { return }
+
         running = true
+        defer { running = false }
+        // Renew opted-in companions before the host, which may restart itself.
+        // The published inventory and opt-in are rechecked before each operation.
+        for candidate in due {
+            guard canStart(), !Task.isCancelled else { break }
+            guard selectedApps.contains(candidate.id), shouldAttempt(candidate.id),
+                  let latest = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
+                  let app = latest.apps.first(where: { $0.id == candidate.id }),
+                  BloomBoxAutomaticPolicy.canAutomaticallyRenew(app,
+                      currentHostID: BloomBoxAutomaticPolicy.host(in: latest, currentBundle: bundle)?.id),
+                  BloomBoxAutomaticPolicy.needsRenewal(app.expiration) else { continue }
+            await renewCompanion(app)
+        }
+        // Preserve independent host policy, including its existing one-hour throttle.
+        if canStart(), !Task.isCancelled,
+           BloomBoxAutomaticPolicy.enabled(BloomBoxAutomaticPolicy.renewalKey),
+           let latest = BloomSignEmbeddedStatusAdapter.readPublishedApps(),
+           let likelyHost = BloomBoxAutomaticPolicy.host(in: latest, currentBundle: bundle),
+           BloomBoxAutomaticPolicy.needsRenewal(likelyHost.expiration),
+           Date().timeIntervalSince(defaults.object(forKey: attemptKey) as? Date ?? .distantPast) >= 3600 {
+            await renewHost(bundle: bundle, likelyHost: likelyHost)
+        }
+        let result = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if !running && message == result { message = nil }
+        }
+    }
+
+    private func renewCompanion(_ app: BloomSignPublishedApp) async {
+        recordAttempt(app.id)
+        let id = UUID()
+        message = text("Renovando", "Renewing", "Renovando") + " " + app.name + "…"
+        let promptGuard = cancelUnexpectedPrompts(id)
+        defer { promptGuard.cancel() }
+        do {
+            try await BloomSignVPNRecovery.renewApp(id: id, bundle: app.id, expiration: app.expiration)
+            let updated = BloomSignEmbeddedStatusAdapter.readPublishedApps()?.apps.first(where: { $0.id == app.id })
+            let extended = updated.map { $0.isActive && $0.expiration > app.expiration } == true
+            message = app.name + " · " + (extended
+                ? text("Renovada", "Renewed", "Renovado")
+                : text("Renovación aún no comprobada", "Renewal not yet verified", "Renovação ainda não confirmada"))
+        } catch {
+            message = app.name + " · " + text("Renovación no confirmada", "Renewal not confirmed", "Renovação não confirmada")
+        }
+    }
+
+    private func renewHost(bundle: String, likelyHost: BloomSignPublishedApp) async {
         let english = BloomBoxL10n.isEnglish
         message = english ? "Renewing BloomBox…" : "Renovando BloomBox…"
         defaults.set(Date(), forKey: attemptKey)
         let id = UUID()
-        let promptGuard = Task { @MainActor in
-            while !Task.isCancelled {
-                if let prompt = BloomSignSourceAdapter.installPrompt(id: id), prompt.accepts("cancel") {
-                    try? BloomSignSourceAdapter.answer(prompt, choice: "cancel")
-                }
-                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
-            }
-        }
-        defer { running = false; promptGuard.cancel() }
+        let promptGuard = cancelUnexpectedPrompts(id)
+        defer { promptGuard.cancel() }
         do {
             try await BloomSignVPNRecovery.renewHost(
                 id: id, bundle: bundle, expiration: likelyHost.expiration,
@@ -704,11 +817,6 @@ final class BloomBoxAutoRenewal: ObservableObject {
             message = english
                 ? "Automatic renewal not confirmed. Check VPN, pairing and expiration before retrying."
                 : "Renovación no confirmada. Revisa VPN, pairing y fecha de caducidad antes de reintentar."
-        }
-        let result = message
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            if !running && message == result { message = nil }
         }
     }
 }

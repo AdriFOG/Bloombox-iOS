@@ -588,6 +588,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var compatibilityForceJIT = false
     
     @StateObject private var runWhenMultitaskAlert = YesNoHelper()
+    @StateObject private var jitlessRepairAlert = YesNoHelper()
+    @State private var jitlessRepairPromptActive = false
     
     @StateObject private var generatedIconStyleSelector = AlertHelper<GeneratedIconStyle>()
     
@@ -1288,6 +1290,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             openManagement: { manageLibrary = true },
             openInstall: { openGameBoxTool("install") },
             openTools: openGameBoxTool)
+        .environment(\.bloomBoxGameBoxPrivacyGuest, { key in
+            sharedModel.apps.first { !$0.appInfo.isHidden && liveBoardAppKey($0) == key }
+        })
     }
 
     private func openGameBoxTool(_ destination: String) {
@@ -1441,12 +1446,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                         .frame(height: LCAppBannerRootView.bannerHeight)
                                 } else {
                                     LCAppSkeletonBanner()
+                                        .onTapGesture {
+                                            Task { await authenticateUser() }
+                                        }
                                 }
                             }
                             .animation(.easeInOut, value: sharedModel.isHiddenAppUnlocked)
-                            .onTapGesture {
-                                Task { await authenticateUser() }
-                            }
                         }
                         .padding()
                         .animation(searchContext.isTyping ? nil : .easeInOut, value: filteredHiddenApps)
@@ -1558,7 +1563,19 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     private var launcherInstallPresentation: some View {
         launcherNavigation
         .alert("lc.common.error".loc, isPresented: $errorShow){
-            if errorInfo == LCUtils.bloomBoxJITLessSetupMessage {
+            if LCUtils.bloomBoxIsJITLessCertificateError(errorInfo) {
+                Button(LCUtils.bloomBoxJITLessRepairLabel) {
+                    Task { @MainActor in
+                        // User pressed Fix; reuse the existing same-team import.
+                        let success = LCUtils.bloomBoxImportBundledJITLessCertificate(replaceExisting: true)
+                        // Wait for the system error alert to dismiss before reporting.
+                        do { try await Task.sleep(nanoseconds: 450_000_000) }
+                        catch { return }
+                        guard !errorShow else { return }
+                        errorInfo = LCUtils.bloomBoxJITLessRepairResult(success)
+                        errorShow = true
+                    }
+                }
                 Button(BloomBoxL10n.isEnglish ? "Open settings" : "Abrir ajustes") {
                     sharedModel.selectedTab = .settings
                 }
@@ -1569,7 +1586,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 copyError()
             })
         } message: {
-            Text(errorInfo)
+            Text(BloomBoxL10n.t(errorInfo))
         }
         .betterFileImporter(isPresented: $choosingIPA, types: [.ipa, .tipa, UTType(importedAs: "com.android.package-archive")], multiple: false, callback: { fileUrls in
             guard let file = fileUrls.first else { return }
@@ -1664,6 +1681,16 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             })
         } message: {
             Text("lc.appList.installReplaceTip".loc)
+        }
+        .alert("lc.common.error".loc, isPresented: $jitlessRepairAlert.show) {
+            Button(LCUtils.bloomBoxJITLessRepairLabel) {
+                jitlessRepairAlert.close(result: true)
+            }
+            Button("lc.common.cancel".loc, role: .cancel) {
+                jitlessRepairAlert.close(result: false)
+            }
+        } message: {
+            Text(LCUtils.bloomBoxJITLessRepairPrompt)
         }
         .alert("lc.webView.runApp".loc, isPresented: $runWhenMultitaskAlert.show) {
             Button(role: .destructive) {
@@ -1838,13 +1865,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         .environment(\.bbStoreImporter, BBStoreImporter(run: importReviewedGuest))
         .environment(\.bbMiniImport, BBMiniImportAction(open: showMiniDownloadInstaller))
-        .sheet(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
-        .alert(BloomBoxL10n.isEnglish ? "Add a shortcut to your iPhone Home Screen?" :
-                "¿Añadir un acceso directo a la pantalla de inicio del iPhone?",
+        .fullScreenCover(item: $shortcutGuide) { target in BBShortcutGuide(target: target) }
+        .alert(BBGuestShortcut.shortcutText("¿Añadir un acceso directo a la pantalla de inicio del iPhone?",
+                "Add a shortcut to your iPhone Home Screen?", "Adicionar um atalho à Tela de Início do iPhone?"),
                isPresented: Binding(get: { shortcutOffer != nil }, set: { if !$0 { shortcutOffer = nil } }),
                presenting: shortcutOffer) { target in
-            Button(BloomBoxL10n.isEnglish ? "Add shortcut" : "Añadir acceso") { shortcutGuide = target }
-            Button(BloomBoxL10n.isEnglish ? "Not now" : "Ahora no", role: .cancel) {}
+            Button(BBGuestShortcut.shortcutText("Añadir acceso", "Add shortcut", "Adicionar atalho")) { shortcutGuide = target }
+            Button(BBGuestShortcut.shortcutText("Ahora no", "Not now", "Agora não"), role: .cancel) {}
         } message: { target in Text(target.title) }
         .sheet(isPresented: $helpPresent) {
             LCHelpView(isPresent: $helpPresent)
@@ -2073,7 +2100,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
     @MainActor
     func didFailToLaunchSideStore(_ message: String) {
-        errorInfo = "No se pudo abrir SideStore: " + message
+        errorInfo = BloomBoxL10n.t("No se pudo abrir SideStore") + ": " + message
         errorShow = true
     }
 
@@ -3250,7 +3277,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             // A Home Screen profile or shortcut may still target an old guest
             // folder after a backup, reinstall, or cleanup. Leave all guest
             // files and containers untouched; the user can inspect them here.
-            errorInfo = "No se encontró la app invitada «\(bundleId)». Es posible que el acceso directo apunte a una instalación anterior o que la IPA esté incompleta. Revisa tus apps en BloomBox y, si es necesario, vuelve a crear el acceso directo. No se borraron tus datos."
+            errorInfo = BloomBoxL10n.isEnglish ? "Guest app “\(bundleId)” was not found. The shortcut may point to an earlier installation, or the IPA may be incomplete. Check your apps in BloomBox and recreate the shortcut if needed. Your data was not deleted." : "No se encontró la app invitada «\(bundleId)». Es posible que el acceso directo apunte a una instalación anterior o que la IPA esté incompleta. Revisa tus apps en BloomBox y, si es necesario, vuelve a crear el acceso directo. No se borraron tus datos."
             errorShow = true
             return
         }
@@ -3364,7 +3391,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                 Task { await openWebView(urlString: url.absoluteString) }
                             }
                         } else {
-                            errorInfo = "StosDebug is not found. Please install it first and switch it to shared app."
+                            errorInfo = "StosDebug was not found. Install it and set it as a shared app."
                             errorShow = true
                             return
                         }
@@ -3385,7 +3412,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         }) {
                             Task { await openWebView(urlString: url.absoluteString) }
                         } else {
-                            errorInfo = "StikDebug is not found. Please install it first and switch it to shared app."
+                            errorInfo = "StikDebug was not found. Install it and set it as a shared app."
                             errorShow = true
                             return
                         }
@@ -3395,6 +3422,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 }
             }
         }
+    }
+
+    @MainActor func showJITLessRepairAlert() async -> Bool? {
+        guard !jitlessRepairPromptActive else { return false }
+        jitlessRepairPromptActive = true
+        defer { jitlessRepairPromptActive = false }
+        return await jitlessRepairAlert.open()
     }
 
     func showRunWhenMultitaskAlert() async -> Bool? {
@@ -3571,7 +3605,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         if url.host == "bb-guest" {
             guard let target = BBGuestShortcut.target(url), target.resolve(sharedModel.apps) != nil else {
-                errorInfo = BloomBoxL10n.isEnglish ? "Shortcut unavailable for this profile." : "Acceso no disponible en este perfil."
+                errorInfo = BBGuestShortcut.shortcutText("Acceso no disponible en este perfil.", "Shortcut unavailable for this profile.", "Atalho indisponível neste perfil.")
                 errorShow = true
                 return
             }

@@ -40,12 +40,12 @@ struct LCStorageManagementView: View {
                             }
                         }
                         if breakdown.temporaryEntries.count > 20 {
-                            Text("Mostrando los 20 elementos más grandes de \(breakdown.temporaryEntries.count).")
+                            Text((BloomBoxL10n.isEnglish ? "Showing the 20 largest items out of \(breakdown.temporaryEntries.count)." : "Mostrando los 20 elementos más grandes de \(breakdown.temporaryEntries.count)."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    Text("Último análisis: \(breakdown.scannedAt.formatted(date: .omitted, time: .standard)). Los temporales pueden desaparecer mientras usas la app. Actualiza para volver a medir.")
+                    Text((BloomBoxL10n.isEnglish ? "Last scan: \(breakdown.scannedAt.formatted(date: .omitted, time: .standard)). Temporary files may disappear while you use the app. Refresh to scan again." : "Último análisis: \(breakdown.scannedAt.formatted(date: .omitted, time: .standard)). Los temporales pueden desaparecer mientras usas la app. Actualiza para volver a medir."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if model.isCalculating {

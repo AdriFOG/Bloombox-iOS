@@ -1,0 +1,112 @@
+--- a/gfx/drivers/metal.m
++++ b/gfx/drivers/metal.m
+@@ -1355,6 +1355,12 @@
+    free(fx);
+ }
+ 
++/* BloomMetal 2026-12-27: optional presentation statistics, iOS software frames. */
++#if defined(HAVE_COCOATOUCH) && TARGET_OS_IOS && __has_feature(objc_arc)
++#define BMRA_STATS 1
++#include "bm_stats.h"
++#endif
++
+ /* What the frames are drawn with: the queue, the drawables and the memory
+  * the CPU writes for them, and the pipelines the menu and the text share.
+  * One for as long as the driver; whoever else has it has it borrowed. The
+@@ -1361,6 +1367,9 @@
+  * objects in it are owned (RARCH_STRUCT_ASSIGN). */
+ struct metal_context
+ {
++#ifdef BMRA_STATS
++   __unsafe_unretained BMRAStats *bmStats;
++#endif
+    __unsafe_unretained id<MTLDevice> device;
+    __unsafe_unretained id<MTLLibrary> library;
+    /* The command buffer of the frame */
+@@ -1536,6 +1545,9 @@
+ 
+    if (!context)
+       return;
++#ifdef BMRA_STATS
++   RARCH_STRUCT_ASSIGN(context->bmStats, nil);
++#endif
+    if (context->frame_sdr_pipeline)
+       CFRelease(context->frame_sdr_pipeline);
+    while (context->effects)
+@@ -4169,6 +4181,10 @@
+ 
+    if (drawable)
+    {
++#ifdef BMRA_STATS
++      if (context->bmStats)
++         bmra_attach(context->bmStats, (id<MetalPresentedDrawable>)drawable);
++#endif
+ #ifdef RETRO_ATOMIC_HAS_64
+       /* When it reached the display, for the threaded presenter to lay
+        * its vblank grid on: presentedTime is on the host clock, bridged
+@@ -7303,6 +7319,37 @@
+       bool views_ui;
+       bool statistics;
+ 
++#ifdef BMRA_STATS
++      /* Only the software path has known source provenance. The stock
++       * present and its timing handler remain the sole pacing authority. */
++      if (statistics_show && !menu_is_alive && !video_info->runloop_is_paused
++            && video_info->core_running && !video_info->black_frame_insertion
++            && !_frameView->movie_frame && !hdrOn && !video_info->views.num_views
++            && frame != RETRO_HW_FRAME_BUFFER_VALID
++            && apple_runtime_available(APPLE_RUNTIME_VER(10, 15, 4),
++               APPLE_RUNTIME_VER(10, 3, 0), APPLE_RUNTIME_VER(10, 3, 0)))
++      {
++         bool supplied = frame && width && height;
++         BMRAStats *session = _context->bmStats;
++         if (supplied && (!session || session->width != width || session->height != height))
++         {
++            session = [BMRAStats new];
++            if (session)
++            {
++               session->width = width;
++               session->height = height;
++               session->meter.start = CACurrentMediaTime();
++            }
++            RARCH_STRUCT_ASSIGN(_context->bmStats, session);
++         }
++         if (session)
++            session->kind = bm_classify(&session->source, supplied,
++                  video_info->frame_repeat || video_info->current_subframe,
++                  frameCount, video_info->frame_pixels_id);
++      }
++      else if (_context->bmStats)
++         RARCH_STRUCT_ASSIGN(_context->bmStats, nil);
++#endif
+       /* Begin frame: re-evaluate viewport, push to context if it changed,
+        * then begin the command buffer / render pass. */
+       {
+@@ -7479,6 +7526,10 @@
+ 
+       statistics = statistics_show && frame && width && height
+          && !menu_is_alive;
++#ifdef BMRA_STATS
++      if (_context->bmStats && video_info->stat_text_len)
++         statistics = true;
++#endif
+ 
+       /* As the main thread laid the UI out, also in a frame drawn whole:
+        * it lays out later frames whole once it reads the fallback. */
+@@ -7558,6 +7609,16 @@
+       if (statistics)
+       {
+          struct font_params *osd_params = (struct font_params *)&video_info->osd_stat_params;
++#ifdef BMRA_STATS
++         if (osd_params && _context->bmStats)
++         {
++            char bmText[VIDEO_STAT_TEXT_SIZE + 192];
++            bmra_label(_context->bmStats, bmText, sizeof(bmText),
++                  video_info->stat_text, video_info->stat_text_len);
++            font_driver_render_msg(data, bmText, strlen(bmText), osd_params, NULL);
++         }
++         else
++#endif
+          if (osd_params)
+             font_driver_render_msg(data, video_info->stat_text, video_info->stat_text_len, osd_params, NULL);
+       }

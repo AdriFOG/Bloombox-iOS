@@ -7,6 +7,24 @@ func shareText(_ key: String, _ spanish: String, _ english: String) -> String {
         .string(forKey: "BloomBoxPreferredLanguage")
     if language == "es" { return spanish }
     if language == "en" { return english }
+    let system = (Locale.preferredLanguages.first ?? "").replacingOccurrences(of: "_", with: "-").lowercased()
+    if language == "pt-BR" || ((language == nil || language == "system") && (system == "pt-br" || system == "pt")) {
+        switch key {
+        case "lc.appList.manageInPrimaryTip": return "Gerencie seus apps na instalação principal do BloomBox."
+        case "lc.tabView.apps": return "Apps"
+        case "lc.appList.hiddenApps": return "Apps ocultos"
+        case "lc.common.cancel": return "Cancelar"
+        case "lc.common.error": return "Erro"
+        case "lc.common.ok": return "OK"
+        case "lc.common.suggested": return "Sugestões"
+        case "lc.common.install": return "Instalar"
+        case "lc.utils.requireAuthentication": return "Autentique-se para continuar"
+        case "lc.shareExtension.error.noContainer": return "Nenhum contêiner disponível."
+        case "lc.shareExtension.error.guestPolicy":
+            return "O envio não foi autorizado. Confira Compartilhar com o BloomBox nos ajustes deste app."
+        default: return english
+        }
+    }
     let translated = key.loc
     if translated != key { return translated }
     return Locale.preferredLanguages.first?.hasPrefix("es") == true ? spanish : english

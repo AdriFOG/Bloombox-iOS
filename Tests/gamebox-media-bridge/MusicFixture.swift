@@ -3,7 +3,10 @@ import SwiftUI
 // These three host dependencies are the only substitutes for the signed app.
 enum LCSharedUtils { static func appGroupID() -> String? { nil } }
 enum LiveContainerPreferencesAdapter { static let defaults = UserDefaults.standard }
-enum BloomBoxL10n { static let isEnglish = true }
+enum BloomBoxL10n {
+    static let isEnglish = true
+    static func pick(_ es: String, _ en: String, useEnglish: Bool) -> String { useEnglish ? en : es }
+}
 
 @main
 struct MusicFixture: App {
@@ -53,6 +56,8 @@ struct MusicFixture: App {
                     var fields: [String: Any] = ["version": 1, "source": GameBoxMusicSource.youtube.rawValue,
                         "title": "Fixture song", "artist": "Fixture artist", "duration": 60, "position": 10, "rate": rate,
                         "updatedAt": Date(), "positionAt": Date(), "ticket": ticket]
+                    if args.contains("queue") { fields["supportedActions"] = ["pause", "play", "next"] }
+                    if args.contains("metadata") { fields.removeValue(forKey: "ticket") }
                     if let receipt {
                         fields["ackID"] = receipt
                         fields["ackStatus"] = "confirmed"

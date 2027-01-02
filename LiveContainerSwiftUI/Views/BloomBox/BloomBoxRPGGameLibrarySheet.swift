@@ -15,7 +15,7 @@ struct BloomBoxRPGGameLibrarySheet: View {
     @State private var launching = false
     @State private var launchIssue = ""
 
-    private func text(_ es: String, _ en: String) -> String { BloomBoxL10n.isEnglish ? en : es }
+    private func text(_ es: String, _ en: String) -> String { BloomBoxL10n.pick(es, en, useEnglish: BloomBoxL10n.isEnglish) }
 
     var body: some View {
         NavigationStack {

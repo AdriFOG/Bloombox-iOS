@@ -22,10 +22,10 @@
 @property(nonatomic) BOOL bloomNotchHadRoom;
 @property(nonatomic) BOOL bloomNotchSuspendedForRecovery;
 @property(nonatomic, strong) UIButton *immersiveMenuHandle;
-@property(nonatomic, strong) UIView *immersiveMenuCluster;
 @property(nonatomic, strong) NSArray<UIButton *> *immersiveMenuButtons;
 @property(nonatomic) NSUInteger immersiveMenuGeneration;
 @property(nonatomic, strong) UIView *immersiveHandleMark;
+@property(nonatomic, strong) UILongPressGestureRecognizer *classicHandleDrag;
 @property(nonatomic, strong) NSLayoutConstraint *immersiveHandleCenterX;
 @property(nonatomic, strong) NSLayoutConstraint *immersiveHandleCenterY;
 @property(nonatomic, strong) NSLayoutConstraint *immersiveHandleWidth;
@@ -33,8 +33,14 @@
 @property(nonatomic) NSInteger immersiveHandleEdge; // 0 bottom, 1 right, 2 top, 3 left
 @property(nonatomic) CGFloat immersiveHandleFraction;
 @property(nonatomic) BOOL immersiveHandleDragging;
+@property(nonatomic) CGPoint immersiveHoldOrigin;
+@property(nonatomic) CGSize immersiveMenuSize;
+@property(nonatomic) UIEdgeInsets immersiveMenuInsets;
 @property(nonatomic) CGPoint immersiveHandleTouchOffset;
 @end
+
+// Tag belongs to a noninteractive visual guide inside each actual control.
+static const NSInteger BloomClassicHitboxTag = 7416;
 
 @implementation DecoratedAppSceneViewController
 - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC {
@@ -151,7 +157,7 @@
     [handle addTarget:self action:@selector(toggleImmersiveMenu) forControlEvents:UIControlEventTouchUpInside];
     UILongPressGestureRecognizer *drag = [[UILongPressGestureRecognizer alloc]
         initWithTarget:self action:@selector(dragImmersiveHandle:)];
-    drag.minimumPressDuration = .38;
+    self.classicHandleDrag = drag;
     drag.allowableMovement = 16;
     drag.cancelsTouchesInView = YES;
     [handle addGestureRecognizer:drag];
@@ -159,7 +165,7 @@
 
     UIView *mark = [UIView new];
     mark.translatesAutoresizingMaskIntoConstraints = NO;
-    mark.backgroundColor = [UIColor colorWithWhite:1 alpha:.58];
+    [BloomClassicBar applyToMark:mark gesture:drag];
     mark.layer.cornerRadius = 3.5;
     mark.userInteractionEnabled = NO;
     self.immersiveHandleMark = mark;
@@ -180,8 +186,60 @@
     ]];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(bloomNotchPreferencesChanged:)
                                                  name:@"BloomBox.GuestNavigationChanged" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(classicHandleChanged:)
+                                                 name:@"BloomBox.ClassicHandleChanged" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(classicHitboxesChanged:)
+                                                 name:@"BloomBox.ClassicHandleHitboxesChanged" object:nil];
+    [self refreshClassicHitboxes];
     [self positionImmersiveHandleAnimated:NO];
     [self updateImmersiveMenuVisibility];
+}
+
+- (void)classicHitboxesChanged:(NSNotification *)notification {
+    [self refreshClassicHitboxes];
+}
+
+// Attach to the real control's bounds, so the guide follows rotation,
+// layout and transforms. Never override pointInside or add a recognizer.
+- (void)setClassicHitboxForControl:(UIButton *)button visible:(BOOL)visible handle:(BOOL)handle {
+    UIView *guide = [button viewWithTag:BloomClassicHitboxTag];
+    if (!visible) {
+        if (guide && !handle) button.layer.masksToBounds = YES;
+        [guide removeFromSuperview];
+        return;
+    }
+    if (!guide) {
+        guide = [[UIView alloc] initWithFrame:button.bounds];
+        guide.tag = BloomClassicHitboxTag;
+        guide.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        guide.userInteractionEnabled = NO;
+        guide.accessibilityElementsHidden = YES;
+        guide.layer.borderWidth = 2;
+        // The bubbles look round, but their UIKit touch bounds are rectangular.
+        // Their glass is clipped separately; let the guide show all four corners.
+        if (!handle) button.layer.masksToBounds = NO;
+        [button addSubview:guide];
+    }
+    BOOL acceptsTouch = button.isEnabled;
+    for (UIView *view = button; view && acceptsTouch; view = view.superview) {
+        acceptsTouch = view.userInteractionEnabled && !view.hidden && view.alpha > .01;
+    }
+    UIColor *color = handle ? UIColor.systemCyanColor :
+        (acceptsTouch ? UIColor.systemGreenColor : UIColor.systemOrangeColor);
+    guide.layer.borderColor = color.CGColor;
+    guide.backgroundColor = [color colorWithAlphaComponent:.20];
+}
+
+- (void)refreshClassicHitboxes {
+    BOOL enabled = [BloomClassicBar hitboxesEnabled];
+    [self setClassicHitboxForControl:self.immersiveMenuHandle visible:enabled handle:YES];
+    for (UIButton *button in self.immersiveMenuButtons) {
+        [self setClassicHitboxForControl:button visible:enabled handle:NO];
+    }
+}
+
+- (void)classicHandleChanged:(NSNotification *)notification {
+    [BloomClassicBar applyToMark:self.immersiveHandleMark gesture:self.classicHandleDrag];
 }
 
 - (void)bloomNotchPreferencesChanged:(NSNotification *)notification {
@@ -193,13 +251,24 @@
     return MAX(min, MIN(MAX(min, max), value));
 }
 
+- (UIEdgeInsets)immersiveSafeInsets {
+    CGRect bounds = self.view.bounds;
+    UIEdgeInsets insets = self.view.safeAreaInsets;
+    UIWindow *window = self.view.window;
+    if (!window || CGRectIsEmpty(bounds)) return insets;
+    CGRect safe = [self.view convertRect:window.safeAreaLayoutGuide.layoutFrame fromView:window];
+    CGRect overlap = CGRectIntersection(bounds, safe);
+    if (CGRectIsEmpty(overlap)) return insets;
+    return UIEdgeInsetsMake(MAX(insets.top, CGRectGetMinY(overlap) - CGRectGetMinY(bounds)),
+                            MAX(insets.left, CGRectGetMinX(overlap) - CGRectGetMinX(bounds)),
+                            MAX(insets.bottom, CGRectGetMaxY(bounds) - CGRectGetMaxY(overlap)),
+                            MAX(insets.right, CGRectGetMaxX(bounds) - CGRectGetMaxX(overlap)));
+}
+
 - (CGPoint)immersiveHandleTarget {
     CGRect bounds = self.view.bounds;
     if (CGRectIsEmpty(bounds)) return CGPointZero;
-    UIEdgeInsets safe = self.view.safeAreaInsets;
-    // The guest may zero its safe area while maximized. Respect the actual
-    // host window safe inset so the default bar sits BELOW Dynamic Island.
-    safe.top = MAX(safe.top, self.view.window.safeAreaInsets.top);
+    UIEdgeInsets safe = [self immersiveSafeInsets];
     CGFloat width = bounds.size.width;
     CGFloat height = bounds.size.height;
     CGFloat horizontalRoom = MAX(100.0, width - safe.left - safe.right);
@@ -214,7 +283,7 @@
         case 1: return CGPointMake(width - safe.right - 24, minY + (maxY - minY) * fraction);
         case 2: return CGPointMake(minX + (maxX - minX) * fraction, safe.top + 38);
         case 3: return CGPointMake(safe.left + 24, minY + (maxY - minY) * fraction);
-        default: return CGPointMake(minX + (maxX - minX) * fraction, height - 24);
+        default: return CGPointMake(minX + (maxX - minX) * fraction, height - safe.bottom - 24);
     }
 }
 
@@ -245,43 +314,67 @@
 }
 
 - (void)dragImmersiveHandle:(UILongPressGestureRecognizer *)gesture {
-    if (!self.isMaximized || ![self immersiveMenuEnabled] || self.view.hidden) return;
+    if (!self.isMaximized || ![self immersiveMenuEnabled] || self.view.hidden ||
+        self.immersiveMenuHandle.hidden) {
+        self.immersiveHandleDragging = NO;
+        return;
+    }
     CGPoint touch = [gesture locationInView:self.view];
+    static const CGFloat moveThreshold = 8;
     if (gesture.state == UIGestureRecognizerStateBegan) {
-        [self hideImmersiveMenuImmediately];
+        // The long press cancels the UIButton's touchUpInside, but only arms
+        // movement. A stationary release still counts as an ordinary tap.
         [self.view layoutIfNeeded];
-        self.immersiveHandleDragging = YES;
+        self.immersiveHandleDragging = NO;
+        self.immersiveHoldOrigin = touch;
         self.immersiveHandleTouchOffset = CGPointMake(self.immersiveMenuHandle.center.x - touch.x,
                                                       self.immersiveMenuHandle.center.y - touch.y);
-        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
-    } else if (gesture.state == UIGestureRecognizerStateChanged && self.immersiveHandleDragging) {
+    } else if (gesture.state == UIGestureRecognizerStateChanged) {
+        if (!self.immersiveHandleDragging) {
+            CGFloat travel = hypot(touch.x - self.immersiveHoldOrigin.x, touch.y - self.immersiveHoldOrigin.y);
+            if (travel < moveThreshold) return;
+            self.immersiveHandleDragging = YES;
+            [self hideImmersiveMenuImmediately];
+            [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+        }
         CGFloat halfWidth = self.immersiveHandleWidth.constant * .5;
         CGFloat halfHeight = self.immersiveHandleHeight.constant * .5;
-        UIEdgeInsets safe = self.view.safeAreaInsets;
-        safe.top = MAX(safe.top, self.view.window.safeAreaInsets.top);
+        UIEdgeInsets safe = [self immersiveSafeInsets];
         CGFloat x = [self immersiveClamp:(touch.x + self.immersiveHandleTouchOffset.x)
                                 minimum:safe.left + halfWidth
                                 maximum:self.view.bounds.size.width - safe.right - halfWidth];
         CGFloat y = [self immersiveClamp:(touch.y + self.immersiveHandleTouchOffset.y)
-                                minimum:MAX(halfHeight, safe.top)
-                                maximum:self.view.bounds.size.height - halfHeight];
+                                minimum:safe.top + halfHeight
+                                maximum:self.view.bounds.size.height - safe.bottom - halfHeight];
         self.immersiveHandleCenterX.constant = x - CGRectGetMidX(self.view.bounds);
         self.immersiveHandleCenterY.constant = y - CGRectGetMidY(self.view.bounds);
         // Only the small tappable bar moves; no dock or overlay obscures a game.
     } else if (gesture.state == UIGestureRecognizerStateEnded ||
                gesture.state == UIGestureRecognizerStateCancelled ||
                gesture.state == UIGestureRecognizerStateFailed) {
-        if (!self.immersiveHandleDragging) return;
+        if (!self.immersiveHandleDragging) {
+            CGFloat travel = hypot(touch.x - self.immersiveHoldOrigin.x, touch.y - self.immersiveHoldOrigin.y);
+            if (gesture.state == UIGestureRecognizerStateEnded && travel < moveThreshold &&
+                CGRectContainsPoint(self.immersiveMenuHandle.bounds, [gesture locationInView:self.immersiveMenuHandle])) {
+                [self toggleImmersiveMenu];
+            }
+            return;
+        }
+        if (gesture.state != UIGestureRecognizerStateEnded) {
+            self.immersiveHandleDragging = NO;
+            [self positionImmersiveHandleAnimated:YES];
+            return;
+        }
         // Read the live drag position before allowing layout to snap the handle.
         CGPoint point = CGPointMake(CGRectGetMidX(self.view.bounds) + self.immersiveHandleCenterX.constant,
                                     CGRectGetMidY(self.view.bounds) + self.immersiveHandleCenterY.constant);
         self.immersiveHandleDragging = NO;
         CGSize size = self.view.bounds.size;
-        CGFloat safeTop = MAX(self.view.safeAreaInsets.top, self.view.window.safeAreaInsets.top);
-        CGFloat distances[] = { size.height - point.y,
-                                size.width - self.view.safeAreaInsets.right - point.x,
-                                MAX(0, point.y - safeTop),
-                                point.x - self.view.safeAreaInsets.left };
+        UIEdgeInsets safe = [self immersiveSafeInsets];
+        CGFloat distances[] = { size.height - safe.bottom - point.y,
+                                size.width - safe.right - point.x,
+                                point.y - safe.top,
+                                point.x - safe.left };
         NSInteger closest = 0;
         for (NSInteger edge = 1; edge < 4; edge++) {
             if (distances[edge] < distances[closest]) closest = edge;
@@ -290,15 +383,14 @@
 
         CGFloat low, high, position;
         if (closest == 0 || closest == 2) {
-            UIEdgeInsets safe = self.view.safeAreaInsets;
             CGFloat horizontalRoom = MAX(100.0, size.width - safe.left - safe.right);
             CGFloat edgeX = MIN(105.0, horizontalRoom * .28);
             low = safe.left + edgeX;
             high = size.width - safe.right - edgeX;
             position = point.x;
         } else {
-            low = MIN(safeTop + 105.0, size.height * .40);
-            high = MAX(low, size.height - self.view.safeAreaInsets.bottom - 105.0);
+            low = MIN(safe.top + 105.0, size.height * .40);
+            high = MAX(low, size.height - safe.bottom - 105.0);
             position = point.y;
         }
         self.immersiveHandleFraction = high > low
@@ -312,6 +404,11 @@
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    if (self.immersiveMenuBackdrop &&
+        (!CGSizeEqualToSize(self.immersiveMenuSize, self.view.bounds.size) ||
+         !UIEdgeInsetsEqualToEdgeInsets(self.immersiveMenuInsets, [self immersiveSafeInsets]))) {
+        [self hideImmersiveMenuImmediately];
+    }
     [self positionImmersiveHandleAnimated:NO];
     BOOL hasRoom = self.bloomNotch.hasSafeRoom;
     if ([BloomNotchHostView isSelected] && self.bloomNotch && hasRoom != self.bloomNotchHadRoom) {
@@ -340,7 +437,10 @@
     [self.bloomNotch updateMaximized:self.isMaximized active:(notchSelected && !self.bloomNotchSuspendedForRecovery)];
     BOOL notchHasRoom = notchSelected && self.bloomNotch.hasSafeRoom;
     BOOL enabled = !notchHasRoom && self.isMaximized && [self immersiveMenuEnabled];
-    if (!enabled && self.immersiveMenuBackdrop) [self hideImmersiveMenuImmediately];
+    if (!enabled) {
+        self.immersiveHandleDragging = NO;
+        if (self.immersiveMenuBackdrop) [self hideImmersiveMenuImmediately];
+    }
     self.immersiveMenuHandle.hidden = !enabled;
     if (enabled && self.immersiveMenuHandle != nil) {
         [self positionImmersiveHandleAnimated:NO];
@@ -356,8 +456,6 @@
     button.backgroundColor = UIColor.clearColor;
     button.layer.cornerRadius = diameter / 2.0;
     button.layer.masksToBounds = YES;
-    button.layer.borderWidth = .85;
-    button.layer.borderColor = [UIColor colorWithWhite:1 alpha:.29].CGColor;
 
     UIVisualEffect *material = nil;
     if (@available(iOS 26.0, *)) {
@@ -371,6 +469,8 @@
     glassView.tag = 7415;
     glassView.layer.cornerRadius = diameter / 2.0;
     glassView.layer.masksToBounds = YES;
+    glassView.layer.borderWidth = .85;
+    glassView.layer.borderColor = [UIColor colorWithWhite:1 alpha:.29].CGColor;
     glassView.userInteractionEnabled = NO;
     [button addSubview:glassView];
     [NSLayoutConstraint activateConstraints:@[
@@ -424,7 +524,8 @@
 }
 
 - (void)showImmersiveMenu {
-    if (!self.isMaximized || ![self immersiveMenuEnabled] || self.view.hidden || !self.immersiveMenuHandle) return;
+    if (!self.isMaximized || ![self immersiveMenuEnabled] || self.view.hidden ||
+        !self.immersiveMenuHandle || self.immersiveMenuHandle.hidden) return;
     if (self.immersiveMenuBackdrop) {
         [self scheduleImmersiveMenuDismissal];
         return;
@@ -434,13 +535,13 @@
     backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     backdrop.backgroundColor = UIColor.clearColor;
     [backdrop addTarget:self action:@selector(hideImmersiveMenu) forControlEvents:UIControlEventTouchUpInside];
+    self.immersiveMenuSize = self.view.bounds.size;
+    self.immersiveMenuInsets = [self immersiveSafeInsets];
     self.immersiveMenuBackdrop = backdrop;
     [self.view insertSubview:backdrop belowSubview:self.immersiveMenuHandle];
 
     // Host buttons fan toward the inside of the screen from the selected edge.
     // Buttons belong directly to the backdrop, so tapping elsewhere dismisses it.
-    UIView *cluster = backdrop;
-    self.immersiveMenuCluster = cluster;
     UIButton *home = [self immersiveBubble:@"house.fill" diameter:60 label:@"Escritorio de BloomBox" action:@selector(immersiveGoHome)];
     UIButton *resize = [self immersiveBubble:@"arrow.up.left.and.arrow.down.right" diameter:62 label:@"Cambiar tamaño" action:@selector(immersiveRestoreWindow)];
     UIButton *apps = [self immersiveBubble:@"square.stack.3d.up.fill" diameter:62 label:@"Apps abiertas" action:NULL];
@@ -451,8 +552,7 @@
     CGPoint handle = [backdrop convertPoint:self.immersiveMenuHandle.center fromView:self.view];
     CGFloat maxX = CGRectGetWidth(backdrop.bounds);
     CGFloat maxY = CGRectGetHeight(backdrop.bounds);
-    UIEdgeInsets insets = self.view.safeAreaInsets;
-    insets.top = MAX(insets.top, self.view.window.safeAreaInsets.top);
+    UIEdgeInsets insets = self.immersiveMenuInsets;
     for (NSUInteger i = 0; i < self.immersiveMenuButtons.count; i++) {
         UIButton *button = self.immersiveMenuButtons[i];
         CGFloat dx = 0, dy = 0;
@@ -487,25 +587,21 @@
     [self activateImmersiveGlass:backdrop];
 
     BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
-    CGPoint origin = [backdrop convertPoint:self.immersiveMenuHandle.center fromView:self.view];
+    // Animate the glass only. The three fixed hit targets work from the
+    // first visible frame, without swallowing an early tap into the backdrop.
     for (UIButton *button in self.immersiveMenuButtons) {
-        CGAffineTransform birth = CGAffineTransformMakeScale(.14, .14);
-        birth.tx = origin.x - button.center.x;
-        birth.ty = origin.y - button.center.y;
-        button.transform = birth;
-        button.userInteractionEnabled = NO;
+        UIView *visual = [button viewWithTag:7415];
+        visual.alpha = .72;
+        if (!reduceMotion) visual.transform = CGAffineTransformMakeScale(.80, .80);
+        [UIView animateWithDuration:reduceMotion ? .10 : .26
+                              delay:0
+             usingSpringWithDamping:reduceMotion ? 1.0 : .76
+              initialSpringVelocity:0
+                            options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
+                         animations:^{ visual.alpha = 1; visual.transform = CGAffineTransformIdentity; }
+                         completion:nil];
     }
-    [self.immersiveMenuButtons enumerateObjectsUsingBlock:^(UIButton *button, NSUInteger index, BOOL *stop) {
-        [UIView animateWithDuration:reduceMotion ? .18 : .46
-                              delay:reduceMotion ? 0 : index * .055
-             usingSpringWithDamping:reduceMotion ? 1.0 : .62
-              initialSpringVelocity:reduceMotion ? 0 : .78
-                            options:UIViewAnimationOptionCurveEaseOut
-                         animations:^{ button.transform = CGAffineTransformIdentity; }
-                         completion:^(__unused BOOL finished) {
-            if (self.immersiveMenuBackdrop == backdrop) button.userInteractionEnabled = YES;
-        }];
-    }];
+    [self refreshClassicHitboxes];
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
     [self scheduleImmersiveMenuDismissal];
 }
@@ -522,7 +618,6 @@
     ++self.immersiveMenuGeneration;
     UIControl *backdrop = self.immersiveMenuBackdrop;
     self.immersiveMenuBackdrop = nil;
-    self.immersiveMenuCluster = nil;
     self.immersiveMenuButtons = nil;
     [backdrop removeFromSuperview];
 }
@@ -533,24 +628,21 @@
     if (!backdrop) return;
     self.immersiveMenuBackdrop = nil;
     backdrop.userInteractionEnabled = NO;
-    UIView *cluster = self.immersiveMenuCluster;
+    backdrop.accessibilityElementsHidden = YES;
+    [self refreshClassicHitboxes];
     NSArray<UIButton *> *buttons = [self.immersiveMenuButtons copy];
-    self.immersiveMenuCluster = nil;
     self.immersiveMenuButtons = nil;
     BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
-    CGPoint origin = [backdrop convertPoint:self.immersiveMenuHandle.center fromView:self.view];
-    [buttons enumerateObjectsUsingBlock:^(UIButton *button, NSUInteger index, BOOL *stop) {
-        CGAffineTransform inverse = CGAffineTransformMakeScale(.13, .13);
-        inverse.tx = origin.x - button.center.x;
-        inverse.ty = origin.y - button.center.y;
-        [UIView animateWithDuration:reduceMotion ? .12 : .21
-                              delay:reduceMotion ? 0 : (buttons.count - 1 - index) * .025
-                            options:UIViewAnimationOptionCurveEaseIn
-                         animations:^{ button.transform = inverse; }
-                         completion:nil];
-    }];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((reduceMotion ? .13 : .29) * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{ [backdrop removeFromSuperview]; });
+    [UIView animateWithDuration:reduceMotion ? .10 : .19
+                          delay:0 options:UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        backdrop.alpha = 0;
+        if (!reduceMotion) {
+            for (UIButton *button in buttons) {
+                [button viewWithTag:7415].transform = CGAffineTransformMakeScale(.80, .80);
+            }
+        }
+    } completion:^(__unused BOOL finished) { [backdrop removeFromSuperview]; }];
 }
 
 - (void)immersiveGoHome {
