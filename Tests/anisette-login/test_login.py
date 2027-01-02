@@ -62,6 +62,15 @@ if len(sys.argv) > 1:
     assert "else if let freshBlob = newAdiBlob" in provider
     assert "BBLoginSync.unlinkedAccount" in provider
     assert "recovery?.recoveryIdentifier == nil" in provider
+    assert "BBLoginSerial.setUpSerial" in provider and "usedSetUpSerial" in provider
+    assert "recovery?.noteSavedIdentity(existingBlob != nil)" in provider
+    assert "anisetteData.serialNumber = signInSerial" in provider
+    constants = (src / "Constants.swift").read_text()
+    assert "<MacBookPro18,3> <Mac OS X;26.6;25F84>" in constants
+    assert "BBLoginClientIdentity.grandSlamUserAgent(" in auth
+    assert '"User-Agent": h.grandSlam.userAgent,' not in auth
+    assert "HTTPStatusCodes.serviceUnavailable" in auth
+    assert "serial: anisetteData.serialNumber" in auth and "userAgent: request.value(forHTTPHeaderField:" in auth
 
     assert 'guard BBLoginAttempt.current == nil' in (src / "Logging.swift").read_text()
     remote = (src / "Anisette/RemoteAnisetteDataProvider.swift").read_text()

@@ -90,6 +90,11 @@ edit(sign / "Sources/DeveloperPortal/DeveloperPortalAPI.swift", "let statusCode 
      "let statusCode = httpResponse?.statusCode ?? 0\n        try BBLoginAttempt.current?.check(httpResponse, data: data)", count=2)
 # SideInstaller 2.7.1 identified a missing client name in the SRP requests.
 # Use the actual BloomBox host identity, not that of another app.
+edit(sign / "Sources/Constants.swift",
+     "public static let defaultClientInfo     = AnisetteConstants.defaultClientInfo",
+     'public static let defaultClientInfo     = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"')
+edit(auth, '"User-Agent": h.grandSlam.userAgent,',
+     '"User-Agent": BBLoginClientIdentity.grandSlamUserAgent(configured: h.grandSlam.userAgent, defaultUserAgent: Constants.GrandSlam.userAgent, anisetteUserAgent: anisetteData.userAgent),')
 edit(auth, """        headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
 
         if let allHeaders = request.allHTTPHeaderFields {""",
@@ -142,7 +147,9 @@ edit(sign / "Sources/Anisette/AnisetteDataManager.swift",
 edit(sign / "Sources/Anisette/AnisetteDataManager.swift",
      "let anisetteData = try Self.validateAndCreateAnisetteData(from: rawHeaders)",
      """let anisetteData = try Self.validateAndCreateAnisetteData(from: rawHeaders)
-            BBAnisetteDiag.logClientInfo(kind: "anisette assembled", clientInfo: anisetteData.clientInfo, status: nil)""")
+            BBAnisetteDiag.logClientInfo(kind: "anisette assembled", clientInfo: anisetteData.clientInfo, status: nil,
+                                         serial: requestHeaders?.serialNumber ?? anisetteData.serialNumber,
+                                         userAgent: anisetteData.userAgent)""")
 edit(engine / "SideStore/Views/Settings/Advanced/Anisette/AnisetteDataView.swift",
      "import SwiftUI\nimport UniformTypeIdentifiers",
      "import SwiftUI\nimport UniformTypeIdentifiers\nimport SideSign")
@@ -155,7 +162,9 @@ edit(engine / "SideStore/Views/Settings/Advanced/Anisette/AnisetteDataView.swift
 edit(remote, "return try AnisetteDataResponse(from: json)",
      """BBAnisetteDiag.logClientInfo(kind: "anisette get_headers",
                                            clientInfo: BBClientInfo.normalize(json["X-Mme-Client-Info"] ?? json["X-MMe-Client-Info"] ?? json["client_info"] ?? json["clientInfo"] ?? ""),
-                                           status: (response as? HTTPURLResponse)?.statusCode)
+                                           status: (response as? HTTPURLResponse)?.statusCode,
+                                           serial: json["X-Apple-I-SRL-NO"],
+                                           userAgent: json["User-Agent"])
                     return try AnisetteDataResponse(from: json)""", count=2)
 edit(auth, '"X-MMe-Client-Info": anisetteData.clientInfo,',
      '"X-MMe-Client-Info": BBClientInfo.normalize(anisetteData.clientInfo),')
@@ -167,21 +176,31 @@ edit(auth, """        let statusCode = httpResponse?.statusCode ?? 0
         try BBLoginAttempt.current?.check(httpResponse, data: data)
         BBAnisetteDiag.logClientInfo(kind: "gsa " + (requestParameters["o"] as? String ?? "request"),
                                      clientInfo: request.value(forHTTPHeaderField: "X-MMe-Client-Info"),
-                                     status: statusCode)""")
+                                     status: statusCode,
+                                     serial: anisetteData.serialNumber,
+                                     userAgent: request.value(forHTTPHeaderField: "User-Agent"))
+        if statusCode == HTTPStatusCodes.serviceUnavailable || statusCode == HTTPStatusCodes.tooManyRequests {
+            debugLog("[SideSign] Auth endpoint refused the request (HTTP \\(statusCode))")
+            throw ServerError.underlyingError(code: statusCode, message: HTTPStatusCodes.localizedDescription(for: statusCode))
+        }""")
 edit(auth, """        let statusCode = httpResponse?.safeStatusCode ?? 0
         try BBLoginAttempt.current?.check(httpResponse, data: data)""",
      """        let statusCode = httpResponse?.safeStatusCode ?? 0
         try BBLoginAttempt.current?.check(httpResponse, data: data)
         BBAnisetteDiag.logClientInfo(kind: "gsa 2fa",
                                      clientInfo: request.value(forHTTPHeaderField: "X-MMe-Client-Info"),
-                                     status: statusCode)""", count=2)
+                                     status: statusCode,
+                                     serial: request.value(forHTTPHeaderField: "X-Apple-I-SRL-NO"),
+                                     userAgent: request.value(forHTTPHeaderField: "User-Agent"))""", count=2)
 edit(auth, """        let verifyStatusCode = verifyHttpResponse?.safeStatusCode ?? 0
         try BBLoginAttempt.current?.check(verifyHttpResponse, data: verifyData)""",
      """        let verifyStatusCode = verifyHttpResponse?.safeStatusCode ?? 0
         try BBLoginAttempt.current?.check(verifyHttpResponse, data: verifyData)
         BBAnisetteDiag.logClientInfo(kind: "gsa 2fa verify",
                                      clientInfo: verifyRequest.value(forHTTPHeaderField: "X-MMe-Client-Info"),
-                                     status: verifyStatusCode)""", count=2)
+                                     status: verifyStatusCode,
+                                     serial: verifyRequest.value(forHTTPHeaderField: "X-Apple-I-SRL-NO"),
+                                     userAgent: verifyRequest.value(forHTTPHeaderField: "User-Agent"))""", count=2)
 portal = sign / "Sources/DeveloperPortal/DeveloperPortalAPI.swift"
 edit(portal, '"X-MMe-Client-Info": a.clientInfo,',
      '"X-MMe-Client-Info": BBClientInfo.normalize(a.clientInfo),')
@@ -193,7 +212,9 @@ edit(portal, """        let statusCode = httpResponse?.statusCode ?? 0
         try BBLoginAttempt.current?.check(httpResponse, data: data)
         BBAnisetteDiag.logClientInfo(kind: "portal",
                                      clientInfo: request.value(forHTTPHeaderField: "X-MMe-Client-Info"),
-                                     status: statusCode)""", count=2)
+                                     status: statusCode,
+                                     serial: request.value(forHTTPHeaderField: "X-Apple-I-SRL-NO"),
+                                     userAgent: request.value(forHTTPHeaderField: "User-Agent"))""", count=2)
 
 # Do not rotate, change preferences or override an explicit choice during a login.
 edit(provider, "servers: UserDefaults.standard.disableAnisetteRotation ?",
@@ -218,10 +239,24 @@ edit(provider, "let existingBlob = AnisetteConfigManager.shared.anisetteAdiBlob.
         }
         let existingBlob = recovery?.recoveryIdentifier == nil ?
             previousBlob.flatMap { Data(base64Encoded: $0) } : nil""")
-edit(provider, "let identifier = await AnisetteConfigManager.shared.resolveDeviceIdentifier()", """let identifier: UUID
+edit(provider, "let identifier = await AnisetteConfigManager.shared.resolveDeviceIdentifier()", """recovery?.noteSavedIdentity(existingBlob != nil)
+        let identifier: UUID
         if let fresh = recovery?.recoveryIdentifier { identifier = fresh }
         else { identifier = await AnisetteConfigManager.shared.resolveDeviceIdentifier() }""")
-edit(provider, "if let freshBlob = newAdiBlob {", """if let recovery, recovery.recoveryIdentifier != nil {
+edit(provider, "let headers = await AnisetteConfigManager.shared.makeRequestHeaders()", """var headers = await AnisetteConfigManager.shared.makeRequestHeaders()
+        let signInSerial = headers.serialNumber ?? AppConstants.Anisette.defaultDeviceSerialNumber
+        let usedSetUpSerial = existingBlob == nil && headers.serialNumber == nil
+        if usedSetUpSerial {
+            headers.serialNumber = BBLoginSerial.setUpSerial
+        }""")
+edit(provider, "let (anisetteData, newAdiBlob) = try await provider.fetchAnisetteDataWithFailover(",
+     "let (fetchedAnisetteData, newAdiBlob) = try await provider.fetchAnisetteDataWithFailover(")
+edit(provider, "if let freshBlob = newAdiBlob {", """var anisetteData = fetchedAnisetteData
+        if usedSetUpSerial {
+            // Only provisioning needs the set-up serial; sign-in and later requests send the usual one (SideStore@41ced8cb).
+            anisetteData.serialNumber = signInSerial
+        }
+        if let recovery, recovery.recoveryIdentifier != nil {
             guard let recoveryConfigSnapshot else { throw BBLoginNotice(.sync, action: .changed) }
             try recovery.stageRecovery(blob: newAdiBlob, previousIdentifier: previousIdentifier,
                                        previousBlob: previousBlob, configSnapshot: recoveryConfigSnapshot)

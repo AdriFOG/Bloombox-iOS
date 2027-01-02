@@ -153,6 +153,63 @@ import FoundationNetworking
             await simulate(1, 0) { $0.enter(.apple); try $0.rejection(-20970, operation: operation, status: [:], body: [:], http: 200) }
         }
         await simulate(1, 0) { $0.enter(.verification); try $0.rejection(-20970, operation: "init", status: [:], body: [:], http: 200) }
+        // Provisioning serial, serial class, UA product token, GrandSlam UA matching (SideSign 7167e5d / 1127a43).
+        precondition(BBLoginSerial.setUpSerial == "C02000010000")
+        precondition(BBLoginSerial.setUpSerial != "C02000000000")
+        precondition(BBLoginSerial.setUpSerial.count == 12 && Array(BBLoginSerial.setUpSerial)[3] == "0")
+        precondition(BBLoginSerial.serialClass(nil) == "zero")
+        precondition(BBLoginSerial.serialClass("") == "zero")
+        precondition(BBLoginSerial.serialClass("0") == "zero")
+        precondition(BBLoginSerial.serialClass("C02000010000") == "C0200001")
+        precondition(BBLoginSerial.serialClass("C02000000000") == "custom")
+        precondition(BBLoginSerial.serialClass("C02XYZ123456") == "custom")
+        precondition(BBClientInfo.userAgentProduct("AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)") == "AuthKit/1")
+        precondition(BBClientInfo.userAgentProduct("akd/1.0 CFNetwork/808.1.4") == "akd/1.0")
+        precondition(BBClientInfo.userAgentProduct(nil) == "-")
+        precondition(BBClientInfo.userAgentProduct("   ") == "-")
+        let logLine = BBAnisetteDiag.clientInfoLine(kind: "gsa init", clientInfo: macFixed, status: 200,
+                                                    serial: "C02000010000", userAgent: "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)")
+        precondition(logLine.contains("serial=C0200001") && logLine.contains("ua=AuthKit/1") && logLine.contains("status=200"))
+        precondition(!logLine.contains("C02000010000") && !logLine.contains("Macintosh"))
+        let customLogLine = BBAnisetteDiag.clientInfoLine(kind: "gsa init", clientInfo: macFixed, status: 200,
+                                                          serial: "C02SECRET999", userAgent: "Xcode/26.0 (extra)")
+        precondition(customLogLine.contains("serial=custom") && !customLogLine.contains("C02SECRET999") && customLogLine.contains("ua=Xcode/26.0"))
+        let defaultGsaUA = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.dt.Xcode/26.0)"
+        let akdUA = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
+        precondition(BBLoginClientIdentity.grandSlamUserAgent(configured: defaultGsaUA, defaultUserAgent: defaultGsaUA, anisetteUserAgent: akdUA) == akdUA)
+        precondition(BBLoginClientIdentity.grandSlamUserAgent(configured: "CustomUA/1.0", defaultUserAgent: defaultGsaUA, anisetteUserAgent: akdUA) == "CustomUA/1.0")
+        precondition(BBLoginClientIdentity.grandSlamUserAgent(configured: defaultGsaUA, defaultUserAgent: defaultGsaUA, anisetteUserAgent: "") == defaultGsaUA)
+        // Reused saved identity getting -20970 during GrandSlam init recovers once with a fresh identity (SideSign 1127a43).
+        func saved20970(_ operation: String, stage: BBLoginAttempt.Stage = .apple,
+                        reusedSaved: Bool = true, fields: [String: any Sendable] = [:],
+                        secondFails: Bool = true, expected: Int, expectedRecovery: Int) async {
+            var calls = 0, recoveries = 0
+            do {
+                let value: Int = try await BBLoginBudget.run(selected: selected, check: {}, attempt: { trace in
+                    calls += 1
+                    trace.noteSavedIdentity(reusedSaved)
+                    precondition((trace.recoveryIdentifier != nil) == (calls == 2))
+                    precondition(trace.reusedSavedIdentity == (reusedSaved && calls == 1))
+                    trace.enter(stage)
+                    if calls == 1 || secondFails {
+                        try trace.rejection(-20970, operation: operation, status: fields, body: [:], http: 200)
+                        throw URLError(.badServerResponse)
+                    }
+                    return 7
+                }, repair: { preconditionFailure("metadata repair chosen for -20970") },
+                   recoverEnvironment: { recoveries += 1; return true })
+                precondition(!secondFails && value == 7 && calls == expected && recoveries == expectedRecovery)
+            } catch {
+                precondition(secondFails && calls == expected && recoveries == expectedRecovery)
+            }
+        }
+        await saved20970("init", secondFails: false, expected: 2, expectedRecovery: 1)
+        await saved20970("init", secondFails: true, expected: 2, expectedRecovery: 1)
+        await saved20970("init", reusedSaved: false, expected: 1, expectedRecovery: 0)
+        await saved20970("complete", expected: 1, expectedRecovery: 0)
+        await saved20970("apptokens", expected: 1, expectedRecovery: 0)
+        await saved20970("init", stage: .verification, expected: 1, expectedRecovery: 0)
+        await saved20970("init", fields: ["hsc": 429], expected: 1, expectedRecovery: 0)
         await simulate(1, 0) { _ in throw URLError(.timedOut) }
         await simulate(1, 0) { _ in throw URLError(.notConnectedToInternet) }
         await simulate(1, 0) { _ in throw CancellationError() }

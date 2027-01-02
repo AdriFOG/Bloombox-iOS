@@ -21,6 +21,31 @@ public enum BBClientInfo {
         let cleaned = String(value.unicodeScalars.filter { (32...126).contains($0.value) })
         return cleaned.isEmpty ? "-" : String(cleaned.prefix(1024))
     }
+
+    // Product token only (e.g. "AuthKit/1", "akd/1.0"), never OS build or device identifiers.
+    public static func userAgentProduct(_ value: String?) -> String {
+        guard let value else { return "-" }
+        let token = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+        let safe = String(token.unicodeScalars.filter {
+            (48...57).contains($0.value) || (65...90).contains($0.value) || (97...122).contains($0.value)
+                || $0.value == 45 || $0.value == 46 || $0.value == 47 || $0.value == 95
+        })
+        return safe.isEmpty ? "-" : String(safe.prefix(64))
+    }
+}
+
+// Synthetic provisioning serial matching LiveContainer/SideSign@1127a43 and siboot.
+// Only used when provisioning a new identity (never mutates a stored identity).
+public enum BBLoginSerial {
+    public static let setUpSerial = "C02000010000"
+
+    public static func serialClass(_ value: String?) -> String {
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == "0" { return "zero" }
+        if trimmed == setUpSerial || trimmed.hasPrefix("C0200001") { return "C0200001" }
+        return "custom"
+    }
 }
 
 // Identify our own app consistently during the two SRP exchanges.
@@ -34,6 +59,11 @@ enum BBLoginClientIdentity {
                (97...122).contains($0) || $0 == 45 || $0 == 46 }) {
             request.setValue(id, forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id")
         }
+    }
+
+    // Match the anisette client's User-Agent on GrandSlam unless a custom UA was configured (SideSign 7167e5d).
+    static func grandSlamUserAgent(configured: String, defaultUserAgent: String, anisetteUserAgent: String) -> String {
+        configured == defaultUserAgent && !anisetteUserAgent.isEmpty ? anisetteUserAgent : configured
     }
 }
 
@@ -72,12 +102,26 @@ public final class BBLoginAttempt: @unchecked Sendable {
         public let configSnapshot: Data
     }
     private var enrollment: RecoveryEnrollment?
+    private var usedSavedIdentity: Bool
     private var lastURL = "-"
     private var lastStatus: Int?
-    public init(selected: String, recoverEnvironment: Bool = false) {
+    public init(selected: String, recoverEnvironment: Bool = false, reusedSavedIdentity: Bool = false) {
         self.selected = selected
         self.recoveryIdentifier = recoverEnvironment ? UUID() : nil
+        self.usedSavedIdentity = reusedSavedIdentity && !recoverEnvironment
         lastURL = BBAnisetteDiag.sanitize(selected)
+    }
+
+    public func noteSavedIdentity(_ reused: Bool) {
+        lock.lock()
+        usedSavedIdentity = reused && recoveryIdentifier == nil
+        lock.unlock()
+    }
+
+    public var reusedSavedIdentity: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return usedSavedIdentity
     }
 
     public func noteRequest(_ url: URL?) {
@@ -168,9 +212,14 @@ public final class BBLoginAttempt: @unchecked Sendable {
         let plain = status["au"] == nil && body["au"] == nil && body["spd"] == nil &&
             (status["hsc"] == nil || hint == 200)
         let limit = hint == 429 || [-22411, -20102, -21668, 429].contains(code)
-        // Preserve the exact error without making it eligible for automatic replay.
+        // A reused saved identity provisioned with a retired/zero serial can trigger
+        // -20970 during GrandSlam init before credentials are checked (SideSign 1127a43).
+        // Allow one isolated fresh-identity retry only when a saved identity was reused;
+        // non-saved, post-init, or second -20970 still stop immediately.
         if code == -20970 {
-            throw Failure(code: code, wait: limit, confirmed: false)
+            let recoverable = !limit && stage == .apple && operation == "init" && plain && http == 200
+                && reusedSavedIdentity && recoveryIdentifier == nil
+            throw Failure(code: code, wait: limit, confirmed: recoverable)
         }
         // A rejection during init is unambiguous. Never replay complete, token
         // exchange, a challenge, or an HTTP gateway error from Apple.
@@ -221,9 +270,16 @@ public enum BBAnisetteDiag {
         #endif
     }
 
-    // Records only the final client-info string, endpoint kind, and HTTP status.
-    public static func logClientInfo(kind: String, clientInfo: String?, status: Int?) {
-        let line = "[BloomBox Anisette] client-info kind=\(kind) client-info=\(BBClientInfo.logValue(clientInfo)) status=\(status.map(String.init) ?? "-")"
+    public static func clientInfoLine(kind: String, clientInfo: String?, status: Int?,
+                                      serial: String? = nil, userAgent: String? = nil) -> String {
+        "[BloomBox Anisette] client-info kind=\(kind) client-info=\(BBClientInfo.logValue(clientInfo)) serial=\(BBLoginSerial.serialClass(serial)) ua=\(BBClientInfo.userAgentProduct(userAgent)) status=\(status.map(String.init) ?? "-")"
+    }
+
+    // Records only the final client-info string, serial class, UA product token, endpoint kind, and HTTP status.
+    public static func logClientInfo(kind: String, clientInfo: String?, status: Int?,
+                                     serial: String? = nil, userAgent: String? = nil) {
+        let line = clientInfoLine(kind: kind, clientInfo: clientInfo, status: status,
+                                  serial: serial, userAgent: userAgent)
         NSLog("%@", line)
         #if canImport(OSLog)
         Logger(subsystem: "com.bloombox.anisette", category: "login").error("\(line, privacy: .public)")

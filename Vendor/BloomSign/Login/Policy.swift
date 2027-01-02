@@ -204,9 +204,10 @@ enum BBLoginBudget {
                 switch issue.action {
                 case .sync:
                     guard try await repair() else { throw issue }
-                case .environmentMismatch:
-                    // One recovery on an explicitly submitted first login, no
-                    // server rotation, no replay after verification or limits.
+                case .environmentMismatch, .accountRejected:
+                    // One isolated fresh-identity recovery on an explicitly submitted
+                    // first login (-29004 or reused-saved-identity -20970 per SideSign 1127a43);
+                    // no server rotation, no replay after verification or limits.
                     guard try await recoverEnvironment() else { throw issue }
                     recoveringEnvironment = true
                 default: throw issue
