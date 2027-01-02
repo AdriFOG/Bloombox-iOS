@@ -45,19 +45,24 @@ assert "Clean all deletes cache" in view or "Limpiar todo borra caché y tempora
 assert "pendingClean" in view
 assert "role: .destructive" in view
 assert "confirmFactoryWipe" in view
-assert "cuentas y credenciales" in view
+assert "cuentas, cookies, emparejamiento y credenciales" in view
 
 # Hidden owner wipe: six taps on the caption, not on the clean button.
 assert "secretTaps >= 6" in view
 assert "registerSecretTap" in view
 assert "bloombox.storage.cleanCaption" in view
-assert "BloomBoxLabReset.schedule(.factory)" in wipe
+assert "BloomBoxStorageFactoryWipe.prepareForHostStart()" in (
+    ROOT / "LiveContainerSwiftUI/App/LiveContainerSwiftUIApp.swift"
+).read_text()
 assert '"alis": folder' in wipe
-assert "removeAccessibleKeychain" not in wipe
-assert "signingCertificate" not in wipe
-assert "hasSharedStorage" in wipe
+assert "removeHostKeychain" in wipe
 assert "SideStore" in wipe
-assert "schedule(.factory)" in wipe
+assert "pairingURL" in wipe
+assert "LiveContainer" in wipe
+assert "sharedStoreGroup" in wipe
+assert "verifyWipe" in wipe
+assert "BloomBoxWizardInitialCompletedV1" in wipe
+assert "Bundle.main.bundleURL" not in wipe
 assert 'case .factory' in lab
 
 # The three existing move actions stay available.
@@ -69,7 +74,9 @@ assert "LCStorageMaintenance.clearTemporaryFiles()" in legacy
 
 # Scroll leaves room for the current bottom menu, and motion can be reduced.
 assert "ScrollView" in view
-assert "padding(.bottom, 128)" in view
+assert view.count("padding(.bottom, 200)") >= 2
+assert 'symbol: "shippingbox"' in view and 'symbol: "square.grid.2x2"' in view and 'symbol: "questionmark"' in view
+assert "consumeStatus()" in view
 assert "accessibilityReduceMotion" in view
 assert "BloomBoxL10n.pick" in view
 assert "LCInstalledAppsSection" in view

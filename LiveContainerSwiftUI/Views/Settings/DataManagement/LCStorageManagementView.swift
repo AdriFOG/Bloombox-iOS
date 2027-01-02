@@ -71,7 +71,9 @@ struct LCStorageManagementView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
                 // Keep the last controls above the current bottom menu.
-                .padding(.bottom, 128)
+                // The current bottom menu can be as tall as the classic dock
+                // plus the home indicator. Keep the footer scrollable above it.
+                .padding(.bottom, 200)
             }
         }
         .navigationBarHidden(true)
@@ -106,8 +108,8 @@ struct LCStorageManagementView: View {
             Button(text("Cancelar", "Cancel"), role: .cancel) {}
         } message: {
             Text(text(
-                "Se borrarán todas las apps, sus datos, configuraciones, cuentas y credenciales de BloomBox. No se puede deshacer. Se conservan la firma y el emparejamiento para que BloomBox pueda abrirse. Después hay que cerrar la app y volver a abrirla.",
-                "This deletes every BloomBox app, its data, settings, accounts and credentials. This cannot be undone. Signing and pairing stay so BloomBox can still open. Then close the app and open it again."
+                "Se borrarán todas las apps, sus datos, configuraciones, cuentas, cookies, emparejamiento y credenciales de BloomBox, incluido SideStore integrado. No se puede deshacer. La app instalada se conserva para poder abrirla. Después hay que cerrar BloomBox y volver a abrirlo.",
+                "This deletes every BloomBox app, its data, settings, accounts, cookies, pairing and credentials, including embedded SideStore. This cannot be undone. The installed app stays so it can still open. Then close BloomBox and open it again."
             ))
         }
         .alert(text("Borrado preparado", "Wipe prepared"), isPresented: Binding(
@@ -122,6 +124,16 @@ struct LCStorageManagementView: View {
             if !refreshed {
                 if !reuseSnapshot || model.breakdown == nil { await refresh() }
                 refreshed = true
+            }
+            if let status = BloomBoxStorageFactoryWipe.consumeStatus() {
+                if status == "ok" {
+                    resultMessage = text(
+                        "El borrado de prueba terminó. BloomBox quedó como en una instalación nueva.",
+                        "The test wipe finished. BloomBox is ready as a fresh install."
+                    )
+                } else if status.hasPrefix("error:") {
+                    errorMessage = String(status.dropFirst(6))
+                }
             }
             playEntrance()
         }
@@ -345,7 +357,7 @@ struct LCStorageManagementView: View {
                 .frame(width: 44, height: 44)
                 .overlay(
                     Image(systemName: symbol)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(Color(red: 0.08, green: 0.06, blue: 0.16))
                 )
             VStack(alignment: .leading, spacing: 2) {
@@ -566,7 +578,9 @@ private struct BloomStorageOtherFilesView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
-                .padding(.bottom, 128)
+                // The current bottom menu can be as tall as the classic dock
+                // plus the home indicator. Keep the footer scrollable above it.
+                .padding(.bottom, 200)
                 .offset(y: cardsVisible || reduceMotion ? 0 : 18)
                 .opacity(cardsVisible || reduceMotion ? 1 : 0)
             }

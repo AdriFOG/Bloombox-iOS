@@ -85,6 +85,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         // Apply only a confirmed, private reset, before any guest models
         // or launcher layout are read from disk.
         BloomBoxLabReset.prepareForHostStart()
+        BloomBoxStorageFactoryWipe.prepareForHostStart()
         let fm = FileManager()
         var tempAppDataFolderNames : [String] = []
         var tempTweakFolderNames : [String] = []
