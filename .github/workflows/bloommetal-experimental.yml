@@ -63,7 +63,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ldid-cache
-          key: bloommetal-ldid-v1-${{ runner.os }}-${{ runner.arch }}-2.1.5_2
+          key: bloommetal-ldid-v2-${{ runner.os }}-${{ runner.arch }}-2.1.5_2
       - uses: actions/checkout@v6
         if: steps.engine_cache.outputs.cache-hit != 'true'
         with:
@@ -706,7 +706,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ldid-cache
-          key: bloommetal-ldid-v1-${{ runner.os }}-${{ runner.arch }}-2.1.5_2
+          key: bloommetal-ldid-v2-${{ runner.os }}-${{ runner.arch }}-2.1.5_2
       - name: Download native archive
         uses: actions/download-artifact@v4
         with:

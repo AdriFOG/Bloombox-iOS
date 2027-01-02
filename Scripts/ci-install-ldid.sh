@@ -9,9 +9,11 @@ cache_dir="${LDID_CACHE_DIR:-}"
 
 usable() {
   command -v ldid >/dev/null 2>&1 || return 1
-  # ldid exits non-zero with no arguments; a missing dylib fails before usage.
+  # ldid exits non-zero with no arguments. A missing dylib fails in dyld first,
+  # and that message still contains the word "ldid", so reject loader errors.
   local output
   output="$(ldid 2>&1 || true)"
+  [[ "$output" != *"Library not loaded"* && "$output" != *"dyld["* ]] || return 1
   [[ "$output" == *ldid* || "$output" == *Usage* || "$output" == *usage* ]]
 }
 
@@ -20,9 +22,12 @@ restore_cache() {
   (cd "$cache_dir" && shasum -a 256 -c ldid.sha256)
   mkdir -p "$prefix/bin"
   install -m 0755 "$cache_dir/ldid" "$prefix/bin/ldid"
-  if [[ -d "$cache_dir/lib" ]]; then
-    mkdir -p "$prefix/lib"
-    cp -R "$cache_dir/lib/." "$prefix/lib/"
+  if [[ -f "$cache_dir/libs.txt" ]]; then
+    while IFS= read -r lib; do
+      [[ -n "$lib" && -f "$cache_dir/lib/$(basename "$lib")" ]] || return 1
+      mkdir -p "$(dirname "$lib")"
+      cp -p "$cache_dir/lib/$(basename "$lib")" "$lib"
+    done < "$cache_dir/libs.txt"
   fi
   usable
 }
@@ -31,13 +36,15 @@ save_cache() {
   [[ -n "$cache_dir" ]] || return 0
   mkdir -p "$cache_dir/lib"
   install -m 0755 "$(command -v ldid)" "$cache_dir/ldid"
-  # Keep the non-system dylibs ldid needs if Homebrew placed them outside the runner image.
+  : > "$cache_dir/libs.txt"
+  # Keep the exact Homebrew paths ldid was linked against, including opt/libplist.
   if command -v otool >/dev/null; then
     while IFS= read -r lib; do
       case "$lib" in
         /usr/local/*|/opt/homebrew/*)
-          mkdir -p "$cache_dir/lib"
-          cp -p "$lib" "$cache_dir/lib/"
+          [[ -f "$lib" ]] || continue
+          cp -p "$lib" "$cache_dir/lib/$(basename "$lib")"
+          printf '%s\n' "$lib" >> "$cache_dir/libs.txt"
           ;;
       esac
     done < <(otool -L "$(command -v ldid)" | awk 'NR>1 {print $1}')
