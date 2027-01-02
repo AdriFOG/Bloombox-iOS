@@ -201,27 +201,67 @@ extension LoginChecks {
         precondition(workingTried == [selected + path] && workingHeaders == 1)
         precondition(config.anisetteIdentifier == identifier.uuidString && config.anisetteAdiBlob == blob)
 
-        // A linked account keeps its identity even when the saved server cannot
-        // return headers. Failover must not wipe adi.pb for that account.
+        // Previously used, signed-out installation: leftover Apple ID, DSID and
+        // stored credentials remain, but wizard sign-in may still replace a
+        // saved server that cannot return headers and reset only adi.pb.
+        AuthManager.shared.isAuthenticated = false
         AuthManager.shared.hasStoredPassword = true
-        AuthManager.shared.currentAppleID = "linked@example.test"
+        AuthManager.shared.hasStoredXcodeToken = true
+        AuthManager.shared.currentAppleID = "previous@example.test"
+        AuthManager.shared.adsid = "leftover-dsid"
         ud.menuAnisetteURL = selected
         config.anisetteIdentifier = identifier.uuidString
         config.anisetteAdiBlob = blob
         BBLoginSerial.rememberProvisioned(identifier)
         BBLoginIdentity.rememberServer(selected)
-        do {
-            _ = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { _ in matching },
-                                                   provision: { _, _, _ in .missing },
-                                                   session: { _ in true })
-            preconditionFailure("linked account must not fail over")
-        } catch let issue as BBLoginNotice {
-            precondition(issue.action == .provider)
-        }
+        var leftoverTried = [String]()
+        let leftover = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { url in
+            leftoverTried.append(url.absoluteString)
+            return matching
+        }, provision: { address, _, _ in
+            precondition(address == selected)
+            return .missing
+        }, session: { address in
+            address == other
+        })
+        precondition(!BBLoginSync.unlinkedAccount)
+        precondition(leftover.selected == other && ud.menuAnisetteURL == other)
+        precondition(leftoverTried == [selected + path, mac + path, other + path])
+        precondition(config.anisetteIdentifier == nil && config.anisetteAdiBlob == nil)
+        precondition(AuthManager.shared.hasStoredPassword && AuthManager.shared.hasStoredXcodeToken)
+        precondition(AuthManager.shared.currentAppleID == "previous@example.test")
+        precondition(AuthManager.shared.adsid == "leftover-dsid")
+        let leftoverHeaders = await config.loadConfig()
+        precondition(leftoverHeaders.clientInfo == "kept-client" && leftoverHeaders.userAgent == "kept-agent")
+
+        // The same leftover account keeps a still-working identity and server.
+        ud.menuAnisetteURL = selected
+        config.anisetteIdentifier = identifier.uuidString
+        config.anisetteAdiBlob = blob
+        BBLoginSerial.rememberProvisioned(identifier)
+        BBLoginIdentity.rememberServer(selected)
+        let leftoverWorking = try await BBLoginPreflight.prepare(check: {}, choose: refuse, download: { url in
+            precondition(url.absoluteString == selected + path)
+            return matching
+        }, provision: { _, _, _ in .ready },
+           session: { _ in preconditionFailure("working leftover installation must keep its identity") })
+        precondition(leftoverWorking.selected == selected && ud.menuAnisetteURL == selected)
+        precondition(config.anisetteIdentifier == identifier.uuidString && config.anisetteAdiBlob == blob)
+        precondition(AuthManager.shared.currentAppleID == "previous@example.test" && AuthManager.shared.adsid == "leftover-dsid")
+
+        // Background metadata repair must not reset adi.pb or leftover account data.
+        let repaired = try await BBLoginSync.repair(selected, before: leftoverHeaders, check: {}, download: { _ in
+            BBPublicClient(client: "kept-client", agent: "kept-agent", xcode: nil)
+        })
+        precondition(!repaired)
         precondition(ud.menuAnisetteURL == selected)
         precondition(config.anisetteIdentifier == identifier.uuidString && config.anisetteAdiBlob == blob)
+        precondition(AuthManager.shared.hasStoredPassword && AuthManager.shared.adsid == "leftover-dsid")
+
         AuthManager.shared.hasStoredPassword = false
+        AuthManager.shared.hasStoredXcodeToken = false
         AuthManager.shared.currentAppleID = nil
+        AuthManager.shared.adsid = nil
 
         AuthManager.shared.isAuthenticated = true
         ud.menuAnisetteURL = selected

@@ -232,13 +232,10 @@ extension AnisetteServersManager {
         guard let chosen, usable != .unavailable else {
             throw lastIssue ?? BBLoginNotice(.sync, action: .provider)
         }
-        // A linked account keeps its saved server and adi.pb. Failover and reset
-        // are only for an unlinked login, including a first-time wizard sign-in.
-        if !BBLoginSync.unlinkedAccount,
-           BBLoginIdentity.existing(identifier, blob) != nil,
-           chosen.address != previousSelected || usable != .headers {
-            throw lastIssue ?? BBLoginNotice(.sync, action: .provider)
-        }
+        // Explicit sign-in may replace a saved server that cannot return
+        // Anisette data. Leftover Apple ID, DSID, or stored credentials from a
+        // previous installation do not block that switch while signed out.
+        // A currently authenticated session already returned above.
         if chosen.address != previousSelected {
             ud.menuAnisetteURL = chosen.address
         }
@@ -267,8 +264,10 @@ extension AnisetteServersManager {
         try validate(selected)
         if usable == .headers, BBLoginIdentity.existing(identifier, blob) != nil {
             BBLoginIdentity.rememberServer(selected)
-        } else if BBLoginSync.unlinkedAccount,
+        } else if !AuthManager.shared.isAuthenticated,
                   BBLoginIdentity.existing(config.anisetteIdentifier, config.anisetteAdiBlob) != nil {
+            // Reset only the Anisette identity so login can provision again.
+            // Saved credentials, certificates, and pairing data stay in place.
             await BBLoginSelect.resetKeepingHeaders()
         }
         try validate(selected)
